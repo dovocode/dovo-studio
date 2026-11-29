@@ -433,7 +433,9 @@ export function MessageQueue({
                           pendingMessage
                             ? pendingMessage.state === 'failed'
                               ? uiText('Could not send · Retry from composer')
-                              : uiText('Waiting for confirmation')
+                              : pendingMessage.state === 'accepted'
+                                ? uiText('Accepted')
+                                : uiText('Waiting for confirmation')
                             : uiText('Message {value0}{value1}', {
                                 value0: index + 1,
                                 value1: state ? `, ${state}` : '',
@@ -456,7 +458,9 @@ export function MessageQueue({
                         {pendingMessage
                           ? pendingMessage.state === 'failed'
                             ? '!'
-                            : '…'
+                            : pendingMessage.state === 'accepted'
+                              ? index + 1
+                              : '…'
                           : index + 1}
                       </Text>
                       {(paused || blockedBy) && (

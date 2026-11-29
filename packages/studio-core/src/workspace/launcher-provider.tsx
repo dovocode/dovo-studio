@@ -119,7 +119,8 @@ export function LauncherWorkspaceProvider({
     [profile, readRuntimeEffect],
   )
   const request = useCallback<WorkspaceContextValue['request']>(
-    (...args) => runClientEffect(requestEffect(...args)),
+    (path, input, schema, method, options) =>
+      runClientEffect(requestEffect(path, input, schema, method), options?.signal),
     [requestEffect],
   )
   const value = useMemo<WorkspaceContextValue>(() => {

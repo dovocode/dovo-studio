@@ -288,6 +288,77 @@ it('keeps twenty internet requests moving while sharing a slow background LAN re
   })
 })
 
+it.each(['current', 'invalidated', 'expired'] as const)(
+  'recovers a request waiting for WebRTC only when the verified LAN route is still %s',
+  async (state) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const connection = mergeAccountInternetConnection(
+      { ...direct, token: `pending-peer-${state}` },
+      internet,
+    )
+    const loopback = 'http://127.0.0.1:4444'
+    registerPeerTransport({ address: () => loopback, resolve: async () => loopback })
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('Away from LAN')))
+    await resolveRuntimeEndpoint(connection, new AbortController().signal)
+    expect(runtimePeerAddress(connection)).toBe(internet.address)
+
+    vi.setSystemTime(Date.now() + 10001)
+    let rejectPeer: ((error: Error) => void) | undefined
+    registerPeerTransport({
+      address: () => loopback,
+      resolve: () =>
+        new Promise<string>((_resolve, reject) => {
+          rejectPeer = reject
+        }),
+    })
+    let verifyLan!: (response: Response) => void
+    const lanResult = new Promise<Response>((resolve) => {
+      verifyLan = resolve
+    })
+    const writes: { origin: string; path: string; token: string | null }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url, options) => {
+        const target = requestUrl(url)
+        if (target.pathname === '/health') return lanResult
+        writes.push({
+          origin: target.origin,
+          path: target.pathname,
+          token: new Headers(options?.headers).get('Authorization'),
+        })
+        return Response.json({ ok: true })
+      }),
+    )
+    const pending = createRuntimeClient(connection).request(
+      '/api/tasks/run',
+      {},
+      Schema.Struct({ ok: Schema.Boolean }),
+    )
+    const result = pending.then(
+      (value) => ({ ok: value.ok }),
+      (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }),
+    )
+    try {
+      await vi.waitFor(() => expect(rejectPeer).toBeDefined())
+      verifyLan(Response.json({ service: 'dovo-runtime', runtimeId: 'runtime' }))
+      await vi.waitFor(() => expect(runtimePeerAddress(connection)).toBeUndefined())
+      expect(writes).toEqual([])
+      if (state === 'invalidated') invalidateRuntimeRoute(connection)
+      if (state === 'expired') vi.setSystemTime(Date.now() + 60001)
+    } finally {
+      rejectPeer?.(new Error('WebRTC disconnected before dispatch'))
+    }
+    expect(await result).toEqual(
+      state === 'current' ? { ok: true } : { error: 'WebRTC disconnected before dispatch' },
+    )
+    expect(writes).toEqual(
+      state === 'current'
+        ? [{ origin: direct.address, path: '/api/tasks/run', token: `Bearer ${connection.token}` }]
+        : [],
+    )
+  },
+)
+
 it('does not switch to LAN from an invalidated background probe or revive the internet selection', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   const connection = mergeAccountInternetConnection(

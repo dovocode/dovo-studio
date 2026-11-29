@@ -156,6 +156,7 @@ const encodedSize = (value: object) => {
 }
 /** A page never holds more messages than this; a source window holds one more to detect older history. */
 export const conversationPageMessages = 75
+export const recentConversationMessages = 500
 /** The newest stored messages before a cursor, oldest first, with candidate turns in history order.
  * Hosts that keep history outside memory read `conversationPageMessages + 1` messages and only the
  * turns whose ID or assistant message is referenced by that window. */

@@ -1,0 +1,147 @@
+diff --git a/android/src/main/java/expo/modules/network/NetworkModule.kt b/android/src/main/java/expo/modules/network/NetworkModule.kt
+index 5e513271533a6c99bcfe8fff245e84c80ac55621..2bbc4b4b618f1dfa0e4a5dc3eaad01890e633c1d 100644
+--- a/android/src/main/java/expo/modules/network/NetworkModule.kt
++++ b/android/src/main/java/expo/modules/network/NetworkModule.kt
+@@ -2,16 +2,20 @@ package expo.modules.network
+
+ import android.content.Context
+ import android.net.ConnectivityManager
++import android.net.LinkProperties
++import android.net.Network
+ import android.net.NetworkCapabilities
+ import android.os.Bundle
+ import android.os.Handler
+ import android.os.Looper
+ import android.provider.Settings
++import android.util.Base64
+ import android.util.Log
+ import expo.modules.kotlin.exception.Exceptions
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
+ import java.net.Inet4Address
++import java.security.MessageDigest
+
+ private val TAG = NetworkModule::class.java.simpleName
+
+@@ -89,6 +93,10 @@ class NetworkModule : Module() {
+       }
+     }
+
++    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
++      asyncEmitNetworkState(DELAY_MS)
++    }
++
+     override fun onCapabilitiesChanged(network: android.net.Network, networkCapabilities: NetworkCapabilities) {
+       asyncEmitNetworkState(DELAY_MS)
+     }
+@@ -190,7 +198,11 @@ class NetworkModule : Module() {
+         null
+       }
+
++      val routeKey = network?.let { active ->
++        connectivityManager.getLinkProperties(active)?.let { routeKey(active, it) }
++      }
+       result.apply {
++        if (routeKey != null) putString("routeKey", routeKey)
+         putString("type", connectionType?.value ?: NetworkStateType.NONE.value)
+         putBoolean("isInternetReachable", isInternetReachable)
+         putBoolean("isConnected", connectionType != null && connectionType.isDefined)
+@@ -206,6 +218,20 @@ class NetworkModule : Module() {
+     }
+   }
+
++  private fun routeKey(network: Network, properties: LinkProperties): String {
++    val addresses = properties.linkAddresses
++      .filterNot { it.address.isLinkLocalAddress }
++      .map { it.toString() }
++      .sorted()
++    val gateways = properties.routes
++      .filter { it.isDefaultRoute }
++      .map { it.gateway?.hostAddress.orEmpty() }
++      .sorted()
++    val route = listOf(network.networkHandle.toString(), properties.interfaceName.orEmpty()) + addresses + gateways
++    val digest = MessageDigest.getInstance("SHA-256").digest(route.joinToString("\u0000").toByteArray())
++    return Base64.encodeToString(digest, Base64.NO_WRAP)
++  }
++
+   private fun getConnectionType(netCapabilities: NetworkCapabilities?): NetworkStateType =
+     when {
+       netCapabilities == null -> NetworkStateType.UNKNOWN
+diff --git a/build/Network.types.d.ts b/build/Network.types.d.ts
+index 475b6fa3cfa0f99fc515082096eec44027d5de18..df591881f443cb7ebb1160992696e2760a1f3cd2 100644
+--- a/build/Network.types.d.ts
++++ b/build/Network.types.d.ts
+@@ -4,6 +4,8 @@ export type NetworkState = {
+      * connection type.
+      */
+     type?: NetworkStateType;
++    /** Opaque key for the native route, including changes within the same connection type. */
++    routeKey?: string;
+     /**
+      * If there is an active network connection. Note that this does not mean that internet is reachable.
+      * This field is `false` if the type is either `Network.NetworkStateType.NONE` or `Network.NetworkStateType.UNKNOWN`,
+diff --git a/ios/NetworkModule.swift b/ios/NetworkModule.swift
+index ce150f792f0a717696b24d3930d8ea55b1dc12a6..541612809fab238843406813376a0528423efa95 100644
+--- a/ios/NetworkModule.swift
++++ b/ios/NetworkModule.swift
+@@ -1,4 +1,7 @@
++import CryptoKit
++import Darwin
+ import ExpoModulesCore
++import Foundation
+ import Network
+
+ let onNetworkStateChanged = "onNetworkStateChanged"
+@@ -155,10 +158,38 @@ public final class NetworkModule: Module {
+       currentNetworkType = .unknown
+     }
+
+-    return [
++    var state: [String: Any] = [
+       "type": currentNetworkType.description,
+       "isConnected": isConnected,
+       "isInternetReachable": isConnected,
+     ]
++    if let currentPath, let route = routeKey(currentPath) {
++      state["routeKey"] = route
++    }
++    return state
++  }
++
++  private func routeKey(_ path: NWPath) -> String? {
++    let interfaces = path.availableInterfaces
++      .filter { path.usesInterfaceType($0.type) }
++      .map(\.name)
++    var entries: UnsafeMutablePointer<ifaddrs>?
++    guard getifaddrs(&entries) == 0, let entries else { return nil }
++    defer { freeifaddrs(entries) }
++    let addresses = sequence(first: entries, next: { $0.pointee.ifa_next }).compactMap { entry -> String? in
++      let item = entry.pointee
++      let name = String(cString: item.ifa_name)
++      guard interfaces.contains(name), let address = item.ifa_addr,
++        address.pointee.sa_family == UInt8(AF_INET) || address.pointee.sa_family == UInt8(AF_INET6)
++      else { return nil }
++      var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
++      guard getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0
++      else { return nil }
++      let numeric = String(cString: host)
++      return numeric.hasPrefix("fe80:") ? nil : "\(name)=\(numeric)"
++    }
++    let route = interfaces.sorted() + path.gateways.map { String(describing: $0) }.sorted() + addresses.sorted()
++    return SHA256.hash(data: Data(route.joined(separator: "\0").utf8))
++      .map { String(format: "%02x", $0) }.joined()
+   }
+ }
+diff --git a/src/Network.types.ts b/src/Network.types.ts
+index 5efa775d6c1a7c9be00546088797c1b4ae128525..32f73cf25350f6048ec8143e49491f89562e4900 100644
+--- a/src/Network.types.ts
++++ b/src/Network.types.ts
+@@ -5,6 +5,8 @@ export type NetworkState = {
+    * connection type.
+    */
+   type?: NetworkStateType;
++  /** Opaque key for the native route, including changes within the same connection type. */
++  routeKey?: string;
+   /**
+    * If there is an active network connection. Note that this does not mean that internet is reachable.
+    * This field is `false` if the type is either `Network.NetworkStateType.NONE` or `Network.NetworkStateType.UNKNOWN`,

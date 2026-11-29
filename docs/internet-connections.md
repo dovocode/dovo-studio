@@ -115,13 +115,15 @@ Stream credits bound buffering in both directions. Connections close when mobile
 selected internet computer starts reconnecting as soon as it returns, sharing negotiation with
 normal requests. Explicit LAN/VPN profiles keep their existing route preference. A temporary ICE
 disconnect has a ten-second recovery window before the tunnel and its sockets close. Failed ICE or a
-closed readiness channel closes them immediately. Wi-Fi/cellular changes and network loss discard
-old tunnels and pending negotiations; live sync cancels its previous ticket request and reconnects
-immediately when connectivity returns or the connected network changes. Repeated events for the same
-connected network keep the tunnel. Cancellation and the setup deadline also interrupt pending native
-operations and ICE gathering. Uncertain mutations retain their existing idempotency/recovery
-behavior; transport reconnect does not replay them. Native background notification replies cannot
-establish WebRTC while JavaScript is suspended; unconfirmed answers stay saved for review in Dovo.
+closed readiness channel closes them immediately. The heartbeat gives an outstanding probe a fresh
+response window when ICE recovers, even when the interruption occurs between heartbeat checks.
+Wi-Fi/cellular changes and network loss discard old tunnels and pending negotiations; live sync
+cancels its previous ticket request and reconnects immediately when connectivity returns or the
+connected network changes. Repeated events for the same connected network keep the tunnel.
+Cancellation and the setup deadline also interrupt pending native operations and ICE gathering.
+Uncertain mutations retain their existing idempotency/recovery behavior; transport reconnect does
+not replay them. Native background notification replies cannot establish WebRTC while JavaScript is
+suspended; unconfirmed answers stay saved for review in Dovo.
 
 Updated phone, runtime and Connect builds negotiate **trickle ICE**: the signed offer and answer are
 sent without waiting for STUN/TURN discovery to finish. Both endpoints exchange candidates as they
@@ -141,7 +143,8 @@ The computer probes its signaling WebSocket every five seconds and requires the 
 ten seconds. A half-open socket is replaced without waiting for the broker to notice. Reconnection
 starts with 250–500 ms jitter and backs off to 15–30 seconds during repeated failures; thirty
 seconds of stable admission resets that backoff. Signaling recovery leaves established encrypted
-tunnels running, and disabling internet access or revoking a pairing stops retries.
+tunnels running and releases peer slots whose answers were still pending on the old socket.
+Disabling internet access or revoking a pairing stops retries.
 
 New endpoints also authenticate a larger transfer window: up to 64 × 16 KiB frames (1 MiB) per TCP
 channel, compared with the legacy eight frames (128 KiB). This reduces waiting for acknowledgments
@@ -162,10 +165,13 @@ can otherwise complete WebRTC setup but exceed the mobile request deadline.
 
 The mobile computer overview and connection settings show the active transport: **Dovo Direct**
 (WebRTC / STUN), **Dovo Connect** (TURN), or **Private** (LAN / VPN). WebRTC checks the selected ICE
-pair at both ends; merely enabling relay fallback does not mean it is in use. Missing native stats
-show an unknown route, and offline computers have no active transport label. If live updates use a
-different path from HTTP requests, both paths are shown. Private groups explicit LAN and VPN
-connections; it does not infer the presence of a VPN from an IP address.
+pair at both ends. A missing stats report or a read that takes more than five seconds shows an
+unknown route. Traffic can continue while the report is pending. Near TURN credential expiry, an
+unknown route triggers a new connection with fresh credentials. A verified direct route can keep its
+connection. On a fresh LAN or VPN lookup, Studio gives the saved address 200 milliseconds of
+priority. A verified alternate can carry the request as soon as the saved address fails or that
+window ends. Offline computers have no active transport label. If live updates use a different path
+from HTTP requests, both paths are shown. Private groups explicit LAN and VPN connections.
 
 ## Connection health and diagnostics
 

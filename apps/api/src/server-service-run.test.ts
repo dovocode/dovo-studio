@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { ChildProcess, spawn } from 'node:child_process'
 import { runService } from './server-service'
+import { runtimeStartupTimeoutMs } from './server-manager'
 import { CHILD_OOM_SCORE_ENV, releaseChildOomProtection } from './server-service-protection'
 
 vi.mock('node:child_process', async (importOriginal) => ({
@@ -33,6 +34,8 @@ let directory: string | undefined
 const previousExitCode = process.exitCode
 afterEach(() => {
   process.exitCode = previousExitCode
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.resetAllMocks()
   vi.unstubAllEnvs()
   if (directory) rmSync(directory, { recursive: true, force: true })
@@ -288,6 +291,55 @@ it('finishes boot verification when the runtime cannot spawn', async () => {
     JSON.parse(readFileSync(join(directory, 'server-update-transaction.json'), 'utf8')),
   ).toMatchObject({ phase: 'rolling-back' })
   expect(process.listenerCount('SIGTERM')).toBe(listeners)
+})
+
+it('stops a boot candidate that stays alive past the verification deadline', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  directory = mkdtempSync(join(tmpdir(), 'dovo-service-timeout-'))
+  const databasePath = join(directory, 'runtime.sqlite')
+  writeFileSync(
+    join(directory, 'server.json'),
+    JSON.stringify({
+      version: 1,
+      host: '127.0.0.1',
+      port: 8000,
+      databasePath,
+    }),
+  )
+  const candidate = join(directory, 'candidate.js')
+  writeFileSync(candidate, '')
+  const selection = JSON.stringify({ entrypoint: candidate })
+  writeFileSync(join(directory, 'server-release.json'), selection)
+  const journal = join(directory, 'server-update-transaction.json')
+  writeFileSync(
+    journal,
+    JSON.stringify({
+      version: 1,
+      id: 'boot-timeout',
+      phase: 'activating',
+      mode: 'service',
+      entrypoint: candidate,
+      selection: { previous: null, candidate: selection },
+      database: { path: databasePath, backup: null },
+      candidates: [],
+    }),
+  )
+  const child = new ChildProcess()
+  const kill = vi.spyOn(child, 'kill').mockReturnValue(true)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.mocked(spawn).mockReturnValue(child)
+  const running = runService(directory)
+  try {
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce())
+    vi.setSystemTime(Date.now() + runtimeStartupTimeoutMs + 1)
+    await vi.waitFor(() => expect(kill).toHaveBeenCalledWith('SIGTERM'))
+    expect(JSON.parse(readFileSync(journal, 'utf8'))).toMatchObject({ phase: 'rolling-back' })
+    expect(readFileSync(join(directory, 'server-release.json'), 'utf8')).toBe(selection)
+  } finally {
+    child.emit('exit', 0)
+    await running
+  }
+  expect(process.exitCode).toBe(1)
 })
 
 it('refuses a packaged boot that would take over an interrupted source update', async () => {

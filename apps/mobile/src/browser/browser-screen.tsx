@@ -35,6 +35,7 @@ import {
   tomorrowBrowserTabWake,
   cleanBrowserTabs,
   browserTabActivitySchema,
+  remoteBrowserCloseResultSchema,
   type BrowserTabCategory,
   type BrowserProfile,
   type BrowserSearchEngine,
@@ -113,6 +114,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const switchingProfiles = useRef(new Set<string>())
   const nativeInstances = useRef(new Map<string, { instanceId: string; profileId: string }>())
   const adoptedRemoteTabs = useRef(new Set<string>())
+  const closingPreviews = useRef(new Set<string>())
+  const [waitingForPreviewClose, setWaitingForPreviewClose] = useState<ReadonlySet<string>>(
+    new Set(),
+  )
   const { navigate } = useNavigation()
   const focused = usePreviewActive()
   const { state, current, loaded, writable, storageError, change, resetStorage } =
@@ -544,7 +549,9 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     }
   }
   const open = (tab: BrowserTab) => {
-    change((state) => visitTab(state, tab.id))
+    change((state) =>
+      visitTab(closingPreviews.current.has(tab.id) ? promoteTab(state, tab.id) : state, tab.id),
+    )
     librarySheet.current?.dismiss()
   }
   const newTab = (saved?: BrowserTab, incognito = false) => {
@@ -578,7 +585,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     change((state) => addTab(state, tab))
     librarySheet.current?.dismiss()
   }
-  const disposeTab = async (tab: BrowserTab) => {
+  const disposeTab = async (tab: BrowserTab, whenIdle?: true) => {
     if (tab.kind === 'local' && nativeAvailable && DovoWebKitBrowser)
       await closeNativeTab(DovoWebKitBrowser, tab.id)
     if (tab.kind === 'remote') {
@@ -588,12 +595,14 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         (entry) => entry.profile.id === tab.runtimeId && entry.connected,
       )
       if (profile && online)
-        await runtime.readRuntime(
-          profile,
-          '/api/previews/browser/close',
-          { taskId: STUDIO_BROWSER_SCOPE, tabId: tab.id, profileId: tab.profileId },
-          responses.ok,
-        )
+        return !(
+          await runtime.readRuntime(
+            profile,
+            '/api/previews/browser/close',
+            { taskId: STUDIO_BROWSER_SCOPE, tabId: tab.id, profileId: tab.profileId, whenIdle },
+            remoteBrowserCloseResultSchema,
+          )
+        ).kept
     }
   }
   const close = async (tab: BrowserTab) => {
@@ -637,12 +646,58 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     return ids
   }
   useEffect(() => {
-    const discarded = inactivePreviews(state)
-    if (!discarded.length) return
+    const runtime = runtimeRef.current
+    const legacy: BrowserTab[] = []
+    const pending = closingPreviews.current.size
+    for (const tab of inactivePreviews(current.current)) {
+      if (tab.kind !== 'remote') {
+        legacy.push(tab)
+        continue
+      }
+      const owner = runtime.overviews.find((entry) => entry.profile.id === tab.runtimeId)
+      if (!owner?.connected || !owner.snapshot?.browserIdleCloseSupported) {
+        legacy.push(tab)
+        continue
+      }
+      if (closingPreviews.current.has(tab.id)) continue
+      closingPreviews.current.add(tab.id)
+      void runtime
+        .readRuntime(
+          owner.profile,
+          '/api/previews/browser/close',
+          { taskId: STUDIO_BROWSER_SCOPE, tabId: tab.id, profileId: tab.profileId, whenIdle: true },
+          remoteBrowserCloseResultSchema,
+        )
+        .then((result) => {
+          change((state) => {
+            const live = state.tabs.find((item) => item.id === tab.id)
+            if (
+              live?.kind !== 'remote' ||
+              !live.previewOf ||
+              live.runtimeId !== tab.runtimeId ||
+              live.profileId !== tab.profileId
+            )
+              return state
+            return result.kept || !inactivePreviews(state).includes(live)
+              ? promoteTab(state, tab.id)
+              : closeTab(state, tab.id, randomUUID())
+          })
+        })
+        .catch((cause) =>
+          setError(uiText('Could not close preview: {value0}', { value0: String(cause) })),
+        )
+        .finally(() => {
+          closingPreviews.current.delete(tab.id)
+          setWaitingForPreviewClose(new Set(closingPreviews.current))
+        })
+    }
+    if (closingPreviews.current.size !== pending)
+      setWaitingForPreviewClose(new Set(closingPreviews.current))
+    if (!legacy.length) return
     let stopped = false
-    void protectedTabIds(discarded).then((protectedIds) => {
+    void protectedTabIds(legacy).then((protectedIds) => {
       if (stopped) return
-      const candidates = inactivePreviews(current.current).filter((tab) => discarded.includes(tab))
+      const candidates = inactivePreviews(current.current).filter((tab) => legacy.includes(tab))
       const closing = candidates.filter((tab) => !protectedIds.has(tab.id))
       const closingIds = new Set(closing.map((tab) => tab.id))
       change((state) => {
@@ -684,15 +739,52 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             plan.closeIds.includes(tab.id) ||
             plan.tabs.find((item) => item.id === tab.id)?.settledAt !== tab.settledAt,
         )
-        const protectedIds = candidates.length
-          ? await protectedTabIds(candidates)
-          : new Set<string>()
-        if (candidates.length) {
-          for (const tab of current.current.tabs)
-            if (!candidates.includes(tab)) protectedIds.add(tab.id)
+        const protectedIds = await protectedTabIds(
+          candidates.filter((tab) => tab.kind !== 'remote' || !plan.closeIds.includes(tab.id)),
+        )
+        if (stopped) return
+        const remoteClosures = current.current.tabs.filter(
+          (tab) =>
+            tab.kind === 'remote' &&
+            tab.id !== current.current.active &&
+            candidates.includes(tab) &&
+            plan.closeIds.includes(tab.id) &&
+            !closingPreviews.current.has(tab.id) &&
+            runtimeRef.current.overviews.some(
+              (entry) =>
+                entry.profile.id === tab.runtimeId &&
+                entry.connected &&
+                entry.snapshot?.browserIdleCloseSupported,
+            ),
+        )
+        const confirmed = new Set<BrowserTab>()
+        for (const tab of remoteClosures) closingPreviews.current.add(tab.id)
+        if (remoteClosures.length) {
+          setWaitingForPreviewClose(new Set(closingPreviews.current))
+          await Promise.all(
+            remoteClosures.map(async (tab) => {
+              try {
+                if (await disposeTab(tab, true)) confirmed.add(tab)
+              } catch (cause) {
+                if (!stopped)
+                  setError(
+                    uiText('Could not close settled tab: {value0}', { value0: String(cause) }),
+                  )
+              } finally {
+                closingPreviews.current.delete(tab.id)
+                setWaitingForPreviewClose(new Set(closingPreviews.current))
+              }
+            }),
+          )
         }
         if (stopped) return
         const currentState = current.current
+        for (const tab of currentState.tabs)
+          if (
+            (candidates.length && !candidates.includes(tab)) ||
+            (tab.kind === 'remote' && tab.settledAt !== undefined && !confirmed.has(tab))
+          )
+            protectedIds.add(tab.id)
         const result = cleanBrowserTabs(
           currentState.tabs,
           settings,
@@ -712,7 +804,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           tabs: result.tabs,
           closed: [...restorable, ...state.closed].slice(0, 20),
         }))
-        for (const tab of closing)
+        for (const tab of closing.filter((item) => item.kind === 'local'))
           void disposeTab(tab).catch((cause) =>
             setError(uiText('Could not close settled tab: {value0}', { value0: String(cause) })),
           )
@@ -1058,7 +1150,13 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         )}
       </View>
       <View style={{ flex: 1 }}>
-        {!focused && nativeAvailable && active.kind === 'local' ? null : active.kind ===
+        {waitingForPreviewClose.has(active.id) ? (
+          <View style={styles.content}>
+            <Text accessibilityRole="progressbar" style={styles.muted}>
+              {uiText('Loading…')}
+            </Text>
+          </View>
+        ) : !focused && nativeAvailable && active.kind === 'local' ? null : active.kind ===
           'remote' ? (
           owner?.connected ? (
             <RuntimeScope runtimeId={active.runtimeId}>

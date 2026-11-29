@@ -13,7 +13,7 @@ import { Schema } from 'effect'
 type NativeAnswers = {
   configure: (json: string) => Promise<void>
   getDraft: (runtimeId: string, id: string) => Promise<unknown>
-  clearDraft: (runtimeId: string, id: string) => Promise<void>
+  clearDraftIfRevision?: (runtimeId: string, id: string, revision: string) => Promise<void>
 }
 const native = requireOptionalNativeModule<NativeAnswers>('DovoQuestionNotifications')
 export function isNativeAnswerAction(action: string) {
@@ -36,20 +36,26 @@ export async function configureNotificationAnswers(profiles: RuntimeProfile[]) {
 const draftSchema = mutableStruct({
   fieldId: maxValue(minValue(Schema.String, 1), 200),
   value: maxValue(minValue(Schema.String, 1), 10000),
+  revision: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
 })
 export async function notificationAnswerDraft(
   runtimeId: string,
   request: PendingQuestion,
-): Promise<Record<string, QuestionDraft> | undefined> {
+): Promise<{ drafts: Record<string, QuestionDraft>; revision?: string } | undefined> {
   const saved = await native?.getDraft(runtimeId, request.id)
   if (!saved) return
   const draft = decode(draftSchema, saved)
   const q = request.prompt.questions.find((q) => q.id === draft.fieldId)
   if (!q || q.secret) return
   if (q.options.some((o) => o.value === draft.value))
-    return { [q.id]: { selected: [draft.value], text: '' } }
-  if (q.custom) return { [q.id]: { selected: [], text: draft.value } }
+    return { drafts: { [q.id]: { selected: [draft.value], text: '' } }, revision: draft.revision }
+  if (q.custom)
+    return { drafts: { [q.id]: { selected: [], text: draft.value } }, revision: draft.revision }
 }
-export async function clearNotificationAnswerDraft(runtimeId: string, id: string) {
-  await native?.clearDraft(runtimeId, id)
+export async function clearNotificationAnswerDraft(
+  runtimeId: string,
+  id: string,
+  revision?: string,
+) {
+  if (revision) await native?.clearDraftIfRevision?.(runtimeId, id, revision)
 }

@@ -25,7 +25,12 @@ import {
   workspacePatchRejection,
   workspacePatchRejected,
 } from './workspace-mutations.js'
-import { taskMessageSchema, threadStartResultSchema } from '../../tasks/task-message.js'
+import {
+  MESSAGE_OBSERVATION_BATCH_SIZE,
+  messageObservationsResultSchema,
+  taskMessageSchema,
+  threadStartResultSchema,
+} from '../../tasks/task-message.js'
 import { settledThreadKey } from '../../tasks/settled-page.js'
 import { taskSchema, type Task } from '../../workspace.js'
 import { savedPendingMessages } from '../../conversation/workflow/pending-message.js'
@@ -90,6 +95,9 @@ export const mutationOutboxSchema = mutableArray(
     attachmentReplacement: Schema.optional(Schema.Boolean),
     /** Keep a new offline thread visible across a crash until its snapshot is cached. */
     retainUntilCached: Schema.optional(Schema.Boolean),
+    messageReceipt: Schema.optional(
+      mutableStruct({ revision: Schema.Number, runtimeInstanceId: Schema.String }),
+    ),
   }),
 )
 export type MutationOutbox = Schema.Schema.Type<typeof mutationOutboxSchema>
@@ -173,6 +181,7 @@ type State = {
   confirmedMessages: MutationOutbox
   confirmedTasks: MutationOutbox
   creationCursors: Map<string, { revision: number; runtimeInstanceId: string }>
+  messageObservationGeneration: number
   activeAttachments: Set<string>
   error: string | null
   /** Lock order: sender → admission → journal. Enqueue uses only the two local locks. */
@@ -187,6 +196,29 @@ type State = {
   /** Automatic recovery per account credential: one shared attempt and a bounded backoff. */
   automatic: Map<string, AutomaticRecovery>
 }
+const awaitingCache = (state: State, item: MutationOutbox[number]) =>
+  !!item.messageReceipt || state.confirmedTasks.some((task) => task.id === item.id)
+
+function messageReceipt(item: MutationOutbox[number], value: unknown) {
+  if (item.path !== '/api/tasks/message' || item.retainUntilCached) return
+  const message = decodeResult(taskMessageSchema, item.input)
+  if (
+    !message.success ||
+    message.data.sendNow ||
+    message.data.runId ||
+    message.data.resumeStoppedChild !== undefined
+  )
+    return
+  const receipt = decodeResult(threadStartResultSchema, value)
+  if (
+    receipt.success &&
+    receipt.data.ok &&
+    receipt.data.revision !== undefined &&
+    receipt.data.runtimeInstanceId
+  )
+    return { revision: receipt.data.revision, runtimeInstanceId: receipt.data.runtimeInstanceId }
+}
+
 type AutomaticRecovery = {
   run?: Promise<Result.Result<void, Error>>
   failures: number
@@ -333,6 +365,7 @@ export class RuntimeMutations {
         confirmedMessages: [],
         confirmedTasks: [],
         creationCursors: new Map(),
+        messageObservationGeneration: 0,
         activeAttachments: new Set(),
         error: null,
         lock: Effect.runSync(TxReentrantLock.make()),
@@ -349,17 +382,12 @@ export class RuntimeMutations {
     const state = this.state(connection)
     return {
       pending: state.pending.filter(
-        (item) =>
-          !state.activeAttachments.has(item.id) &&
-          !state.confirmedTasks.some((task) => task.id === item.id),
+        (item) => !state.activeAttachments.has(item.id) && !awaitingCache(state, item),
       ).length,
       error: state.error,
       reviewRequired: state.pending.some((item) => item.reviewAfterRenewal),
       actions: state.pending
-        .filter(
-          (item) =>
-            !attachmentJournal(item) && !state.confirmedTasks.some((task) => task.id === item.id),
-        )
+        .filter((item) => !attachmentJournal(item) && !awaitingCache(state, item))
         .map(savedAction),
     }
   }
@@ -735,6 +763,30 @@ export class RuntimeMutations {
         item,
       ]
   }
+  private finishDelivery(
+    connection: RuntimeConnection,
+    state: State,
+    item: MutationOutbox[number],
+    result: unknown,
+  ) {
+    return Effect.gen({ self: this }, function* () {
+      const receipt = messageReceipt(item, result)
+      if (receipt) {
+        yield* this.save(connection, state, (pending) =>
+          pending.map((entry) =>
+            entry.id === item.id ? { ...entry, messageReceipt: receipt } : entry,
+          ),
+        )
+        return
+      }
+      this.retainMessage(state, item, result)
+      if (item.retainUntilCached) return
+      yield* this.save(connection, state, (pending) =>
+        pending.filter((entry) => entry.id !== item.id),
+      )
+      yield* this.acknowledge(connection, state, item.id)
+    })
+  }
   private supports(connection: RuntimeConnection, state: State, refresh = false) {
     return Effect.gen(function* () {
       if (state.supported !== undefined && !(refresh && !state.supported)) return state.supported
@@ -966,6 +1018,141 @@ export class RuntimeMutations {
         this.changed()
       }),
     )
+  }
+  /** Use the snapshot actually written to disk. Its thread details may have been bounded. */
+  messagesCachedEffect(
+    connection: RuntimeConnection,
+    snapshot: Pick<
+      RuntimeSnapshot,
+      | 'revision'
+      | 'runtimeInstanceId'
+      | 'detailTaskIds'
+      | 'olderSettled'
+      | 'messageObservationsSupported'
+    > & {
+      workspace: Pick<RuntimeSnapshot['workspace'], 'tasks'>
+    },
+  ) {
+    const state = this.state(connection)
+    const currentConnection = () =>
+      !state.replaced &&
+      (!state.renewedCredential || state.renewedCredential === accountCredential(connection))
+    const unverified = this.exclusive(state)(
+      Effect.gen({ self: this }, function* () {
+        const previousInstance: Array<{
+          id: string
+          receipt: NonNullable<MutationOutbox[number]['messageReceipt']>
+          taskId: string
+          messageId: string
+        }> = []
+        const generation = ++state.messageObservationGeneration
+        if (!currentConnection()) return { generation, previousInstance }
+        const cached = new Set<string>()
+        for (const item of state.pending) {
+          const receipt = item.messageReceipt
+          if (!receipt) continue
+          const input = decodeResult(taskMessageSchema, item.input)
+          if (!input.success) continue
+          const { id, messageId } = input.data
+          const task = snapshot.workspace.tasks.find((entry) => entry.id === id)
+          if (
+            task?.messages.some((message) => message.id === messageId) ||
+            task?.queue?.some((message) => message.id === messageId)
+          ) {
+            cached.add(item.id)
+            continue
+          }
+          if (snapshot.runtimeInstanceId !== receipt.runtimeInstanceId) {
+            previousInstance.push({ id: item.id, receipt, taskId: id, messageId })
+            continue
+          }
+          if (snapshot.revision < receipt.revision) continue
+          const complete = task
+            ? (!snapshot.detailTaskIds || snapshot.detailTaskIds.includes(id)) &&
+              !task.historyBefore
+            : !snapshot.olderSettled?.omitted
+          if (complete) cached.add(item.id)
+        }
+        if (cached.size) {
+          yield* this.save(connection, state, (pending) =>
+            pending.filter((item) => !cached.has(item.id)),
+          )
+          for (const id of cached) yield* this.acknowledge(connection, state, id)
+        }
+        return { generation, previousInstance }
+      }),
+    )
+    return Effect.gen({ self: this }, function* () {
+      const { generation, previousInstance: candidates } = yield* unverified
+      if (
+        !candidates.length ||
+        !snapshot.messageObservationsSupported ||
+        !snapshot.runtimeInstanceId
+      )
+        return
+      const client = createRuntimeClient(connection)
+      for (let offset = 0; offset < candidates.length; offset += MESSAGE_OBSERVATION_BATCH_SIZE) {
+        if (!currentConnection() || generation !== state.messageObservationGeneration) return
+        const batch = candidates.slice(offset, offset + MESSAGE_OBSERVATION_BATCH_SIZE)
+        const checked = yield* client
+          .requestEffect(
+            '/api/tasks/message-observations',
+            { messages: batch.map(({ taskId, messageId }) => ({ taskId, messageId })) },
+            messageObservationsResultSchema,
+          )
+          .pipe(
+            Effect.catch(() => Effect.succeed(undefined)),
+            Effect.interruptible,
+          )
+        if (
+          !checked ||
+          checked.runtimeInstanceId !== snapshot.runtimeInstanceId ||
+          checked.revision < snapshot.revision
+        )
+          return
+        const outcomes = new Map(
+          batch.flatMap((candidate) => {
+            const result = checked.messages.find(
+              (item) => item.taskId === candidate.taskId && item.messageId === candidate.messageId,
+            )
+            return result && result.state !== 'unknown'
+              ? [[candidate.id, { ...candidate, state: result.state }] as const]
+              : []
+          }),
+        )
+        if (!outcomes.size) continue
+        yield* this.exclusive(state)(
+          Effect.gen({ self: this }, function* () {
+            if (!currentConnection() || generation !== state.messageObservationGeneration) return
+            const removed = new Set<string>()
+            yield* this.save(connection, state, (pending) =>
+              pending.flatMap((item) => {
+                const observed = outcomes.get(item.id)
+                if (
+                  !observed ||
+                  item.messageReceipt?.runtimeInstanceId !== observed.receipt.runtimeInstanceId ||
+                  item.messageReceipt.revision !== observed.receipt.revision
+                )
+                  return [item]
+                if (observed.state === 'present')
+                  return [
+                    {
+                      ...item,
+                      messageReceipt: {
+                        revision: checked.revision,
+                        runtimeInstanceId: checked.runtimeInstanceId,
+                      },
+                    },
+                  ]
+                removed.add(item.id)
+                return []
+              }),
+            )
+            for (const id of removed) yield* this.acknowledge(connection, state, id)
+          }),
+        )
+      }
+    })
   }
   /** Pending task creation is presentation only; authoritative snapshots stay untouched. */
   pendingTasks(connection: RuntimeConnection, tasks: Task[]): Task[] {
@@ -1312,6 +1499,7 @@ export class RuntimeMutations {
       while (state.pending.length) {
         const item = state.pending.find(
           (entry) =>
+            !entry.messageReceipt &&
             (!onlyId || entry.id === onlyId) &&
             (!thread || mutationThread(entry.path, entry.input, entry.method) === thread) &&
             !skipped.has(entry.id) &&
@@ -1372,23 +1560,11 @@ export class RuntimeMutations {
           }
           return yield* Effect.fail(result.failure)
         }
-        this.retainMessage(state, item, result.success)
-        if (item.retainUntilCached) {
-          skipped.add(item.id)
-          continue
-        }
-        yield* this.save(connection, state, (pending) =>
-          pending.filter((entry) => entry.id !== item.id),
-        )
-        yield* this.acknowledge(connection, state, item.id)
+        yield* this.finishDelivery(connection, state, item, result.success)
+        if (item.retainUntilCached) skipped.add(item.id)
       }
       if (blockedError && !allowBlockedCommands) return yield* Effect.fail(blockedError)
-      if (
-        !state.pending.some(
-          (item) =>
-            !attachmentUpload(item) && !state.confirmedTasks.some((task) => task.id === item.id),
-        )
-      ) {
+      if (!state.pending.some((item) => !attachmentUpload(item) && !awaitingCache(state, item))) {
         state.error = state.pending.some(
           (item) => attachmentJournal(item) && !state.activeAttachments.has(item.id),
         )
@@ -1512,7 +1688,7 @@ export class RuntimeMutations {
                 : item,
             ),
           )
-        if (!state.pending.length) {
+        if (!state.pending.some((item) => !awaitingCache(state, item))) {
           if (state.error !== null) {
             state.error = null
             this.changed()
@@ -1862,6 +2038,11 @@ export class RuntimeMutations {
           yield* this.save(connection, state, (pending) => [...pending, appended])
         }
         const command = item
+        if (command.messageReceipt)
+          return yield* Effect.try({
+            try: () => decode(schema, { ok: true, ...command.messageReceipt }),
+            catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+          })
         let sent = false
         const result = yield* Effect.result(
           Effect.gen({ self: this }, function* () {
@@ -1959,17 +2140,8 @@ export class RuntimeMutations {
             ),
           catch: (error) => (error instanceof Error ? error : new Error(String(error))),
         })
-        this.retainMessage(state, command, result.success)
-        if (!command.retainUntilCached) {
-          yield* this.save(connection, state, (pending) =>
-            pending.filter((entry) => entry.id !== command.id),
-          )
-          yield* this.acknowledge(connection, state, command.id)
-        }
-        if (
-          !state.pending.some((entry) => !state.confirmedTasks.some((task) => task.id === entry.id))
-        )
-          state.error = null
+        yield* this.finishDelivery(connection, state, command, result.success)
+        if (!state.pending.some((entry) => !awaitingCache(state, entry))) state.error = null
         this.changed()
         return value
       })

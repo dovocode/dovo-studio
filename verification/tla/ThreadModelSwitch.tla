@@ -1,7 +1,7 @@
 --------------------------- MODULE ThreadModelSwitch ---------------------------
 EXTENDS Naturals, Sequences
 
-CONSTANTS PersistBeforeAdmission, CheckDiscovery, CheckRetirement
+CONSTANTS PersistBeforeAdmission, CheckDiscovery, CheckRetirement, CheckCheckoutTerminals
 VARIABLE state
 
 NoChoice == "inherit"
@@ -25,7 +25,8 @@ Init ==
   \/ state = [kind |-> "handoff", harness |-> "old", phase |-> "running",
               pending |-> FALSE, stop |-> FALSE, queued |-> FALSE,
               overrides |-> FALSE, session |-> "old", receipt |-> FALSE,
-              invalidCommit |-> FALSE]
+              invalidCommit |-> FALSE, liveTerminal |-> FALSE, checkpoint |-> FALSE,
+              unsafeCheckpoint |-> FALSE]
 
 \* Each item carries a model (and, for a full override, access) or inherits at admission.
 \* Only model settings become the thread default. Access remains specific to the queued turn.
@@ -99,11 +100,17 @@ HandoffNext ==
      /\ state' = [state EXCEPT !.phase = "idle"]
   \/ /\ state.pending /\ state.phase = "idle"
      /\ state' = [state EXCEPT !.session = "none"]
-  \/ /\ state.pending /\ (~CheckRetirement \/ HandoffIdle)
+  \/ /\ state.pending /\ ~state.checkpoint /\ (~CheckRetirement \/ HandoffIdle)
+     /\ (~CheckCheckoutTerminals \/ ~state.liveTerminal)
+     /\ state' = [state EXCEPT !.checkpoint = TRUE, !.unsafeCheckpoint = @ \/ state.liveTerminal]
+  \/ /\ state.checkpoint /\ (~CheckRetirement \/ HandoffIdle)
      /\ state' = [state EXCEPT !.harness = "new", !.receipt = TRUE, !.pending = FALSE,
-                              !.invalidCommit = @ \/ ~HandoffIdle]
+                              !.checkpoint = FALSE, !.invalidCommit = @ \/ ~HandoffIdle]
   \/ /\ state.pending /\ state.phase # "retiring"
-     /\ state' = [state EXCEPT !.pending = FALSE]
+     /\ state' = [state EXCEPT !.pending = FALSE, !.checkpoint = FALSE]
+  \/ /\ ~state.checkpoint /\ ~state.liveTerminal
+     /\ state' = [state EXCEPT !.liveTerminal = TRUE]
+  \/ /\ state.liveTerminal /\ state' = [state EXCEPT !.liveTerminal = FALSE]
   \/ /\ ~state.pending /\ state.phase = "idle"
      /\ state' = [state EXCEPT !.phase = "running", !.session = state.harness]
   \/ /\ ~state.pending /\ state' = [state EXCEPT !.queued = ~@]
@@ -135,4 +142,7 @@ SwitchRequiresRetiredWorker ==
     /\ ~state.invalidCommit
     /\ (state.harness = "new" => state.session # "old")
   ELSE TRUE
+
+CheckpointRequiresClosedTerminals ==
+  IF state.kind = "handoff" THEN ~state.unsafeCheckpoint ELSE TRUE
 =============================================================================

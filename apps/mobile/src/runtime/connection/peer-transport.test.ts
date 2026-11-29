@@ -20,7 +20,7 @@ const address = peerAddress(config)
 const signal = () => new AbortController().signal
 beforeEach(() => {
   native.open.mockReset()
-  setPeerConnectionNetwork({ type: 'WIFI', isConnected: true })
+  setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, routeKey: 'initial-wifi' })
   setPeerConnectionsActive(true)
   preparePeerConnection(config)
 })
@@ -48,7 +48,7 @@ it('shares one encrypted connection across reads and returns only its loopback o
   expect(await resolvePeerTransport(address, config, signal())).toBe(tunnel.address)
   expect(native.open).toHaveBeenCalledOnce()
 })
-it.each(['background', 'network'])(
+it.each(['background', 'network', 'Wi-Fi route'])(
   'cancels a pending connection on %s changes and rejects its stale completion',
   async (cause) => {
     setPeerConnectionNetwork({ type: 'WIFI', isConnected: true })
@@ -70,7 +70,11 @@ it.each(['background', 'network'])(
     if (cause === 'background') {
       setPeerConnectionsActive(false)
       setPeerConnectionsActive(true)
-    } else setPeerConnectionNetwork({ type: 'CELLULAR', isConnected: true })
+    } else if (cause === 'network') {
+      setPeerConnectionNetwork({ type: 'CELLULAR', isConnected: true })
+    } else {
+      setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, routeKey: 'new-wifi' })
+    }
     const stale = {
       address: 'http://127.0.0.1:12345',
       close: vi.fn<() => void>(),
@@ -79,7 +83,10 @@ it.each(['background', 'network'])(
     }
     const fresh = { ...stale, address: 'http://127.0.0.1:23456', close: vi.fn<() => void>() }
     native.open.mockResolvedValueOnce(fresh)
-    expect(await resolvePeerTransport(address, config, signal())).toBe(fresh.address)
+    const replacement = resolvePeerTransport(address, config, signal())
+    void replacement.catch(() => {})
+    await vi.waitFor(() => expect(native.open).toHaveBeenCalledTimes(2))
+    expect(await replacement).toBe(fresh.address)
     complete(stale)
     await expect(first).rejects.toThrow('closed')
     expect(stale.close).toHaveBeenCalledOnce()
@@ -173,6 +180,32 @@ it('keeps the tunnel through iOS inactive prompts and closes it only in backgrou
   expect(peerConnectionReady(address)).toBe(false)
 })
 
+it('rejects an old loopback address when the network changes during tunnel publication', async () => {
+  setPeerConnectionNetwork({ type: 'WIFI', isConnected: true })
+  const first = {
+    address: 'http://127.0.0.1:12345',
+    close: vi.fn<() => void>(),
+    alive: () => true,
+    route: () => 'direct' as const,
+  }
+  const replacement = { ...first, address: 'http://127.0.0.1:23456', close: vi.fn<() => void>() }
+  native.open.mockResolvedValueOnce(first).mockResolvedValueOnce(replacement)
+  const unsubscribe = subscribePeerConnections(() => {
+    if (!peerConnectionReady(address)) return
+    unsubscribe()
+    setPeerConnectionNetwork({ type: 'CELLULAR', isConnected: true })
+  })
+  try {
+    await expect(resolvePeerTransport(address, config, signal())).rejects.toThrow(
+      'Internet connection was closed',
+    )
+    expect(first.close).toHaveBeenCalledOnce()
+    await expect(resolvePeerTransport(address, config, signal())).resolves.toBe(replacement.address)
+  } finally {
+    unsubscribe()
+  }
+})
+
 it('fails immediately while offline and notifies listeners when the same network returns', async () => {
   setPeerConnectionNetwork({ type: 'WIFI', isConnected: false })
   await expect(resolvePeerTransport(address, config, signal())).rejects.toThrow(
@@ -228,4 +261,43 @@ it('requests immediate sync recovery only on a real handover or return from offl
   expect(setPeerConnectionNetwork({ isConnected: false })).toBe(false)
   expect(setPeerConnectionNetwork({ type: 'CELLULAR', isConnected: true })).toBe(true)
   expect(setPeerConnectionNetwork({ type: 'CELLULAR', isConnected: true })).toBe(false)
+})
+
+it('retires a Wi-Fi tunnel when the default route changes without an offline event', async () => {
+  const first = {
+    address: 'http://127.0.0.1:12345',
+    close: vi.fn<() => void>(),
+    alive: () => true,
+    route: () => 'direct' as const,
+  }
+  const replacement = { ...first, address: 'http://127.0.0.1:23456', close: vi.fn<() => void>() }
+  native.open
+    .mockImplementationOnce(async (_config, onClosed) => {
+      if (onClosed) first.close.mockImplementation(onClosed)
+      return first
+    })
+    .mockResolvedValueOnce(replacement)
+  expect(await resolvePeerTransport(address, config, signal())).toBe(first.address)
+  expect(
+    setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, routeKey: 'initial-wifi' }),
+  ).toBe(false)
+  expect(setPeerConnectionNetwork({ type: 'WIFI', isConnected: true })).toBe(false)
+  expect(first.close).not.toHaveBeenCalled()
+
+  const published: string[] = []
+  const unsubscribe = subscribePeerConnections(() => published.push(peerTransportAddress(address)))
+  try {
+    expect(
+      setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, routeKey: 'new-wifi' }),
+    ).toBe(true)
+    expect(first.close).toHaveBeenCalledOnce()
+    expect(published).not.toContain(first.address)
+    expect(await resolvePeerTransport(address, config, signal())).toBe(replacement.address)
+    expect(
+      setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, routeKey: 'new-wifi' }),
+    ).toBe(false)
+    expect(replacement.close).not.toHaveBeenCalled()
+  } finally {
+    unsubscribe()
+  }
 })

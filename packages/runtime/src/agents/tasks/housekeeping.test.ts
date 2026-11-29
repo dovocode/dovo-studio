@@ -91,7 +91,10 @@ async function archiveFixture() {
 
 it('automatically archives the main thread and all descendants together', async () => {
   const { s, housekeeping } = await archiveFixture()
-  const close = vi.spyOn(s.browsers, 'closeTask').mockResolvedValue()
+  const archiveStateAtClose: boolean[] = []
+  const close = vi.spyOn(s.browsers, 'closeTask').mockImplementation(async () => {
+    archiveStateAtClose.push(s.store.get().tasks.every((item) => !!item.archivedAt))
+  })
   const release = vi.spyOn(s.agents, 'releaseTask').mockResolvedValue()
   const remove = vi.spyOn(s.sandboxes, 'remove')
   expect(await housekeeping.archiveInactive(now)).toEqual(['parent'])
@@ -99,6 +102,22 @@ it('automatically archives the main thread and all descendants together', async 
   expect(remove.mock.calls.map(([id]) => id).sort()).toEqual(['child', 'nested', 'parent'])
   expect(close.mock.calls.map(([id]) => id).sort()).toEqual(['child', 'nested', 'parent'])
   expect(release.mock.calls.map(([id]) => id).sort()).toEqual(['child', 'nested', 'parent'])
+  expect(archiveStateAtClose).toEqual([true, true, true])
+})
+
+it('reports the committed archive and still removes sandboxes after a preview cleanup fails', async () => {
+  const { s, housekeeping } = await archiveFixture()
+  const error = new Error('Browser cleanup failed')
+  vi.spyOn(s.browsers, 'closeTask').mockRejectedValueOnce(error)
+  const simulators = vi.spyOn(s.simulators, 'closeTask')
+  const devices = vi.spyOn(s.deviceHosts, 'closeTask')
+  const remove = vi.spyOn(s.sandboxes, 'remove')
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  expect(await housekeeping.archiveInactive(now)).toEqual(['parent'])
+  expect(s.store.get().tasks.every((item) => !!item.archivedAt)).toBe(true)
+  for (const cleanup of [simulators, devices, remove])
+    expect(cleanup.mock.calls.map(([id]) => id).sort()).toEqual(['child', 'nested', 'parent'])
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('parent'), error)
 })
 
 it.each<Partial<Task>>([
@@ -141,22 +160,25 @@ it('keeps the whole family unarchived when its activity audit cannot commit', as
   await mkdir(dirname(privateFile), { recursive: true })
   await writeFile(privateFile, 'private')
   const remove = vi.spyOn(s.sandboxes, 'remove')
+  const close = vi.spyOn(s.browsers, 'closeTask')
   expect(await housekeeping.archiveInactive(now)).toEqual([])
   expect(s.store.get().tasks.every((item) => !item.archivedAt)).toBe(true)
   expect(remove).not.toHaveBeenCalled()
+  expect(close).not.toHaveBeenCalled()
   expect(await readFile(privateFile, 'utf8')).toBe('private')
   expect(s.db.prepare('SELECT value FROM documents WHERE id = ?').get('workspace')).toEqual(before)
 })
 
 it.each(['recent activity', 'new descendant', 'disabled preference'] as const)(
-  'rechecks automatic archive eligibility after resource cleanup: %s',
+  'leaves previews open if archive eligibility changes during provider retirement: %s',
   async (change) => {
     const { s, housekeeping } = await archiveFixture()
     let entered!: () => void
     let release!: () => void
     const closing = new Promise<void>((resolve) => (entered = resolve))
     const gate = new Promise<void>((resolve) => (release = resolve))
-    vi.spyOn(s.browsers, 'closeTask').mockImplementation(async (id) => {
+    const close = vi.spyOn(s.browsers, 'closeTask')
+    vi.spyOn(s.agents, 'releaseTask').mockImplementation(async (id) => {
       if (id === 'parent') {
         entered()
         await gate
@@ -183,6 +205,7 @@ it.each(['recent activity', 'new descendant', 'disabled preference'] as const)(
       expect(await archive).toEqual([])
       expect(s.store.get().tasks.every((item) => !item.archivedAt)).toBe(true)
       expect(remove).not.toHaveBeenCalled()
+      expect(close).not.toHaveBeenCalled()
     } finally {
       release()
       await archive

@@ -160,6 +160,13 @@ animation frame where the owning computer's reply is visible, then confirms a fr
 prints a first switch and eight warm switches. The measurements are from headless Chromium and
 include runtime selection, data delivery, and the conversation render.
 
+Desktop and web start the recent-history refill after the initial layout. Runtimes that advertise
+`recentHistorySupported` can return several contiguous pages in one response. Each refill checks the
+selected thread revision. The response groups up to 25 storage pages within a 1 MiB budget, with the
+existing single-page allowance for an oversized message. Older runtimes still return one page per
+request. Mobile uses the grouped request when restoring a previously loaded window after a gap. A
+thread switch or revision change cancels an outstanding history read.
+
 ## Automation admission
 
 The [Bend admission laws](../verification/automation/LAWS.bend) model one occupied slot and the
@@ -208,6 +215,14 @@ BEND_NO_TELEMETRY=1 bend verification/automation/PROOF.bend --verdict
   thread requires a cached snapshot from the acknowledged runtime instance at or beyond its
   revision, with enough paging information to establish absence. The mobile runtime writes the
   snapshot to its cache before asking the outbox to settle it.
+- A runtime that returns a snapshot cursor for a queued or staged follow-up lets the client retain
+  the accepted message locally without dispatching it again. The client retires that entry when the
+  disk cache includes the message or a complete view at the receipt cursor or later establishes its
+  removal. Older runtimes that return only success use the existing in-memory handoff. If the
+  runtime restarts before that proof reaches disk, a supported client reads exact message identities
+  from the current runtime. A stored admission or thread deletion can confirm removal. A message
+  still present keeps its local receipt with the new runtime's cursor. Unknown outcomes keep the
+  earlier receipt, and a reply superseded by another cached snapshot cannot remove it.
 - Editing a queued choice leaves the active model and the thread's default model unchanged. A
   compatible queued model becomes the default when its turn starts. Compatibility is an input to the
   model. The runtime checks the provider and installation configuration.
@@ -229,10 +244,16 @@ settings. On runtimes with persistent turn models, the model, reasoning and tier
 defaults at admission, while an access override stays with the turn. A separate branch checks that a
 delayed automatic selection cannot replace a newer choice or select a model that has become
 unavailable. The in-place harness branch checks that the old worker retires and the provider session
-is released before the new harness commits.
+is released before the new harness commits. The runtime holds the thread and checkout during the
+checkpoint. An open terminal in the checkout or one of its subdirectories blocks the checkpoint,
+including a standalone terminal. Close the terminal and retry the handoff. The HTTP tests verify
+that the same request can succeed on retry, that terminal creation and ensure return a conflict
+while the Git snapshot is held, and that a shell can open after the handoff finishes.
+[Terminal admission tests](../packages/runtime/src/scm/git/worktrees.test.ts)
 
-TLC requires counterexamples for early model promotion, stale discovery and a harness switch before
-worker retirement. The [Lean proofs](../verification/ThreadModelSwitch.lean) and
+TLC requires counterexamples for early model promotion, stale discovery, a harness switch before
+worker retirement and a checkout checkpoint taken while a terminal is open. The
+[Lean proofs](../verification/ThreadModelSwitch.lean) and
 [Bend laws](../verification/thread/ModelAndMobile.bend) also check the local admission rules.
 [Model selection tests](../packages/runtime/src/agents/tasks/model-selection.test.ts) ·
 [Runtime queue tests](../packages/runtime/src/agents/tasks/task-queue.test.ts)
@@ -259,7 +280,11 @@ The [mobile thread model](../verification/tla/MobileThread.tla) covers the clien
 same thread ID. The model follows staged sends and first sends across app relaunch, lost replies and
 reconnect. Queued and staged sends can recover from the outbox. Direct sends and steering need a
 live connection, and steering retains the original run ID. Under fair replay, a deferred send
-eventually reaches its original computer and settles if the app and connection stay available.
+eventually reaches its original computer and settles if the app and connection stay available. The
+model also separates acceptance, cache publication and journal removal. Its counterexample removes
+the journal after acceptance, then restarts offline before the cache write. The outbox regression
+checks that an accepted follow-up stays visible through that restart and that a later complete view
+can retire a message removed by another client.
 
 Other branches cover queue restore, fork and side-thread creation, caching thread history while
 navigating between computers, lifecycle changes from the owning computer, and a delayed reply to an
@@ -281,6 +306,12 @@ If the app opens a thread and Expo fails to clear that notification tap, the app
 clear on the device. It retries when the tap is delivered again, navigation becomes ready, or the
 app comes to the foreground. A saved pending clear retries after relaunch without opening the thread
 again. If Expo holds a newer tap, the retry leaves it intact.
+
+Each saved notification answer has a revision. When a reply is confirmed, the app clears the saved
+draft only if the computer, question and revision still match. A newer reply survives even when it
+contains the same text. Drafts saved by older app builds can still be restored and expire after 24
+hours. The [mobile question fixture](../scripts/check-agent-interactions-browser.mjs) holds a
+foreground reply while the native bridge reports a newer saved revision.
 
 ## Mobile offline cache
 
@@ -355,6 +386,16 @@ provider availability are checked later. The separate process-kill test exercise
 
 ## Remote connections
 
+[ServerRestart.tla](../verification/tla/ServerRestart.tla) checks the activation boundary, the
+startup deadline, and WebSocket tickets that outlive a process. The candidate answers the owner's
+readiness probe while ordinary requests and background work wait for the durable activation commit.
+The model requires a draft acknowledged by the server to survive rollback. It also checks that a
+hung boot leaves verification at the deadline and that a ticket from the previous process cannot put
+the replacement on stream cooldown. The process regression holds a real ticket across a restart and
+reconnects with the saved pairing after a blocked draft write is retried.
+[Server recovery tests](../apps/api/src/server-update-recovery.test.ts) ·
+[Live sync tests](../packages/protocol/src/runtime/connection/live-sync.test.ts)
+
 The [TLA+ connection model](../verification/tla/RemoteConnection.tla) checks route discovery and
 mobile reconnect. A LAN or VPN address must identify the paired computer before receiving its
 credential. An authorized Dovo Connect fallback carries its own credential. Discovery from a
@@ -364,7 +405,17 @@ The mobile branch checks that pending tunnel setup loses ownership when the app 
 phone goes offline or changes networks, or the pairing is forgotten. If the pairing remains valid,
 the app stays in the foreground and the network stabilizes, fair setup and completion let a
 requested connection recover. TLC requires counterexamples for stale discovery, an unverified
-alternate address, a replayed write, and an obsolete tunnel publishing after invalidation.
+alternate address, a replayed write, and an obsolete tunnel publishing after invalidation. It also
+checks that a request cannot receive the old loopback address when a handover happens after tunnel
+publication but before the request obtains that address. Mobile compares native route keys as well
+as connection types, so a default-route change between two Wi-Fi networks can retire the old tunnel
+even if both states report online. The route key uses the active interface, addresses and gateways,
+plus the Android network handle on Android. Studio keeps it in memory. An older native build
+continues to use connection type and availability. A handover clears learned selections and stream
+cooldowns for every computer. The paired identities and known addresses still guide fresh probes.
+Outstanding reads and stream tickets lose their old network, and a write still saving its receipt
+must get a fresh route before it can send. A write already dispatched can finish with its original
+acknowledgement. A lost reply leaves recovery to the saved action and its original identity.
 
 The model treats a public descriptor, paired connection, and completed encrypted tunnel as inputs.
 It abstracts probe deadlines, ICE candidate exchange, credential storage and transport
@@ -372,6 +423,29 @@ implementation. [Lean connection boundaries](../verification/ConnectionBoundarie
 [Bend laws](../verification/thread/RemoteConnection.bend) check endpoint selection and setup
 ownership. [Route tests](../packages/protocol/src/runtime/connection/routes.test.ts) ·
 [Mobile tunnel tests](../apps/mobile/src/runtime/connection/peer-transport.test.ts)
+
+The route preference model treats the saved address and alternate replies as independent events.
+Once the short preference window ends, an already verified alternate can carry the request. Its
+weakened configuration leaves that alternate waiting on the silent saved address. The saved WebRTC
+fallback can serve requests while LAN verification runs in the background. If peer resolution fails
+after LAN verifies, the same unsent request can use the direct address and its pairing credential.
+Invalidated or expired selections cannot carry that request. TLC requires a counterexample when the
+verified LAN route is ignored. [RoutePreference.tla](../verification/tla/RoutePreference.tla) ·
+[Account connection tests](../packages/protocol/src/runtime/connection/account-internet-connection.test.ts)
+
+[Peer recovery](../verification/tla/PeerRecovery.tla) checks an ICE interruption between heartbeat
+checks and a signaling replacement while the runtime is preparing answers. The weakened cases close
+a recovered tunnel at the previous probe deadline or leave peer slots held by the old signaling
+socket. Delayed ICE work can finish after replacement. The runtime releases its slot when the old
+socket closes, while sessions whose answers were sent can continue. The
+[mobile negotiation tests](../apps/mobile/src/runtime/connection/peer-native.test.ts) control the
+heartbeat clock, and the [runtime tests](../packages/runtime/src/http/peer-connections.test.ts) hold
+an answer across a real signaling replacement.
+
+The peer recovery model also checks that a stalled selected-pair read cannot block TURN renewal. The
+weakened configuration keeps an earlier direct route through the renewal window. Mobile tests hold a
+read before and during that window. The runtime test sends an authenticated snapshot request while
+the route is unknown and checks that only a fresh report can restore the direct label.
 
 ## Concurrent computer and pairing edits
 
@@ -472,13 +546,17 @@ source-side handoff transitions block execution while a transfer is pending and 
 [handoff model](../verification/tla/Handoff.tla) checks destination activation and fencing across
 runtimes.
 
-TLC checks the lifecycle invariants and requires four weakened configurations to fail. An old
+TLC checks the lifecycle invariants and requires six weakened configurations to fail. An old
 provider attempt can finish a newer turn, and an archive can commit after new input is queued.
 Worktree removal can also proceed after restore if it uses stale ownership or releases its
-reservation before Git finishes. The runtime checks ownership after the final terminal check and
-reserves the archived owners until Git finishes. The
-[worktree tests](../packages/runtime/src/scm/git/worktrees.test.ts) exercise restore before and
-during removal, including recovery when Git refuses removal.
+reservation before Git finishes. The runtime checks ownership and terminal use during removal and
+rejects terminal launches in the reserved checkout until Git finishes. The worktree tests exercise
+restore and terminal startup during removal, including retry with the same request ID when Git keeps
+the checkout. The archive tests hold provider retirement while a new draft, added descendant, or
+changed preference makes the thread ineligible. Preview cleanup waits for the archive transaction to
+commit and holds the family until cleanup finishes.
+[Worktree tests](../packages/runtime/src/scm/git/worktrees.test.ts) ·
+[Housekeeping tests](../packages/runtime/src/agents/tasks/housekeeping.test.ts)
 
 The model abstracts elapsed time, family membership and policy changes into eligibility events. It
 checks safety over those bounded transitions. Provider payloads, filesystem operations and
@@ -503,6 +581,27 @@ model can close a preview the user reselected while the probe was pending. The
 [shared Browser fixture](../scripts/check-shared-browser-browser.mjs) holds an activity response
 while native focus reselects a preview, then checks that Studio closes the abandoned preview and
 keeps the selected one.
+
+With a runtime that supports idle-only close, the browser host checks playback again when the
+automatic close arrives. A preview that starts playing stays open as a regular tab. Older runtimes
+use the client's activity check. The
+[Chromium regression](../packages/runtime/src/previews/browser-scan.test.ts) starts playback after
+the first probe in both the main document and an iframe, then checks both idle-only and explicit
+close. The host checks visible viewers and outstanding browser commands before and after the
+playback read. A viewer that attaches during the read keeps the page open. Automatic close can
+proceed once the viewer hides, commands finish and playback is idle.
+
+Desktop and mobile send one conditional close to an online runtime that advertises idle-only close.
+Older runtimes and local tabs still use the activity probe. A preview reselected during cleanup
+stays in the tab list. Studio waits for the close result before attaching its viewer, which can
+reopen the saved address if the old page already closed. The settled-tab timer also uses idle-only
+close for remote tabs. The app removes an unchanged, inactive tab after the host confirms closure. A
+tab stays in the list if the host keeps it, is offline, or lacks idle-only close. On older runtimes,
+close settled tabs manually. TLC exercises selection before and after the host commits the close,
+and requires a counterexample when settled-tab cleanup sends an unconditional close after an idle
+probe. The [desktop](../scripts/check-shared-browser-browser.mjs) and
+[mobile](../scripts/check-mobile-shared-browser-browser.mjs) Browser fixtures exercise the timing of
+the host reply.
 
 ## Run the checks
 

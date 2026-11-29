@@ -1,6 +1,13 @@
 import { Effect, Schema } from 'effect'
 import { workspaceDraftHash } from '../runtime/connection/workspace-reconciliation.js'
-import { decodeResult, maxValue, minValue, mutableStruct, refine } from '../shared/schema.js'
+import {
+  decodeResult,
+  maxValue,
+  minValue,
+  mutableArray,
+  mutableStruct,
+  refine,
+} from '../shared/schema.js'
 import { attachmentIdsSchema } from '../shared/attachments.js'
 import { taskSchema, turnSettingsKey, turnSettingsSchema, type Task } from '../workspace.js'
 
@@ -36,6 +43,24 @@ export function taskCompactionRequest(
 }
 
 const id = maxValue(minValue(Schema.String, 1), 200)
+const messageIdentity = { taskId: id, messageId: id }
+export const MESSAGE_OBSERVATION_BATCH_SIZE = 100
+export const messageObservationsRequestSchema = mutableStruct({
+  messages: maxValue(mutableArray(mutableStruct(messageIdentity)), MESSAGE_OBSERVATION_BATCH_SIZE),
+})
+export const messageObservationsResultSchema = mutableStruct({
+  runtimeInstanceId: Schema.String,
+  revision: Schema.Int,
+  messages: maxValue(
+    mutableArray(
+      mutableStruct({
+        ...messageIdentity,
+        state: Schema.Literals(['present', 'removed', 'unknown']),
+      }),
+    ),
+    MESSAGE_OBSERVATION_BATCH_SIZE,
+  ),
+})
 /** The configuration an unsent draft may carry into a new thread. Every other task field is
  * runtime-owned (queue, history, run, provider, session, recovery, replica and lock state),
  * so a thread start cannot inject it. Clients with other fields create the thread first. */
@@ -126,10 +151,9 @@ export const taskMessageSchema = refine(
   'Only a new draft without attachments or runtime state can start with this message',
 )
 
-/** The acknowledgement of a message with `createTask`. Durable local admission returns only
- * `pending`. A runtime acknowledgement adds its cursor: a snapshot from the same
- * `runtimeInstanceId` at `revision` or later contains the thread and message, unless the
- * thread was deleted later. A runtime never recreates a deleted thread. */
+/** A runtime message acknowledgement carries its snapshot cursor. Durable local admission
+ * returns `pending` before that cursor is available. A complete snapshot from this runtime
+ * instance at or past the cursor can establish that the accepted message was later removed. */
 export const threadStartResultSchema = mutableStruct({
   ok: Schema.Boolean,
   pending: Schema.optional(Schema.Boolean),

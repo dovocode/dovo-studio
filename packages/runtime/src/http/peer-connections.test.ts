@@ -36,6 +36,7 @@ import { attachPeerSignaling } from '../../../../apps/connect-server/src/peer-si
 import { approvedRelayInstallations } from '../../../../apps/connect-server/src/relay-admission.js'
 import type { PeerRelayIssuer } from '../../../../apps/connect-server/src/relay-credentials.js'
 import { startRuntime } from '../index.js'
+import { deferred } from '../testing/integration.js'
 import { acceptableOffer } from './peer-connections.js'
 
 const cleanup: Array<() => void | Promise<void>> = []
@@ -986,6 +987,49 @@ it('discards runtime route reports from before ICE recovery and after closure', 
     error: 'Connection health channel closed.',
   })
 }, 30000)
+
+it('keeps serving HTTP during a stalled statistics read and refreshes after it completes', async () => {
+  const f = await fixture()
+  const token = 'stalled-statistics-phone'
+  const deviceId = f.runtime.services.devices.add('Stalled statistics phone', token)
+  const service = f.runtime.services.peers
+  const config = await service.enable(deviceId)
+  const tunnel = await f.tunnel(config)
+  const peers = (service as unknown as Internals).rooms.get(peerRoom(config))!.peers
+  const pc = [...peers.keys()][0]!
+  await expect.poll(() => service.diagnostics().recent[0]?.route).toBe('direct')
+  const direct = await pc.getStats()
+  const delayed = deferred<typeof direct>()
+  const fresh = deferred<typeof direct>()
+  const getStats = vi
+    .spyOn(pc, 'getStats')
+    .mockReturnValueOnce(delayed.promise)
+    .mockReturnValueOnce(fresh.promise)
+
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  try {
+    pc.connectionStateChange.execute('connected')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(service.diagnostics().recent[0]?.route).toBeNull()
+    expect(getStats).toHaveBeenCalledTimes(1)
+    expect((await tunnel.request('/api/snapshot?scope=overview', undefined, token)).status).toBe(
+      200,
+    )
+
+    delayed.resolve(direct)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getStats).toHaveBeenCalledTimes(2)
+    expect(service.diagnostics().recent[0]?.route).toBeNull()
+    fresh.resolve(direct)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(service.diagnostics().recent[0]?.route).toBe('direct')
+  } finally {
+    delayed.resolve(direct)
+    fresh.resolve(direct)
+    vi.useRealTimers()
+  }
+}, 30000)
+
 /** A hostile broker: it admits the computer, then forwards whatever offers the test chooses
  * and records the computer's answers. */
 async function hostileBroker() {
@@ -1593,63 +1637,69 @@ it.each([false, true])(
   },
 )
 
-it('never sends delayed answers or ICE through a replacement signaling socket', async () => {
-  const f = await scriptedBroker()
-  const hosts: WebSocket[] = []
-  const outputs: Array<{ socket: WebSocket; type?: string; role?: string }> = []
-  f.script((socket) => {
-    hosts.push(socket)
-    socket.on('message', (raw) => {
-      const message = JSON.parse(Buffer.from(raw as Buffer).toString()) as {
-        type?: string
-        role?: string
-      }
-      outputs.push({ socket, ...message })
+it.each(['a broker disconnect', 'a connection mode change'])(
+  'releases an unfinished answer after %s and drops its late ICE',
+  async (interruption) => {
+    const f = await scriptedBroker()
+    const hosts: WebSocket[] = []
+    const outputs: Array<{ socket: WebSocket; type?: string; role?: string }> = []
+    f.script((socket) => {
+      hosts.push(socket)
+      socket.on('message', (raw) => {
+        const message = JSON.parse(Buffer.from(raw as Buffer).toString()) as {
+          type?: string
+          role?: string
+        }
+        outputs.push({ socket, ...message })
+      })
+      socket.send(JSON.stringify({ type: 'ready' }))
     })
-    socket.send(JSON.stringify({ type: 'ready' }))
-  })
-  const config = await f.invite()
-  const client = new RTCPeerConnection({ iceServers: [], iceUseIpv6: false })
-  cleanup.push(() => client.close())
-  client.createDataChannel('dovo-ready-v1')
-  await client.setLocalDescription(await client.createOffer())
-  let release!: () => void
-  const pending = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const local = vi
-    .spyOn(RTCPeerConnection.prototype, 'setLocalDescription')
-    .mockImplementationOnce(async function (this: RTCPeerConnection, ...args) {
-      await pending
-      local.mockRestore()
-      return this.setLocalDescription(...args)
+    const config = await f.invite()
+    const client = new RTCPeerConnection({ iceServers: [], iceUseIpv6: false })
+    cleanup.push(() => client.close())
+    client.createDataChannel('dovo-ready-v1')
+    const description = await client.setLocalDescription(await client.createOffer())
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
     })
-  const sdp = client.localDescription!.sdp
-  const signal = signPeerSignal(config, {
-    session: randomBytes(32).toString('hex'),
-    role: 'offer',
-    offer: peerDigest(sdp),
-    sdp,
-    trickle: true,
-  })
-  hosts[0]!.send(JSON.stringify({ type: 'offer', signal }))
-  await expect.poll(() => local.mock.calls.length).toBe(1)
-  const internals = f.runtime.services.peers as unknown as Internals
-  const pc = [...internals.rooms.get(peerRoom(config))!.peers.keys()][0]!
-  try {
-    f.runtime.services.peers.setConnectionMode('webrtc')
-    await expect.poll(() => hosts.length).toBe(2)
-    await expect.poll(() => f.runtime.services.peers.diagnostics().signaling.online).toBe(1)
-    // A native gatherer can emit candidates even after signaling was replaced.
-    pc.onIceCandidate.execute(undefined)
-    release()
-    await expect.poll(() => f.runtime.services.peers.diagnostics().active).toBe(0)
-    expect(
-      outputs.filter(
-        (value) => value.socket === hosts[1] && (value.role === 'answer' || value.type === 'ice'),
-      ),
-    ).toEqual([])
-  } finally {
-    release()
-  }
-}, 30000)
+    const local = vi
+      .spyOn(RTCPeerConnection.prototype, 'setLocalDescription')
+      .mockImplementationOnce(async () => {
+        await pending
+        return description
+      })
+    const sdp = client.localDescription!.sdp
+    const signal = signPeerSignal(config, {
+      session: randomBytes(32).toString('hex'),
+      role: 'offer',
+      offer: peerDigest(sdp),
+      sdp,
+      trickle: true,
+    })
+    hosts[0]!.send(JSON.stringify({ type: 'offer', signal }))
+    await expect.poll(() => local.mock.calls.length).toBe(1)
+    const internals = f.runtime.services.peers as unknown as Internals
+    const pc = [...internals.rooms.get(peerRoom(config))!.peers.keys()][0]!
+    try {
+      if (interruption === 'a broker disconnect') hosts[0]!.terminate()
+      else f.runtime.services.peers.setConnectionMode('webrtc')
+      await expect.poll(() => hosts.length).toBe(2)
+      await expect.poll(() => f.runtime.services.peers.diagnostics().signaling.online).toBe(1)
+      expect(internals.rooms.get(peerRoom(config))!.peers.size).toBe(0)
+      // A native gatherer can emit candidates even after signaling was replaced.
+      pc.onIceCandidate.execute(undefined)
+      release()
+      await local.mock.results[0]!.value
+      expect(f.runtime.services.peers.diagnostics().active).toBe(0)
+      expect(
+        outputs.filter(
+          (value) => value.socket === hosts[1] && (value.role === 'answer' || value.type === 'ice'),
+        ),
+      ).toEqual([])
+    } finally {
+      release()
+    }
+  },
+  30000,
+)

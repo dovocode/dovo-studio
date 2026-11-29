@@ -15,6 +15,10 @@ type Selection = {
   probe?: RouteProbe
 }
 type RoutePurpose = RuntimeRouteFailover['purpose']
+function freshRouteAddress(selection: Selection | undefined, now: number) {
+  if (selection && now - selection.checkedAt < 60000 && now < (selection.retryAt ?? Infinity))
+    return selection.selected
+}
 export type RuntimeRoute =
   | { kind: 'saved'; address: string }
   | { kind: 'alternate'; address: string; reason: RuntimeRouteFailover['reason'] }
@@ -49,11 +53,34 @@ type DiscoveryGuard = { valid: boolean; readers: number }
 // Entries live only while endpoint resolution is in flight. Invalidated readers retain
 // their own guard, so replacing an entry can never make an old discovery valid again.
 const discoveries = new Map<string, DiscoveryGuard>()
+let network = new AbortController()
+export const runtimeNetworkSignal = () => network.signal
+
 class RouteChangedError extends Error {
   constructor() {
     super('Runtime route metadata changed during discovery')
   }
 }
+
+/** Carry the paired identities and known addresses across a local network change. */
+export function resetRuntimeNetworkRoutes() {
+  const previousNetwork = network
+  network = new AbortController()
+  for (const discovery of discoveries.values()) discovery.valid = false
+  discoveries.clear()
+  internetRoutes.clear()
+  const previous = [...routes.entries()]
+  for (const [id, { runtimeId, addresses }] of previous)
+    routes.set(id, { runtimeId, addresses, checkedAt: 0 })
+  const changed = new RouteChangedError()
+  previousNetwork.abort(changed)
+  for (const [, saved] of previous) {
+    saved.probe?.controller.abort(changed)
+    saved.stream?.probe?.controller.abort(changed)
+  }
+  publishRuntimeRouteChange()
+}
+
 function clearRoutes(id: string) {
   const discovery = discoveries.get(id)
   if (discovery) discovery.valid = false
@@ -243,12 +270,8 @@ async function resolveDirectRoute(
   for (const [address, expires] of saved.streamCooldowns ?? [])
     if (expires <= now) saved.streamCooldowns?.delete(address)
   // Reconsider preferred routes when a cooldown expires, even if the alternate was cached.
-  if (
-    selection.selected &&
-    now - selection.checkedAt < 60000 &&
-    now < (selection.retryAt ?? Infinity)
-  )
-    return selection.selected
+  const cached = freshRouteAddress(selection, now)
+  if (cached) return cached
   // Share only route discovery, never requests or mutations. Each reader retains its
   // own cancellation; the last departing reader closes all remaining probes.
   let probe = selection.probe
@@ -291,6 +314,7 @@ async function probeDirectRoutes(
   // Probe in parallel within one deadline: several stale interfaces must not consume
   // the entire caller timeout before a healthy VPN address is considered.
   const expectedId = saved.runtimeId
+  const preferred = new URL(connection.address).origin
   const probes = new AbortController()
   const verified = candidates.map(async (address) => {
     try {
@@ -317,14 +341,26 @@ async function probeDirectRoutes(
       return undefined
     }
   })
+  let preferenceTimer: ReturnType<typeof setTimeout> | undefined
   try {
-    // All checks start together, but a verified preferred route only waits on its own
-    // descriptor. Stale lower-priority interfaces cannot consume the ticket deadline.
-    for (const probe of verified) {
-      const selected = await probe
-      if (signal.aborted) throw signal.reason
-      if (!selected) continue
-      const preferred = new URL(connection.address).origin
+    const primary = verified[0]!
+    // Give the saved address time to win without holding a ready VPN route until timeout.
+    let selected =
+      verified.length === 1
+        ? await primary
+        : await Promise.race([
+            primary,
+            new Promise<undefined>((resolve) => {
+              preferenceTimer = setTimeout(() => resolve(undefined), 200)
+            }),
+          ])
+    clearTimeout(preferenceTimer)
+    if (!selected && !signal.aborted && verified.length > 1)
+      selected = await Promise.any(
+        verified.map(async (probe) => (await probe) ?? Promise.reject()),
+      ).catch(() => undefined)
+    if (signal.aborted) throw signal.reason
+    if (selected) {
       const reason =
         selected === preferred
           ? undefined
@@ -417,10 +453,23 @@ export async function resolveRuntimeEndpoint(
           },
         )
       }
-      const address = await resolvePeerTransport(internet.address, internet.peer, signal)
+      let address: string
+      try {
+        address = await resolvePeerTransport(internet.address, internet.peer, signal)
+      } catch (error) {
+        if (signal.aborted) throw signal.reason
+        checkGeneration()
+        const direct = routes.get(routeKey)
+        const selected = freshRouteAddress(
+          purpose === 'stream' ? direct?.stream : direct,
+          Date.now(),
+        )
+        if (!internetRoutes.has(id) && direct?.runtimeId === connection.runtimeId && selected)
+          return { address: selected, token: connection.token }
+        throw error
+      }
       checkGeneration()
-      // This operation keeps its endpoint and credential together even if discovery
-      // selected LAN in the meantime. Only subsequent operations switch routes.
+      // A resolved tunnel keeps its credential even if discovery selected LAN in the meantime.
       if (internetRoutes.get(id) === saved && saved.address !== address) {
         saved.address = address
         publishRuntimeRouteChange()

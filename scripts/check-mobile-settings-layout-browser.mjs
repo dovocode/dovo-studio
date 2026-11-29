@@ -798,6 +798,9 @@ try {
     await search.fill('24-hour')
     await page.getByRole('button', { name: 'General', exact: true }).click()
     await page.getByRole('heading', { name: 'General', exact: true }).waitFor()
+    await page
+      .getByText('Close settled tabs manually on computers running an older Dovo runtime.')
+      .waitFor()
     // General must retain links to every moved group for existing deep links.
     for (const title of [
       'Conversation',

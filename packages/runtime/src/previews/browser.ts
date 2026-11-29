@@ -188,13 +188,23 @@ export class RemoteBrowsers {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([
-        pending.then((session) =>
-          session.page.evaluate(() =>
-            Array.from(document.querySelectorAll('audio,video')).some(
-              (element) => element instanceof HTMLMediaElement && !element.paused && !element.ended,
-            ),
-          ),
-        ),
+        pending.then(async (session) => {
+          const playing = await Promise.all(
+            session.page
+              .frames()
+              .map((frame) =>
+                frame
+                  .evaluate(() =>
+                    Array.from(document.querySelectorAll('audio,video')).some(
+                      (element) =>
+                        element instanceof HTMLMediaElement && !element.paused && !element.ended,
+                    ),
+                  )
+                  .catch(() => true),
+              ),
+          )
+          return playing.some(Boolean)
+        }),
         new Promise<true>((resolve) => {
           timer = setTimeout(() => resolve(true), 2000)
         }),
@@ -1914,12 +1924,17 @@ export class RemoteBrowsers {
   previousEndReason(tabKey: string) {
     return [...this.sessionEnds].reverse().find((end) => end.tabKey === tabKey)?.reason
   }
-  async close(taskId: string, reason: BrowserEndReason = 'requested') {
+  async close(taskId: string, reason: BrowserEndReason = 'requested', whenIdle = false) {
     const pending = this.sessions.get(taskId)
-    if (!pending) return
+    if (!pending) return true
     const session = await pending
-    if (this.sessions.get(taskId) !== pending) return
+    const busy = () => session.visibleListeners.size > 0 || session.queued > 0
+    const inUse =
+      whenIdle && (busy() || (await this.activeMedia(taskId).catch(() => true)) || busy())
+    if (this.sessions.get(taskId) !== pending) return !this.sessions.has(taskId)
+    if (inUse) return false
     await this.closeSession(session, reason)
+    return true
   }
   private async closeSession(session: Session, reason: BrowserEndReason) {
     clearTimeout(session.idle)

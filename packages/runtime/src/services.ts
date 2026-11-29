@@ -106,6 +106,7 @@ export function createServices(
   ownerToken: string,
   policy = ManagedPolicy.load(),
   refreshProviderPath?: () => Promise<void>,
+  whenActive: (start: () => void) => void = (start) => start(),
 ): Services {
   db.prepare("INSERT OR IGNORE INTO documents (id, value) VALUES ('runtime-identity', ?)").run(
     JSON.stringify(randomUUID()),
@@ -239,6 +240,7 @@ export function createServices(
       activity,
       (id) => threadServers.environment(id, 'terminal'),
       db.name === ':memory:' ? undefined : new TerminalRecovery(db),
+      { whenActive },
     ),
     agents = new AgentRegistry(
       () => commands.get(),
@@ -357,6 +359,7 @@ export function createServices(
     acpDistribution: (id) => acpInstallations.sandboxDistribution(id),
   })
   tasks.setSandboxes(sandboxes)
+  terminals.setLaunchGuard((taskId, cwd) => tasks.requireTerminalLaunch(taskId, cwd))
   // Dovo's own Git calls in a checkout that a sandbox can write use its recorded layout.
   git.setSandboxedCheckouts((path) => sandboxes.gitLayout(path))
   agents.setHostCommandGuard((command, env) => sandboxes.hostCommandWritable(command, env))
@@ -602,21 +605,26 @@ export function createServices(
   const browserTransfers = new BrowserTransferStorage(
     db.name === ':memory:' ? undefined : join(dirname(resolve(db.name)), 'browser-transfers'),
   )
-  // Reclaims staging left by runs that exited abruptly. Failures only retain files, but are
-  // recorded so remaining disk use is visible.
-  void browserTransfers.recover().catch((error: unknown) => {
-    console.error('Could not remove stale browser transfers', error)
-    try {
-      activity.add('integration', 'browser-transfers', 'Could not remove stale browser transfers', {
-        error: errorMessage(error),
-      })
-    } catch {
-      // The database may already be closed by a short-lived runtime; the log above remains.
-    }
-  })
-  // Reclaims private Pi transcripts whose thread deletion committed before the file removal.
-  void recoverPiSessionCopies(piSessionStorage(db), store, Date.now()).catch((error: unknown) => {
-    console.error('Could not remove private Pi transcripts of deleted threads', error)
+  whenActive(() => {
+    // Recover staging and transcripts only after the selected database can no longer roll back.
+    void browserTransfers.recover().catch((error: unknown) => {
+      console.error('Could not remove stale browser transfers', error)
+      try {
+        activity.add(
+          'integration',
+          'browser-transfers',
+          'Could not remove stale browser transfers',
+          {
+            error: errorMessage(error),
+          },
+        )
+      } catch {
+        // The database may already be closed by a short-lived runtime; the log above remains.
+      }
+    })
+    void recoverPiSessionCopies(piSessionStorage(db), store, Date.now()).catch((error: unknown) => {
+      console.error('Could not remove private Pi transcripts of deleted threads', error)
+    })
   })
   tasks.onTurnFailed = (id, turnId) => applyBotBackup(services, id, turnId)
   tasks.spendLimit = new UnattendedSpend(db, store, () => preferences.get().unattendedSpendLimitUsd)

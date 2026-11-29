@@ -346,7 +346,9 @@ export function MessageQueue({
                   ? 'Send failed'
                   : queuedPending.state === 'saved'
                     ? 'Saved for reconnect'
-                    : 'Sending…'
+                    : queuedPending.state === 'accepted'
+                      ? 'Accepted'
+                      : 'Sending…'
                 : task.queuePaused || queue[0]?.paused
                   ? 'Paused'
                   : 'Runs after this turn'}

@@ -19,6 +19,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { readConnection } from './connection.js'
 import { acquireProcessLock } from './process-lock.js'
 import { serverStatus, startServer, stopServer } from './server-manager.js'
@@ -61,6 +62,7 @@ export type ActivationResult =
   | { status: 'not-started'; error: unknown; warnings: string[] }
   | { status: 'rolled-back'; error: unknown; preserved?: string; warnings: string[] }
   | { status: 'pending'; error: unknown; cause: unknown }
+class ActivationCommitError extends Error {}
 const recordPath = (directory: string) => join(directory, 'server-update-transaction.json')
 const selectionPath = (directory: string) => join(directory, 'server-release.json')
 const backupPath = (directory: string, id: string) =>
@@ -338,6 +340,7 @@ async function verifyCandidate(directory: string, transaction: UpdateTransaction
   const connection = readConnection(join(directory, 'runtime-connection.json'))
   const response = await fetch(`${connection.address}/api/snapshot?scope=overview`, {
     headers: { Authorization: `Bearer ${connection.token}` },
+    redirect: 'error',
     signal: AbortSignal.timeout(5000),
   })
   if (!response.ok) throw new Error('Updated server did not respond')
@@ -345,6 +348,8 @@ async function verifyCandidate(directory: string, transaction: UpdateTransaction
   if (
     !value ||
     typeof value !== 'object' ||
+    !('owner' in value) ||
+    value.owner !== true ||
     !('releaseVersion' in value) ||
     value.releaseVersion !== transaction.expectedVersion
   )
@@ -417,9 +422,9 @@ function commit(directory: string, transaction: UpdateTransaction) {
         return [`The release is active, but launcher cleanup failed: ${message(cleanup)}`]
       }
     } catch (removal) {
-      return [
-        `The new release is active, but its completion could not be recorded durably (${message(error)}; ${message(removal)}). Until ${path} is removed, recovery verifies this release again before any start.`,
-      ]
+      throw new ActivationCommitError(
+        `The release's completion could not be recorded durably (${message(error)}; ${message(removal)}). Recovery will verify the selected release again.`,
+      )
     }
   }
   let warnings: string[]
@@ -490,6 +495,18 @@ function pending(transaction: UpdateTransaction, directory: string, cause: unkno
 }
 
 /** Stop the previous runtime, snapshot its database, then select, start and verify the release. */
+function finishActivation(directory: string, transaction: UpdateTransaction): ActivationResult {
+  try {
+    return {
+      status: 'active',
+      ...(transaction.database.backup ? { backupPath: transaction.database.backup } : {}),
+      warnings: commit(directory, transaction),
+    }
+  } catch (error) {
+    return { status: 'pending', error, cause: pending(transaction, directory, error) }
+  }
+}
+
 export async function activateSourceRelease(
   directory: string,
   options: {
@@ -552,11 +569,7 @@ export async function activateSourceRelease(
       return { status: 'pending', error, cause: pending(transaction, directory, cause) }
     }
   }
-  return {
-    status: 'active',
-    ...(transaction.database.backup ? { backupPath: transaction.database.backup } : {}),
-    warnings: commit(directory, transaction),
-  }
+  return finishActivation(directory, transaction)
 }
 
 /** A package-manager operation can mutate its public symlink, so pin the old release first. */
@@ -643,13 +656,11 @@ export async function activatePackagedRelease(
     await options.service.start()
     await verifyCandidate(directory, transaction)
     await options.verify?.()
-    return {
-      status: 'active',
-      ...(transaction.database.backup ? { backupPath: transaction.database.backup } : {}),
-      warnings: commit(directory, transaction),
-    }
+    return finishActivation(directory, transaction)
   } catch (error) {
     held?.()
+    if (error instanceof ActivationCommitError)
+      return { status: 'pending', error, cause: pending(transaction, directory, error) }
     try {
       // A prepared candidate was never admitted and cannot have migrated the database.
       if (transaction.phase === 'prepared') {
@@ -806,8 +817,8 @@ export function assertLaunchAllowed(directory: string, entrypoint: string | unde
         realpathSync(launcher) === transaction.packaged.candidate &&
         releaseSelected(directory, transaction, false)
       )
-        return
-    } else if (entrypoint === transaction.entrypoint) return
+        return transaction.id
+    } else if (entrypoint === transaction.entrypoint) return transaction.id
   }
   // Reselection follows the restore, so a restored selection marks a finished rollback.
   if (transaction.phase === 'rolling-back' && releaseSelected(directory, transaction, true)) return
@@ -819,6 +830,29 @@ export function assertLaunchAllowed(directory: string, entrypoint: string | unde
         ? `The database is being restored to its pre-update state. ${guidance}`
         : `Only the release being verified may open the database. ${guidance}`,
   )
+}
+
+export async function waitForActivation(directory: string, id: string, signal: AbortSignal) {
+  for (;;) {
+    signal.throwIfAborted()
+    const transaction = readTransaction(directory)
+    if (!transaction || (transaction.id === id && transaction.phase === 'committed')) {
+      // Selection becomes visible before the updater's fsync finishes. Observe it after the
+      // operation lock is released and confirm it while holding that same lock.
+      const release = operationLock(directory)
+      if (release) {
+        try {
+          const current = readTransaction(directory)
+          if (!current || (current.id === id && current.phase === 'committed')) return
+        } finally {
+          release()
+        }
+      }
+    } else if (transaction.id !== id || transaction.phase !== 'activating') {
+      throw new Error(`Server update ${id} ended before activation committed`)
+    }
+    await delay(100, undefined, { signal })
+  }
 }
 /** Commit a launched candidate once it serves its owner API, or decide its rollback. */
 export function settleLaunch(directory: string, healthy: boolean) {
@@ -868,6 +902,7 @@ export async function recoverServerUpdate(directory: string, service?: ServiceCo
           await verifyCandidate(directory, transaction)
           return { id, outcome: 'completed' as const, warnings: commit(directory, transaction) }
         } catch (error) {
+          if (error instanceof ActivationCommitError) throw pending(transaction, directory, error)
           failure = error
         }
       } else
@@ -885,6 +920,7 @@ export async function recoverServerUpdate(directory: string, service?: ServiceCo
       await startCandidate(directory, transaction, service)
       return { id, outcome: 'completed' as const, warnings: commit(directory, transaction) }
     } catch (error) {
+      if (error instanceof ActivationCommitError) throw pending(transaction, directory, error)
       failure = error
     }
   }

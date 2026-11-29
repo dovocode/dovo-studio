@@ -246,22 +246,40 @@ async function verifyLaunch(
   stopped: () => boolean,
   finished: () => boolean,
 ) {
-  while (!finished()) {
+  const deadline = Date.now() + runtimeStartupTimeoutMs
+  let failure: unknown
+  let verified = false
+  while (!finished() && !stopped() && Date.now() < deadline) {
     const status = await serverStatus(directory).catch(() => undefined)
+    if (finished() || stopped() || Date.now() >= deadline) break
     if (status?.running && status.pid === child.pid) {
       try {
         await verifyPendingLaunch(directory)
+        if (finished() || stopped() || Date.now() >= deadline) break
+        verified = true
         for (const warning of settleLaunch(directory, true)) console.error(warning)
+        return true
       } catch (error) {
-        console.error('Service release verification failed', error)
-        if (!stopped()) settleLaunch(directory, false)
-        child.kill('SIGTERM')
+        failure = error
+        break
       }
-      return
     }
     await delay(250)
   }
-  if (!stopped()) settleLaunch(directory, false)
+  if (stopped()) return
+  if (!verified) settleLaunch(directory, false)
+  if (finished()) return false
+  console.error(
+    'Service release verification failed',
+    failure ?? new Error('The candidate did not start within the startup deadline'),
+  )
+  child.kill('SIGTERM')
+  const force = setTimeout(() => {
+    if (!finished()) child.kill('SIGKILL')
+  }, 5000)
+  force.unref()
+  child.once('exit', () => clearTimeout(force))
+  return false
 }
 export async function runService(directory: string) {
   const config = readServerConfig(directory)
@@ -345,7 +363,8 @@ export async function runService(directory: string) {
     stopReleasing?.()
     process.removeListener('SIGTERM', terminate)
     process.removeListener('SIGINT', interrupt)
-    await verified
+    // systemd uses Restart=on-failure. A rejected candidate can exit cleanly on SIGTERM.
+    if ((await verified) === false && !stopping) process.exitCode = 1
   }
 }
 export async function installService(

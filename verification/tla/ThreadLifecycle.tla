@@ -2,6 +2,7 @@
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS MaxAttempts, MaxQueue, CheckAttempt, RecheckArchive, RecheckWorktreeOwner, ReserveWorktreeOwner
+CONSTANTS GuardTerminalLaunch, ClosePreviewsAfterArchive
 VARIABLE thread
 
 \* One ordinary thread family on one runtime. A separate Handoff model checks
@@ -18,6 +19,7 @@ Init ==
             queue |-> <<>>, paused |-> FALSE, attempt |-> 0, input |-> 0,
             outcome |-> "none", results |-> {}, operation |-> "none",
             eligible |-> TRUE, ownership |-> "local", worktree |-> "none", worktreeCleanup |-> "idle",
+            terminal |-> FALSE, previewsClosed |-> FALSE,
             staleResult |-> FALSE, staleArchive |-> FALSE, staleRemoval |-> FALSE]
 
 Reserved == thread.operation \in {"archive", "delete", "sandbox"}
@@ -90,12 +92,13 @@ Settle ==
 Restore ==
   /\ thread.phase \in {"settled", "archived"} /\ ~Reserved /\ Local
   /\ thread' = [thread EXCEPT !.phase = "open", !.snoozed = FALSE,
-                 !.eligible = FALSE]
+                 !.eligible = FALSE, !.previewsClosed = FALSE]
 
 BeginAutomatic(op) ==
   /\ thread.operation = "none" /\ AutoEligible
   /\ (op # "autoSettle" \/ thread.phase = "open")
-  /\ thread' = [thread EXCEPT !.operation = op]
+  /\ thread' = [thread EXCEPT !.operation = op,
+                 !.previewsClosed = @ \/ (op = "autoArchive" /\ ~ClosePreviewsAfterArchive)]
 
 \* One observation represents family, policy or activity changing during cleanup.
 LoseEligibility ==
@@ -133,7 +136,7 @@ CommitManual ==
 
 FinishSandbox ==
   /\ thread.operation = "sandbox"
-  /\ thread' = [thread EXCEPT !.operation = "none"]
+  /\ thread' = [thread EXCEPT !.operation = "none", !.previewsClosed = TRUE]
 
 \* These are the source-side boundaries. Handoff.tla checks destination activation.
 BeginHandoff ==
@@ -145,7 +148,17 @@ FinishHandoff(moved) ==
   /\ thread.ownership = "transferring"
   /\ thread' = [thread EXCEPT !.ownership = IF moved THEN "moved" ELSE "local"]
 
-\* Inspect the worktree, then admit removal against fresh ownership.
+\* A standalone shell can open on an archived checkout. Admission works both ways.
+OpenTerminal ==
+  /\ thread.worktree = "present" /\ ~thread.terminal
+  /\ (~GuardTerminalLaunch \/ thread.worktreeCleanup # "removing")
+  /\ thread' = [thread EXCEPT !.terminal = TRUE]
+
+CloseTerminal ==
+  /\ thread.terminal
+  /\ thread' = [thread EXCEPT !.terminal = FALSE]
+
+\* Inspect the worktree, then admit removal against fresh ownership and terminal use.
 WorktreeRemovable == thread.phase \in {"archived", "deleted"}
 
 ProbeWorktree ==
@@ -154,7 +167,7 @@ ProbeWorktree ==
   /\ thread' = [thread EXCEPT !.worktreeCleanup = "checking"]
 
 AdmitWorktreeRemoval ==
-  /\ thread.worktreeCleanup = "checking" /\ ~Reserved
+  /\ thread.worktreeCleanup = "checking" /\ ~Reserved /\ ~thread.terminal
   /\ thread' = [thread EXCEPT
        !.worktreeCleanup = IF WorktreeRemovable \/ ~RecheckWorktreeOwner
                            THEN "removing" ELSE "idle"]
@@ -181,6 +194,7 @@ Next ==
   \/ FailManual \/ CommitManual \/ FinishSandbox
   \/ BeginHandoff \/ \E moved \in BOOLEAN : FinishHandoff(moved)
   \/ ProbeWorktree \/ AdmitWorktreeRemoval \/ ReattachWorktree
+  \/ OpenTerminal \/ CloseTerminal
   \/ \E removed \in BOOLEAN : FinishWorktreeRemoval(removed)
   \/ UNCHANGED thread
 
@@ -197,6 +211,7 @@ TypeOK ==
   /\ thread.worktree \in {"none", "present", "removed"}
   /\ thread.worktreeCleanup \in {"idle", "checking", "removing"}
   /\ \A flag \in {thread.snoozed, thread.paused, thread.eligible,
+                   thread.terminal, thread.previewsClosed,
                    thread.staleResult, thread.staleArchive, thread.staleRemoval} : flag \in BOOLEAN
 
 ExecutionRequiresOpenThread == thread.run # "idle" => (CanWork /\ thread.phase = "open")
@@ -212,4 +227,8 @@ DeletedThreadHasNoWork ==
 OnlyCurrentAttemptCanFinish == ~thread.staleResult
 AutomaticArchiveRequiresCurrentEligibility == ~thread.staleArchive
 WorktreeRemovalRequiresArchivedOrDeletedOwner == ~thread.staleRemoval
+TerminalAndRemovalAreExclusive == thread.terminal =>
+  (thread.worktree = "present" /\ thread.worktreeCleanup # "removing")
+PreviewCleanupRequiresArchiveOrDelete == thread.previewsClosed =>
+  thread.phase \in {"archived", "deleted"}
 =============================================================================

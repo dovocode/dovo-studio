@@ -6,13 +6,14 @@ export const PEER_HEARTBEAT_TIMEOUT_MS = 20000
 export function createPeerHeartbeat(options: {
   send: (value: string) => void
   onTimeout: () => void
-  connected: () => boolean
+  connected: boolean
   onRoundTrip?: (milliseconds: number) => void
 }) {
   let announced = false
   let enabled = false
   let stopped = false
-  let pending: number | undefined
+  let connected = options.connected
+  let pending: { deadline: number; sentAt?: number } | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const stop = () => {
     stopped = true
@@ -35,20 +36,29 @@ export function createPeerHeartbeat(options: {
   }
   const tick = () => {
     if (stopped) return
-    if (!options.connected()) pending = undefined
-    else if (pending !== undefined && Date.now() - pending >= PEER_HEARTBEAT_TIMEOUT_MS) {
-      stop()
-      options.onTimeout()
-      return
-    } else if (pending === undefined) {
-      pending = Date.now()
-      send('ping')
+    if (connected) {
+      const now = Date.now()
+      if (pending && now >= pending.deadline) {
+        stop()
+        options.onTimeout()
+        return
+      }
+      if (!pending) {
+        pending = { sentAt: now, deadline: now + PEER_HEARTBEAT_TIMEOUT_MS }
+        send('ping')
+      }
     }
     if (!stopped) timer = setTimeout(tick, PEER_HEARTBEAT_INTERVAL_MS)
   }
   return {
     announce,
     stop,
+    setConnected(value: boolean) {
+      if (stopped || connected === value) return
+      connected = value
+      // The ordered channel can still deliver the outstanding probe after ICE recovers.
+      if (connected && pending) pending = { deadline: Date.now() + PEER_HEARTBEAT_TIMEOUT_MS }
+    },
     receive: (value: unknown) => {
       if (stopped) return false
       if (value === PEER_HEARTBEAT_HELLO) {
@@ -59,10 +69,10 @@ export function createPeerHeartbeat(options: {
         }
       } else if (enabled && value === 'ping') send('pong')
       else if (enabled && value === 'pong') {
-        if (pending !== undefined) {
-          options.onRoundTrip?.(Math.max(0, Date.now() - pending))
-          pending = undefined
-        }
+        const sentAt = pending?.sentAt
+        pending = undefined
+        if (connected && sentAt !== undefined)
+          options.onRoundTrip?.(Math.max(0, Date.now() - sentAt))
       } else return false
       return true
     },

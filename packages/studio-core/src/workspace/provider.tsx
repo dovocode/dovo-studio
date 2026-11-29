@@ -569,16 +569,19 @@ export function WorkspaceProvider({
               now - previous.writtenAt < 60000
             )
               return
-            yield* writeRuntimeSnapshotCache(cacheFor(entry.profile), {
+            const cached = yield* writeRuntimeSnapshotCache(cacheFor(entry.profile), {
               snapshot: entry.snapshot,
               lastSeen: entry.lastSeen,
               pulls: entry.pulls,
             })
-            yield* mutations.taskCreationsCachedEffect(
-              entry.profile.connection,
-              entry.snapshot.workspace.tasks,
-              entry.snapshot,
-            )
+            if (cached) {
+              yield* mutations.taskCreationsCachedEffect(
+                entry.profile.connection,
+                cached.workspace.tasks,
+                cached,
+              )
+              yield* mutations.messagesCachedEffect(entry.profile.connection, cached)
+            }
             if (resolveRuntimeTarget(registryRef.current.profiles, entry.profile))
               cacheWrites.current.set(entry.profile.id, {
                 token: entry.profile.connection.token,
@@ -1135,7 +1138,8 @@ export function WorkspaceProvider({
     [connection, synchronization, mutations],
   )
   const request = useCallback<WorkspaceRequest>(
-    (path, input, schema, method) => runClientEffect(requestEffect(path, input, schema, method)),
+    (path, input, schema, method, options) =>
+      runClientEffect(requestEffect(path, input, schema, method), options?.signal),
     [requestEffect],
   )
   const discardAndReload = useCallback(async () => {

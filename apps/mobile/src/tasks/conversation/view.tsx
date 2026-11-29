@@ -542,7 +542,9 @@ function Message() {
             ? uiText('Not confirmed · retry from the composer')
             : pendingMessage.state === 'saved'
               ? uiText('Saved · pending delivery')
-              : uiText('Sending…')}
+              : pendingMessage.state === 'accepted'
+                ? uiText('Accepted')
+                : uiText('Sending…')}
         </Text>
       )}
       {showContent && (showActions || !!watch) && !car && (user || !streaming) && (

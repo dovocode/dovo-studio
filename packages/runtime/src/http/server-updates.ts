@@ -45,6 +45,23 @@ export function canUpdateServer() {
   }
 }
 
+function activationCommitted() {
+  try {
+    const journal: unknown = JSON.parse(
+      readFileSync(join(directory(), 'server-update-transaction.json'), 'utf8'),
+    )
+    return (
+      !!journal &&
+      typeof journal === 'object' &&
+      'phase' in journal &&
+      journal.phase === 'committed'
+    )
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true
+    throw error
+  }
+}
+
 export function serverUpdateStatus(): ServerUpdateStatus {
   try {
     const state = decode(serverUpdateStatusSchema, JSON.parse(readFileSync(statusPath(), 'utf8')))
@@ -53,7 +70,8 @@ export function serverUpdateStatus(): ServerUpdateStatus {
       state.version &&
       installed &&
       ['queued', 'downloading', 'installing', 'error'].includes(state.status) &&
-      (installed === state.version || newerRuntimeVersion(installed, state.version))
+      (installed === state.version || newerRuntimeVersion(installed, state.version)) &&
+      activationCommitted()
     )
       return { status: 'complete', version: installed, progress: 100, updatedAt: state.updatedAt }
     const deadline = state.status === 'queued' ? 45_000 : 15 * 60 * 1000

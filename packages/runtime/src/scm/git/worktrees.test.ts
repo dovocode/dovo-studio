@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { randomUUID } from 'node:crypto'
+import { defaultTaskHarness } from '@dovo/protocol'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -261,7 +263,18 @@ async function archivedWorktree() {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: task.id, action: 'restore' }),
     })
-  return { s, task, cwd, restore, restorePatch, housekeeping: new Housekeeping(s) }
+  const open = (requestId: string, workingDirectory?: string) =>
+    fetch(`http://127.0.0.1:${runtime.port}/api/terminals/workspace`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...(workingDirectory
+          ? { workingDirectory }
+          : { repositoryId: 'repo', existingWorktreePath: cwd }),
+        requestId,
+      }),
+    })
+  return { s, task, cwd, restore, restorePatch, open, housekeeping: new Housekeeping(s) }
 }
 
 it('keeps a worktree when the source thread is restored before automatic removal', async () => {
@@ -311,6 +324,118 @@ it.each([{ gitFails: false }, { gitFails: true }])(
     expect(existsSync(cwd)).toBe(true)
   },
 )
+
+it.each(['removes', 'keeps'] as const)(
+  'excludes terminal startup during worktree removal when Git %s the checkout',
+  async (outcome) => {
+    const { s, cwd, open, housekeeping } = await archivedWorktree()
+    const entered = deferred<void>()
+    const release = deferred<void>()
+    const command = s.git.command.bind(s.git)
+    let removals = 0
+    const nested = join(cwd, 'nested')
+    await mkdir(nested)
+    vi.spyOn(s.git, 'command').mockImplementation(async (directory, args, ...options) => {
+      if (args[0] === 'worktree' && args[1] === 'remove' && args[2] === cwd) {
+        removals++
+        entered.resolve()
+        await release.promise
+        if (outcome === 'keeps') throw new Error('Git kept the worktree')
+      }
+      return command(directory, args, ...options)
+    })
+    const cleanup = housekeeping.removeArchivedWorktrees()
+    const requestId = randomUUID()
+    try {
+      await entered.promise
+      expect((await open(requestId)).status).toBe(409)
+      expect((await open(randomUUID(), nested)).status).toBe(409)
+      expect(s.terminals.list()).toEqual([])
+    } finally {
+      release.resolve()
+      await cleanup
+    }
+    const kept = outcome === 'keeps'
+    expect(await cleanup).toEqual(kept ? [] : [cwd])
+    expect(existsSync(cwd)).toBe(kept)
+    const retried = kept ? await open(requestId) : undefined
+    expect(retried?.status).toBe(kept ? 200 : undefined)
+    expect(await housekeeping.removeArchivedWorktrees()).toEqual([])
+    expect(removals).toBe(1)
+    expect(s.terminals.list()).toMatchObject(kept ? [{ directory: cwd, exited: false }] : [])
+  },
+)
+
+it('serializes harness checkpoints with thread and standalone terminals on the checkout', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const ownerToken = 'worktree-harness-checkpoint-token-at-least-32-characters'
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken, port: 0 })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  const { id } = s.tasks.create({
+    title: 'Switch harness',
+    agentId: 'agent',
+    repositoryId: 'repo',
+    execution: 'main',
+    objective: 'Keep the checkpoint closed',
+  })
+  s.store.updateTask(id, (task) => ({ ...task, status: 'review' }))
+  const post = (path: string, input: unknown) =>
+    fetch(`http://127.0.0.1:${runtime.port}/api/${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  const input = { id, harness: defaultTaskHarness('claude'), requestId: randomUUID(), stop: false }
+  const nested = join(f.directory, 'terminal-directory')
+  await mkdir(nested)
+  const opened = await post('terminals/workspace', {
+    workingDirectory: nested,
+    requestId: randomUUID(),
+  })
+  expect(opened.status).toBe(200)
+  const { id: terminalId } = await opened.json()
+  const blocked = await post('tasks/continue-harness', input)
+  expect(blocked.status).toBe(409)
+  expect(await blocked.json()).toMatchObject({
+    error: 'Close the terminals using this checkout before continuing elsewhere.',
+  })
+  expect(s.store.taskSummary(id).harnessHandoff).toBeUndefined()
+  expect((await post('terminals/close', { id: terminalId })).status).toBe(200)
+
+  const entered = deferred<void>()
+  const release = deferred<void>()
+  const snapshot = s.git.snapshot.bind(s.git)
+  vi.spyOn(s.git, 'snapshot').mockImplementation(async (cwd, ref, ...args) => {
+    if (ref.startsWith('refs/dovo/handoffs/')) {
+      entered.resolve()
+      await release.promise
+    }
+    return snapshot(cwd, ref, ...args)
+  })
+  const handoff = post('tasks/continue-harness', input)
+  const standalone = { workingDirectory: nested, requestId: randomUUID() }
+  try {
+    expect(
+      await Promise.race([
+        entered.promise.then(() => 'checkpoint'),
+        handoff.then(() => 'early reply'),
+      ]),
+    ).toBe('checkpoint')
+    expect((await post('terminals', { taskId: id })).status).toBe(409)
+    expect((await post('terminals/ensure', { taskId: id })).status).toBe(409)
+    expect((await post('terminals/workspace', standalone)).status).toBe(409)
+    expect(s.terminals.list()).toEqual([])
+  } finally {
+    release.resolve()
+    await handoff
+  }
+  expect((await handoff).status).toBe(200)
+  expect((await post('terminals', { taskId: id })).status).toBe(200)
+  expect((await post('terminals/workspace', standalone)).status).toBe(200)
+})
 
 it('protects a standalone terminal worktree while its shell runs, then allows safe orphan removal', async () => {
   const f = await fixture()

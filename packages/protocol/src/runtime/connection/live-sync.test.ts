@@ -158,6 +158,7 @@ async function routedSocketFixture(
     constructorFailure?: boolean
     proxyFirstTicketStatus?: number
     vpnMismatch?: boolean
+    runtimeInstanceId?: string
   } = {},
 ) {
   vi.useFakeTimers()
@@ -216,7 +217,7 @@ async function routedSocketFixture(
         return new Response('Gateway error', { status: options.proxyFirstTicketStatus })
       const ticket = `fresh-${tickets.length + 1}`
       tickets.push({ origin: url.origin, ticket })
-      return Response.json({ ticket, format: 5 })
+      return Response.json({ ticket, format: 5, runtimeInstanceId: options.runtimeInstanceId })
     }
     return Response.json({ ok: true })
   })
@@ -234,6 +235,7 @@ async function routedSocketFixture(
   const baseline = decode(snapshotSchema, {
     revision: 1,
     runtimeId: connection.runtimeId,
+    runtimeInstanceId: options.runtimeInstanceId,
     workspace: {
       version: 1,
       runtimeAddress: '',
@@ -491,6 +493,58 @@ it.each(['error', 'close', 'timeout', 'silent-open', 'constructor'])(
         routeFailover: { purpose: 'stream', reason: 'saved-address-stream-failed' },
       }),
     )
+  },
+)
+
+it.each(['replaced', 'same'] as const)(
+  'checks the paired process after a refused ticket: %s',
+  async (processState) => {
+    const { connection, Socket, tickets, fetcher, live, frame } = await routedSocketFixture(
+      `ticket-process-${processState}`,
+      { vpnMismatch: true, runtimeInstanceId: 'original' },
+    )
+    const first = Socket.instances[0]!
+    first.readyState = 1
+    first.onopen?.()
+    first.onmessage?.({ data: frame })
+    expect(live.online()).toBe(true)
+    live.retry()
+    await vi.waitFor(() => expect(Socket.instances).toHaveLength(2))
+    const originalFetch = fetcher.getMockImplementation()!
+    const replaced = processState === 'replaced'
+    const restarted = {
+      ...JSON.parse(frame).snapshot,
+      runtimeInstanceId: replaced ? 'replacement' : 'original',
+    }
+    const probe = vi.fn<(authorization: string | null) => Response>(() => Response.json(restarted))
+    fetcher.mockImplementation((input, init) => {
+      if (requestUrl(input).pathname === '/api/snapshot') {
+        return Promise.resolve(probe(new Headers(init?.headers).get('Authorization')))
+      }
+      if (replaced && requestUrl(input).pathname === '/api/sync/ticket') {
+        tickets.push({ origin: connection.address, ticket: 'replacement-ticket' })
+        return Promise.resolve(
+          Response.json({
+            ticket: 'replacement-ticket',
+            format: 5,
+            runtimeInstanceId: 'replacement',
+          }),
+        )
+      }
+      return originalFetch(input, init)
+    })
+    Socket.instances[1]!.onclose?.()
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce())
+    expect(probe).toHaveBeenCalledWith(`Bearer ${connection.token}`)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(Socket.instances).toHaveLength(replaced ? 3 : 2)
+    const next = Socket.instances[2]
+    if (next) {
+      next.readyState = 1
+      next.onopen?.()
+    }
+    expect(next?.sent[0]).toBe(replaced ? JSON.stringify({ type: 'resume' }) : undefined)
+    expect(tickets.at(-1)?.ticket).toBe(replaced ? 'replacement-ticket' : 'fresh-2')
   },
 )
 

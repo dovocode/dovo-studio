@@ -47,7 +47,7 @@ export function TemporaryTaskWorkspace({
   // Sync publishes context updates after requests, including reads. Keep this identity
   // stable so newly mounted readers do not restart themselves after every publication.
   const request = useCallback<WorkspaceContextValue['request']>(
-    async (path, input, schema, method) => {
+    async (path, input, schema, method, options) => {
       // Attachments and sending require a real task; catalogue and SCM reads do not.
       const needsTask =
         (path.startsWith('/api/tasks/') &&
@@ -58,6 +58,7 @@ export function TemporaryTaskWorkspace({
         path.startsWith('/api/attachments/')
       if (needsTask && !committed.current && starting.current)
         await starting.current.catch(() => undefined)
+      options?.signal?.throwIfAborted()
       if (!committed.current && threadStart.current && path === '/api/tasks/message') {
         const id =
           input !== null && typeof input === 'object' && 'messageId' in input
@@ -73,7 +74,7 @@ export function TemporaryTaskWorkspace({
           starts.current.set(id, start.createTask)
           // The outbox journals this one command before sending it and projects the thread
           // until a snapshot contains it. No separate creation edit is queued.
-          const sending = rootRequest(path, start, schema, method).then((result) => {
+          const sending = rootRequest(path, start, schema, method, options).then((result) => {
             if (!committed.current) {
               committed.current = true
               committedCallback.current(current.current)
@@ -90,7 +91,7 @@ export function TemporaryTaskWorkspace({
         commit()
         await rootFlush(current.current.id)
       }
-      return rootRequest(path, input, schema, method)
+      return rootRequest(path, input, schema, method, options)
     },
     [commit, rootFlush, rootRequest],
   )

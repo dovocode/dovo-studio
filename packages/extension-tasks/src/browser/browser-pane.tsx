@@ -59,6 +59,7 @@ import {
   STUDIO_TERMINAL_SCOPE,
   studioReference,
   browserTabActivitySchema,
+  remoteBrowserCloseResultSchema,
   type BrowserTabCategory,
   type BrowserTabState,
   type BrowserWebsiteCustomization,
@@ -577,6 +578,10 @@ function BrowserContent({
   const [closed, setClosed] = useApplicationState<BrowserTab[]>(() => saved?.closed ?? [])
   const [openedTabs, setOpenedTabs] = useApplicationState(() => new Set([activeTab]))
   const currentTabs = useRef(tabs)
+  const closingPreviews = useRef(new Map<string, { retained: boolean }>())
+  const [waitingForPreviewClose, setWaitingForPreviewClose] = useState<ReadonlySet<string>>(
+    new Set(),
+  )
   currentTabs.current = tabs
   const selectedTab = tabs.find((tab) => tab.id === activeTab) ?? tabs[0]
   const tabRuntimeId =
@@ -777,6 +782,8 @@ function BrowserContent({
       )
       return
     }
+    const cleanup = closingPreviews.current.get(tab.id)
+    if (cleanup) cleanup.retained = true
     // A hidden pane may follow native/agent focus, but never pulls the owner to the browser.
     if (notify && paneVisible) workspaceControl?.onSelect(tab.id)
     previewRequest.current++
@@ -803,7 +810,7 @@ function BrowserContent({
     setTabs((previous) =>
       previous.map((item) =>
         item.id === tab.id
-          ? wakeBrowserTab(item, now)
+          ? wakeBrowserTab(cleanup ? { ...item, previewOf: undefined } : item, now)
           : item.id === activeTab
             ? { ...item, lastActiveAt: now }
             : item,
@@ -1954,7 +1961,7 @@ function BrowserContent({
           }),
         )
     })
-  const disposeTab = async (tab: BrowserTab) => {
+  const disposeTab = async (tab: BrowserTab, whenIdle?: true) => {
     if (tab.kind === 'remote') {
       const owner = runtimesRef.current.find((entry) => entry.profile.id === tab.runtimeId)
       if (shared && !owner?.connected)
@@ -1964,11 +1971,13 @@ function BrowserContent({
           ? (path, input, schema, method) =>
               store.readRuntime(owner.profile, path, input, schema, method)
           : request
-      await call(
-        '/api/previews/browser/close',
-        { taskId, tabId: tab.id, profileId: tab.profileId },
-        responses.ok,
-      )
+      return !(
+        await call(
+          '/api/previews/browser/close',
+          { taskId, tabId: tab.id, profileId: tab.profileId, whenIdle },
+          remoteBrowserCloseResultSchema,
+        )
+      ).kept
     } else if (browser) {
       const key = nativeKey(tab.id)
       nativeTabKeys.delete(`${scope}:${tab.id}`)
@@ -1988,7 +1997,8 @@ function BrowserContent({
     })
     if (dispose && shared && restorableTab(tab))
       setClosed((previous) => [tab, ...previous].slice(0, 20))
-    const remaining = currentTabs.current.filter((item) => item.id !== tab.id)
+    const current = currentTabs.current
+    const remaining = current.filter((item) => item.id !== tab.id)
     const next: BrowserTab[] = remaining.some((item) => !item.detached)
       ? remaining
       : [
@@ -2004,10 +2014,10 @@ function BrowserContent({
         ]
     currentTabs.current = next
     setTabs(next)
-    if (activeTab === tab.id) {
+    if (activeTabRef.current === tab.id) {
       const replacement =
         next.find((item) => item.id === tab.previewOf && !item.detached) ??
-        next[Math.min(tabs.indexOf(tab), next.length - 1)]
+        next[Math.max(0, Math.min(current.indexOf(tab), next.length - 1))]
       const local = replacement.detached ? next.find((item) => !item.detached) : replacement
       if (local) selectTab(local)
     }
@@ -2018,9 +2028,11 @@ function BrowserContent({
   const protectedTabIds = async (candidates: readonly BrowserTab[]) => {
     const protectedIds = new Set<string>()
     // Unknown activity must preserve a page rather than risk ending a call.
-    const activity = await browser?.({ action: 'tab-activity', key: 'studio-tab-cleanup' }).catch(
-      () => undefined,
-    )
+    const activity = candidates.some((tab) => tab.kind === 'web')
+      ? await browser?.({ action: 'tab-activity', key: 'studio-tab-cleanup' }).catch(
+          () => undefined,
+        )
+      : undefined
     for (const tab of candidates)
       if (
         tab.keepAwake ||
@@ -2031,7 +2043,7 @@ function BrowserContent({
         protectedIds.add(tab.id)
     await Promise.all(
       candidates
-        .filter((tab) => tab.kind === 'remote')
+        .filter((tab) => tab.kind === 'remote' && !protectedIds.has(tab.id))
         .map(async (tab) => {
           const owner = runtimesRef.current.find((entry) => entry.profile.id === tab.runtimeId)
           if (!owner?.connected) {
@@ -2055,20 +2067,74 @@ function BrowserContent({
   }
   // Unused previews close, but a call or shared page becomes a regular tab and stays alive.
   useEffect(() => {
-    const discarded = inactivePreviews(tabs, activeTab, pendingPreview)
-    if (!discarded.length) return
+    const legacy: BrowserTab[] = []
+    const pending = closingPreviews.current.size
+    for (const tab of inactivePreviews(
+      currentTabs.current,
+      activeTabRef.current,
+      pendingPreviewRef.current,
+    )) {
+      const owner =
+        tab.kind === 'remote' && !tab.keepAwake
+          ? runtimesRef.current.find(
+              (entry) => entry.profile.id === (tab.runtimeId ?? activeRuntimeId),
+            )
+          : undefined
+      if (!owner?.connected || !owner.snapshot?.browserIdleCloseSupported) {
+        legacy.push(tab)
+        continue
+      }
+      if (closingPreviews.current.has(tab.id)) continue
+      const cleanup = { retained: false }
+      closingPreviews.current.set(tab.id, cleanup)
+      void store
+        .readRuntime(
+          owner.profile,
+          '/api/previews/browser/close',
+          { taskId, tabId: tab.id, profileId: tab.profileId, whenIdle: true },
+          remoteBrowserCloseResultSchema,
+        )
+        .then((result) => {
+          setTabs((current) => {
+            const live = current.find((item) => item.id === tab.id)
+            if (
+              live?.kind !== 'remote' ||
+              !live.previewOf ||
+              live.runtimeId !== tab.runtimeId ||
+              live.profileId !== tab.profileId
+            )
+              return current
+            const inactive = inactivePreviews(
+              current,
+              activeTabRef.current,
+              pendingPreviewRef.current,
+            )
+            return result.kept || cleanup.retained || live.keepAwake || !inactive.includes(live)
+              ? current.map((item) => (item === live ? { ...item, previewOf: undefined } : item))
+              : current.filter((item) => item !== live)
+          })
+        })
+        .catch((cause) => setError(`Could not close preview: ${String(cause)}`))
+        .finally(() => {
+          closingPreviews.current.delete(tab.id)
+          setWaitingForPreviewClose(new Set(closingPreviews.current.keys()))
+        })
+    }
+    if (closingPreviews.current.size !== pending)
+      setWaitingForPreviewClose(new Set(closingPreviews.current.keys()))
+    if (!legacy.length) return
     let cancelled = false
-    void protectedTabIds(discarded).then((protectedIds) => {
+    void protectedTabIds(legacy).then((protectedIds) => {
       if (cancelled) return
       const current = currentTabs.current
       const candidates = inactivePreviews(
         current,
         activeTabRef.current,
         pendingPreviewRef.current,
-      ).filter((tab) => discarded.includes(tab))
+      ).filter((tab) => legacy.includes(tab))
       if (!candidates.length) return
-      const affected = new Set(candidates)
       const closing = candidates.filter((tab) => !protectedIds.has(tab.id))
+      const affected = new Set(candidates)
       const updated = current.flatMap((tab) =>
         !affected.has(tab)
           ? [tab]
@@ -2106,15 +2172,50 @@ function BrowserContent({
             planned.closeIds.includes(tab.id) ||
             planned.tabs.find((item) => item.id === tab.id)?.settledAt !== tab.settledAt,
         )
-        const protectedIds = candidates.length
-          ? await protectedTabIds(candidates)
-          : new Set<string>()
-        if (candidates.length) {
-          for (const tab of currentTabs.current)
-            if (!candidates.includes(tab)) protectedIds.add(tab.id)
+        const protectedIds = await protectedTabIds(
+          candidates.filter((tab) => tab.kind !== 'remote' || !planned.closeIds.includes(tab.id)),
+        )
+        if (stopped) return
+        const remoteClosures = currentTabs.current.filter(
+          (tab) =>
+            tab.kind === 'remote' &&
+            tab.id !== activeTabRef.current &&
+            candidates.includes(tab) &&
+            planned.closeIds.includes(tab.id) &&
+            !closingPreviews.current.has(tab.id) &&
+            runtimesRef.current.some(
+              (entry) =>
+                entry.profile.id === tab.runtimeId &&
+                entry.connected &&
+                entry.snapshot?.browserIdleCloseSupported,
+            ),
+        )
+        const confirmed = new Set<BrowserTab>()
+        for (const tab of remoteClosures) closingPreviews.current.set(tab.id, { retained: false })
+        if (remoteClosures.length) {
+          setWaitingForPreviewClose(new Set(closingPreviews.current.keys()))
+          await Promise.all(
+            remoteClosures.map(async (tab) => {
+              try {
+                if ((await disposeTab(tab, true)) && !closingPreviews.current.get(tab.id)?.retained)
+                  confirmed.add(tab)
+              } catch (cause) {
+                if (!stopped) setError(`Could not close settled tab: ${String(cause)}`)
+              } finally {
+                closingPreviews.current.delete(tab.id)
+                setWaitingForPreviewClose(new Set(closingPreviews.current.keys()))
+              }
+            }),
+          )
         }
         if (stopped) return
         const current = currentTabs.current
+        for (const tab of current)
+          if (
+            (candidates.length && !candidates.includes(tab)) ||
+            (tab.kind === 'remote' && tab.settledAt !== undefined && !confirmed.has(tab))
+          )
+            protectedIds.add(tab.id)
         const result = cleanBrowserTabs(current, settings, activeTabRef.current, now, protectedIds)
         if (
           result.tabs.length === current.length &&
@@ -2126,7 +2227,7 @@ function BrowserContent({
         setTabs(result.tabs)
         const restorable = closing.filter(restorableTab)
         if (restorable.length) setClosed((previous) => [...restorable, ...previous].slice(0, 20))
-        for (const tab of closing)
+        for (const tab of closing.filter((item) => item.kind === 'web'))
           void disposeTab(tab).catch((cause) =>
             setError(`Could not close settled tab: ${String(cause)}`),
           )
@@ -4193,9 +4294,18 @@ function BrowserContent({
           onDismiss={() => setLoadError({ ...failedLoad, dismissed: true })}
         />
       )}
+      {mode === 'remote' && waitingForPreviewClose.has(activeTab) && (
+        <p role="status" className="p-3 text-sm text-muted-foreground">
+          Opening tab…
+        </p>
+      )}
       {tabs
         .filter(
-          (tab) => !tab.detached && tab.kind === 'remote' && (!shared || openedTabs.has(tab.id)),
+          (tab) =>
+            !tab.detached &&
+            tab.kind === 'remote' &&
+            !waitingForPreviewClose.has(tab.id) &&
+            (!shared || openedTabs.has(tab.id)),
         )
         .map((tab) => (
           <div

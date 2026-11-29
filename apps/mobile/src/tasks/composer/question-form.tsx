@@ -135,6 +135,9 @@ export function QuestionForm({
   setDraftsRef.current = setDrafts
   const submitting = useRef(false)
   const edited = useRef(false)
+  const restoredNotification = useRef<
+    { runtimeId: string; id: string; revision: string } | undefined
+  >(undefined)
   const [invalid, setInvalid] = useApplicationState<{ id: string; error: string } | null>(null)
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
   const positions = useRef(new Map<string, number>())
@@ -178,7 +181,9 @@ export function QuestionForm({
           Object.values(draftsRef.current).some((value) => value.text || value.selected.length)
         )
           return
-        setDrafts((current) => ({ ...current, ...draft }))
+        if (draft.revision)
+          restoredNotification.current = { runtimeId, id: request.id, revision: draft.revision }
+        setDrafts((current) => ({ ...current, ...draft.drafts }))
         setError(uiText('Your notification answer was not confirmed. Review it and send again.'))
       })
       .catch(() => {
@@ -212,6 +217,7 @@ export function QuestionForm({
         setInvalid(null)
         Keyboard.dismiss()
         submitting.current = true
+        const notification = restoredNotification.current
         setError('')
         setBusy(true)
         return yield* mobileWorkflow(function* () {
@@ -219,9 +225,17 @@ export function QuestionForm({
             onAnswer(answers, outcomes, answers && !outcomes ? references : {}),
           )
           if (answers && !outcomes) onAnswered?.()
-          if (runtimeId)
+          if (
+            notification &&
+            notification.runtimeId === runtimeId &&
+            notification.id === request.id
+          )
             yield* nativeEffect(() =>
-              clearNotificationAnswerDraft(runtimeId, request.id).catch(() => {
+              clearNotificationAnswerDraft(
+                notification.runtimeId,
+                notification.id,
+                notification.revision,
+              ).catch(() => {
                 setError(
                   uiText('Answer sent, but the saved notification draft could not be cleared.'),
                 )

@@ -1,33 +1,16 @@
 import { Effect } from 'effect'
 import { worktreeChanged } from './worktree-changes.js'
-import { readdir, realpath, rmdir } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { readdir, rmdir } from 'node:fs/promises'
+import { basename, dirname } from 'node:path'
 import type { Services } from '../../services.js'
 import { HttpError, runtimeOperation, runtimeProgram } from '../../errors.js'
 import { isTaskWorktree, taskWorktreeKeys } from '../tasks/task-checkout.js'
 import { withinWorktrees } from '../tasks/task-worktree-keys.js'
-import { worktreeListSchema, type TaskSummary, type TerminalInfo } from '@dovo/protocol'
+import { liveShellTitles, type LiveShells } from '../../terminal/checkout-terminals.js'
+import { worktreeListSchema, type TaskSummary } from '@dovo/protocol'
 
 type Worktree = (typeof worktreeListSchema.Type.worktrees)[number]
-/** Only what the guard reads; settled or snoozed shells are still live processes. */
-type LiveShells = {
-  terminals: { list(): readonly Pick<TerminalInfo, 'title' | 'exited' | 'directory'>[] }
-}
 type WorktreeServices = Pick<Services, 'git' | 'store' | 'preferences'> & LiveShells
-
-const canonical = (path: string) => realpath(path).catch(() => resolve(path))
-/** Titles of running shells whose working directory is this checkout or inside it. */
-async function liveShellTitles(s: LiveShells, path: string) {
-  const target = await canonical(path)
-  const titles: string[] = []
-  for (const shell of s.terminals.list()) {
-    if (shell.exited || !shell.directory) continue
-    const offset = relative(target, await canonical(shell.directory))
-    if (offset === '' || (!isAbsolute(offset) && offset !== '..' && !offset.startsWith(`..${sep}`)))
-      titles.push(shell.title)
-  }
-  return titles
-}
 const shellLabel = (titles: string[]) =>
   titles.length > 1 ? `${titles[0]} and ${titles.length - 1} more` : titles[0]
 const shellInUse = (titles: string[]) =>

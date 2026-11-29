@@ -14,6 +14,7 @@ const independentReads = new Set([
   '/api/scm/work/pipelines/definitions',
   '/api/scm/jira/projects/read',
   '/api/tasks/history',
+  '/api/tasks/message-observations',
   '/api/tasks/native-skills',
   '/api/tasks/waiting',
   '/api/attachments/read',

@@ -140,12 +140,12 @@ const profile={id:'runtime',name:'LAN runtime',connection:{address:'http://runti
 const task={id:'target',title:'Destination thread',repositoryId:'repo',agentId:'',status:'draft',draft:'Existing draft',createdAt:'2026-10-25T00:00:00Z',messages:[],files:[],example:false};
 const snapshot={runtimeHost:'LAN runtime',terminals:[],workspace:{tasks:[task],repositories:[{id:'repo',name:'Project'}],agents:[]}};
 const otherProfile={id:'mac',name:'Mac Studio',connection:{address:'http://mac.local',token:'paired-mac-token-at-least-20-characters'}};
-const otherSnapshot={...snapshot,workspace:{...snapshot.workspace,tasks:[{...task,id:'remote-target',title:'Mac thread',draft:'Remote draft'}]}};
+const otherSnapshot={...snapshot,browserIdleCloseSupported:window.fixtureIdleClose||undefined,workspace:{...snapshot.workspace,tasks:[{...task,id:'remote-target',title:'Mac thread',draft:'Remote draft'}]}};
 const sources=[{profile,name:profile.name,scope:'runtime',connected:true,snapshot},{profile:otherProfile,name:otherProfile.name,scope:'mac',connected:true,snapshot:otherSnapshot}];
 export const useRuntimeSources=()=>sources;
 const workspace={localRuntimeId:profile.id,activeRuntimeId:profile.id,connection:profile.connection,request,connected:true,snapshot,workspace:snapshot.workspace,runtimes:sources,runtimeRegistry:{profiles:[profile,otherProfile]},
 switchRuntime:async id=>{const owner=sources.find(entry=>entry.profile.id===id);workspace.activeRuntimeId=id;workspace.connection=owner.profile.connection;workspace.snapshot=owner.snapshot;workspace.workspace=owner.snapshot.workspace;window.renderBrowser()},
-readRuntime:async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path.endsWith('/profiles/read'))return {profiles:profileCatalogs[owner.id]??[]};if(path.endsWith('/profiles/save')){profileCatalogs[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('/activity'))return {active:!!window.activeMedia?.includes(body.tabId)};if(path==='/api/workspace'){if(window.conflict)return {outcome:'reconciled',reason:'Draft changed elsewhere',recoveryId:'11223344-1122-4122-8122-112233445566'};otherSnapshot.workspace.tasks[0].draft=body.changes.draft.after;return {outcome:'applied'}};return remoteTicket(body)},
+readRuntime:async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path.endsWith('/profiles/read'))return {profiles:profileCatalogs[owner.id]??[]};if(path.endsWith('/profiles/save')){profileCatalogs[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('/activity'))return {active:!!window.activeMedia?.includes(body.tabId)};if(path.endsWith('/close')&&body.whenIdle)return await new Promise(resolve=>(window.idleCloseReplies??={})[body.tabId]=resolve);if(path==='/api/workspace'){if(window.conflict)return {outcome:'reconciled',reason:'Draft changed elsewhere',recoveryId:'11223344-1122-4122-8122-112233445566'};otherSnapshot.workspace.tasks[0].draft=body.changes.draft.after;return {outcome:'applied'}};return remoteTicket(body)},
 setWorkspace:update=>{workspace.workspace=typeof update==='function'?update(workspace.workspace):update;workspace.snapshot.workspace=workspace.workspace;window.savedDraft=workspace.workspace.tasks[0].draft;window.renderBrowser()},flush:async()=>{if(window.hangFlush)await new Promise(()=>{});},refreshRuntime:async()=>{},};
 window.fixtureStore=workspace;window.remoteDraft=()=>otherSnapshot.workspace.tasks[0].draft;
 const WorkspaceContext=createContext(null);
@@ -1476,9 +1476,150 @@ async function checkPreviewCleanupReselection() {
     await page.close()
   }
 }
+async function checkRemotePreviewCleanup() {
+  const source = { id: 'source', url: '', title: '', kind: 'web', profileId: 'default' }
+  const { page, errors } = await openControlledBrowser(
+    { tabs: [source], active: source.id },
+    {
+      fixtureIdleClose: true,
+    },
+  )
+  try {
+    await page.waitForFunction(() => window.controlledTabs?.length === 1)
+    await page.evaluate(() => {
+      const previews = ['playing-preview', 'idle-preview', 'reselected-preview'].map((id) => ({
+        id,
+        url: 'http://mac.local/' + id,
+        title: id,
+        kind: 'remote',
+        runtimeId: 'mac',
+        profileId: 'default',
+        previewOf: 'source',
+      }))
+      window.setControlledTabs((tabs) => [...tabs, ...previews])
+    })
+    await page.waitForFunction(() =>
+      ['playing-preview', 'idle-preview', 'reselected-preview'].every(
+        (id) => window.idleCloseReplies?.[id],
+      ),
+    )
+    assert.equal(await page.evaluate(() => window.controlledTabs.length), 4)
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.calls.filter(
+          (entry) => entry.path?.endsWith('/activity') && entry.body.tabId.endsWith('-preview'),
+        ),
+      ),
+      [],
+    )
+    await page.evaluate(() => {
+      window.fixtureWorkspaceControl.focusTabId = 'reselected-preview'
+      window.renderBrowser()
+    })
+    await page.getByRole('status').filter({ hasText: 'Opening tab…' }).waitFor()
+    assert.equal(
+      await page.evaluate(
+        () =>
+          window.calls.filter((entry) => entry.path?.endsWith('/close') && entry.body.whenIdle)
+            .length,
+      ),
+      3,
+    )
+    assert.equal(
+      await page.locator('iframe').count(),
+      0,
+      'The selected viewer attaches after the old close finishes',
+    )
+    await page.evaluate(() => {
+      window.idleCloseReplies['playing-preview']({ ok: true, kept: true })
+      window.idleCloseReplies['idle-preview']({ ok: true })
+      window.idleCloseReplies['reselected-preview']({ ok: true })
+    })
+    await page.waitForFunction(() => {
+      const playing = window.controlledTabs.find((tab) => tab.id === 'playing-preview')
+      return (
+        playing &&
+        !playing.previewOf &&
+        window.controlledTabs.some((tab) => tab.id === 'reselected-preview' && !tab.previewOf) &&
+        !window.controlledTabs.some((tab) => tab.id === 'idle-preview')
+      )
+    })
+    await page.locator('iframe').waitFor()
+    assert.equal(await page.evaluate(() => window.controlActive), 'reselected-preview')
+
+    await page.evaluate(() => {
+      window.setControlledTabs((tabs) => [
+        ...tabs,
+        ...['settled-idle', 'settled-playing', 'settled-reselected'].map((id) => ({
+          id,
+          url: 'http://mac.local/' + id,
+          title: id,
+          kind: 'remote',
+          runtimeId: 'mac',
+          profileId: 'default',
+          visitedAt: Date.now() - 180000,
+          settledAt: Date.now() - 180000,
+        })),
+      ])
+    })
+    await page.waitForFunction(() =>
+      window.controlledTabs.some((tab) => tab.id === 'settled-reselected'),
+    )
+    await page.evaluate(() => window.setCleanup({ browserCloseSettledMinutes: 1 }))
+    await page.waitForFunction(
+      () =>
+        window.calls.filter(
+          (entry) => entry.path?.endsWith('/close') && entry.body.tabId.startsWith('settled-'),
+        ).length >= 3,
+    )
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.calls
+          .filter(
+            (entry) => entry.path?.endsWith('/close') && entry.body.tabId.startsWith('settled-'),
+          )
+          .map((entry) => [entry.body.tabId, entry.body.whenIdle]),
+      ),
+      [
+        ['settled-idle', true],
+        ['settled-playing', true],
+        ['settled-reselected', true],
+      ],
+    )
+    await page.evaluate(() => {
+      if (!window.controlledTabs.some((tab) => tab.id === 'settled-idle'))
+        throw Error('Settled tab disappeared before its close reply')
+      window.fixtureWorkspaceControl.focusTabId = 'settled-reselected'
+      window.renderBrowser()
+    })
+    await page.getByRole('status').filter({ hasText: 'Opening tab…' }).waitFor()
+    await page.evaluate(() => {
+      window.idleCloseReplies['settled-playing']({ ok: true, kept: true })
+      window.idleCloseReplies['settled-idle']({ ok: true })
+      window.idleCloseReplies['settled-reselected']({ ok: true })
+    })
+    await page.waitForFunction(
+      () =>
+        window.controlActive === 'settled-reselected' &&
+        window.controlledTabs.some((tab) => tab.id === 'settled-playing') &&
+        window.controlledTabs.some((tab) => tab.id === 'settled-reselected' && !tab.settledAt) &&
+        !window.controlledTabs.some((tab) => tab.id === 'settled-idle'),
+    )
+    await page.waitForFunction(() =>
+      window.calls.some(
+        (entry) => entry.path?.endsWith('/open') && entry.body.tabId === 'settled-reselected',
+      ),
+    )
+    await page.locator('iframe[title="Host browser"]').filter({ visible: true }).first().waitFor()
+    assert.deepEqual(errors, [])
+  } finally {
+    await page.close()
+  }
+}
 if (process.argv.includes('--preview-cleanup-only')) {
   try {
     await checkPreviewCleanupReselection()
+    await checkRemotePreviewCleanup()
   } finally {
     await browser.close()
   }
@@ -1506,6 +1647,7 @@ try {
   await checkRealUnifiedBrowserIntegration()
   await checkControlledBrowserTabs()
   await checkPreviewCleanupReselection()
+  await checkRemotePreviewCleanup()
   await checkBackgroundBrowserService()
   await checkBackgroundRemoteBrowser()
   await checkUnifiedBrowserControl()

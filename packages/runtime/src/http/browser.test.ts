@@ -605,7 +605,7 @@ it('bounds a high-RTT window by frame delivery spacing on a narrow link', async 
 
 it('isolates remote tabs, binds their tickets to the task, and closes only the requested tab', async () => {
   const open = vi.spyOn(RemoteBrowsers.prototype, 'open').mockResolvedValue(false)
-  const close = vi.spyOn(RemoteBrowsers.prototype, 'close').mockResolvedValue()
+  const close = vi.spyOn(RemoteBrowsers.prototype, 'close').mockResolvedValue(true)
   const attach = vi.spyOn(RemoteBrowsers.prototype, 'attach').mockResolvedValue(() => {})
   const visibility = vi.spyOn(RemoteBrowsers.prototype, 'visibility').mockResolvedValue()
   const token = 'browser-tabs-token-with-at-least-32-characters'
@@ -628,11 +628,11 @@ it('isolates remote tabs, binds their tickets to the task, and closes only the r
       },
     ],
   }))
-  const call = (action: string, taskId: string, tabId: string) =>
+  const call = (action: string, taskId: string, tabId: string, whenIdle?: boolean) =>
     fetch(`http://127.0.0.1:${runtime.port}/api/previews/browser/${action}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ taskId, tabId }),
+      body: JSON.stringify({ taskId, tabId, whenIdle }),
     })
   const first = await call('open', 'task', 'first')
   const second = await call('open', 'task', 'second')
@@ -680,8 +680,15 @@ it('isolates remote tabs, binds their tickets to the task, and closes only the r
   socket.send(JSON.stringify({ type: 'frameAck', sequence: 1 }))
   expect((await call('close', 'missing', 'first')).status).toBe(404)
   expect(close).not.toHaveBeenCalled()
-  expect((await call('close', 'task', 'first')).status).toBe(200)
-  expect(close).toHaveBeenCalledWith(JSON.stringify(['task', 'first']))
+  close.mockResolvedValueOnce(false)
+  const kept = await call('close', 'task', 'first', true)
+  expect(kept.status).toBe(200)
+  expect(await kept.json()).toEqual({ ok: true, kept: true })
+  expect(close).toHaveBeenLastCalledWith(JSON.stringify(['task', 'first']), 'requested', true)
+  const closed = await call('close', 'task', 'first')
+  expect(closed.status).toBe(200)
+  expect(await closed.json()).toEqual({ ok: true })
+  expect(close).toHaveBeenLastCalledWith(JSON.stringify(['task', 'first']), 'requested', undefined)
   const catalog = (
     action: string,
     profiles?: Array<{ id: string; name: string }>,
@@ -744,7 +751,7 @@ it('opens a paired shared-browser session without a thread, preserves its host/p
   const selection = vi
     .spyOn(RemoteBrowsers.prototype, 'selection')
     .mockResolvedValue({ text: 'Selected text', url: 'http://lan.local/', title: 'LAN' })
-  const close = vi.spyOn(RemoteBrowsers.prototype, 'close').mockResolvedValue()
+  const close = vi.spyOn(RemoteBrowsers.prototype, 'close').mockResolvedValue(true)
   const input = vi
     .spyOn(RemoteBrowsers.prototype, 'input')
     .mockImplementation(async (_id, _input, authorize) => {
@@ -791,7 +798,7 @@ it('opens a paired shared-browser session without a thread, preserves its host/p
   expect(selection).toHaveBeenCalledWith(resourceId)
   expect((await call('selection', token, 'missing-thread')).status).toBe(404)
   expect((await call('close')).status).toBe(200)
-  expect(close).toHaveBeenCalledWith(resourceId)
+  expect(close).toHaveBeenCalledWith(resourceId, 'requested', undefined)
 })
 
 // These fixtures exercise RemoteBrowsers itself without starting Chromium. The injected
@@ -924,7 +931,7 @@ it('exposes shared workspace sessions to Studio Tools but hides private tabs bef
   expect(await browsers.studioLogs('workspace:tab-1')).toEqual({ entries: shared.logs })
   expect(await browsers.studioLogs('thread')).toEqual({ entries: thread.logs })
   await expect(browsers.studioLogs('workspace:tab-private')).rejects.toMatchObject({ status: 403 })
-  const close = vi.spyOn(browsers, 'close').mockResolvedValue()
+  const close = vi.spyOn(browsers, 'close').mockResolvedValue(true)
   const authorize = vi.fn<() => void>()
   for (const action of ['snapshot', 'close'] as const)
     await expect(

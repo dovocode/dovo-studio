@@ -249,6 +249,7 @@ export const syncInputSchema = Schema.Union([
 ])
 export const syncTicketSchema = mutableStruct({
   ticket: Schema.String,
+  runtimeInstanceId: Schema.optional(Schema.String),
   format: Schema.optional(Schema.Number),
   resumeHeartbeat: Schema.optional(Schema.Literal(true)),
 })

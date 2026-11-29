@@ -6,7 +6,7 @@ import { Schema } from 'effect'
 export type PendingMessage = {
   taskId: string
   message: Task['messages'][number]
-  state: 'sending' | 'saved' | 'failed'
+  state: 'sending' | 'saved' | 'failed' | 'accepted'
   destination?: 'thread' | 'queue'
 }
 
@@ -70,7 +70,9 @@ export function mergePendingMessages(
     const journal = saved.find((saved) => saved.message.id === item.message.id)
     // Explicit discard removes saved previews; completed receipts remain until snapshot handoff.
     if (item.state === 'saved') return journal ? [{ ...item, state: journal.state }] : []
-    return [journal?.state === 'failed' ? { ...item, state: 'failed' as const } : item]
+    return journal?.state === 'accepted' || journal?.state === 'failed'
+      ? [{ ...item, state: journal.state }]
+      : [item]
   })
   return visiblePendingMessages(task, [...saved, ...retained])
 }
@@ -95,7 +97,7 @@ export function savedPendingMessages(task: Task, journal: MutationOutbox): Pendi
     if (!input.success || input.data.id !== task.id) continue
     pending.push({
       taskId: task.id,
-      state: item.blocked ? 'failed' : 'saved',
+      state: item.messageReceipt ? 'accepted' : item.blocked ? 'failed' : 'saved',
       destination: pendingMessageDestination(
         task,
         item.path === '/api/tasks/steer'

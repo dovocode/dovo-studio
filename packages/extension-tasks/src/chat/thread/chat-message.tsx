@@ -276,7 +276,9 @@ export const ChatMessage = memo(function ChatMessage({
               ? 'Not confirmed · retry from the composer'
               : pending.state === 'saved'
                 ? 'Saved · waiting for connection'
-                : 'Sending…'}
+                : pending.state === 'accepted'
+                  ? 'Accepted'
+                  : 'Sending…'}
           </p>
         )}
         {(!!message.text || !!message.createdAt) && (

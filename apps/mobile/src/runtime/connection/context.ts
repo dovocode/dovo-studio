@@ -23,7 +23,7 @@ type Call = <T extends Schema.Codec<unknown, unknown>>(
   input: unknown,
   schema: T,
   method?: string,
-  options?: { defer?: boolean },
+  options?: { defer?: boolean; signal?: AbortSignal },
 ) => Promise<T['Type']>
 type RuntimeRead = <T extends Schema.Codec<unknown, unknown>>(
   profile: RuntimeProfile,

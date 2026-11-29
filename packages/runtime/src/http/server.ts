@@ -36,6 +36,7 @@ export function createRuntimeServer(
   internal = false,
   advertise = true,
   tunnel?: (socket: Socket) => PeerOrigin | undefined,
+  verifyingRelease?: () => boolean,
 ) {
   const requireClientAccess = (request: IncomingMessage, peer?: PeerOrigin) => {
     const address = request.socket.remoteAddress?.toLowerCase()
@@ -128,6 +129,24 @@ export function createRuntimeServer(
           url = new URL(request.url ?? '/', 'http://runtime.local')
         } catch {
           throw new HttpError(400, 'Invalid request URL')
+        }
+        if (verifyingRelease?.() && !(request.method === 'GET' && url.pathname === '/health')) {
+          // Existing launchers authenticate with this overview probe before activating a release.
+          const authorization = request.headers.authorization
+          if (
+            request.method === 'GET' &&
+            url.pathname === '/api/snapshot' &&
+            url.searchParams.get('scope') === 'overview' &&
+            authorization?.startsWith('Bearer ')
+          ) {
+            const device = services.devices.authenticate(authorization.slice(7))
+            if (device.owner) {
+              response.setHeader('Cache-Control', 'no-store')
+              return { owner: true, releaseVersion: process.env.DOVO_RELEASE_VERSION }
+            }
+          }
+          response.setHeader('Retry-After', '1')
+          throw new HttpError(503, 'Server update is being verified. Try again shortly.')
         }
         if (request.method === 'GET' && url.pathname.startsWith(browserDownloadPath))
           return serveBrowserDownload(services, response, url, peer)
@@ -258,6 +277,10 @@ export function createRuntimeServer(
   server.on('upgrade', (request, socket, head) => {
     if (stopping) {
       socket.destroy()
+      return
+    }
+    if (verifyingRelease?.()) {
+      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n')
       return
     }
     const peer = tunnel?.(request.socket)

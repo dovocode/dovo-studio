@@ -401,6 +401,17 @@ try {
     1,
     'Repeated network status does not restart live sync',
   )
+  await page.evaluate(() => {
+    window.networkChanged({ type: 'WIFI', isConnected: true, routeKey: 'first-wifi' })
+    window.syncRetries = []
+    window.networkChanged({ type: 'WIFI', isConnected: true, routeKey: 'other-wifi' })
+    window.networkChanged({ type: 'WIFI', isConnected: true, routeKey: 'other-wifi' })
+  })
+  assert.deepEqual(
+    await page.evaluate(() => window.syncRetries),
+    [await page.evaluate(() => window.runtime.profile.connection.address)],
+    'A different Wi-Fi route restarts live sync once while the phone stays online',
+  )
   const peerId = await page.evaluate(() => window.runtime.profile.id)
   await page.evaluate((id) => window.setPeerRelay(id, 'dovo'), peerId)
   await page.waitForFunction(() => window.runtime.profile.connection.peer.relay === 'dovo')

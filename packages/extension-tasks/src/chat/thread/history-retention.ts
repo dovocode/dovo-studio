@@ -1,6 +1,7 @@
 import {
   compactConversationPages,
   conversationPagesSize,
+  recentConversationMessages,
   trimConversationPages,
   type ConversationPage,
   type Task,
@@ -15,7 +16,7 @@ type RetainedHistory = {
 }
 
 /** Desktop and web fill this many recent messages before older pages load on demand. */
-export const recentMessageCount = 500
+export const recentMessageCount = recentConversationMessages
 /** Approximate UTF-16 bytes kept for every remembered conversation together. */
 export const sessionHistoryBudget = 48 * 1024 * 1024
 /** Older pages beyond the recent window are trimmed once a conversation exceeds this. */

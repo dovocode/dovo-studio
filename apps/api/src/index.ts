@@ -8,6 +8,7 @@ import { publishConnection } from './connection.js'
 import { writeListenAddress } from './listen-address.js'
 import {
   RuntimeHost,
+  RuntimeStartupError,
   runtimeLayer,
   initializeAgentDefaults,
   recordLastCrash,
@@ -16,7 +17,7 @@ import {
 import { shutdownSignal } from './shutdown-signal.js'
 import { acquireProcessLock } from './process-lock.js'
 import { runtimeOwnerToken } from './owner-token.js'
-import { assertLaunchAllowed } from './server-update-recovery.js'
+import { assertLaunchAllowed, waitForActivation } from './server-update-recovery.js'
 import { refreshableLoginPath } from './login-path.js'
 
 if (!process.env.DOVO_RELEASE_VERSION) {
@@ -112,7 +113,7 @@ const program = Effect.scoped(
         }),
     )
     // Launches outside server commands must respect an interrupted update too.
-    yield* attempt('start during an interrupted server update', () =>
+    const activationId = yield* attempt('start during an interrupted server update', () =>
       assertLaunchAllowed(directory, process.argv[1]),
     )
     const ownerToken = yield* attempt('load owner credential', () =>
@@ -131,30 +132,36 @@ const program = Effect.scoped(
     profile?.('environment and network ready')
     const desktopDualListener = process.env.DOVO_DESKTOP_DUAL_LISTENER === '1'
     const externalPort = Number(process.env.PORT ?? 8787)
-    yield* Effect.gen(function* () {
-      const runtime = yield* RuntimeHost
-      yield* Effect.tryPromise({
-        try: () => initializeAgentDefaults(runtime.services),
-        catch: (cause) =>
-          new RuntimeProcessError({ operation: 'initialize agent defaults', cause }),
-      })
-      profile?.('runtime and agent defaults ready')
-      const clientHost =
-        desktopDualListener || ['0.0.0.0', '::'].includes(bindHost) ? '127.0.0.1' : bindHost
-      const address = `http://${clientHost.includes(':') ? `[${clientHost}]` : clientHost}:${runtime.port}`
-      yield* Effect.acquireRelease(
+    const clientHost =
+      desktopDualListener || ['0.0.0.0', '::'].includes(bindHost) ? '127.0.0.1' : bindHost
+    const connectionAddress = (port: number) =>
+      `http://${clientHost.includes(':') ? `[${clientHost}]` : clientHost}:${port}`
+    const publish = (port: number) =>
+      Effect.acquireRelease(
         Effect.tryPromise({
           try: () =>
             publishConnection(directory, {
-              address,
+              address: connectionAddress(port),
               token: ownerToken,
               pid: process.pid,
               bindHost: desktopDualListener ? '127.0.0.1' : bindHost,
             }),
-          catch: (cause) => new RuntimeProcessError({ operation: 'publish connection', cause }),
+          catch: (cause) => new RuntimeStartupError({ operation: 'publish connection', cause }),
         }),
         (remove) => Effect.sync(remove),
       )
+    const initialize = (services: Parameters<typeof initializeAgentDefaults>[0]) =>
+      Effect.tryPromise({
+        try: () => initializeAgentDefaults(services),
+        catch: (cause) =>
+          new RuntimeStartupError({ operation: 'initialize agent defaults', cause }),
+      })
+    yield* Effect.gen(function* () {
+      const runtime = yield* RuntimeHost
+      if (!activationId) yield* initialize(runtime.services)
+      profile?.('runtime and agent defaults ready')
+      const address = connectionAddress(runtime.port)
+      if (!activationId) yield* publish(runtime.port)
       yield* Effect.sync(() => {
         if (desktopDualListener)
           writeListenAddress(join(directory, 'runtime-listen.json'), {
@@ -174,6 +181,18 @@ const program = Effect.scoped(
           refreshProviderPath,
           host: desktopDualListener ? '127.0.0.1' : bindHost,
           port: desktopDualListener ? 0 : externalPort,
+          waitForActivation: activationId
+            ? (port, services) =>
+                Effect.gen(function* () {
+                  yield* initialize(services)
+                  yield* publish(port)
+                  yield* Effect.tryPromise({
+                    try: (signal) => waitForActivation(directory, activationId, signal),
+                    catch: (cause) =>
+                      new RuntimeStartupError({ operation: 'wait for release activation', cause }),
+                  })
+                })
+            : undefined,
           ...(desktopDualListener
             ? {
                 external: {

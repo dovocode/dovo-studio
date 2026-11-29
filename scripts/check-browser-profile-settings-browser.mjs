@@ -105,6 +105,9 @@ try {
       content: readFileSync(root + 'apps/desktop/dist/assets/' + file, 'utf8'),
     })
   await page.addScriptTag({ content: built.outputFiles[0].text })
+  await page
+    .getByText('Close settled tabs manually on computers running an older Dovo runtime.')
+    .waitFor()
   const draftName = page.getByRole('textbox', { name: 'Name for Local Default', exact: true })
   await draftName.fill('Unsaved local name')
   await page.evaluate(() => {

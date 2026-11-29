@@ -406,6 +406,16 @@ export class Tasks {
         'This thread is being archived or deleted. Try again when it finishes.',
       )
   }
+  requireTerminalLaunch(taskId: string, cwd: string) {
+    if (
+      this.deletionReservations.has(taskId) ||
+      [...this.checkoutMutations].some((path) => checkoutPathsOverlap(path, cwd))
+    )
+      throw new HttpError(
+        409,
+        'Wait for the thread or checkout operation to finish before opening a terminal.',
+      )
+  }
   requireIdle(id: string, reservation?: symbol) {
     this.requireNoDeletionReservation(id, reservation)
     const task = this.store.taskSummary(id)

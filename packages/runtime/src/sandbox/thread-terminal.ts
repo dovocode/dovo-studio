@@ -6,6 +6,7 @@ import {
 } from '@dovo/protocol'
 import type { WorkspaceStore } from '../storage/workspace.js'
 import type { AgentRegistry } from '../agents/configuration/registry.js'
+import type { Tasks } from '../agents/tasks/tasks.js'
 import type { Sandboxes } from './sandboxes.js'
 
 /** The sandbox a thread uses now: its snapshot, its parent's, or the project default before
@@ -35,12 +36,18 @@ export function threadContainerSandbox(
 /** Start the thread's container before a thread terminal opens. The container uses the thread's
  * harness mounts, so the next turn reuses it instead of recreating it. */
 export async function prepareThreadTerminal(
-  s: { store: WorkspaceStore; agents: AgentRegistry; sandboxes: Sandboxes },
+  s: {
+    store: WorkspaceStore
+    agents: AgentRegistry
+    sandboxes: Sandboxes
+    tasks: Pick<Tasks, 'requireTerminalLaunch'>
+  },
   taskId: string,
   cwd: string,
 ) {
   const sandbox = threadContainerSandbox(s.store, taskId)
   if (!sandbox || !containerSandboxEnabled(sandbox)) return
+  s.tasks.requireTerminalLaunch(taskId, cwd)
   const task = s.store.taskSummary(taskId)
   const selected = resolveTaskAgent(task, s.store.get().agents)
   const configured = selected ? s.agents.configure(selected) : undefined

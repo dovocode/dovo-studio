@@ -49,7 +49,7 @@ try {
             '../../runtime/state/application-state':
               "export {useState as useApplicationState} from 'react';",
           }),
-      expo: `export const requireOptionalNativeModule=()=>({configure:async()=>{},getDraft:async()=>window.notificationDraft??null,clearDraft:async()=>{window.clearedDraft=true;window.notificationDraft=null}});`,
+      expo: `export const requireOptionalNativeModule=()=>({configure:async()=>{},getDraft:async()=>window.notificationDraft??null,clearDraft:async()=>{(window.clearedDrafts??=[]).push('unconditional');window.notificationDraft=null},clearDraftIfRevision:async(runtime,id,revision)=>{(window.clearedDrafts??=[]).push(revision);if(window.notificationDraft?.revision===revision)window.notificationDraft=null}});`,
       'react-native': native,
       '../ui/content/text': native,
       '../ui/controls/action': native,
@@ -77,7 +77,7 @@ const persisted=new Map();const recovery=createQuestionRecovery({getAllKeys:()=>
 ${mobile ? "const platformCrypto=globalThis.crypto;configureSharingRandom(bytes=>platformCrypto.getRandomValues(bytes));Object.defineProperty(globalThis,'crypto',{value:undefined,configurable:true});" : ''}
 const prompt=decode(questionPromptSchema,{title:'Choose a direction',blocking:false,questions:[{id:'choice',header:'Approach',question:'Which approach?',options:[{value:'small',label:'Small change',description:'Keep it focused'},{value:'large',label:'Larger change'}],custom:true},{id:'checks',header:'Checks',question:'Which checks?',multiple:true,custom:false,options:[{value:'types',label:'Typecheck'},{value:'browser',label:'Browser'}]}]});
 const secretPrompt=decode(questionPromptSchema,{title:'Connect the service',questions:[{id:'token',header:'Token',question:'Which API token?',options:[],custom:true,secret:true},{id:'note',header:'Note',question:'Anything else?',options:[],custom:true,required:false}]});
-function App(){useSyncExternalStore(recovery.subscribe,()=>recovery.version('fixture'));const[status,setStatus]=useState('running');window.taskStatus=setStatus;const[connected,setConnected]=useState(true),[request,setRequest]=useState({id:'question',taskId:'general',prompt,createdAt:''}),[items,setItems]=useState(Array.from({length:100},(_,i)=>({id:'step-'+i,text:'Step '+(i+1),status:i===0?'completed':i===1?'in-progress':'pending'})));window.nativeChecklist=(provider,payload,name)=>setItems(nativeTodos(name,payload,provider,[],'root'));window.connect=setConnected;window.items=setItems;window.reset=()=>setRequest({id:'question-'+Date.now(),taskId:'general',prompt,createdAt:''});window.secret=()=>setRequest({id:'secret-'+Date.now(),taskId:'general',prompt:secretPrompt,createdAt:''});return <div style={{display:'flex',flexDirection:'column',height:'100vh',minHeight:0}}><div style={{flex:'1 1 auto',minHeight:0,overflow:'auto'}}>Conversation content</div><div style={{flexShrink:0}}><NativeTodos task={{id:'general',status,nativeTodos:items}}/>{request&&<QuestionForm ${mobile ? `runtimeId="host" savedDrafts={recovery.entries('fixture').find(entry=>entry.request.id===request.id)?.drafts} onDraftsChange={drafts=>recovery.update('fixture',request,drafts)}` : ''} key={request.id} request={request} connected={connected} onAnswer={async answers=>{window.submissions.push(answers);if(window.fail)throw Error('Connection failed');setRequest(null)}}/>}<textarea aria-label="Message thread" defaultValue="Retained draft" style={{height:40,width:'100%'}}/></div></div>};window.submissions=[];window.fail=false;createRoot(document.getElementById('app')).render(<RegistryProvider><App/></RegistryProvider>);`,
+function App(){useSyncExternalStore(recovery.subscribe,()=>recovery.version('fixture'));const[status,setStatus]=useState('running');window.taskStatus=setStatus;const[connected,setConnected]=useState(true),[request,setRequest]=useState({id:'question',taskId:'general',prompt,createdAt:''}),[items,setItems]=useState(Array.from({length:100},(_,i)=>({id:'step-'+i,text:'Step '+(i+1),status:i===0?'completed':i===1?'in-progress':'pending'})));window.nativeChecklist=(provider,payload,name)=>setItems(nativeTodos(name,payload,provider,[],'root'));window.connect=setConnected;window.items=setItems;window.reset=()=>setRequest({id:'question-'+Date.now(),taskId:'general',prompt,createdAt:''});window.secret=()=>setRequest({id:'secret-'+Date.now(),taskId:'general',prompt:secretPrompt,createdAt:''});return <div style={{display:'flex',flexDirection:'column',height:'100vh',minHeight:0}}><div style={{flex:'1 1 auto',minHeight:0,overflow:'auto'}}>Conversation content</div><div style={{flexShrink:0}}><NativeTodos task={{id:'general',status,nativeTodos:items}}/>{request&&<QuestionForm ${mobile ? `runtimeId="host" savedDrafts={recovery.entries('fixture').find(entry=>entry.request.id===request.id)?.drafts} onDraftsChange={drafts=>recovery.update('fixture',request,drafts)}` : ''} key={request.id} request={request} connected={connected} onAnswer={async answers=>{window.submissions.push(answers);if(window.fail)throw Error('Connection failed');if(window.holdAnswer)await new Promise(resolve=>window.releaseAnswer=resolve);setRequest(null)}}/>}<textarea aria-label="Message thread" defaultValue="Retained draft" style={{height:40,width:'100%'}}/></div></div>};window.submissions=[];window.fail=false;createRoot(document.getElementById('app')).render(<RegistryProvider><App/></RegistryProvider>);`,
       },
       bundle: true,
       write: false,
@@ -231,7 +231,13 @@ function App(){useSyncExternalStore(recovery.subscribe,()=>recovery.version('fix
     )
     if (mobile) {
       await page.evaluate(() => {
-        window.notificationDraft = { fieldId: 'choice', value: 'Retained notification answer' }
+        window.notificationDraft = {
+          fieldId: 'choice',
+          value: 'Retained notification answer',
+          revision: 'before-answer',
+        }
+        window.clearedDrafts = []
+        window.holdAnswer = true
         window.reset()
       })
       await page
@@ -241,11 +247,32 @@ function App(){useSyncExternalStore(recovery.subscribe,()=>recovery.version('fix
         await page.getByRole('textbox', { name: 'Answer: Approach', exact: true }).inputValue(),
         'Retained notification answer',
       )
+      await page.getByRole('checkbox', { name: 'Typecheck', exact: true }).click()
+      await page.getByRole('button', { name: 'Send answers', exact: true }).click()
+      await page.waitForFunction(() => Boolean(window.releaseAnswer))
+      await page.evaluate(() => {
+        window.notificationDraft = { ...window.notificationDraft, revision: 'after-answer' }
+        window.holdAnswer = false
+        window.releaseAnswer()
+      })
+      await page.waitForFunction(() => window.clearedDrafts.length === 1)
+      assert.deepEqual(await page.evaluate(() => window.clearedDrafts), ['before-answer'])
+      assert.equal(await page.evaluate(() => window.notificationDraft?.revision), 'after-answer')
+      await page.getByText('Choose a direction', { exact: true }).waitFor({ state: 'hidden' })
+      await page.evaluate(() => window.reset())
+      await page
+        .getByText('Your notification answer was not confirmed. Review it and send again.')
+        .waitFor()
     } else await page.evaluate(() => window.reset())
     await page.getByRole('button', { name: 'Decline', exact: true }).click()
     await page.getByText('Choose a direction', { exact: true }).waitFor({ state: 'hidden' })
     assert.equal(await page.evaluate(() => window.submissions.at(-1)), null)
     if (mobile) {
+      await page.waitForFunction(() => window.notificationDraft === null)
+      assert.deepEqual(await page.evaluate(() => window.clearedDrafts), [
+        'before-answer',
+        'after-answer',
+      ])
       // A provider-marked secret is cleared when the app leaves the foreground. Other text stays.
       await page.evaluate(() => window.secret())
       const token = page.getByLabel('Answer: Token', { exact: true })

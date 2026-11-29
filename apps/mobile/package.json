@@ -112,5 +112,14 @@
       "python",
       "yaml"
     ]
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-network"
+        ]
+      }
+    }
   }
 }

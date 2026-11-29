@@ -199,9 +199,9 @@ export default function GeneralScreen() {
       </SettingsGroup>
       <SettingsGroup
         title={uiText('Browser tab cleanup')}
-        footer={uiText(
+        footer={`${uiText(
           '0 turns a timer off. Current tabs, pinned tabs and active media are protected. Checks run when Browser is open.',
-        )}
+        )} ${uiText('Close settled tabs manually on computers running an older Dovo runtime.')}`}
       >
         <BrowserCleanupMinutes
           label={uiText('Auto-settle unused tabs after (minutes)')}

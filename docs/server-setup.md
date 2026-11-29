@@ -1186,8 +1186,11 @@ recovery journal (`server-update-transaction.json`). Service restart/update and 
 boot resolve an interrupted activation before opening the database. A failed candidate restores the
 old release and database only after the candidate is confirmed stopped. If stopping or recovery
 fails, the error names the retained backup; Dovo does not overwrite a database beneath a live
-process. Startup waits up to five minutes for authenticated runtime readiness, allowing cold
-databases to rebuild derived indexes before activation is judged unsuccessful. The same startup
+process. During verification the candidate answers the owner readiness probe and returns a temporary
+service-unavailable response to paired clients. It accepts workspace changes and starts background
+work after activation commits. Clients can reconnect with the same saved pairing. Startup allows
+five minutes for authenticated readiness, including recovery on automatic service boot. A candidate
+that exceeds that budget is stopped before the previous database can be restored. The same startup
 budget applies to standalone server launches.
 
 Homebrew activation keeps the previous Cellar installation by disabling automatic install cleanup

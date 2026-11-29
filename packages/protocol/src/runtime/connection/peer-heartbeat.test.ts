@@ -12,7 +12,7 @@ afterEach(() => vi.useRealTimers())
 it('does not probe older clients that do not advertise support', async () => {
   const send = vi.fn<(value: string) => void>()
   const timeout = vi.fn<() => void>()
-  const peer = createPeerHeartbeat({ send, onTimeout: timeout, connected: () => true })
+  const peer = createPeerHeartbeat({ send, onTimeout: timeout, connected: true })
   peer.announce()
   await vi.advanceTimersByTimeAsync(60000)
   expect(send.mock.calls).toEqual([[PEER_HEARTBEAT_HELLO]])
@@ -25,7 +25,7 @@ it('does not probe older clients that do not advertise support', async () => {
 it('detects a silent stalled connection and releases its timers', async () => {
   const send = vi.fn<(value: string) => void>()
   const timeout = vi.fn<() => void>()
-  const peer = createPeerHeartbeat({ send, onTimeout: timeout, connected: () => true })
+  const peer = createPeerHeartbeat({ send, onTimeout: timeout, connected: true })
   peer.receive(PEER_HEARTBEAT_HELLO)
   await vi.advanceTimersByTimeAsync(PEER_HEARTBEAT_INTERVAL_MS + PEER_HEARTBEAT_TIMEOUT_MS - 1)
   expect(timeout).not.toHaveBeenCalled()
@@ -43,7 +43,7 @@ it('exchanges probes in both directions and measures round trips', async () => {
       second.receive(value)
     },
     onTimeout: timeout,
-    connected: () => true,
+    connected: true,
     onRoundTrip: rtt,
   })
   const second = createPeerHeartbeat({
@@ -51,7 +51,7 @@ it('exchanges probes in both directions and measures round trips', async () => {
       first.receive(value)
     },
     onTimeout: timeout,
-    connected: () => true,
+    connected: true,
   })
   first.announce()
   await vi.advanceTimersByTimeAsync(60000)
@@ -62,22 +62,20 @@ it('exchanges probes in both directions and measures round trips', async () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('allows temporary ICE interruption and starts a fresh probe after recovery', async () => {
-  let connected = true
+it('gives an interrupted probe a fresh deadline after recovery', async () => {
+  const send = vi.fn<(value: string) => void>()
   const timeout = vi.fn<() => void>()
-  const peer = createPeerHeartbeat({
-    send: () => {},
-    onTimeout: timeout,
-    connected: () => connected,
-  })
+  const peer = createPeerHeartbeat({ send, onTimeout: timeout, connected: true })
   peer.receive(PEER_HEARTBEAT_HELLO)
   await vi.advanceTimersByTimeAsync(PEER_HEARTBEAT_INTERVAL_MS)
-  connected = false
+  peer.setConnected(false)
   await vi.advanceTimersByTimeAsync(PEER_HEARTBEAT_TIMEOUT_MS * 2)
-  connected = true
-  await vi.advanceTimersByTimeAsync(PEER_HEARTBEAT_INTERVAL_MS)
+  peer.setConnected(true)
+  await vi.advanceTimersByTimeAsync(PEER_HEARTBEAT_TIMEOUT_MS - 1)
   expect(timeout).not.toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(PEER_HEARTBEAT_TIMEOUT_MS)
+  expect(send.mock.calls).toEqual([[PEER_HEARTBEAT_HELLO], ['ping']])
+  peer.setConnected(true)
+  await vi.advanceTimersByTimeAsync(1)
   expect(timeout).toHaveBeenCalledOnce()
 })
 
@@ -88,7 +86,7 @@ it('treats a native send failure as a closed transport', () => {
       throw new Error('Channel closed')
     },
     onTimeout: timeout,
-    connected: () => true,
+    connected: true,
   })
   peer.receive(PEER_HEARTBEAT_HELLO)
   expect(timeout).toHaveBeenCalledOnce()

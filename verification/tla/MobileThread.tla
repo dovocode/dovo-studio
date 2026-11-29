@@ -2,7 +2,7 @@
 EXTENDS Naturals
 
 CONSTANTS UseOriginalComputer, PreserveForkEdits, ScopeCachedHistory, DeduplicateRestore,
-          MatchAnswerRevision
+          MatchAnswerRevision, HoldSendUntilCached
 VARIABLE state
 
 Computers == {"first", "second"}
@@ -19,7 +19,8 @@ Init ==
               online |-> TRUE, foreground |-> TRUE, draft |-> "request",
               captured |-> "none", edited |-> FALSE, mode |-> "none",
               run |-> 1, targetRun |-> 0, accepted |-> FALSE, replied |-> FALSE,
-              confirmed |-> FALSE, wrongOwner |-> FALSE]
+              confirmed |-> FALSE, wrongOwner |-> FALSE, journal |-> FALSE,
+              cached |-> FALSE, restarted |-> FALSE]
   \/ \E operation \in {"fork", "restore", "side"} :
      state = [kind |-> "draft action", operation |-> operation, screen |-> Origin,
               online |-> TRUE, foreground |-> TRUE, draft |-> "request",
@@ -48,6 +49,7 @@ StageSend(mode) ==
   /\ (mode # "stage" \/ state.modern)
   /\ (mode # "direct" \/ state.modern)
   /\ state' = [state EXCEPT !.mode = mode, !.captured = state.draft,
+      !.journal = (mode \in DeferredModes),
       !.targetRun = IF mode = "steer" THEN state.run ELSE 0]
 
 Dispatch ==
@@ -67,7 +69,21 @@ ConfirmSend ==
        !.draft = IF ~state.edited /\ @ = state.captured THEN "none" ELSE @]
   ELSE FALSE
 
+PersistSendSnapshot ==
+  /\ state.accepted /\ state.online /\ state.foreground /\ ~state.cached
+  /\ state' = [state EXCEPT !.cached = TRUE]
+
+RetireSendJournal ==
+  /\ state.journal /\ state.replied
+  /\ (~HoldSendUntilCached \/ state.cached)
+  /\ state' = [state EXCEPT !.journal = FALSE]
+
+RestartOffline ==
+  /\ ~state.online /\ state.foreground /\ ~state.restarted
+  /\ state' = [state EXCEPT !.restarted = TRUE, !.replied = FALSE]
+
 SendNext ==
+  \/ PersistSendSnapshot \/ RetireSendJournal \/ RestartOffline
   \/ \E mode \in Modes : StageSend(mode)
   \/ Dispatch \/ ConfirmSend
   \/ /\ state.accepted /\ state.online /\ state.foreground
@@ -191,6 +207,12 @@ DeferredSendStaged ==
 
 DeferredSendSettled ==
   IF state.kind = "send" THEN state.accepted /\ state.confirmed ELSE FALSE
+
+ConfirmedDeferredSendVisibleOnOfflineRestart ==
+  IF state.kind = "send" /\ state.restarted /\ ~state.online /\ state.confirmed
+     /\ state.mode \in DeferredModes
+  THEN state.journal \/ state.cached \/ state.replied
+  ELSE TRUE
 
 DeferredSendEventuallySettles ==
   (<>[]ConnectionUsable) => (DeferredSendStaged ~> DeferredSendSettled)

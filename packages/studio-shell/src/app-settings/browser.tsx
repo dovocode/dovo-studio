@@ -650,7 +650,15 @@ export default function BrowserSettings() {
             ['browserCloseSettledMinutes', 'Close settled tabs after (minutes)'],
           ] as const
         ).map(([key, label]) => (
-          <SettingRow key={key} label={label}>
+          <SettingRow
+            key={key}
+            label={label}
+            description={
+              key === 'browserCloseSettledMinutes'
+                ? 'Close settled tabs manually on computers running an older Dovo runtime.'
+                : undefined
+            }
+          >
             <Input
               type="number"
               className="w-28"

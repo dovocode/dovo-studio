@@ -13,6 +13,7 @@ const attempts = new Map<string, AbortController>()
 let active = true
 let online = true
 let networkType: string | undefined
+let networkRoute: string | undefined
 let generation = 0
 let version = 0
 const listeners = new Set<() => void>()
@@ -40,19 +41,27 @@ export function preparePeerConnection(config: PeerConfig) {
 }
 export function replacePeerConnection(config: PeerConfig) {
   const address = preparePeerConnection(config)
-  attempts.get(address)?.abort()
-  tunnels.get(address)?.close()
-  tunnels.delete(address)
+  closePeerConnection(address)
+}
+function closePeerConnection(address: string) {
+  const attempt = attempts.get(address)
+  const tunnel = tunnels.get(address)
+  attempts.delete(address)
   pending.delete(address)
+  tunnels.delete(address)
+  attempt?.abort()
+  tunnel?.close()
   publish()
 }
 export function closePeerConnections() {
   generation++
-  for (const attempt of attempts.values()) attempt.abort()
+  const previousAttempts = [...attempts.values()]
+  const previousTunnels = [...tunnels.values()]
   attempts.clear()
-  for (const tunnel of tunnels.values()) tunnel.close()
   tunnels.clear()
   pending.clear()
+  for (const attempt of previousAttempts) attempt.abort()
+  for (const tunnel of previousTunnels) tunnel.close()
   publish()
 }
 export function setPeerConnectionsActive(value: boolean) {
@@ -67,24 +76,27 @@ export function setPeerConnectionsAppState(state: string | null | undefined) {
   if (state === 'active') setPeerConnectionsActive(true)
   else if (state === 'background') setPeerConnectionsActive(false)
 }
-export function setPeerConnectionNetwork(state: { type?: string; isConnected?: boolean }) {
-  const changed =
+export function setPeerConnectionNetwork(state: {
+  type?: string
+  isConnected?: boolean
+  routeKey?: string
+}) {
+  const route = typeof state.routeKey === 'string' ? state.routeKey : undefined
+  const changedType =
     state.type !== undefined && networkType !== undefined && networkType !== state.type
+  const changedRoute = route !== undefined && networkRoute !== undefined && route !== networkRoute
   networkType = state.type ?? networkType
+  if (route !== undefined || changedType || state.isConnected === false) networkRoute = route
   const reconnected = !online && state.isConnected === true
   online = state.isConnected ?? online
-  // Old ICE candidates cannot describe the phone's new Wi-Fi/cellular route.
+  const changed = changedType || changedRoute
   if (changed || state.isConnected === false) closePeerConnections()
   else if (reconnected) publish()
   return online && (changed || reconnected)
 }
 export function forgetPeerConnection(address: string) {
   configs.delete(address)
-  attempts.get(address)?.abort()
-  tunnels.get(address)?.close()
-  tunnels.delete(address)
-  pending.delete(address)
-  publish()
+  closePeerConnection(address)
 }
 async function ensure(address: string) {
   if (!active) throw new Error('Open Dovo to reconnect directly to your computer.')
@@ -142,7 +154,11 @@ registerPeerTransport({
       const abort = () => reject(signal.reason ?? new Error(PEER_CONNECTION_ERROR))
       signal.addEventListener('abort', abort, { once: true })
       void ensure(address)
-        .then((tunnel) => resolve(tunnel.address), reject)
+        .then((tunnel) => {
+          if (tunnels.get(address) !== tunnel || !tunnel.alive())
+            reject(new Error('Internet connection was closed'))
+          else resolve(tunnel.address)
+        }, reject)
         .finally(() => signal.removeEventListener('abort', abort))
     })
   },

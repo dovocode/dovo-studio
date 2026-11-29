@@ -48,7 +48,8 @@ export function WorkspaceScope({
     [currentOwner, readRuntimeEffect, refreshRuntime],
   )
   const request = useCallback<WorkspaceRequest>(
-    (path, input, schema, method) => runClientEffect(requestEffect(path, input, schema, method)),
+    (path, input, schema, method, options) =>
+      runClientEffect(requestEffect(path, input, schema, method), options?.signal),
     [requestEffect],
   )
   const active = isActiveRuntime(owner, root.activeRuntimeId, root.connection)

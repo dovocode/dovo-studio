@@ -3,6 +3,7 @@ import { AppState } from 'react-native'
 import {
   conversationPageSchema,
   conversationPageMessages,
+  recentConversationMessages,
   compactConversationPages,
   conversationPagesSize,
   trimConversationPages,
@@ -21,9 +22,10 @@ const selectHistoryConnection = (value: ReturnType<typeof useRuntime>) => ({
   read: value.read,
   connected: value.connected,
   readCache: value.readCache,
+  recentHistorySupported: value.snapshot?.recentHistorySupported,
 })
 const emptyPages: ConversationPage[] = []
-const recentMessageCount = 500
+const recentMessageCount = recentConversationMessages
 const historyBudget = 6 * 1024 * 1024
 export function useConversationHistory<
   T extends Pick<
@@ -36,6 +38,7 @@ export function useConversationHistory<
     read: request,
     connected,
     readCache,
+    recentHistorySupported,
   } = useRuntimeSelector(selectHistoryConnection, sameRuntimeFields)
   const revision = live.historyRevision ?? 0
   const scope = JSON.stringify([profile?.connection.address, profile?.connection.token, live.id])
@@ -55,7 +58,9 @@ export function useConversationHistory<
   })
   const active = useRef(scope)
   const generation = useRef(0)
-  const pending = useRef<{ scope: string; generation: number } | null>(null)
+  const pending = useRef<{ scope: string; generation: number; controller: AbortController } | null>(
+    null,
+  )
   const [hydrated, setHydrated] = useState<string | null>(null)
   const [restoreFinished, setRestoreFinished] = useState<string | null>(null)
   const [cacheError, setCacheError] = useState({ scope, error: '' })
@@ -74,6 +79,8 @@ export function useConversationHistory<
     setCacheError({ scope, error: '' })
     return () => {
       generation.current++
+      pending.current?.controller.abort()
+      pending.current = null
     }
   }, [scope])
   useEffect(() => {
@@ -95,6 +102,7 @@ export function useConversationHistory<
           ).size
         : 0
       generation.current++
+      pending.current?.controller.abort()
       pending.current = null
       setLoaded({ scope, revision, pages: [] })
       setDelivery({ scope, busy: false, error: '' })
@@ -285,56 +293,74 @@ export function useConversationHistory<
       currentHistory.current.delete(scope)
     }
   }, [scope, readCache, live.id])
-  const load = useCallback(async () => {
-    if (
-      !cursor ||
-      !connected ||
-      (pending.current?.scope === scope && pending.current.generation === generation.current)
-    )
-      return
-    const operation = { scope, generation: generation.current }
-    pending.current = operation
-    setDelivery({ scope, busy: true, error: '' })
-    try {
-      const page = await request(
-        '/api/tasks/history',
-        { id: live.id, before: cursor },
-        conversationPageSchema,
-      )
+  const load = useCallback(
+    async (targetMessages?: number) => {
       if (
-        (page.historyRevision ?? 0) !== (latest.current.historyRevision ?? 0) &&
-        operation.generation === generation.current
+        !cursor ||
+        !connected ||
+        (pending.current?.scope === scope && pending.current.generation === generation.current)
       )
-        throw new Error('Conversation changed. Wait for the latest snapshot, then reload history.')
-      if (page.before === cursor || (!page.messages.length && page.before))
-        throw new Error('History did not advance. Reload the conversation before trying again.')
-      if (
-        active.current === scope &&
-        operation.generation === generation.current &&
-        (page.historyRevision ?? 0) === (latest.current.historyRevision ?? 0)
-      )
-        setLoaded((value) => ({
-          scope,
-          revision,
-          pages: compactConversationPages([
-            page,
-            ...(value.scope === scope ? value.pages : []),
-            { messages: live.messages, turns: live.turns ?? [], historyRevision: revision },
-          ]),
-        }))
-    } catch (cause) {
-      if (active.current === scope && operation.generation === generation.current)
-        setDelivery({
-          scope,
-          busy: false,
-          error: cause instanceof Error ? cause.message : String(cause),
-        })
-    } finally {
-      if (pending.current === operation) pending.current = null
-      if (operation.generation === generation.current)
-        setDelivery((value) => (value.scope === scope ? { ...value, busy: false } : value))
-    }
-  }, [cursor, connected, scope, request, live, revision])
+        return
+      const operation = { scope, generation: generation.current, controller: new AbortController() }
+      pending.current = operation
+      setDelivery({ scope, busy: true, error: '' })
+      try {
+        const page = await request(
+          '/api/tasks/history',
+          {
+            id: live.id,
+            before: cursor,
+            ...(recentHistorySupported && targetMessages
+              ? {
+                  recent: {
+                    targetMessages: Math.min(recentMessageCount, targetMessages),
+                    historyRevision: revision,
+                  },
+                }
+              : {}),
+          },
+          conversationPageSchema,
+          'POST',
+          { signal: operation.controller.signal },
+        )
+        if (
+          (page.historyRevision ?? 0) !== (latest.current.historyRevision ?? 0) &&
+          operation.generation === generation.current
+        )
+          throw new Error(
+            'Conversation changed. Wait for the latest snapshot, then reload history.',
+          )
+        if (page.before === cursor || (!page.messages.length && page.before))
+          throw new Error('History did not advance. Reload the conversation before trying again.')
+        if (
+          active.current === scope &&
+          operation.generation === generation.current &&
+          (page.historyRevision ?? 0) === (latest.current.historyRevision ?? 0)
+        )
+          setLoaded((value) => ({
+            scope,
+            revision,
+            pages: compactConversationPages([
+              page,
+              ...(value.scope === scope ? value.pages : []),
+              { messages: live.messages, turns: live.turns ?? [], historyRevision: revision },
+            ]),
+          }))
+      } catch (cause) {
+        if (active.current === scope && operation.generation === generation.current)
+          setDelivery({
+            scope,
+            busy: false,
+            error: cause instanceof Error ? cause.message : String(cause),
+          })
+      } finally {
+        if (pending.current === operation) pending.current = null
+        if (operation.generation === generation.current)
+          setDelivery((value) => (value.scope === scope ? { ...value, busy: false } : value))
+      }
+    },
+    [cursor, connected, scope, request, live, revision, recentHistorySupported],
+  )
   useEffect(() => {
     // Cached history already supplies context. Otherwise fetch at most one extra
     // bounded page after layout; scrolling and saved-position restoration load more.
@@ -348,7 +374,7 @@ export function useConversationHistory<
       (delivery.scope === scope && (delivery.busy || delivery.error))
     )
       return
-    void load()
+    void load(refill.current ? refill.current - task.messages.length : undefined)
   }, [
     scope,
     cursor,

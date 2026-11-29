@@ -1,9 +1,9 @@
 /// <reference types="node" />
 import { ValidationError, mutableStruct, decodeResult } from './schema.js'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { runtimeRequest, clearRuntimeRequestCache, getRuntimeSnapshotTag } from './client.js'
-import { resolveRuntimeEndpoint } from '../runtime/connection/routes.js'
+import { resetRuntimeNetworkRoutes, resolveRuntimeEndpoint } from '../runtime/connection/routes.js'
 import { REPOSITORY_CLONE_TIMEOUT_MS } from '../scm/repositories/repositories.js'
 import { cleanedDictationSchema, cleanupDictationSchema } from '../tasks/title-generation.js'
 import { recentClientActions } from './client-diagnostics.js'
@@ -1173,6 +1173,140 @@ it('keeps a verified route warm when a caller cancels a request', async () => {
   await resolveRuntimeEndpoint(connection, new AbortController().signal)
   expect(fetcher).toHaveBeenCalledTimes(2)
 })
+
+it('rejects a route selected before handover while the request receipt was being saved', async () => {
+  const selected = {
+    address: 'http://handover-saved.local',
+    token: 'handover-device',
+    runtimeId: 'same-computer',
+    alternateAddresses: ['http://handover-vpn.local'],
+  }
+  let ready!: () => void
+  const binding = new Promise<void>((resolve) => {
+    ready = resolve
+  })
+  let release!: () => void
+  const disk = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let beforeHandover = true
+  const writes: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.pathname === '/health')
+        return Response.json({
+          service: 'dovo-runtime',
+          runtimeId:
+            beforeHandover || url.origin !== selected.address
+              ? selected.runtimeId
+              : 'different-computer',
+        })
+      writes.push(url.origin)
+      return Response.json({ revision: 1 })
+    }),
+  )
+  const pending = runtimeRequest(
+    selected,
+    selected.address,
+    '/api/tasks/lifecycle',
+    {},
+    dataSchema,
+    'POST',
+    undefined,
+    undefined,
+    {
+      mutationId: 'same-action',
+      beforeMutation: () =>
+        Effect.promise(() => {
+          ready()
+          return disk
+        }),
+    },
+  )
+  void pending.catch(() => {})
+  await binding
+  beforeHandover = false
+  resetRuntimeNetworkRoutes()
+  release()
+  await expect(pending).rejects.toMatchObject({
+    kind: 'connection',
+    message: expect.stringContaining('network changed'),
+  })
+  expect(writes).toEqual([])
+
+  await expect(
+    runtimeRequest(
+      selected,
+      selected.address,
+      '/api/tasks/lifecycle',
+      {},
+      dataSchema,
+      'POST',
+      undefined,
+      undefined,
+      { mutationId: 'same-action' },
+    ),
+  ).resolves.toEqual({ revision: 1 })
+  expect(writes).toEqual(selected.alternateAddresses)
+})
+
+it.each(['accepted', 'lost'] as const)(
+  'handles an already dispatched %s write after a handover without replaying it or publishing an old read',
+  async (outcome) => {
+    const selected = { address: 'http://dispatched-handover.local', token: 'handover-device' }
+    let answerRead!: (response: Response) => void
+    let answerWrite!: (response: Response) => void
+    let loseWrite!: (reason: Error) => void
+    const readResponse = new Promise<Response>((resolve) => {
+      answerRead = resolve
+    })
+    const writeResponse = new Promise<Response>((resolve, reject) => {
+      answerWrite = resolve
+      loseWrite = reject
+    })
+    const fetch = vi.fn<typeof globalThis.fetch>((input) =>
+      new URL(input instanceof Request ? input.url : input).pathname === '/api/snapshot'
+        ? readResponse
+        : writeResponse,
+    )
+    vi.stubGlobal('fetch', fetch)
+    const read = readSnapshot(selected).catch((error: unknown) => error)
+    const write = runtimeRequest(
+      selected,
+      selected.address,
+      '/api/tasks/lifecycle',
+      {},
+      dataSchema,
+      'POST',
+      undefined,
+      undefined,
+      { mutationId: 'held-action' },
+    ).catch((error: unknown) => error)
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    resetRuntimeNetworkRoutes()
+    const calls = new Map(
+      fetch.mock.calls.map(([input, options]) => [
+        new URL(input instanceof Request ? input.url : input).pathname,
+        options?.signal?.aborted,
+      ]),
+    )
+    expect(calls.get('/api/snapshot')).toBe(true)
+    expect(calls.get('/api/tasks/lifecycle')).toBe(false)
+    answerRead(Response.json({ revision: 1 }))
+    if (outcome === 'accepted') answerWrite(Response.json({ revision: 2 }))
+    else loseWrite(new Error('Connection closed after dispatch'))
+    expect(await read).toMatchObject({
+      kind: 'connection',
+      message: expect.stringContaining('network changed'),
+    })
+    expect(await write).toMatchObject(
+      outcome === 'accepted' ? { revision: 2 } : { kind: 'connection' },
+    )
+    expect(fetch).toHaveBeenCalledTimes(2)
+  },
+)
 
 it.each([
   { method: 'GET', outcome: { revision: 2 }, requests: 2 },

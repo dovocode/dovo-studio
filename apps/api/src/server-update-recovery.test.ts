@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { randomUUID } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
 import * as files from 'node:fs'
 import {
@@ -18,8 +19,18 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { acquireProcessLock } from './process-lock'
+import { readConnection } from './connection'
 import { setupServer } from './server-config'
-import { processExists, serverStatus, stopServer } from './server-manager'
+import { processExists, serverStatus, startServer, stopServer } from './server-manager'
+import {
+  decode,
+  defaultTaskHarness,
+  responses,
+  SCRATCH_PROJECT_ID,
+  snapshotSchema,
+  startRuntimeSync,
+  type RuntimeSnapshot,
+} from '@dovo/protocol'
 import {
   activateSourceRelease,
   assertLaunchAllowed,
@@ -69,6 +80,7 @@ const directories: string[] = []
 const children: ChildProcess[] = []
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   for (const child of children.splice(0)) child.kill('SIGKILL')
   for (const directory of directories.splice(0)) {
     await stopServer(directory).catch(() => undefined)
@@ -488,7 +500,7 @@ setInterval(() => {}, 1000)`,
   expect(preservedDatabases(f.directory).map(documentValue)).toEqual(['written by candidate'])
 })
 
-it('reports a record that cannot be cleared after activation and never rolls that release back', async () => {
+it('leaves activation pending if its commit cannot be recorded and recovers the selected release', async () => {
   const f = await fixture()
   const actual = await vi.importActual<typeof import('node:fs')>('node:fs')
   let starts = 0
@@ -528,8 +540,10 @@ it('reports a record that cannot be cleared after activation and never rolls tha
     vi.mocked(files.renameSync).mockImplementation(actual.renameSync)
   }
   expect(result).toMatchObject({
-    status: 'active',
-    warnings: [expect.stringContaining('its completion could not be recorded durably')],
+    status: 'pending',
+    error: expect.objectContaining({
+      message: expect.stringContaining('completion could not be recorded durably'),
+    }),
   })
   expect(readRecord(f.record).phase).toBe('activating')
   // The stale record resumes forward: the release is started and kept, with its data.
@@ -923,6 +937,148 @@ function bootState(
     }),
   )
 }
+
+it('holds paired work until the serving candidate has a durable activation commit', async () => {
+  const f = await fixture()
+  await startServer(f.directory, dist('index.js'))
+  const owner = readConnection(join(f.directory, 'runtime-connection.json'))
+  const request = (path: string, token: string | undefined, input?: unknown, mutationId?: string) =>
+    fetch(owner.address + path, {
+      method: mutationId ? 'PATCH' : input ? 'POST' : 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(mutationId ? { 'X-Dovo-Mutation-Id': mutationId } : {}),
+      },
+      body: input === undefined ? undefined : JSON.stringify(input),
+      signal: AbortSignal.timeout(5000),
+    })
+  const code = decode(
+    responses.pairCode,
+    await (await request('/api/pair/code', owner.token, {})).json(),
+  )
+  const pending = decode(
+    responses.pairRequest,
+    await (
+      await request('/api/pair/request', undefined, {
+        protocolVersion: 2,
+        code: code.code,
+        name: 'Restart test device',
+      })
+    ).json(),
+  )
+  expect(
+    (await request('/api/pair/approve', owner.token, { id: pending.id, allow: true })).status,
+  ).toBe(200)
+  const pairing = decode(
+    responses.pairClaim,
+    await (await request('/api/pair/claim', undefined, pending)).json(),
+  )
+  if (pairing.status !== 'approved' || !pairing.token) throw new Error('Pairing was not approved')
+  const token = pairing.token
+  expect((await request('/api/pair/confirm', undefined, pending)).status).toBe(200)
+  const snapshot = async () =>
+    decode(snapshotSchema, await (await request('/api/snapshot', token)).json())
+  const previous = await snapshot()
+  const task = {
+    id: randomUUID(),
+    repositoryId: SCRATCH_PROJECT_ID,
+    title: 'Draft during activation',
+    agentId: '',
+    harness: defaultTaskHarness('codex'),
+    execution: 'main',
+    status: 'draft',
+    createdAt: new Date().toISOString(),
+    messages: [],
+    files: [],
+    draft: 'Preserve across activation',
+    example: false,
+  }
+  const patch = { collection: 'tasks', id: task.id, create: task, changes: {} }
+  const mutationId = randomUUID()
+  const received = vi.fn<(snapshot: RuntimeSnapshot) => void>()
+  const issued = new Set<string | null>()
+  const RealWebSocket = WebSocket
+  vi.stubGlobal(
+    'WebSocket',
+    class extends RealWebSocket {
+      constructor(url: string | URL) {
+        super(url)
+        issued.add(new URL(url).searchParams.get('ticket'))
+      }
+    },
+  )
+  const live = startRuntimeSync(
+    { address: owner.address, token, runtimeId: previous.runtimeId },
+    {
+      onSnapshot: received,
+    },
+  )
+  let releaseTicket!: () => void
+  const heldTicket = new Promise<void>((resolve) => {
+    releaseTicket = resolve
+  })
+  try {
+    await vi.waitFor(() => expect(live.online()).toBe(true))
+    const fetchOriginal = globalThis.fetch
+    let captured: string | undefined
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
+      const response = await fetchOriginal(input, options)
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (!captured && url.pathname === '/api/sync/ticket' && response.ok) {
+        const ticket: unknown = (await response.clone().json()).ticket
+        if (typeof ticket !== 'string') throw new Error('Missing sync ticket')
+        captured = ticket
+        await heldTicket
+      }
+      return response
+    })
+    live.retry()
+    await waitFor(() => Boolean(captured), 'a real sync ticket from the previous process')
+    await stopServer(f.directory)
+    bootState(f, dist('index.js'), null)
+    const unlock = acquireProcessLock(join(f.directory, 'server-operation.lock'))
+    try {
+      await startServer(f.directory, dist('index.js'))
+      expect((await request('/api/workspace', token, patch, mutationId)).status).toBe(503)
+      expect((await request('/health', undefined)).status).toBe(200)
+      expect(await (await request('/api/snapshot?scope=overview', owner.token)).json()).toEqual({
+        owner: true,
+        releaseVersion: expect.any(String),
+      })
+      expect((await request('/api/snapshot?scope=overview', token)).status).toBe(503)
+      expect((await request('/api/runtime/update/status', token)).status).toBe(503)
+      expect((await request('/api/sync/ticket', token, {})).status).toBe(503)
+      writeFileSync(f.record, JSON.stringify({ ...readRecord(f.record), phase: 'committed' }))
+      expect((await request('/api/workspace', token, patch, mutationId)).status).toBe(503)
+    } finally {
+      unlock()
+    }
+    await vi.waitFor(async () => expect((await request('/api/snapshot', token)).status).toBe(200))
+    expect((await request('/api/workspace', token, patch, mutationId)).status).toBe(200)
+    const committed = await snapshot()
+    expect(committed.runtimeId).toBe(previous.runtimeId)
+    expect(committed.runtimeInstanceId).not.toBe(previous.runtimeInstanceId)
+    expect(committed.workspace.tasks.filter(({ id }) => id === task.id)).toMatchObject([
+      { draft: task.draft },
+    ])
+    releaseTicket()
+    await vi.waitFor(
+      () =>
+        expect(received).toHaveBeenCalledWith(
+          expect.objectContaining({
+            runtimeInstanceId: committed.runtimeInstanceId,
+          }),
+        ),
+      { timeout: 8000 },
+    )
+    expect(live.online()).toBe(true)
+    expect(issued.has(captured ?? null)).toBe(true)
+  } finally {
+    releaseTicket()
+    live.stop()
+  }
+})
 
 it('commits an interrupted update once its boot-launched release is healthy', async () => {
   const f = await fixture()

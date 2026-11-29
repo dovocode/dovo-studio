@@ -1079,6 +1079,206 @@ it('accepts a saved send locally so composer text can be cleared, then delivers 
   await run(f.restart().recoverEffect(connection))
   expect(f.stored()).toEqual([])
 })
+it.each(['queue', 'transcript', 'removed'] as const)(
+  'keeps an accepted follow-up through offline restart until the cache accounts for it in the %s',
+  async (destination) => {
+    const f = fixture()
+    const task = decode(taskSchema, {
+      id: 'thread',
+      title: 'Existing thread',
+      repositoryId: 'repo',
+      agentId: '',
+      status: 'running',
+      createdAt: '',
+      messages: [{ id: 'earlier', role: 'user', text: 'Earlier' }],
+      files: [],
+      draft: '',
+      example: false,
+    })
+    const message = { id: 'follow-up', role: 'user' as const, text: 'Keep working', createdAt: '' }
+    const input = {
+      id: task.id,
+      messageId: message.id,
+      text: message.text,
+      queueOnly: destination === 'queue',
+    }
+    const cursor = { revision: 10, runtimeInstanceId: 'current-runtime' }
+    const request = vi.fn<typeof fetch>(async (url) =>
+      Response.json(urlPath(url).endsWith('/status') ? { version: 1 } : { ok: true, ...cursor }),
+    )
+    vi.stubGlobal('fetch', request)
+    expect(
+      await run(f.queue.enqueueEffect(connection, '/api/tasks/message', input, responses.ok)),
+    ).toMatchObject({ _tag: 'Success', success: { ok: true, pending: true } })
+    expect(await run(f.queue.recoverEffect(connection))).toMatchObject({ _tag: 'Success' })
+    expect(f.queue.status(connection).pending).toBe(0)
+    request.mockClear()
+
+    const reopened = f.restart()
+    await run(reopened.restoreEffect(connection))
+    expect(reopened.pendingMessages(connection, task).map((item) => item.message.id)).toEqual([
+      message.id,
+    ])
+    expect(reopened.pendingMessages(connection, task)[0]?.state).toBe('accepted')
+    expect(await run(reopened.recoverEffect(connection))).toMatchObject({ _tag: 'Success' })
+    expect(request).not.toHaveBeenCalled()
+
+    for (const snapshot of [
+      { ...cursor, revision: 9, workspace: { tasks: [task] } },
+      { ...cursor, runtimeInstanceId: 'different-instance', workspace: { tasks: [task] } },
+      { ...cursor, detailTaskIds: [], workspace: { tasks: [task] } },
+      { ...cursor, workspace: { tasks: [{ ...task, historyBefore: 'earlier' }] } },
+      { ...cursor, olderSettled: { limit: 25, omitted: 1 }, workspace: { tasks: [] } },
+    ]) {
+      expect(await run(reopened.messagesCachedEffect(connection, snapshot))).toMatchObject({
+        _tag: 'Success',
+      })
+      expect(f.stored()).toHaveLength(1)
+    }
+    const cached =
+      destination === 'queue'
+        ? { ...task, queue: [message] }
+        : destination === 'transcript'
+          ? { ...task, messages: [...task.messages, message] }
+          : task
+    expect(
+      await run(
+        reopened.messagesCachedEffect(connection, {
+          ...cursor,
+          revision: 11,
+          workspace: { tasks: [cached] },
+        }),
+      ),
+    ).toMatchObject({ _tag: 'Success' })
+    expect(f.stored()).toEqual([])
+    expect(reopened.pendingMessages(connection, cached)).toEqual([])
+  },
+)
+it('reconciles accepted messages with the restarted runtime without sending them again', async () => {
+  const taskId = 'thread'
+  const oldReceipt = { revision: 12, runtimeInstanceId: 'before-restart' }
+  const f = fixture(
+    ['present', 'removed', 'unknown'].map((messageId) => ({
+      id: messageId,
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: { id: taskId, messageId, text: 'Original prompt' },
+      messageReceipt: oldReceipt,
+    })),
+  )
+  const snapshot = {
+    revision: 2,
+    runtimeInstanceId: 'after-restart',
+    workspace: { tasks: [] },
+  }
+  const currentSnapshot = { ...snapshot, messageObservationsSupported: true as const }
+  const observations = ['present', 'removed', 'unknown'].map((state) => ({
+    taskId,
+    messageId: state,
+    state,
+  }))
+  let runtimeInstanceId = 'different-instance'
+  let revision = 2
+  const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+    expect(new URL(url instanceof Request ? url.url : url).pathname).toBe(
+      '/api/tasks/message-observations',
+    )
+    if (typeof init?.body !== 'string') throw new Error('Expected JSON request body')
+    expect(JSON.parse(init.body)).toEqual({
+      messages: observations.map(({ taskId, messageId }) => ({ taskId, messageId })),
+    })
+    return Response.json({ runtimeInstanceId, revision, messages: observations })
+  })
+  vi.stubGlobal('fetch', fetch)
+  expect(await run(f.queue.restoreEffect(connection))).toMatchObject({ _tag: 'Success' })
+  expect(await run(f.queue.messagesCachedEffect(connection, snapshot))).toMatchObject({
+    _tag: 'Success',
+  })
+  expect(fetch).not.toHaveBeenCalled()
+
+  for (const response of [
+    { runtimeInstanceId: 'different-instance', revision: 2 },
+    {
+      runtimeInstanceId: snapshot.runtimeInstanceId,
+      revision: 1,
+    },
+  ]) {
+    runtimeInstanceId = response.runtimeInstanceId
+    revision = response.revision
+    await run(f.queue.messagesCachedEffect(connection, currentSnapshot))
+    expect(f.stored().map((item) => item.id)).toEqual(['present', 'removed', 'unknown'])
+  }
+  runtimeInstanceId = snapshot.runtimeInstanceId
+  revision = snapshot.revision
+  expect(await run(f.queue.messagesCachedEffect(connection, currentSnapshot))).toMatchObject({
+    _tag: 'Success',
+  })
+  expect(f.stored()).toMatchObject([
+    { id: 'present', messageReceipt: { revision, runtimeInstanceId } },
+    { id: 'unknown', messageReceipt: oldReceipt },
+  ])
+  expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('keeps a saved send when a removal response arrives after a newer runtime snapshot', async () => {
+  const receipt = { revision: 12, runtimeInstanceId: 'original' }
+  const f = fixture([
+    {
+      id: 'saved-send',
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: { id: 'thread', messageId: 'message', text: 'Keep this message' },
+      messageReceipt: receipt,
+    },
+  ])
+  const first = {
+    revision: 1,
+    runtimeInstanceId: 'first-restart',
+    messageObservationsSupported: true as const,
+    workspace: { tasks: [] },
+  }
+  let signalStarted!: () => void
+  const started = new Promise<void>((resolve) => {
+    signalStarted = resolve
+  })
+  let finish!: (response: Response) => void
+  const delayed = new Promise<Response>((resolve) => {
+    finish = resolve
+  })
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementationOnce(() => {
+      signalStarted()
+      return delayed
+    })
+    .mockResolvedValueOnce(
+      Response.json({
+        runtimeInstanceId: 'second-restart',
+        revision: 1,
+        messages: [{ taskId: 'thread', messageId: 'message', state: 'unknown' }],
+      }),
+    )
+  vi.stubGlobal('fetch', fetch)
+  await run(f.queue.restoreEffect(connection))
+  const observing = run(f.queue.messagesCachedEffect(connection, first))
+  await started
+  try {
+    await run(
+      f.queue.messagesCachedEffect(connection, { ...first, runtimeInstanceId: 'second-restart' }),
+    )
+  } finally {
+    finish(
+      Response.json({
+        runtimeInstanceId: first.runtimeInstanceId,
+        revision: 1,
+        messages: [{ taskId: 'thread', messageId: 'message', state: 'removed' }],
+      }),
+    )
+  }
+  expect(await observing).toMatchObject({ _tag: 'Success' })
+  expect(f.stored()).toMatchObject([{ id: 'saved-send', messageReceipt: receipt }])
+})
+
 it('holds conflicts for explicit review, isolates host credentials, and never sends before a failed durable write', async () => {
   const f = fixture()
   const fetch = vi

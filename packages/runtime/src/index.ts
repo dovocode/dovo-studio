@@ -3,7 +3,7 @@ import { disposeRuntimeSync } from './http/support/runtime-sync.js'
 import { disposeMemoryAttribution } from './diagnostics/memory-attribution.js'
 import { Housekeeping } from './agents/tasks/housekeeping.js'
 import { TaskPullWatcher } from './scm/tasks/task-pulls.js'
-import { Context, Data, Effect, Layer, ManagedRuntime } from 'effect'
+import { Context, Data, Effect, Layer, ManagedRuntime, type Scope } from 'effect'
 import { openDatabase } from './storage/database.js'
 import { createServices, type Services } from './services.js'
 import { createRuntimeServer } from './http/server.js'
@@ -26,6 +26,11 @@ export interface RuntimeOptions {
   port?: number
   external?: { host: string; port: number; enabled: boolean }
   refreshProviderPath?: () => Promise<void>
+  /** While this runs, the bound listener serves readiness and workers stay paused. */
+  waitForActivation?: (
+    port: number,
+    services: Services,
+  ) => Effect.Effect<void, RuntimeStartupError, Scope.Scope>
 }
 export class RuntimeStartupError extends Data.TaggedError('RuntimeStartupError')<{
   readonly operation: string
@@ -64,8 +69,17 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         (db) => Effect.sync(() => db.close()),
       )
       profile?.('database opened')
+      const afterActivation: Array<() => void> = []
+      let verifying = Boolean(options.waitForActivation)
       const services = yield* Effect.try({
-        try: () => createServices(db, options.ownerToken, undefined, options.refreshProviderPath),
+        try: () =>
+          createServices(
+            db,
+            options.ownerToken,
+            undefined,
+            options.refreshProviderPath,
+            verifying ? (start) => afterActivation.push(start) : undefined,
+          ),
         catch: (cause) => new RuntimeStartupError({ operation: 'service initialization', cause }),
       })
       const startOptional = (name: string, start: () => void | Promise<void>) =>
@@ -94,9 +108,11 @@ export const runtimeLayer = (options: RuntimeOptions) =>
       const taskPulls = new TaskPullWatcher(services)
       let network: ExternalListener | undefined
       let peerHttp: ReturnType<typeof createRuntimeServer> | undefined
-      services.retrieval.start(
-        async (request) => (await serveRetrieval(services, request, true)).value,
-      )
+      const startRetrieval = () =>
+        services.retrieval.start(
+          async (request) => (await serveRetrieval(services, request, true)).value,
+        )
+      if (!verifying) startRetrieval()
       const finalizers = [
         () => services.stateReplication.stop(),
         () => services.retrieval.stop(),
@@ -144,19 +160,27 @@ export const runtimeLayer = (options: RuntimeOptions) =>
       ]
       for (const close of [...finalizers].reverse())
         yield* Effect.addFinalizer(() => release(close))
-      yield* startOptional('Shared state replication', () => services.stateReplication.start())
-      // Start sandbox cleanup before HTTP requests or resumed turns can admit a sandbox. New
-      // sandboxes wait for it; other work does not, and startup does not wait for slow Docker.
-      yield* startOptional('Sandboxes', () => {
-        void services.sandboxes
-          .reconcile()
-          .catch((error: unknown) => console.error('Sandbox reconcile failed:', error))
+      const startResources = Effect.gen(function* () {
+        yield* startOptional('Shared state replication', () => services.stateReplication.start())
+        // Sandboxes wait for reconciliation. Other work can proceed during slow Docker cleanup.
+        yield* startOptional('Sandboxes', () => {
+          void services.sandboxes
+            .reconcile()
+            .catch((error: unknown) => console.error('Sandbox reconcile failed:', error))
+        })
+        if (db.name !== ':memory:') services.browsers.prepare()
       })
-      // In-memory runtimes are ephemeral (tests and packaging smoke checks).
-      if (db.name !== ':memory:') services.browsers.prepare()
+      if (!verifying) yield* startResources
       const http = yield* Effect.acquireRelease(
         Effect.try({
-          try: () => createRuntimeServer(services, Boolean(options.external)),
+          try: () =>
+            createRuntimeServer(
+              services,
+              Boolean(options.external),
+              true,
+              undefined,
+              verifying ? () => verifying : undefined,
+            ),
           catch: (cause) => new RuntimeStartupError({ operation: 'HTTP initialization', cause }),
         }),
         (http) =>
@@ -247,6 +271,13 @@ export const runtimeLayer = (options: RuntimeOptions) =>
             cause: new Error('Runtime failed to listen'),
           }),
         )
+      if (options.waitForActivation) {
+        yield* options.waitForActivation(address.port, services)
+        for (const start of afterActivation) start()
+        startRetrieval()
+        yield* startResources
+        verifying = false
+      }
       const external = options.external
       // Every tunnel connection is dialed from loopback; the listener resolves its device from
       // PeerConnections and refuses anything else, including other local processes.

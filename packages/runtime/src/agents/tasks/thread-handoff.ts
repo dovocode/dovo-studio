@@ -9,6 +9,7 @@ import {
   type continueHarnessSchema,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
+import { liveShellTitles } from '../../terminal/checkout-terminals.js'
 import { HttpError } from '../../errors.js'
 import { validateDefaultHarness } from '../../storage/runtime-defaults.js'
 
@@ -61,6 +62,11 @@ export async function withThreadCheckpoint<T>(
         ? await s.scratch.directory(id)
         : await s.checkouts.fileDirectory(id)
     return await s.tasks.withCheckoutMutation(cwd, async () => {
+      if ((await liveShellTitles(s, cwd)).length)
+        throw new HttpError(
+          409,
+          'Close the terminals using this checkout before continuing elsewhere.',
+        )
       s.tasks.requireIdle(id, reservation)
       if (s.store.taskSummary(id).runPhase === 'finalizing')
         throw new HttpError(409, 'Finish saving changes for this turn before continuing elsewhere.')

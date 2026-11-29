@@ -310,6 +310,29 @@ it('closes a stalled tunnel only after the computer negotiates health checks', a
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('keeps the tunnel when ICE recovers between heartbeat checks', async () => {
+  const f = await start()
+  await offer(f)
+  await answer(f)
+  const tunnel = await f.result
+  f.pc.ready.onmessage?.({ data: PEER_HEARTBEAT_HELLO })
+  const oldDeadline = PEER_HEARTBEAT_INTERVAL_MS + PEER_HEARTBEAT_TIMEOUT_MS
+  await vi.advanceTimersByTimeAsync(oldDeadline - 1000)
+  expect(f.pc.ready.send).toHaveBeenLastCalledWith('ping')
+  f.pc.state('disconnected')
+  await vi.advanceTimersByTimeAsync(500)
+  f.pc.state('connected')
+  await vi.advanceTimersByTimeAsync(500)
+  expect(tunnel.alive()).toBe(true)
+  f.pc.ready.onmessage?.({ data: 'pong' })
+  await vi.advanceTimersByTimeAsync(oldDeadline - 1)
+  expect(tunnel.alive()).toBe(true)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(tunnel.alive()).toBe(false)
+  expect(f.onClosed).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 it.each(['direct', 'relay', 'unknown'] as const)(
   'rechecks the %s route when TURN credentials expire',
   async (route) => {
@@ -376,6 +399,35 @@ it('discards a pre-interruption route report at expiry and checks the recovered 
   expect(f.onClosed).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it.each(['before', 'at'])(
+  'closes for TURN renewal when a selected-pair read stalls %s the renewal window',
+  async (when) => {
+    const relay = relayCredentials()
+    const f = await start({ ...config, relay: 'dovo' })
+    f.pc.getStats.mockResolvedValue(stats('host', 'srflx'))
+    await offer(f, relay)
+    await answer(f)
+    const tunnel = await f.result
+    expect(tunnel.route()).toBe('direct')
+
+    if (when === 'at') await vi.advanceTimersByTimeAsync(119999)
+    const reads = f.pc.getStats.mock.calls.length
+    const delayed = Promise.withResolvers<Map<string, unknown>>()
+    f.pc.getStats.mockReturnValueOnce(delayed.promise)
+    await vi.advanceTimersByTimeAsync(when === 'before' ? 119999 : 5000)
+    expect(tunnel.alive()).toBe(true)
+    expect(f.pc.getStats).toHaveBeenCalledTimes(reads + 1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(tunnel.alive()).toBe(false)
+
+    delayed.resolve(stats('host', 'srflx'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tunnel.route()).toBeUndefined()
+    expect(f.onClosed).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  },
+)
 
 it('tracks the selected route and ICE recovery without retaining a route after closure', async () => {
   const f = await start()

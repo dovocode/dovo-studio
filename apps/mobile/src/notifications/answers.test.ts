@@ -4,6 +4,7 @@ const native = vi.hoisted(() => ({
   configure: vi.fn<(json: string) => Promise<void>>(),
   getDraft: vi.fn<(runtimeId: string, id: string) => Promise<unknown>>(),
   clearDraft: vi.fn<(runtimeId: string, id: string) => Promise<void>>(),
+  clearDraftIfRevision: vi.fn<(runtimeId: string, id: string, revision: string) => Promise<void>>(),
 }))
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => native }))
 import {
@@ -45,17 +46,21 @@ it('sends only current paired origins and tokens to the native device cache, pre
   expect(native.configure).toHaveBeenLastCalledWith('{}')
 })
 it('restores unconfirmed text and choice drafts for the exact runtime and question', async () => {
-  native.getDraft.mockResolvedValue({ fieldId: 'branch', value: 'main' })
+  native.getDraft.mockResolvedValue({ fieldId: 'branch', value: 'main', revision: 'original' })
   expect(await notificationAnswerDraft('host', request)).toEqual({
-    branch: { selected: ['main'], text: '' },
+    revision: 'original',
+    drafts: { branch: { selected: ['main'], text: '' } },
   })
   expect(native.getDraft).toHaveBeenCalledWith('host', 'question')
   native.getDraft.mockResolvedValue({ fieldId: 'branch', value: 'custom branch' })
   expect(await notificationAnswerDraft('host', request)).toEqual({
-    branch: { selected: [], text: 'custom branch' },
+    drafts: { branch: { selected: [], text: 'custom branch' } },
   })
   await clearNotificationAnswerDraft('host', request.id)
-  expect(native.clearDraft).toHaveBeenCalledWith('host', 'question')
+  expect(native.clearDraftIfRevision).not.toHaveBeenCalled()
+  expect(native.clearDraft).not.toHaveBeenCalled()
+  await clearNotificationAnswerDraft('host', request.id, 'original')
+  expect(native.clearDraftIfRevision).toHaveBeenCalledWith('host', 'question', 'original')
 })
 it('does not restore drafts into secret, unknown or incompatible fields', async () => {
   native.getDraft.mockResolvedValue({ fieldId: 'unknown', value: 'main' })

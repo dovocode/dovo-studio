@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { ChildProcess, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -125,4 +126,18 @@ it('reports the running release after a helper was interrupted before its final 
     vi.stubEnv('DOVO_RELEASE_VERSION', '1.0.0')
     expect(serverUpdateStatus().status).toBe(phase)
   }
+})
+
+it('keeps the update in progress while the running candidate owns an uncommitted journal', () => {
+  vi.stubEnv('DOVO_DATABASE_PATH', join(directory, 'runtime.sqlite'))
+  vi.stubEnv('DOVO_RELEASE_VERSION', '1.0.1')
+  writeFileSync(
+    join(directory, 'server-update-status.json'),
+    JSON.stringify({ status: 'installing', version: '1.0.1' }),
+  )
+  const journal = join(directory, 'server-update-transaction.json')
+  writeFileSync(journal, JSON.stringify({ phase: 'activating' }))
+  expect(serverUpdateStatus()).toMatchObject({ status: 'installing' })
+  writeFileSync(journal, JSON.stringify({ phase: 'committed' }))
+  expect(serverUpdateStatus()).toMatchObject({ status: 'complete' })
 })

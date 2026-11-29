@@ -24,6 +24,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.io.File
 import java.security.KeyStore
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -39,11 +40,19 @@ class DovoQuestionNotificationsModule : Module() {
     }
     AsyncFunction("getDraft") { runtimeId: String, id: String ->
       QuestionVault.draft(requireNotNull(appContext.reactContext), runtimeId, id)?.let {
-        mapOf("fieldId" to it.getString("fieldId"), "value" to it.getString("value"))
+        buildMap {
+          put("fieldId", it.getString("fieldId"))
+          put("value", it.getString("value"))
+          (it.opt("revision") as? String)?.let { revision -> put("revision", revision) }
+        }
       }
     }
     AsyncFunction("clearDraft") { runtimeId: String, id: String ->
+      // An older app bundle can only clear a draft written before revisions existed.
       QuestionVault.saveDraft(requireNotNull(appContext.reactContext), runtimeId, id, null)
+    }
+    AsyncFunction("clearDraftIfRevision") { runtimeId: String, id: String, revision: String ->
+      QuestionVault.saveDraft(requireNotNull(appContext.reactContext), runtimeId, id, null, revision)
     }
   }
 }
@@ -79,11 +88,18 @@ private object QuestionVault {
   @Synchronized fun draft(context: Context, runtimeId: String, id: String): JSONObject? =
     read(context, "drafts").optJSONObject("$runtimeId\u0000$id")?.takeIf { it.optLong("expires") > System.currentTimeMillis() }
 
-  @Synchronized fun saveDraft(context: Context, runtimeId: String, id: String, value: JSONObject?) {
+  @Synchronized fun saveDraft(context: Context, runtimeId: String, id: String, value: JSONObject?, matchingRevision: String? = null) {
     val drafts = read(context, "drafts")
     drafts.keys().asSequence().toList().forEach { if (drafts.getJSONObject(it).optLong("expires") <= System.currentTimeMillis()) drafts.remove(it) }
-    if (value != null && !drafts.has("$runtimeId\u0000$id") && drafts.length() >= 20) drafts.keys().asSequence().minByOrNull { drafts.getJSONObject(it).optLong("expires") }?.let { drafts.remove(it) }
-    if (value == null) drafts.remove("$runtimeId\u0000$id") else drafts.put("$runtimeId\u0000$id", value)
+    val key = "$runtimeId\u0000$id"
+    if (value == null) {
+      val saved = drafts.optJSONObject(key) ?: return
+      if ((saved.opt("revision") as? String) != matchingRevision) return
+      drafts.remove(key)
+    } else {
+      if (!drafts.has(key) && drafts.length() >= 20) drafts.keys().asSequence().minByOrNull { drafts.getJSONObject(it).optLong("expires") }?.let { drafts.remove(it) }
+      drafts.put(key, value)
+    }
     write(context, "drafts", drafts)
   }
 }
@@ -173,7 +189,8 @@ class QuestionAnswerReceiver : BroadcastReceiver() {
     thread(name = "dovo-question-answer") {
       try {
         val fieldId = question.getString("fieldId")
-        QuestionVault.saveDraft(context, runtimeId, id, JSONObject().put("fieldId", fieldId).put("value", value).put("expires", System.currentTimeMillis() + 86_400_000))
+        val revision = UUID.randomUUID().toString()
+        QuestionVault.saveDraft(context, runtimeId, id, JSONObject().put("fieldId", fieldId).put("value", value).put("revision", revision).put("expires", System.currentTimeMillis() + 86_400_000))
         check(!context.getSystemService(KeyguardManager::class.java).isDeviceLocked) { "Unlock Dovo to answer" }
         val config = QuestionVault.read(context, "connections").getJSONObject(runtimeId)
         val base = URI(config.getString("address"))
@@ -201,7 +218,7 @@ class QuestionAnswerReceiver : BroadcastReceiver() {
             if (count > 0) String(buffer, 0, count) else "{}"
           } else "{}"
           if (connection.responseCode == 200 && JSONObject(response).optBoolean("ok")) {
-            QuestionVault.saveDraft(context, runtimeId, id, null)
+            QuestionVault.saveDraft(context, runtimeId, id, null, revision)
             context.getSystemService(NotificationManager::class.java).cancel(data.optString("notificationId", "$runtimeId:$id"), 0)
           } else {
             QuestionNotification.show(context, data, if (connection.responseCode == 409) "Question changed or already answered. Open Dovo to check." else "Answer not confirmed. Open Dovo to review and send again.")

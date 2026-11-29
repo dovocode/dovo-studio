@@ -133,13 +133,15 @@ import { usageLimits } from './endpoints/usage-limits.js'
 import { usageResets } from './endpoints/usage-resets.js'
 import { PAIRING_PROTOCOL_VERSION } from '@dovo/protocol'
 import { routeProgram, serviceResult } from './support/effect.js'
-import { uuidSchema } from '@dovo/protocol'
+import { recentConversationMessages, uuidSchema } from '@dovo/protocol'
 import { mutableStruct } from '@dovo/protocol'
 import { minValue, maxValue, decode } from '@dovo/protocol'
 import {
   previewActionSchema,
   browserProfilesSaveSchema,
   remoteBrowserOpenSchema,
+  remoteBrowserCloseSchema,
+  messageObservationsRequestSchema,
   browserElementPointSchema,
   simulatorInputSchema,
 } from '@dovo/protocol'
@@ -1064,6 +1066,29 @@ export function route(
         s.mutations.acknowledge(device.id, ids)
         return { ok: true }
       }
+      if (method === 'POST' && path === '/api/tasks/message-observations') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Check saved sends from a paired client.')
+        const { messages } = decode(
+          messageObservationsRequestSchema,
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        return {
+          runtimeInstanceId: s.instanceId,
+          revision: s.store.version(),
+          messages: messages.map(({ taskId, messageId }) => {
+            const task = s.store.get().tasks.find((entry) => entry.id === taskId)
+            const present =
+              task &&
+              (task.queue?.some((message) => message.id === messageId) ||
+                s.store.taskMessage(taskId, messageId))
+            if (present) return { taskId, messageId, state: 'present' }
+            const removed = task
+              ? !!s.store.taskSubmission(taskId, messageId)
+              : s.store.wasTaskDeleted(taskId)
+            return { taskId, messageId, state: removed ? 'removed' : 'unknown' }
+          }),
+        }
+      }
       if (
         !receipted &&
         request.headers['x-dovo-mutation-id'] !== undefined &&
@@ -1461,7 +1486,8 @@ export function route(
           taskId,
           tabId,
           profileId = 'default',
-        } = decode(remoteBrowserOpenSchema, yield* serviceResult(body(request)))
+          whenIdle,
+        } = decode(remoteBrowserCloseSchema, yield* serviceResult(body(request)))
         if (taskId !== STUDIO_BROWSER_SCOPE) s.store.taskSummary(taskId)
         const resourceId = JSON.stringify(
           profileId === 'default' ? [taskId, tabId ?? null] : [taskId, tabId ?? null, profileId],
@@ -1472,9 +1498,10 @@ export function route(
         }
         if (path.endsWith('/selection'))
           return yield* serviceResult(s.browsers.selection(resourceId))
-        yield* serviceResult(s.browsers.close(resourceId))
+        const closed = yield* serviceResult(s.browsers.close(resourceId, 'requested', whenIdle))
         return yield* serviceResult({
           ok: true,
+          ...(closed ? {} : { kept: true }),
         })
       }
       if (method === 'POST' && path === '/api/previews/action') {
@@ -1722,6 +1749,7 @@ export function route(
             ? syncTasks(url)
             : undefined
         return {
+          runtimeInstanceId: s.instanceId,
           ticket: s.tickets.issue(
             token,
             format === '7'
@@ -1763,10 +1791,31 @@ export function route(
       }
       if (method === 'POST' && path === '/api/tasks/history') {
         const input = decode(
-          mutableStruct({ id: idSchema, before: Schema.optional(idSchema) }),
+          mutableStruct({
+            id: idSchema,
+            before: Schema.optional(idSchema),
+            recent: Schema.optional(
+              mutableStruct({
+                targetMessages: Schema.Int.check(
+                  Schema.isBetween({ minimum: 1, maximum: recentConversationMessages }),
+                ),
+                historyRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+              }),
+            ),
+          }),
           yield* serviceResult(body(request, 4096)),
         )
-        const page = s.store.historyPage(input.id, input.before)
+        if (
+          input.recent &&
+          (s.store.taskSummary(input.id).historyRevision ?? 0) !== input.recent.historyRevision
+        )
+          throw new HttpError(
+            409,
+            'Conversation changed. Wait for the latest snapshot, then reload history.',
+          )
+        const page = input.recent
+          ? s.store.recentHistory(input.id, input.before, input.recent.targetMessages)
+          : s.store.historyPage(input.id, input.before)
         if (!page)
           throw new HttpError(409, 'Reload this conversation before loading older messages')
         return page

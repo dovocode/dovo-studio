@@ -1,7 +1,6 @@
 import { RTCPeerConnection } from 'react-native-webrtc'
 import TcpSocket from 'react-native-tcp-socket'
 import * as Crypto from 'expo-crypto'
-import { selectedPeerRoute, type PeerRoute } from './peer-route'
 import {
   decode,
   peerRoom,
@@ -20,9 +19,11 @@ import {
   createPeerPipe,
   createPeerIce,
   createPeerHeartbeat,
+  monitorPeerRoute,
   peerCandidateCounts,
   type PeerConfig,
   type PeerRelay,
+  type PeerRoute,
 } from '@dovo/protocol'
 
 /** Native loopback keeps the existing HTTP, WebSocket, file and WebView paths on
@@ -56,10 +57,7 @@ export async function openPeerTunnel(
   let relayUnavailable = false
   let expiry: ReturnType<typeof setTimeout> | undefined
   let disconnected: ReturnType<typeof setTimeout> | undefined
-  let statsTimer: ReturnType<typeof setTimeout> | undefined
   let route: PeerRoute | undefined
-  let readingStats = false
-  let routeRevision = 0
   let stage = 'contacting Dovo Connect'
   const setRoute = (value: PeerRoute | undefined) => {
     if (stopped) return
@@ -67,33 +65,14 @@ export async function openPeerTunnel(
     route = value
     onRouteChanged()
   }
-  const checkRoute = (value: PeerRoute | undefined) => {
-    setRoute(value)
-    if (value !== 'direct' && relay && relay.expiresAt <= Date.now() + 60000)
-      close(new Error('Relay credentials expired. Reconnecting with fresh credentials.'))
-  }
-  const refreshRoute = async () => {
-    if (stopped || readingStats || pc.connectionState !== 'connected') return
-    clearTimeout(statsTimer)
-    readingStats = true
-    const revision = routeRevision
-    try {
-      const value = selectedPeerRoute(await pc.getStats())
-      if (revision === routeRevision && pc.connectionState === 'connected') checkRoute(value)
-    } catch {
-      // Missing statistics leave the route unknown. An expiring relay still requires a fresh,
-      // verified direct pair before we can safely keep the tunnel alive.
-      if (revision === routeRevision && pc.connectionState === 'connected') checkRoute(undefined)
-    } finally {
-      readingStats = false
-      // Native WebRTC has no selected-pair-change event. Track ICE changes while active.
-      if (!stopped && pc.connectionState === 'connected') {
-        // A report started before ICE recovery cannot describe its new selected pair.
-        if (revision !== routeRevision) void refreshRoute()
-        else statsTimer = setTimeout(() => void refreshRoute(), 5000)
-      }
-    }
-  }
+  const routeMonitor = monitorPeerRoute({
+    getStats: () => pc.getStats(),
+    onRoute: (value) => {
+      setRoute(value)
+      if (value !== 'direct' && relay && relay.expiresAt <= Date.now() + 60000)
+        close(new Error('Relay credentials expired. Reconnecting with fresh credentials.'))
+    },
+  })
   let trickle = false
   let ice: ReturnType<typeof createPeerIce> | undefined
   let finishGathering: (() => void) | undefined
@@ -112,7 +91,7 @@ export async function openPeerTunnel(
     clearTimeout(timeout)
     if (expiry) clearTimeout(expiry)
     if (disconnected) clearTimeout(disconnected)
-    clearTimeout(statsTimer)
+    routeMonitor.stop()
     heartbeat.stop()
     ice?.stop()
     route = undefined
@@ -150,7 +129,7 @@ export async function openPeerTunnel(
   }, 30000)
   const heartbeat = createPeerHeartbeat({
     send: (value) => ready.send(value),
-    connected: () => pc.connectionState === 'connected',
+    connected: pc.connectionState === 'connected',
     onTimeout: () =>
       close(new Error('Internet connection stopped responding. Reconnect to your computer.')),
   })
@@ -165,9 +144,9 @@ export async function openPeerTunnel(
     }
     pc.onconnectionstatechange = () => {
       if (stopped) return
-      routeRevision++
+      heartbeat.setConnected(pc.connectionState === 'connected')
+      routeMonitor.setConnected(pc.connectionState === 'connected')
       if (pc.connectionState === 'disconnected') {
-        clearTimeout(statsTimer)
         setRoute(undefined)
         // ICE can recover a temporary network interruption without replacing every
         // HTTP/WebSocket connection. Repeated events must not extend the deadline.
@@ -176,7 +155,6 @@ export async function openPeerTunnel(
         if (pc.connectionState === 'connected') {
           if (disconnected) clearTimeout(disconnected)
           disconnected = undefined
-          void refreshRoute()
         }
         if (['failed', 'closed'].includes(pc.connectionState)) close()
       }
@@ -481,7 +459,7 @@ export async function openPeerTunnel(
         () => {
           // A direct connection does not depend on TURN credentials. Recheck the selected
           // pair rather than interrupting working traffic merely because relay was offered.
-          void refreshRoute()
+          void routeMonitor.refresh()
         },
         Math.max(0, relay.expiresAt - Date.now() - 60000),
       )

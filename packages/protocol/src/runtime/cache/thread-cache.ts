@@ -206,7 +206,7 @@ export function writeRuntimeSnapshotCache(cache: RuntimeReadCache, envelope: Env
           })
           state.lastSeen = envelope.lastSeen
         }
-        return
+        return state.snapshot
       }
       const snapshot = boundedSnapshotCache(retainCachedThreads(state.snapshot, envelope.snapshot))
       const cacheId = `${Date.now()}:${Math.random().toString(36).slice(2)}`
@@ -218,6 +218,7 @@ export function writeRuntimeSnapshotCache(cache: RuntimeReadCache, envelope: Env
       state.pulls = pulls
       state.cacheId = cacheId
       state.lastSeen = envelope.lastSeen
+      return snapshot
     }),
   )
 }

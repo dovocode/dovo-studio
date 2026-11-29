@@ -966,7 +966,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             ),
           )
         }
-        return input.createTask ? threadStartAcknowledgement(s, result) : result
+        return threadStartAcknowledgement(s, result)
       }
       if (
         method === 'POST' &&

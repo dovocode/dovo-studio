@@ -39,6 +39,14 @@ export const remoteBrowserOpenSchema = mutableStruct({
   profileId: Schema.optional(browserProfileIdSchema),
   url: Schema.optional(maxValue(Schema.String, 4096)),
 })
+export const remoteBrowserCloseSchema = mutableStruct({
+  ...remoteBrowserOpenSchema.fields,
+  whenIdle: Schema.optional(Schema.Literal(true)),
+})
+export const remoteBrowserCloseResultSchema = Schema.Struct({
+  ok: Schema.Literal(true),
+  kept: Schema.optional(Schema.Literal(true)),
+})
 export const browserEndReasonSchema = Schema.Literals([
   'page',
   'requested',

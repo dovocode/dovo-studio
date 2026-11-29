@@ -22,7 +22,7 @@ import {
   createPeerIce,
   createPeerHeartbeat,
   peerCandidateCounts,
-  selectedPeerRoute,
+  monitorPeerRoute,
   type PeerSessionDiagnostics,
   peerRelayRequestSchema,
   sealCustomRelay,
@@ -646,18 +646,19 @@ export class PeerConnections {
     let closed = false
     let disconnected: ReturnType<typeof setTimeout> | undefined
     let heartbeat: ReturnType<typeof createPeerHeartbeat> | undefined
-    let statsTimer: ReturnType<typeof setTimeout> | undefined
-    let readingStats = false
-    let routeRevision = 0
+    const cancelAnswer = () => close('Signaling disconnected before the answer was sent.')
+    const canAnswer = () =>
+      !closed && !room.stopped && room.socket === socket && socket.readyState === WebSocket.OPEN
     const close = (reason?: string) => {
       if (closed) return
       closed = true
+      socket.off('close', cancelAnswer)
       diagnostic.state = 'closed'
       ice?.stop()
       room.ice.delete(signal.session)
       diagnostic.error = reason ?? diagnostic.error
       clearTimeout(deadline)
-      clearTimeout(statsTimer)
+      routeMonitor.stop()
       heartbeat?.stop()
       if (expiry) clearTimeout(expiry)
       if (disconnected) clearTimeout(disconnected)
@@ -675,31 +676,18 @@ export class PeerConnections {
         .finally(() => this.closing.delete(closing))
     }
     failIce = () => close('Invalid authenticated ICE candidate.')
-    const refreshRoute = async () => {
-      if (closed || readingStats || pc.connectionState !== 'connected') return
-      clearTimeout(statsTimer)
-      readingStats = true
-      const revision = routeRevision
-      try {
-        const route = selectedPeerRoute(await pc.getStats())
-        if (closed || revision !== routeRevision || pc.connectionState !== 'connected') return
+    const routeMonitor = monitorPeerRoute({
+      getStats: () => pc.getStats(),
+      onRoute: (route) => {
         diagnostic.route = route ?? null
         if (route !== 'direct' && relay && relay.expiresAt <= Date.now() + 60000)
-          close('Relay credentials expired; a fresh connection is required.')
-      } catch {
-        if (closed || revision !== routeRevision || pc.connectionState !== 'connected') return
-        diagnostic.route = null
-        if (relay && relay.expiresAt <= Date.now() + 60000)
-          close('Could not verify the route before relay credentials expired.')
-      } finally {
-        readingStats = false
-        if (!closed && pc.connectionState === 'connected') {
-          if (revision !== routeRevision) void refreshRoute()
-          else statsTimer = setTimeout(() => void refreshRoute(), 5000)
-        }
-        statsTimer?.unref()
-      }
-    }
+          close(
+            route === 'relay'
+              ? 'Relay credentials expired; a fresh connection is required.'
+              : 'Could not verify the route before relay credentials expired.',
+          )
+      },
+    })
     room.peers.set(pc, close)
     const deadline = setTimeout(() => close(`Setup timed out while ${diagnostic.state}.`), 30000)
     deadline.unref()
@@ -709,18 +697,19 @@ export class PeerConnections {
           () => {
             if (pc.connectionState !== 'connected' && pc.connectionState !== 'disconnected')
               close('Relay credentials expired during setup.')
-            else void refreshRoute()
+            else void routeMonitor.refresh()
           },
           Math.max(0, relay.expiresAt - Date.now() - 60000),
         )
       : undefined
     expiry?.unref()
+    socket.once('close', cancelAnswer)
     pc.connectionStateChange.subscribe((state) => {
       if (closed) return
-      routeRevision++
+      heartbeat?.setConnected(state === 'connected')
       diagnostic.state = state
+      routeMonitor.setConnected(state === 'connected')
       if (state === 'disconnected') {
-        clearTimeout(statsTimer)
         diagnostic.route = null
         disconnected ??= setTimeout(
           () => close('Network interruption did not recover within 10 seconds.'),
@@ -731,7 +720,6 @@ export class PeerConnections {
         if (state === 'connected') {
           if (disconnected) clearTimeout(disconnected)
           disconnected = undefined
-          void refreshRoute()
         }
         if (state === 'failed' || state === 'closed') close(`Encrypted transport ${state}.`)
       }
@@ -745,7 +733,7 @@ export class PeerConnections {
         readySeen = true
         heartbeat = createPeerHeartbeat({
           send: (value) => channel.send(value),
-          connected: () => pc.connectionState === 'connected',
+          connected: pc.connectionState === 'connected',
           onTimeout: () => close('Connection stopped responding to health checks.'),
           onRoundTrip: (milliseconds) => {
             diagnostic.roundTripMs = milliseconds
@@ -852,6 +840,7 @@ export class PeerConnections {
     })
     try {
       await pc.setRemoteDescription({ type: 'offer', sdp: signal.sdp })
+      if (!canAnswer()) return cancelAnswer()
       ice?.ready()
       if (ice)
         pc.onIceCandidate.subscribe((candidate) => {
@@ -871,16 +860,10 @@ export class PeerConnections {
             close('Could not send ICE candidates.')
           }
         })
-      await pc.setLocalDescription(await pc.createAnswer(), { trickle: !!ice })
-      if (
-        closed ||
-        room.stopped ||
-        room.socket !== socket ||
-        socket.readyState !== WebSocket.OPEN
-      ) {
-        close()
-        return
-      }
+      const answer = await pc.createAnswer()
+      if (!canAnswer()) return cancelAnswer()
+      await pc.setLocalDescription(answer, { trickle: !!ice })
+      if (!canAnswer()) return cancelAnswer()
       const sdp = pc.localDescription?.sdp
       if (!sdp) throw new Error('No local ICE description')
       diagnostic.localCandidates = peerCandidateCounts(sdp)
@@ -899,8 +882,10 @@ export class PeerConnections {
           }),
         ),
       )
+      socket.off('close', cancelAnswer)
       ice?.start()
     } catch (error) {
+      if (closed) return
       close(`Negotiation failed while ${diagnostic.state}.`)
       throw error
     }

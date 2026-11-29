@@ -437,6 +437,7 @@ export const snapshotSchema = mutableStruct({
   directMessageSupported: Schema.optional(Schema.Literal(true)),
   /** First title and automatic project selection travel with the durable send. */
   messageSetupSupported: Schema.optional(Schema.Literal(true)),
+  messageObservationsSupported: Schema.optional(Schema.Literal(true)),
   messageDraftIdentitySupported: Schema.optional(Schema.Literal(true)),
   /** The first `/api/tasks/message` can carry its unsent draft as `createTask`. */
   threadStartSupported: Schema.optional(Schema.Literal(true)),
@@ -499,6 +500,8 @@ export const snapshotSchema = mutableStruct({
   linkedCheckoutTemplatesSupported: Schema.optional(Schema.Literal(true)),
   browserTimezoneSupported: Schema.optional(Schema.Literal(true)),
   browserCertificatesSupported: Schema.optional(Schema.Literal(true)),
+  browserIdleCloseSupported: Schema.optional(Schema.Literal(true)),
+  recentHistorySupported: Schema.optional(Schema.Literal(true)),
   localBrowserPreviewSupported: Schema.optional(Schema.Literal(true)),
   linearKeySource: Schema.optional(linearKeySourceSchema),
   linearConnections: Schema.optional(linearConnectionsSchema),

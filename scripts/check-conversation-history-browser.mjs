@@ -1167,6 +1167,56 @@ const root=createRoot(document.getElementById('app'));let restart=0;window.resta
       if ((await page.evaluate(() => window.desktopFillRequests)) !== trimmed.requests)
         throw new Error('Trimmed history refilled itself')
     }
+    if (file.startsWith('packages/extension-tasks')) {
+      await page.evaluate(() => {
+        window.setPrefetchReady(false)
+        window.refillRequests = []
+        window.connection = {
+          ...window.connection,
+          snapshot: { recentHistorySupported: true },
+          request: (_path, body, _schema, _method, options) => {
+            window.refillRequests.push({ body, signal: options?.signal })
+            return new Promise((resolve) => {
+              window.finishRefill = resolve
+            })
+          },
+        }
+        window.setLive({
+          id: 'recent-refill',
+          messages: [{ id: 'm600', role: 'assistant', text: 'Latest' }],
+          turns: [],
+          historyBefore: 'm600',
+          historyRevision: 7,
+        })
+      })
+      await page.waitForFunction(() => window.historyState.task.id === 'recent-refill')
+      await page.evaluate(() => window.setPrefetchReady(true))
+      await page.waitForFunction(() => window.refillRequests.length === 1)
+      assert.deepEqual(await page.evaluate(() => window.refillRequests[0].body.recent), {
+        historyRevision: 7,
+        targetMessages: 499,
+      })
+      await page.evaluate(() => window.setLive((old) => ({ ...old, historyRevision: 8 })))
+      await page.waitForFunction(
+        () => window.refillRequests[0].signal.aborted && window.refillRequests.length === 2,
+      )
+      await page.evaluate(() =>
+        window.finishRefill({
+          messages: Array.from({ length: 499 }, (_, i) => ({
+            id: 'm' + (101 + i),
+            role: 'assistant',
+            text: 'History',
+          })),
+          turns: [],
+          before: 'm101',
+          historyRevision: 8,
+        }),
+      )
+      await page.waitForFunction(
+        () => !window.historyState.busy && window.historyState.task.messages.length === 500,
+      )
+      assert.equal(await page.evaluate(() => window.refillRequests.length), 2)
+    }
     await checkFirstLayout(page)
     await checkOverlappingPages(page)
     await page.close()

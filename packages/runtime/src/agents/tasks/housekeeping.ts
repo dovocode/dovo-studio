@@ -115,7 +115,7 @@ export function taskIsBusy(s: ArchiveServices, id: string) {
     return true
   }
 }
-/** Archives a task the same way as by hand. A failure leaves it for the next pass. */
+/** Recheck automatic archive eligibility after retiring the providers. */
 export async function archiveTask(
   s: ArchiveServices,
   id: string,
@@ -135,15 +135,7 @@ export async function archiveTask(
     )
       return false
     const ids = taskFamilyIds(s.store.get().tasks, id)
-    for (const member of ids) {
-      const cleanup = await Promise.allSettled([
-        s.browsers.closeTask(member),
-        s.simulators.closeTask(member),
-        s.deviceHosts.closeTask(member),
-        s.agents.releaseTask(member),
-      ])
-      for (const result of cleanup) if (result.status === 'rejected') throw result.reason
-    }
+    for (const member of ids) await s.agents.releaseTask(member)
     const latest = s.store.get().tasks.find((task) => task.id === id)
     const latestIds = taskFamilyIds(s.store.get().tasks, id)
     if (
@@ -155,8 +147,7 @@ export async function archiveTask(
       !eligible(latest)
     )
       return false
-    // Hold the family from the commit until the sandbox removal ends, so a restore or a new turn
-    // cannot start work that the removal then deletes. No await separates the checks above.
+    // Keep restore and new work out until post-archive cleanup finishes.
     const reservation = s.tasks.reserveDeletion([...ids])
     try {
       s.store.transaction(() => {
@@ -175,8 +166,19 @@ export async function archiveTask(
         }))
         s.activity.add('task', id, reason)
       })
-      // The container and its private files go only after the archive commits.
-      await Effect.runPromise(removeThreadSandboxes(s, ids))
+      for (const member of ids) {
+        const cleanup = await Promise.allSettled([
+          s.browsers.closeTask(member),
+          s.simulators.closeTask(member),
+          s.deviceHosts.closeTask(member),
+        ])
+        for (const result of cleanup)
+          if (result.status === 'rejected')
+            console.error(`Could not close previews for archived thread ${member}`, result.reason)
+      }
+      await Effect.runPromise(removeThreadSandboxes(s, ids)).catch((error: unknown) => {
+        console.error(`Could not finish sandbox cleanup for archived thread family ${id}`, error)
+      })
     } finally {
       s.tasks.releaseDeletion([...ids], reservation)
     }

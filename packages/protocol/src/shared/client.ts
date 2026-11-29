@@ -2,6 +2,7 @@ import {
   failRuntimeStreamingRoute,
   invalidateRuntimeRoute,
   resolveRuntimeEndpoint,
+  runtimeNetworkSignal,
   runtimeTransportAddress,
 } from '../runtime/connection/routes.js'
 import {
@@ -29,6 +30,12 @@ export class RuntimeRequestError extends Data.TaggedError('RuntimeRequestError')
   readonly mutationRetired?: true
 }> {}
 
+class RuntimeNetworkChangedError extends RuntimeRequestError {
+  constructor() {
+    super({ kind: 'connection', message: 'The network changed. Reconnect and try again.' })
+  }
+}
+
 const snapshotTags = new WeakMap<object, string>()
 export function getRuntimeSnapshotTag(snapshot: object) {
   return snapshotTags.get(snapshot)
@@ -46,6 +53,7 @@ function rememberSnapshotTag(value: unknown, tag: string | null | undefined) {
 const transientStatuses = new Set([502, 503, 504])
 const isTransient = (error: RuntimeRequestError | ValidationError) =>
   error instanceof RuntimeRequestError &&
+  !(error instanceof RuntimeNetworkChangedError) &&
   (error.kind === 'connection' ||
     (error.status !== undefined && transientStatuses.has(error.status)))
 // Wi-Fi roaming and reused keep-alive sockets drop single requests. Two quick retries
@@ -64,6 +72,7 @@ const idempotentPaths = new Set(['/api/tasks/message', '/api/tasks/steer'])
 const postReadPaths = new Set([
   '/api/tasks/commits/read',
   '/api/tasks/queue-templates/list',
+  '/api/tasks/message-observations',
   '/api/tasks/commits/changes',
   '/api/tasks/commits/file-preview',
   '/api/tasks/files/directory',
@@ -215,8 +224,15 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
     // A receipt belongs to the device credential used for its first send. Retrying the
     // same action through a fallback credential would create a second receipt namespace.
     let mutationEndpoint: { address: string; token: string | undefined } | undefined
+    const network = connection ? runtimeNetworkSignal() : undefined
+    const currentNetwork = () => !network?.aborted
+    const read =
+      method.toUpperCase() === 'GET' ||
+      (method.toUpperCase() === 'POST' && postReadPaths.has(target.pathname))
+    const needsCurrentResponse = read || target.pathname === '/api/sync/ticket'
     return yield* Effect.scoped(
       Effect.gen(function* () {
+        if (!currentNetwork()) return yield* Effect.fail(new RuntimeNetworkChangedError())
         const controller = yield* Effect.acquireRelease(
           Effect.sync(() => new AbortController()),
           (controller, exit) =>
@@ -224,22 +240,30 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
               if (Exit.hasInterrupts(exit)) controller.abort()
             }),
         )
+        const signal =
+          network && needsCurrentResponse
+            ? AbortSignal.any([controller.signal, network])
+            : controller.signal
         const endpoint =
           mutationEndpoint ??
           (connection && target.origin === new URL(connection.address).origin
             ? yield* Effect.tryPromise({
-                try: () => resolveRuntimeEndpoint(connection, controller.signal, options?.route),
+                try: () => resolveRuntimeEndpoint(connection, signal, options?.route),
                 catch: (cause) =>
-                  new RuntimeRequestError({
-                    kind: 'connection',
-                    message:
-                      cause instanceof Error ? cause.message : 'Cannot resolve runtime address.',
-                    cause,
-                  }),
+                  !currentNetwork()
+                    ? new RuntimeNetworkChangedError()
+                    : new RuntimeRequestError({
+                        kind: 'connection',
+                        message:
+                          cause instanceof Error
+                            ? cause.message
+                            : 'Cannot resolve runtime address.',
+                        cause,
+                      }),
               })
             : isPeerAddress(target.origin)
               ? yield* Effect.tryPromise({
-                  try: () => resolvePeerTransport(target.origin, undefined, controller.signal),
+                  try: () => resolvePeerTransport(target.origin, undefined, signal),
                   catch: (cause) =>
                     new RuntimeRequestError({
                       kind: 'connection',
@@ -265,6 +289,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
         transportTarget.pathname = target.pathname
         transportTarget.search = target.search
         const connectionError = (cause: unknown, message: string) => {
+          if (!currentNetwork()) return new RuntimeNetworkChangedError()
           // Cancellation is local to this operation. A late failure must not evict
           // a healthier route selected by another request in the meantime.
           if (connection && !controller.signal.aborted)
@@ -274,19 +299,21 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
         const send = (tag?: string) =>
           Effect.tryPromise({
             try: () =>
-              fetch(transportTarget, {
-                redirect: 'error',
-                method,
-                headers: {
-                  'Content-Type': 'application/json',
-                  ...(options?.mutationId ? { 'X-Dovo-Mutation-Id': options.mutationId } : {}),
-                  ...(connection ? { Authorization: `Bearer ${token}` } : {}),
-                  ...(tag ? { 'If-None-Match': tag } : {}),
-                },
-                ...(conditional ? { cache: 'no-store' as const } : {}),
-                ...(body === undefined ? {} : { body }),
-                signal: controller.signal,
-              }),
+              currentNetwork()
+                ? fetch(transportTarget, {
+                    redirect: 'error',
+                    method,
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...(options?.mutationId ? { 'X-Dovo-Mutation-Id': options.mutationId } : {}),
+                      ...(connection ? { Authorization: `Bearer ${token}` } : {}),
+                      ...(tag ? { 'If-None-Match': tag } : {}),
+                    },
+                    ...(conditional ? { cache: 'no-store' as const } : {}),
+                    ...(body === undefined ? {} : { body }),
+                    signal,
+                  })
+                : Promise.reject(new RuntimeNetworkChangedError()),
             catch: (cause) =>
               connectionError(
                 cause,
@@ -296,6 +323,8 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
               ),
           })
         let response = yield* send(conditional?.tag)
+        if (needsCurrentResponse && !currentNetwork())
+          return yield* Effect.fail(new RuntimeNetworkChangedError())
         if (response.status === 304) {
           if (!conditional)
             return yield* Effect.fail(
@@ -341,6 +370,8 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           catch: (cause) =>
             connectionError(cause, 'Connection lost while reading runtime response.'),
         })
+        if (needsCurrentResponse && !currentNetwork())
+          return yield* Effect.fail(new RuntimeNetworkChangedError())
         if (!response.ok) {
           // Gateways and a stopping runtime answer with plain text, not a JSON error body.
           const value = yield* Effect.orElseSucceed(parseJson(text), () => undefined)
@@ -389,10 +420,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
       }),
     ).pipe(
       (request) =>
-        method.toUpperCase() === 'GET' ||
-        (method.toUpperCase() === 'POST' && postReadPaths.has(target.pathname)) ||
-        !!options?.mutationId ||
-        idempotentPaths.has(path)
+        read || !!options?.mutationId || idempotentPaths.has(path)
           ? Effect.retry(request, readRetry)
           : request,
       Effect.timeoutOrElse({

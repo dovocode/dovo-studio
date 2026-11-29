@@ -676,5 +676,6 @@
   "Project activity",
   "Interactive tiles",
   "This dashboard has no tiles yet.",
-  "Add tiles"
+  "Add tiles",
+  "Close settled tabs manually on computers running an older Dovo runtime."
 ]

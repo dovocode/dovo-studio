@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import {
   decode,
+  conversationPageSchema,
   defaultTaskHarness,
   taskSchema,
   RuntimeMutations,
@@ -19,6 +20,78 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 describe('authenticated runtime', () => {
+  it('refills recent history in one bounded request for the requested revision', async () => {
+    const token = randomBytes(32).toString('base64url')
+    const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+    cleanups.push(() => runtime.close())
+    runtime.services.store.update((workspace) => ({
+      ...workspace,
+      tasks: [800, 100].map((count) =>
+        decode(taskSchema, {
+          id: `thread-${count}`,
+          title: 'History refill',
+          repositoryId: '',
+          agentId: '',
+          status: 'review',
+          createdAt: '2026-10-02T00:00:00.000Z',
+          draft: '',
+          files: [],
+          example: false,
+          messages: Array.from({ length: count }, (_, i) => ({
+            id: `m${i}`,
+            role: i % 2 ? 'assistant' : 'user',
+            text: 'x'.repeat(count === 800 ? 1024 : 32000),
+          })),
+        }),
+      ),
+    }))
+    const url = `http://127.0.0.1:${runtime.port}`
+    const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+    const history = (input: unknown) =>
+      fetch(url + '/api/tasks/history', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(input),
+      })
+    const snapshot = decode(
+      snapshotSchema,
+      await fetch(url + '/api/snapshot?scope=overview', { headers }).then((r) => r.json()),
+    )
+    expect(snapshot.recentHistorySupported).toBe(true)
+    const id = 'thread-800'
+    const latest = decode(conversationPageSchema, await history({ id }).then((r) => r.json()))
+    expect(latest.messages).toHaveLength(20)
+    const recent = { historyRevision: latest.historyRevision ?? 0, targetMessages: 480 }
+    const page = decode(
+      conversationPageSchema,
+      await history({ id, before: latest.before, recent }).then((r) => r.json()),
+    )
+    expect(page.messages.map(({ id }) => id)).toEqual(
+      Array.from({ length: 480 }, (_, i) => `m${300 + i}`),
+    )
+    expect(page.before).toBe('m300')
+    const previous = decode(
+      conversationPageSchema,
+      await history({ id, before: page.before }).then((r) => r.json()),
+    )
+    expect(previous.messages.at(-1)?.id).toBe('m299')
+    expect(
+      (
+        await history({
+          id,
+          before: latest.before,
+          recent: { ...recent, historyRevision: recent.historyRevision + 1 },
+        })
+      ).status,
+    ).toBe(409)
+    expect((await history({ id, recent: { ...recent, targetMessages: 501 } })).status).toBe(400)
+    const large = await history({ id: 'thread-100', recent }).then((r) => r.text())
+    expect(Buffer.byteLength(large)).toBeLessThanOrEqual(1024 * 1024)
+    const largePage = decode(conversationPageSchema, JSON.parse(large))
+    expect(largePage.messages.at(-1)?.id).toBe('m99')
+    expect(largePage.before).toBe(largePage.messages[0]?.id)
+  })
+
   it('lets a paired phone save the computer-wide web flag and releases waiting web requests', async () => {
     const ownerToken = randomBytes(32).toString('base64url')
     const runtime = await startRuntime({ databasePath: ':memory:', ownerToken, port: 0 })

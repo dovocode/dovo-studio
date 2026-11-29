@@ -7,7 +7,7 @@ import {
   type ConversationPage,
   type Task,
 } from '@dovo/protocol'
-import { useWorkspaceSelector, sameWorkspaceFields } from '@dovo/studio-core'
+import { useWorkspaceSelector, sameWorkspaceFields, type useWorkspace } from '@dovo/studio-core'
 import { useCommittedCallback } from '../../detail/use-committed-callback'
 import {
   conversationHistoryBudget,
@@ -20,14 +20,18 @@ import {
 } from './history-retention'
 
 const emptyPages: ConversationPage[] = []
+const selectHistoryConnection = (value: ReturnType<typeof useWorkspace>) => ({
+  ...selectConversationConnection(value),
+  recentHistorySupported: value.snapshot?.recentHistorySupported,
+})
 export function useConversationHistory<
   T extends Pick<
     Task,
     'id' | 'messages' | 'turns' | 'historyBefore' | 'historyRevision' | 'historyTotals'
   >,
 >(live: T, prefetchRecent = true) {
-  const { connection, request, connected } = useWorkspaceSelector(
-    selectConversationConnection,
+  const { connection, request, connected, recentHistorySupported } = useWorkspaceSelector(
+    selectHistoryConnection,
     sameWorkspaceFields,
   )
   const revision = live.historyRevision ?? 0
@@ -48,7 +52,9 @@ export function useConversationHistory<
   })
   const active = useRef(scope)
   const generation = useRef(0)
-  const pending = useRef<{ scope: string; generation: number } | null>(null)
+  const pending = useRef<{ scope: string; generation: number; controller: AbortController } | null>(
+    null,
+  )
   const previous = useRef({ scope, live })
   const latest = useRef(live)
   latest.current = live
@@ -71,6 +77,8 @@ export function useConversationHistory<
     const release = holdConversationPages(scope)
     return () => {
       generation.current++
+      pending.current?.controller.abort()
+      pending.current = null
       release(shown.current.live)
     }
   }, [scope])
@@ -100,6 +108,7 @@ export function useConversationHistory<
         ).size,
       )
       generation.current++
+      pending.current?.controller.abort()
       pending.current = null
       setLoaded({ scope, revision, pages: [] })
       setDelivery({ scope, busy: false, error: '' })
@@ -141,16 +150,29 @@ export function useConversationHistory<
     : pages.length
       ? pages[0]?.before
       : live.historyBefore
-  const load = useCommittedCallback(async () => {
+  const load = useCommittedCallback(async (targetMessages?: number) => {
     if (!cursor || !connected || pending.current?.scope === scope) return
-    const operation = { scope, generation: generation.current }
+    const operation = { scope, generation: generation.current, controller: new AbortController() }
     pending.current = operation
     setDelivery({ scope, busy: true, error: '' })
     try {
       const page = await request(
         '/api/tasks/history',
-        { id: live.id, before: cursor },
+        {
+          id: live.id,
+          before: cursor,
+          ...(recentHistorySupported && targetMessages
+            ? {
+                recent: {
+                  targetMessages: Math.min(recentMessageCount, targetMessages),
+                  historyRevision: revision,
+                },
+              }
+            : {}),
+        },
         conversationPageSchema,
+        'POST',
+        { signal: operation.controller.signal },
       )
       if (active.current !== scope || operation.generation !== generation.current) return
       if (page.before === cursor || (!page.messages.length && page.before))
@@ -201,7 +223,7 @@ export function useConversationHistory<
       !delivery.busy &&
       !delivery.error
     )
-      void load()
+      void load(refill.current - task.messages.length)
     // Each successful page advances the cursor while the loader retains its identity.
   }, [
     task.messages.length,
@@ -210,6 +232,7 @@ export function useConversationHistory<
     delivery,
     revision,
     prefetchRecent,
+    recentHistorySupported,
     load,
     loaded,
     scope,

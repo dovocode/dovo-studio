@@ -54,6 +54,7 @@ import {
   taskMetadataSchema,
   taskHistorySummaryVersion,
   taskMetadata,
+  compactConversationPages,
   conversationPage,
   type Attachment,
   type TaskHarness,
@@ -1359,6 +1360,27 @@ export class WorkspaceStore {
       )
     }
     return this.conversations.page(id, before, summary.historyRevision, includeTurns)
+  }
+  /** Group contiguous storage pages for the recent-history refill. */
+  recentHistory(id: string, before: string | undefined, targetMessages: number) {
+    const maxBytes = 1024 * 1024
+    const maxPages = 25
+    const first = this.historyPage(id, before)
+    if (!first) return undefined
+    const pages = [first]
+    let count = first.messages.length
+    let bytes = Buffer.byteLength(JSON.stringify(first))
+    let cursor = first.before
+    while (cursor && count < targetMessages && pages.length < maxPages && bytes < maxBytes) {
+      const page = this.historyPage(id, cursor)
+      if (!page) break
+      bytes += Buffer.byteLength(JSON.stringify(page))
+      if (bytes > maxBytes) break
+      pages.push(page)
+      count += page.messages.length
+      cursor = page.before
+    }
+    return pages.length === 1 ? first : compactConversationPages(pages.reverse())[0]
   }
   /** Defer derived search text during a run, while retaining every authoritative save.
    * Call the returned completion function after the final flush, including failure/cancellation. */

@@ -26,7 +26,11 @@ public class DovoQuestionNotificationsModule: Module {
       try QuestionVault.draft(runtimeId, id)
     }
     AsyncFunction("clearDraft") { (runtimeId: String, id: String) in
+      // An older app bundle can only clear a draft written before revisions existed.
       try QuestionVault.saveDraft(runtimeId, id, nil)
+    }
+    AsyncFunction("clearDraftIfRevision") { (runtimeId: String, id: String, revision: String) in
+      try QuestionVault.saveDraft(runtimeId, id, nil, matchingRevision: revision)
     }
   }
 }
@@ -66,15 +70,20 @@ private enum QuestionVault {
       let expires = draft["expires"] as? Double, expires > Date().timeIntervalSince1970 else { return nil }
     return draft
   }
-  static func saveDraft(_ runtimeId: String, _ id: String, _ value: [String: Any]?) throws {
+  static func saveDraft(_ runtimeId: String, _ id: String, _ value: [String: Any]?, matchingRevision: String? = nil) throws {
     lock.lock(); defer { lock.unlock() }
     var drafts = try read("drafts").filter { (_, value) in
       ((value as? [String: Any])?["expires"] as? Double ?? 0) > Date().timeIntervalSince1970
     }
-    if value != nil, drafts[runtimeId + "\0" + id] == nil, drafts.count >= 20, let oldest = drafts.min(by: { (($0.value as? [String: Any])?["expires"] as? Double ?? 0) < (($1.value as? [String: Any])?["expires"] as? Double ?? 0) })?.key {
+    let key = runtimeId + "\0" + id
+    if value == nil {
+      guard let saved = drafts[key] as? [String: Any],
+        (saved["revision"] as? String) == matchingRevision else { return }
+    }
+    if value != nil, drafts[key] == nil, drafts.count >= 20, let oldest = drafts.min(by: { (($0.value as? [String: Any])?["expires"] as? Double ?? 0) < (($1.value as? [String: Any])?["expires"] as? Double ?? 0) })?.key {
       drafts.removeValue(forKey: oldest)
     }
-    drafts[runtimeId + "\0" + id] = value
+    drafts[key] = value
     try write("drafts", drafts)
   }
 }
@@ -131,8 +140,9 @@ private final class QuestionAnswers: NSObject, NotificationDelegate {
     }
     let key = runtimeId + "\0" + id
     guard pending.insert(key).inserted else { return }
+    let revision = UUID().uuidString
     do {
-      try QuestionVault.saveDraft(runtimeId, id, ["fieldId": fieldId, "value": value, "expires": Date().timeIntervalSince1970 + 86400])
+      try QuestionVault.saveDraft(runtimeId, id, ["fieldId": fieldId, "value": value, "revision": revision, "expires": Date().timeIntervalSince1970 + 86400])
       guard let connection = try QuestionVault.read("connections")[runtimeId] as? [String: String],
         let address = connection["address"], let token = connection["token"], !token.isEmpty,
         var components = URLComponents(string: address), ["http", "https"].contains(components.scheme ?? ""),
@@ -159,7 +169,7 @@ private final class QuestionAnswers: NSObject, NotificationDelegate {
           let status = (result as? HTTPURLResponse)?.statusCode
           let ok = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["ok"] as? Bool == true
           if error == nil, status == 200, ok {
-            do { try QuestionVault.saveDraft(runtimeId, id, nil) }
+            do { try QuestionVault.saveDraft(runtimeId, id, nil, matchingRevision: revision) }
             catch { self.failure(content, response.notification.request.identifier, "Answer sent. Open Dovo to refresh this question.") }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [response.notification.request.identifier])
           } else {

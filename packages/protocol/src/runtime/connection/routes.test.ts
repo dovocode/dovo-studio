@@ -6,6 +6,7 @@ import {
   resolveRuntimeEndpoint,
   runtimeTransportAddress,
   invalidateRuntimeRoute,
+  resetRuntimeNetworkRoutes,
   failRuntimeStreamingRoute,
 } from './routes.js'
 import { runtimeRequest } from '../../shared/client.js'
@@ -40,6 +41,7 @@ const snapshot = decode(snapshotSchema, {
   owner: false,
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -229,6 +231,47 @@ it('returns a verified preferred route without waiting for stale lower-priority 
   await vi.waitFor(() => expect(selected).toBe(connection.address))
   expect(await pending).toBe(connection.address)
   expect(staleSignal?.aborted).toBe(true)
+})
+
+it('uses a verified alternate when the preferred probe is still pending after 200 ms', async () => {
+  vi.useFakeTimers()
+  const connection = {
+    address: 'http://silent-preferred.local',
+    token,
+    runtimeId: 'paired-runtime',
+    alternateAddresses: ['http://reachable-vpn.local'],
+  }
+  let preferredSignal: AbortSignal | null | undefined
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, options) => {
+      expect(options?.headers).toBeUndefined()
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.origin !== connection.address)
+        return Response.json({ service: 'dovo-runtime', runtimeId: connection.runtimeId })
+      preferredSignal = options?.signal
+      return new Promise<Response>((_, reject) => {
+        preferredSignal?.addEventListener('abort', () => reject(preferredSignal?.reason), {
+          once: true,
+        })
+      })
+    }),
+  )
+  const attempt = new AbortController()
+  let selected: string | undefined
+  const result = resolveAddress(connection, attempt.signal).then((value) => {
+    selected = value
+  })
+  void result.catch(() => {})
+  try {
+    await vi.advanceTimersByTimeAsync(199)
+    expect(selected).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(selected).toBe(connection.alternateAddresses[0])
+    expect(preferredSignal?.aborted).toBe(true)
+  } finally {
+    attempt.abort()
+  }
 })
 
 it('keeps streaming cooldowns independent of HTTP selection and rechecks the preferred route after thirty seconds', async () => {
@@ -478,6 +521,39 @@ it('invalidates in-flight discovery and never lets a late result overwrite its r
   await Promise.resolve()
   await Promise.resolve()
   expect(runtimeTransportAddress(connection)).toBe(connection.alternateAddresses[0])
+})
+
+it('revalidates learned routes for the fleet and drops the old network stream cooldowns', async () => {
+  const first = { address: 'http://handover-first.local', token }
+  const second = { address: 'http://handover-second.local', token }
+  const alternateFirst = 'http://handover-first-vpn.local'
+  const alternateSecond = 'http://handover-second-vpn.local'
+  learnRuntimeRoutes(first, { ...snapshot, runtimeId: 'first', runtimeAddresses: [alternateFirst] })
+  learnRuntimeRoutes(second, {
+    ...snapshot,
+    runtimeId: 'second',
+    runtimeAddresses: [alternateSecond],
+  })
+  let handover = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (handover && url.origin === first.address)
+        throw new Error('Route unreachable after handover')
+      const runtimeId = [first.address, alternateFirst].includes(url.origin) ? 'first' : 'second'
+      return Response.json({ service: 'dovo-runtime', runtimeId })
+    }),
+  )
+  const signal = new AbortController().signal
+  expect(await resolveAddress(first, signal)).toBe(first.address)
+  failRuntimeStreamingRoute(second, second.address)
+  expect(await resolveAddress(second, signal, 'stream')).toBe(alternateSecond)
+
+  handover = true
+  resetRuntimeNetworkRoutes()
+  expect(await resolveAddress(first, signal)).toBe(alternateFirst)
+  expect(await resolveAddress(second, signal, 'stream')).toBe(second.address)
 })
 
 it('removes obsolete selections and verifies replacement routes before using credentials', async () => {

@@ -22,6 +22,7 @@ export type WorkspaceRequest = <T extends Schema.Codec<unknown, unknown>>(
   input: unknown,
   schema: T,
   method?: 'GET' | 'POST' | 'PATCH',
+  options?: { signal?: AbortSignal },
 ) => Promise<T['Type']>
 export type WorkspaceRequestEffect = <T extends Schema.Codec<unknown, unknown>>(
   path: string,

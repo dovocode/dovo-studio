@@ -19,6 +19,7 @@ import {
   runtimeSnapshotPath,
   learnRuntimeRoutes,
   retryRuntimeSync,
+  resetRuntimeNetworkRoutes,
   startRuntimeSync,
   runtimeSyncOnline,
   pendingAgentPresets,
@@ -124,13 +125,7 @@ const empty: RuntimeRegistry = {
   activeId: null,
   profiles: [],
 }
-type Call = <T extends Schema.Codec<unknown, unknown>>(
-  path: string,
-  input: unknown,
-  schema: T,
-  method?: string,
-  options?: { defer?: boolean },
-) => Promise<T['Type']>
+type Call = Runtime['read']
 type RuntimeRead = <T extends Schema.Codec<unknown, unknown>>(
   profile: RuntimeProfile,
   path: string,
@@ -234,10 +229,12 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     let disposed = false
     let networkObserved = false
     const updateNetwork = (state: Network.NetworkState) => {
-      networkAvailable.current = state.isConnected !== false
+      const wasOnline = networkAvailable.current
+      networkAvailable.current = state.isConnected ?? networkAvailable.current
       setNetworkConnected(networkAvailable.current)
-      if (!setPeerConnectionNetwork(state)) return
-      mutationRecoveryWorker.current?.refresh()
+      const handover = setPeerConnectionNetwork(state)
+      if (handover || (wasOnline && !networkAvailable.current)) resetRuntimeNetworkRoutes()
+      if (!handover) return
       const selected = current.current.profiles.find((item) => item.id === current.current.activeId)
       // Handover invalidates pending negotiation as well as open native sockets.
       // Abort the old sync ticket and reconnect now, rather than refreshing an
@@ -246,6 +243,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         retryRuntimeSync(selected.connection)
         sharedStateSync.current?.retry()
       }
+      mutationRecoveryWorker.current?.refresh()
     }
     const network = Network.addNetworkStateListener((state) => {
       if (disposed) return
@@ -430,7 +428,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         )
           return
         const cache = cacheFor(entry.profile)
-        yield* writeRuntimeSnapshotCache(cache, {
+        const cached = yield* writeRuntimeSnapshotCache(cache, {
           snapshot: entry.snapshot,
           lastSeen: entry.lastSeen,
           pulls: entry.pulls,
@@ -443,11 +441,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             writtenAt: Date.now(),
           })
 
-        yield* mutations.taskCreationsCachedEffect(
-          entry.profile.connection,
-          entry.snapshot.workspace.tasks,
-          entry.snapshot,
-        )
+        if (cached) {
+          yield* mutations.taskCreationsCachedEffect(
+            entry.profile.connection,
+            cached.workspace.tasks,
+            cached,
+          )
+          yield* mutations.messagesCachedEffect(entry.profile.connection, cached)
+        }
         const latest = entryRef.current[id]
         if (latest?.snapshot === entry.snapshot && latest.pulls === entry.pulls)
           cacheDirty.current.delete(id)
@@ -1286,7 +1287,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       }),
     [profile, mutations],
   )
-  const read = useCallback<Call>((...args) => runClientEffect(readEffect(...args)), [readEffect])
+  const read = useCallback<Call>(
+    (path, input, schema, method, options) =>
+      runClientEffect(readEffect(path, input, schema, method, options), options?.signal),
+    [readEffect],
+  )
   // Collection operations retain their owner even when the selected computer changes.
   const readRuntimeEffect = useCallback<RuntimeReadEffect>(
     (owner, path, input, schema, method, options) =>
@@ -1359,7 +1364,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       for (const { worker } of workers) void worker.stop()
     }
   }, [ready, recovering, appForeground, registry.profiles, mutations])
-  const call = useCallback<Call>((...args) => runClientEffect(callEffect(...args)), [callEffect])
+  const call = useCallback<Call>(
+    (path, input, schema, method, options) =>
+      runClientEffect(callEffect(path, input, schema, method, options), options?.signal),
+    [callEffect],
+  )
   useEffect(() => {
     let disposed = false
     const commands = clientTaskScope()
@@ -2098,7 +2107,11 @@ export function RuntimeScope({ runtimeId, children }: { runtimeId: string; child
           ),
     [profile, readRuntimeEffect],
   )
-  const read = useCallback<Call>((...args) => runClientEffect(readEffect(...args)), [readEffect])
+  const read = useCallback<Call>(
+    (path, input, schema, method, options) =>
+      runClientEffect(readEffect(path, input, schema, method, options), options?.signal),
+    [readEffect],
+  )
   const refreshEffect = useCallback(
     () =>
       profile
@@ -2121,7 +2134,11 @@ export function RuntimeScope({ runtimeId, children }: { runtimeId: string; child
       ),
     [readEffect, profile, refreshRuntimeEffect],
   )
-  const call = useCallback<Call>((...args) => runClientEffect(callEffect(...args)), [callEffect])
+  const call = useCallback<Call>(
+    (path, input, schema, method, options) =>
+      runClientEffect(callEffect(path, input, schema, method, options), options?.signal),
+    [callEffect],
+  )
   const { pendingMessagesFor, cacheForRuntime } = runtime
   const pendingMessages = useCallback(
     (task: Task) => (profile ? pendingMessagesFor(profile, task) : []),

@@ -18,7 +18,7 @@ import {
   syncFrameSchema,
   syncTicketSchema,
 } from './sync.js'
-import type { RuntimeConnection, RuntimeSnapshot } from './runtime.js'
+import { snapshotSchema, type RuntimeConnection, type RuntimeSnapshot } from './runtime.js'
 import type { activitySchema } from '../../automation/activity.js'
 import { retainActivityEvents, createActivityCompactor } from '../../automation/activity.js'
 import { Effect, Fiber, type Schema } from 'effect'
@@ -388,7 +388,9 @@ export function startRuntimeSync(
   clearTimeout(value.expiry)
   let socket: WebSocket | undefined
   let socketRoute: string | undefined
+  let socketInstance: string | undefined
   let socketEstablished = false
+  let handshakeProbe: AbortController | undefined
   let stopped = false
   let online = false
   let unsupported = false
@@ -574,6 +576,8 @@ export function startRuntimeSync(
   }
   const recover = () => {
     if (stopped) return
+    handshakeProbe?.abort()
+    handshakeProbe = undefined
     invalidateRuntimeRoute(connection)
     invalidateRuntimeRoute(connection, 'stream')
     unsupported = false
@@ -610,6 +614,7 @@ export function startRuntimeSync(
     socket = undefined
     lastWatch = undefined
     socketRoute = undefined
+    socketInstance = undefined
     socketEstablished = false
     if (value.live === live) setStreamRoute(undefined)
     online = false
@@ -629,7 +634,57 @@ export function startRuntimeSync(
     }
   }
   const failHandshake = () => {
-    if (socketRoute && !socketEstablished) failRuntimeStreamingRoute(connection, socketRoute)
+    const address = socketRoute
+    if (!address || socketEstablished) return
+    const instance = socketInstance ?? snapshot?.runtimeInstanceId
+    const runtimeId = connection.runtimeId ?? snapshot?.runtimeId
+    if (!instance || !runtimeId) {
+      failRuntimeStreamingRoute(connection, address)
+      return
+    }
+    const probe = new AbortController()
+    handshakeProbe = probe
+    void createRuntimeClient(connection)
+      .request('/api/snapshot?scope=overview', undefined, snapshotSchema, {
+        method: 'GET',
+        signal: probe.signal,
+        timeoutMs: 2000,
+      })
+      .then(
+        (current) => {
+          if (handshakeProbe !== probe || stopped || options.active?.() === false) return
+          if (
+            current.runtimeId === runtimeId &&
+            current.runtimeInstanceId &&
+            current.runtimeInstanceId !== instance
+          ) {
+            resetBaseline()
+            failures = 0
+            invalidateRuntimeRoute(connection, 'stream', address)
+            return
+          }
+          failRuntimeStreamingRoute(connection, address)
+        },
+        () => {
+          // An HTTP outage does not establish that the route blocks WebSocket upgrades.
+        },
+      )
+      .finally(() => {
+        if (handshakeProbe !== probe) return
+        handshakeProbe = undefined
+        reconnect()
+      })
+  }
+  const resetBaseline = () => {
+    snapshot = undefined
+    epoch = undefined
+    sequence = undefined
+    value.cursor = undefined
+    selections.clear()
+    pendingSelections.clear()
+    selectionBytes = 0
+    activities.clear()
+    for (const compact of value.compactors.values()) compact([])
   }
   const reconnect = () => {
     if (healthySince !== undefined && Date.now() - healthySince >= 30000) failures = 0
@@ -637,6 +692,10 @@ export function startRuntimeSync(
     online = false
     replacingSince = undefined
     if (stopped || options.active?.() === false) return
+    if (handshakeProbe) {
+      setStatus('reconnecting')
+      return
+    }
     options.onWake?.()
     if (unsupported || retry || options.active?.() === false) return
     setStatus('reconnecting')
@@ -653,7 +712,15 @@ export function startRuntimeSync(
     )
   }
   const connect = async () => {
-    if (stopped || unsupported || connecting || socket || options.active?.() === false) return
+    if (
+      stopped ||
+      unsupported ||
+      connecting ||
+      socket ||
+      handshakeProbe ||
+      options.active?.() === false
+    )
+      return
     connecting = true
     request = new AbortController()
     const requestedTasks = taskIdentity
@@ -698,6 +765,7 @@ export function startRuntimeSync(
       }
       socket = current
       socketRoute = selectedRoute.origin
+      socketInstance = ticket.runtimeInstanceId
       socketEstablished = false
       resumeStarted = undefined
       socketStarted = lastSeen = Date.now()
@@ -830,15 +898,7 @@ export function startRuntimeSync(
         } catch {
           // Never guess through a gap. Reopen with an empty cursor to request a complete baseline.
           closeSocket()
-          snapshot = undefined
-          epoch = undefined
-          sequence = undefined
-          value.cursor = undefined
-          selections.clear()
-          pendingSelections.clear()
-          selectionBytes = 0
-          activities.clear()
-          for (const compact of value.compactors.values()) compact([])
+          resetBaseline()
           reconnect()
         }
       }
@@ -883,6 +943,8 @@ export function startRuntimeSync(
           Effect.sync(() => {
             if (options.active?.() === false) {
               request?.abort()
+              handshakeProbe?.abort()
+              handshakeProbe = undefined
               closeSocket()
               replacingSince = undefined
               return
@@ -941,6 +1003,8 @@ export function startRuntimeSync(
       pendingSelections.clear()
       selectionBytes = 0
       request?.abort()
+      handshakeProbe?.abort()
+      handshakeProbe = undefined
       online = false
       replacingSince = undefined
       Effect.runFork(Fiber.interrupt(timer))

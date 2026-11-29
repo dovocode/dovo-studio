@@ -156,6 +156,61 @@ it('advertises thread starts in the snapshot', async () => {
   expect(decode(snapshotSchema, await response.json()).threadStartSupported).toBe(true)
 })
 
+it('observes queued, removed and unknown sends after restart without replaying the requests', async () => {
+  const f = await setup()
+  const task = f.draft()
+  const deleted = f.draft('Delete this thread')
+  expect((await f.startThread(task, 'kept', { queueOnly: true })).status).toBe(200)
+  expect((await f.startThread(deleted, 'deleted', { queueOnly: true })).status).toBe(200)
+  expect(
+    (
+      await f.request('/api/tasks/message', {
+        id: task.id,
+        messageId: 'removed',
+        text: 'Remove this follow-up',
+        queueOnly: true,
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (
+      await f.request('/api/tasks/queue', {
+        id: task.id,
+        messageId: 'removed',
+        action: 'remove',
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (await f.request('/api/tasks/lifecycle', { id: deleted.id, action: 'delete' })).status,
+  ).toBe(200)
+  const before = f.runtime.services.instanceId
+  await f.restart()
+  const snapshot = await f.request('/api/snapshot', undefined, 'GET')
+  expect(decode(snapshotSchema, await snapshot.json()).messageObservationsSupported).toBe(true)
+  const observed = await f.request('/api/tasks/message-observations', {
+    messages: [
+      { taskId: task.id, messageId: 'kept' },
+      { taskId: task.id, messageId: 'removed' },
+      { taskId: task.id, messageId: 'unknown' },
+      { taskId: deleted.id, messageId: 'deleted' },
+    ],
+  })
+  expect(observed.status).toBe(200)
+  expect(f.runtime.services.instanceId).not.toBe(before)
+  expect(await observed.json()).toMatchObject({
+    runtimeInstanceId: f.runtime.services.instanceId,
+    messages: [
+      { state: 'present' },
+      { state: 'removed' },
+      { state: 'unknown' },
+      { state: 'removed' },
+    ],
+  })
+  expect(f.sent(task.id).map(({ id }) => id)).toEqual(['kept'])
+  expect(f.tasks().some(({ id }) => id === deleted.id)).toBe(false)
+})
+
 it('creates the draft and accepts its first message in one request', async () => {
   const f = await setup()
   const task = f.draft()
@@ -736,6 +791,30 @@ it('starts a thread through the real outbox with one durable command', async () 
   expect(pending).toEqual([])
   expect(outbox.pendingTasks(connection, [])).toEqual([])
   expect(sent).toContain('POST /api/mutations/acknowledge')
+
+  const followUp = {
+    id: deferred.id,
+    messageId: 'staged-follow-up',
+    text: 'Follow up',
+    queueOnly: true,
+  }
+  await run(outbox.enqueueEffect(connection, '/api/tasks/message', followUp, responses.ok))
+  await run(outbox.recoverEffect(connection))
+  expect(pending).toHaveLength(1)
+  const receipt = pending[0]?.messageReceipt
+  expect(receipt).toMatchObject({ runtimeInstanceId: f.runtime.services.instanceId })
+  const taskWithFollowUp = f.runtime.services.store.task(deferred.id)
+  expect(
+    taskWithFollowUp.queue?.filter((message) => message.id === followUp.messageId),
+  ).toHaveLength(1)
+  await run(
+    outbox.messagesCachedEffect(connection, {
+      revision: f.runtime.services.store.version(),
+      runtimeInstanceId: f.runtime.services.instanceId,
+      workspace: { tasks: [taskWithFollowUp] },
+    }),
+  )
+  expect(pending).toEqual([])
 
   // Foreground send: one message request creates the thread; no workspace creation edit.
   sent.length = 0

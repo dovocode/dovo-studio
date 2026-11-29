@@ -199,6 +199,10 @@ export class Terminals {
   private sleeping = new Map<string, Promise<void>>()
   private sleepChecks = new WeakMap<Session, TerminalInfo['activity']>()
   private disposing = false
+  private launchGuard?: (taskId: string, cwd: string) => void
+  setLaunchGuard(guard: NonNullable<Terminals['launchGuard']>) {
+    this.launchGuard = guard
+  }
   /** Thread terminals of a sandboxed thread start a shell inside its container. */
   private sandbox?: {
     required: (taskId: string) => boolean
@@ -213,7 +217,7 @@ export class Terminals {
     private activity?: Pick<Activity, 'add'>,
     private serverEnvironment: (taskId: string) => Record<string, string> = () => ({}),
     private recovery?: TerminalRecovery,
-    options: { holder?: TerminalHolder | false } = {},
+    options: { holder?: TerminalHolder | false; whenActive?: (start: () => void) => void } = {},
   ) {
     // Unix keeps remembered standalone shells in a separate holder process. Windows and
     // in-memory runtimes keep the reopen-and-resume recovery.
@@ -224,7 +228,11 @@ export class Terminals {
           (recovery && process.platform !== 'win32'
             ? new TerminalHolder(recovery.holderDirectory)
             : undefined))
-    for (const record of recovery?.list() ?? []) {
+    if (options.whenActive) options.whenActive(() => this.restoreSessions())
+    else this.restoreSessions()
+  }
+  private restoreSessions() {
+    for (const record of this.recovery?.list() ?? []) {
       try {
         if (!record.info.directory) throw new Error('Retained terminal has no directory')
         this.createCommand(
@@ -967,6 +975,7 @@ export class Terminals {
     const id = info.id,
       taskId = info.taskId
     const cwd = session.recovery?.target?.directory ?? session.directory
+    this.launchGuard?.(taskId, cwd)
     if (!statSync(cwd).isDirectory()) throw new Error(`Terminal folder is not a directory: ${cwd}`)
     session.info = {
       ...session.info,
@@ -1088,7 +1097,13 @@ export class Terminals {
       terminal = spawnLocal()
       session.held = undefined
     }
-    this.run(session, terminal, { resume, fallback: spawnLocal })
+    this.run(session, terminal, {
+      resume,
+      fallback: () => {
+        this.launchGuard?.(taskId, cwd)
+        return spawnLocal()
+      },
+    })
   }
   /**
    * A launch rejected before it could run can fall back for a caller using the synchronous API.

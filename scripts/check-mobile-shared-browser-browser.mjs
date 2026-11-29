@@ -29,9 +29,10 @@ export const router={push:path=>window.navigation.push(path),navigate:path=>wind
 let prefs={browserProfiles:[{id:'default',name:'Default'},{id:'device',name:'Device'}],browserWorkspaceEnabled:false,browserAutoSettleMinutes:0,browserCloseSettledMinutes:0};const listeners=new Set();window.setCleanup=change=>{prefs={...prefs,...change};listeners.forEach(f=>f())};export const updateMobilePreferences=change=>window.setCleanup(change);window.setExperimental=value=>window.setCleanup({browserWorkspaceEnabled:value});export const useMobilePreferences=()=>useSyncExternalStore(f=>{listeners.add(f);return ()=>listeners.delete(f)},()=>prefs);
 const profiles=[{id:'lan',name:'LAN computer'},{id:'mac',name:'Mac computer'}].map(profile=>({...profile,connection:{address:'http://'+profile.id+'.fixture',token:'paired'}}));
 const scope=createContext('lan');export const RuntimeScope=({runtimeId,children})=><scope.Provider value={runtimeId}>{children}</scope.Provider>;
-const overviews=profiles.map(profile=>({profile,connected:true,snapshot:{workspace:{tasks:[{id:'target',title:'Destination',messages:[],draft:'Server fallback'}]}}}));
+const overviews=profiles.map(profile=>({profile,connected:true,snapshot:{browserIdleCloseSupported:window.fixtureIdleClose&&window.fixtureLegacyBrowser!==profile.id||undefined,workspace:{tasks:[{id:'target',title:'Destination',messages:[],draft:'Server fallback'}]}}}));
+window.setBrowserIdleCloseSupport=(id,value)=>{overviews.find(entry=>entry.profile.id===id).snapshot.browserIdleCloseSupported=value};
 window.setComputerOnline=(id,value)=>{overviews.find(entry=>entry.profile.id===id).connected=value;window.setCleanup({})};const refreshRuntime=async profile=>{window.calls.push({refreshComputer:profile.id});window.setComputerOnline(profile.id,true)};
-const websiteProfilesByOwner={};const readRuntime=async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path.endsWith('profiles/read')){if(window.holdProfileReads)await new Promise(resolve=>(window.profileResumes??=[]).push(resolve));return {profiles:websiteProfilesByOwner[owner.id]??[{id:'default',name:'Default'},{id:'work',name:'Work'}]}};if(path.endsWith('profiles/save')){websiteProfilesByOwner[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('selection'))return {text:'  remote exact\\ntext ',url:'http://localhost:4000',title:'Remote page'};return {ok:true,ticket:'fixture-ticket',tabId:body.tabId,profileId:body.profileId}};
+const websiteProfilesByOwner={};const readRuntime=async(owner,path,body)=>{window.calls.push({owner:owner.id,path,body});if(path.endsWith('profiles/read')){if(window.holdProfileReads)await new Promise(resolve=>(window.profileResumes??=[]).push(resolve));return {profiles:websiteProfilesByOwner[owner.id]??[{id:'default',name:'Default'},{id:'work',name:'Work'}]}};if(path.endsWith('profiles/save')){websiteProfilesByOwner[owner.id]=body.profiles;return {profiles:body.profiles}};if(path.endsWith('/activity'))return {active:false};if(path.endsWith('/close')&&body.whenIdle)return await new Promise(resolve=>(window.idleCloseReplies??={})[body.tabId]=resolve);if(path.endsWith('selection'))return {text:'  remote exact\\ntext ',url:'http://localhost:4000',title:'Remote page'};return {ok:true,ticket:'fixture-ticket',tabId:body.tabId,profileId:body.profileId}};
 export const useRuntime=()=>{const id=useContext(scope);const overview=overviews.find(entry=>entry.profile.id===id);return {activeId:id,profile:overview?.profile,connected:overview?.connected??false,snapshot:overview?.snapshot,connection:{address:'http://'+id+'.fixture',token:'paired'},profiles,overviews,readRuntime,refreshRuntime,readEffect:(path,body)=>Effect.tryPromise(()=>readRuntime(profiles.find(p=>p.id===id),path,body))}};export const useNavigation=()=>({navigate:(...args)=>window.navigation.push(args)});let previewActive=true;const focusListeners=new Set();window.setPreviewActive=value=>{previewActive=value;focusListeners.forEach(f=>f())};export const usePreviewActive=()=>useSyncExternalStore(f=>{focusListeners.add(f);return ()=>focusListeners.delete(f)},()=>previewActive);
 export const WebView=forwardRef(({source,onMessage,onError},ref)=>{const frame=useRef();const owner=useContext(scope);useImperativeHandle(ref,()=>({reload:()=>window.calls.push({reload:true}),goBack:()=>{},goForward:()=>{},injectJavaScript:code=>frame.current.contentWindow.eval(code)}));window.webError=()=>onError?.({nativeEvent:{description:'Fixture page failed'}});return <iframe title={source.html?'Remote page':'Device page'} ref={frame} data-url={source.uri} onLoad={()=>{const w=frame.current.contentWindow;w.ReactNativeWebView={postMessage:data=>onMessage({nativeEvent:{data}})};if(source.html){let url='about:blank';const emit=m=>w.ReactNativeWebView.postMessage(JSON.stringify({channel:'dovo-browser',...m}));const state=()=>emit({type:'state',sessionId:'00000000-0000-4000-8000-000000000001',url,title:'Remote page',back:false,forward:false,loading:false,editable:false});w.addEventListener('message',e=>{const m=e.data;if(m.type==='connect'){window.viewerSessions.push({owner,previousSessionId:m.previousSessionId});const call=window.calls.findLast(c=>c.owner===owner&&c.path?.endsWith('/open'));url=call?.body.url||'about:blank';emit({type:'connection',online:true});state()}if(m.type==='certificate')w.certificateOpened=true;if(m.type==='input'&&m.input.type==='navigate'){url=m.input.url;setTimeout(state,25)}});emit({type:'ready'})}}} srcDoc={source.html?'Remote viewer fixture':'<title>Local fixture</title><pre id="selection">  Keep  spaces\\nSecond line </pre>'}/>});
 export const Surface=View;export const Icon=()=>null;export const IconButton=Action;export const TextInput=({accessibilityLabel,value,onChangeText,onSubmitEditing,onFocus,onBlur,style,ref})=><input ref={ref} aria-label={accessibilityLabel} value={value} onChange={e=>onChangeText(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')onSubmitEditing?.()}} onFocus={onFocus} onBlur={onBlur} style={css(style)}/>;export const Keyboard={dismiss:()=>{}};export const KeyboardAvoidingView=View;export const Platform={OS:'ios'};export const useWindowDimensions=()=>({width:innerWidth,height:innerHeight});export const Share={share:async value=>window.calls.push({share:value})};export const StyleSheet={hairlineWidth:1};export const AppState={currentState:'active'};export const Alert={alert:(...args)=>window.calls.push({alert:args})};export const useOpenAppLink=()=>()=>{throw Error('Unexpected external navigation')};export const remoteBrowserHtml='fixture';export const deviceHostMessage=message=>message;export const useScreenshotAttachment=()=>{throw Error('Shared browser must not create screenshot attachment')};
@@ -1080,6 +1081,189 @@ try {
     0,
   )
   await cleanupPage.close()
+
+  const remoteCleanup = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  try {
+    await remoteCleanup.clock.install()
+    await remoteCleanup.route('http://mobile.fixture/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }),
+    )
+    await remoteCleanup.goto('http://mobile.fixture/remote-cleanup')
+    await remoteCleanup.evaluate(() => {
+      window.fixtureIdleClose = true
+      window.fixtureLegacyBrowser = 'mac'
+      localStorage.setItem(
+        'dovo.mobile-browser.v1',
+        JSON.stringify({
+          version: 1,
+          active: 'source',
+          bookmarks: [],
+          history: [],
+          closed: [],
+          tabs: [
+            {
+              id: 'source',
+              kind: 'remote',
+              runtimeId: 'lan',
+              profileId: 'default',
+              url: 'http://localhost:4000/',
+              title: 'Source',
+              visitedAt: Date.now(),
+            },
+            ...['settled-idle', 'settled-playing', 'settled-reselected', 'settled-legacy'].map(
+              (id) => ({
+                id,
+                kind: 'remote',
+                runtimeId: id === 'settled-legacy' ? 'mac' : 'lan',
+                profileId: 'default',
+                url: 'http://localhost:4000/' + id,
+                title: id,
+                visitedAt: Date.now() - 180000,
+                settledAt: Date.now() - 180000,
+              }),
+            ),
+          ],
+        }),
+      )
+    })
+    await remoteCleanup.addScriptTag({ content: built.outputFiles[0].text })
+    await remoteCleanup.evaluate(() => window.setExperimental(true))
+    await remoteCleanup.waitForFunction(() => window.viewerSessions.length > 0)
+    await remoteCleanup.locator('iframe').evaluate((frame) => {
+      const createdTabs = ['playing-preview', 'idle-preview', 'foreground-preview'].map((id) => ({
+        id,
+        url: 'http://localhost:4000/' + id,
+      }))
+      frame.contentWindow.ReactNativeWebView.postMessage(
+        JSON.stringify({
+          channel: 'dovo-browser',
+          type: 'state',
+          url: 'http://localhost:4000/',
+          title: 'Source',
+          back: false,
+          forward: false,
+          loading: false,
+          editable: false,
+          createdTabs,
+        }),
+      )
+    })
+    await remoteCleanup.waitForFunction(
+      () =>
+        window.idleCloseReplies?.['playing-preview'] && window.idleCloseReplies?.['idle-preview'],
+    )
+    assert.equal(
+      await remoteCleanup.evaluate(
+        () =>
+          window.calls.filter((entry) => entry.path?.endsWith('/close') && entry.body.whenIdle)
+            .length,
+      ),
+      2,
+    )
+    assert.deepEqual(
+      await remoteCleanup.evaluate(() =>
+        window.calls.filter(
+          (entry) => entry.path?.endsWith('/activity') && entry.body.tabId.endsWith('-preview'),
+        ),
+      ),
+      [],
+    )
+    await remoteCleanup.evaluate(() => {
+      window.idleCloseReplies['playing-preview']({ ok: true, kept: true })
+      window.idleCloseReplies['idle-preview']({ ok: true })
+    })
+    await remoteCleanup.waitForFunction(() => {
+      const { tabs } = JSON.parse(localStorage.getItem('dovo.mobile-browser.v1'))
+      return (
+        tabs.some((tab) => tab.id === 'playing-preview' && !tab.previewOf) &&
+        !tabs.some((tab) => tab.id === 'idle-preview')
+      )
+    })
+    const remoteTabs = remoteCleanup.getByRole('button', { name: 'Tabs (6)', exact: true })
+    await remoteTabs.waitFor()
+    await remoteCleanup.evaluate(() => window.setCleanup({ browserCloseSettledMinutes: 1 }))
+    await remoteCleanup.waitForFunction(() => {
+      const closes = window.calls.filter(
+        (entry) => entry.path?.endsWith('/close') && entry.body.tabId.startsWith('settled-'),
+      )
+      return closes.length >= 3
+    })
+    assert.deepEqual(
+      await remoteCleanup.evaluate(() =>
+        window.calls
+          .filter(
+            (entry) => entry.path?.endsWith('/close') && entry.body.tabId.startsWith('settled-'),
+          )
+          .map((entry) => [entry.body.tabId, entry.body.whenIdle]),
+      ),
+      [
+        ['settled-idle', true],
+        ['settled-playing', true],
+        ['settled-reselected', true],
+      ],
+    )
+    await remoteTabs.click()
+    await remoteCleanup.getByLabel('Tab category').selectOption('settled')
+    await remoteCleanup
+      .getByRole('button', { name: 'Open settled-reselected', exact: true })
+      .click()
+    await remoteCleanup.getByText('Loading…', { exact: true }).waitFor()
+    await remoteCleanup.evaluate(() => {
+      const state = JSON.parse(localStorage.getItem('dovo.mobile-browser.v1'))
+      if (!state.tabs.some((tab) => tab.id === 'settled-idle') || state.closed.length)
+        throw Error('Tab disappeared before the host confirmed closure')
+      window.idleCloseReplies['settled-playing']({ ok: true, kept: true })
+      window.idleCloseReplies['settled-idle']({ ok: true })
+      window.idleCloseReplies['settled-reselected']({ ok: true })
+    })
+    await remoteCleanup.waitForFunction(() => {
+      const state = JSON.parse(localStorage.getItem('dovo.mobile-browser.v1'))
+      return (
+        state.closed.some((tab) => tab.id === 'settled-idle') &&
+        !state.tabs.some((tab) => tab.id === 'settled-idle') &&
+        state.tabs.some((tab) => tab.id === 'settled-playing') &&
+        state.active === 'settled-reselected' &&
+        state.tabs.some((tab) => tab.id === 'settled-reselected' && !tab.settledAt) &&
+        state.tabs.some((tab) => tab.id === 'settled-legacy')
+      )
+    })
+    await remoteCleanup.waitForFunction(() =>
+      window.calls.some(
+        (entry) => entry.path?.endsWith('/open') && entry.body.tabId === 'settled-reselected',
+      ),
+    )
+    await remoteCleanup.evaluate(() => {
+      window.setComputerOnline('mac', false)
+      window.setBrowserIdleCloseSupport('mac', true)
+      delete window.idleCloseReplies['settled-playing']
+    })
+    await remoteCleanup.clock.fastForward(30000)
+    await remoteCleanup.waitForFunction(() => window.idleCloseReplies['settled-playing'])
+    assert.equal(
+      await remoteCleanup.evaluate(() =>
+        window.calls.some((entry) => entry.body?.tabId === 'settled-legacy'),
+      ),
+      false,
+    )
+    await remoteCleanup.evaluate(() => {
+      window.idleCloseReplies['settled-playing']({ ok: true, kept: true })
+      delete window.idleCloseReplies['settled-playing']
+      window.setComputerOnline('mac', true)
+    })
+    await remoteCleanup.clock.fastForward(30000)
+    await remoteCleanup.waitForFunction(() => window.idleCloseReplies['settled-legacy'])
+    await remoteCleanup.evaluate(() => {
+      window.idleCloseReplies['settled-playing']({ ok: true, kept: true })
+      window.idleCloseReplies['settled-legacy']({ ok: true })
+    })
+    await remoteCleanup.waitForFunction(() =>
+      JSON.parse(localStorage.getItem('dovo.mobile-browser.v1')).closed.some(
+        (tab) => tab.id === 'settled-legacy',
+      ),
+    )
+  } finally {
+    await remoteCleanup.close()
+  }
   console.log(
     'Mobile shared Browser UI checks passed; screenshots: work/mobile-shared-browser/{narrow,narrow-library}.png. Native engines not exercised.',
   )

@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { selectedPeerRoute } from './peer-route'
+import { selectedPeerRoute } from '@dovo/protocol'
 
 function stats(local: string, remote: string) {
   return new Map<string, unknown>([
