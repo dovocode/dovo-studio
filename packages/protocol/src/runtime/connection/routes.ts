@@ -53,8 +53,9 @@ type DiscoveryGuard = { valid: boolean; readers: number }
 // Entries live only while endpoint resolution is in flight. Invalidated readers retain
 // their own guard, so replacing an entry can never make an old discovery valid again.
 const discoveries = new Map<string, DiscoveryGuard>()
-let network = new AbortController()
-export const runtimeNetworkSignal = () => network.signal
+// Route imports also run before native web APIs are available.
+let network: AbortController | undefined
+export const runtimeNetworkSignal = () => (network ??= new AbortController()).signal
 
 class RouteChangedError extends Error {
   constructor() {
@@ -65,7 +66,7 @@ class RouteChangedError extends Error {
 /** Carry the paired identities and known addresses across a local network change. */
 export function resetRuntimeNetworkRoutes() {
   const previousNetwork = network
-  network = new AbortController()
+  network = undefined
   for (const discovery of discoveries.values()) discovery.valid = false
   discoveries.clear()
   internetRoutes.clear()
@@ -73,7 +74,7 @@ export function resetRuntimeNetworkRoutes() {
   for (const [id, { runtimeId, addresses }] of previous)
     routes.set(id, { runtimeId, addresses, checkedAt: 0 })
   const changed = new RouteChangedError()
-  previousNetwork.abort(changed)
+  previousNetwork?.abort(changed)
   for (const [, saved] of previous) {
     saved.probe?.controller.abort(changed)
     saved.stream?.probe?.controller.abort(changed)

@@ -51,6 +51,7 @@ const checks = [
     ['pnpm', 'check:interface-catalogs'],
     ['pnpm', 'test:ci:scripts'],
     ['node', 'scripts/check-runtime-sync.mjs'],
+    ['node', 'scripts/check-mobile-metro-modules.mjs'],
     [
       'pnpm',
       'exec',
