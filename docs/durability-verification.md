@@ -222,7 +222,10 @@ BEND_NO_TELEMETRY=1 bend verification/automation/PROOF.bend --verdict
   runtime restarts before that proof reaches disk, a supported client reads exact message identities
   from the current runtime. A stored admission or thread deletion can confirm removal. A message
   still present keeps its local receipt with the new runtime's cursor. Unknown outcomes keep the
-  earlier receipt, and a reply superseded by another cached snapshot cannot remove it.
+  earlier receipt, and a reply superseded by another cached snapshot cannot remove it. The
+  [message setup test](../packages/runtime/src/http/task-message-setup.test.ts) removes an accepted
+  queued message, prunes its attachment, and replays the receipt to verify that its cursor covers
+  the removal and the queue stays empty.
 - Editing a queued choice leaves the active model and the thread's default model unchanged. A
   compatible queued model becomes the default when its turn starts. Compatibility is an input to the
   model. The runtime checks the provider and installation configuration.
@@ -554,9 +557,12 @@ rejects terminal launches in the reserved checkout until Git finishes. The workt
 restore and terminal startup during removal, including retry with the same request ID when Git keeps
 the checkout. The archive tests hold provider retirement while a new draft, added descendant, or
 changed preference makes the thread ineligible. Preview cleanup waits for the archive transaction to
-commit and holds the family until cleanup finishes.
+commit and holds the family until cleanup finishes. The PR watcher tests also hold provider
+retirement and verify that a new child draft preserves the whole family and its previews. A later
+refresh can archive the family after the draft clears.
 [Worktree tests](../packages/runtime/src/scm/git/worktrees.test.ts) ·
-[Housekeeping tests](../packages/runtime/src/agents/tasks/housekeeping.test.ts)
+[Housekeeping tests](../packages/runtime/src/agents/tasks/housekeeping.test.ts) ·
+[PR watcher tests](../packages/runtime/src/scm/tasks/task-pulls.test.ts)
 
 The model abstracts elapsed time, family membership and policy changes into eligibility events. It
 checks safety over those bounded transitions. Provider payloads, filesystem operations and

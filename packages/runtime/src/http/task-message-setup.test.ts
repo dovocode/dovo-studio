@@ -1,6 +1,12 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { Effect } from 'effect'
-import { RuntimeMutations, responses, type MutationOutbox } from '@dovo/protocol'
+import {
+  decode,
+  RuntimeMutations,
+  responses,
+  threadStartResultSchema,
+  type MutationOutbox,
+} from '@dovo/protocol'
 import { createHash, randomUUID } from 'node:crypto'
 import { RuntimePreferences } from '../storage/runtime-preferences'
 import { startRuntime } from '../index'
@@ -304,18 +310,29 @@ it('keeps a matching accepted mutation replayable after an unreferenced attachme
     expect(upload.ok).toBe(true)
 
     const mutationId = randomUUID()
-    expect((await standardSend(mutationId)).ok).toBe(true)
+    const accepted = await standardSend(mutationId)
+    expect(accepted.status).toBe(200)
+    const first = decode(threadStartResultSchema, await accepted.json())
+    expect(first).toMatchObject({
+      ok: true,
+      revision: expect.any(Number),
+      runtimeInstanceId: s.instanceId,
+    })
     const remove = await call('/api/tasks/queue', {
       id: task.id,
       action: 'remove',
       messageId: message.messageId,
     })
     expect(remove.ok).toBe(true)
+    const removedAt = s.store.version()
     await s.attachments.prune()
     expect(() => s.attachments.metadata(task.id, [attachment])).toThrow('Attachment not found')
     const replay = await standardSend(mutationId)
     expect(replay.status).toBe(200)
-    expect(await replay.json()).toEqual({ ok: true })
+    const acknowledgement = decode(threadStartResultSchema, await replay.json())
+    expect(acknowledgement).toMatchObject({ ok: true, runtimeInstanceId: first.runtimeInstanceId })
+    expect(acknowledgement.revision).toBeGreaterThan(first.revision ?? Infinity)
+    expect(acknowledgement.revision).toBeGreaterThanOrEqual(removedAt)
     expect(s.store.task(task.id).queue ?? []).toEqual([])
 
     const withoutMutationReceipt = await standardSend()

@@ -642,7 +642,7 @@ it('keeps the PR family unsettled when its activity audit cannot commit', async 
   for (const id of [f.task.id, child.id]) expect(f.s.store.task(id).archived).not.toBe(true)
 })
 
-it('does not archive a closed PR family when new child work arrives during resource cleanup', async () => {
+it('keeps a closed PR family and its previews open when child work arrives during provider retirement', async () => {
   const f = await smartFixture('merged')
   const child = f.s.tasks.create({
     title: 'Child',
@@ -658,27 +658,40 @@ it('does not archive a closed PR family when new child work arrives during resou
   f.s.preferences.save({ ...f.s.preferences.get(), archiveOnPullMerge: true })
   await f.watcher.refresh()
   f.list.mockResolvedValue({ pulls: [], hasMore: false, page: 1 })
-  let entered!: () => void
-  let release!: () => void
-  const closing = new Promise<void>((resolve) => (entered = resolve))
-  const gate = new Promise<void>((resolve) => (release = resolve))
-  vi.spyOn(f.s.browsers, 'closeTask').mockImplementation(async (id) => {
+  const retiring = deferred<void>()
+  const retirement = deferred<void>()
+  const close = vi.spyOn(f.s.browsers, 'closeTask')
+  const releaseTask = f.s.agents.releaseTask.bind(f.s.agents)
+  vi.spyOn(f.s.agents, 'releaseTask').mockImplementation(async (id) => {
     if (id === f.task.id) {
-      entered()
-      await gate
+      retiring.resolve()
+      await retirement.promise
     }
+    await releaseTask(id)
   })
   const refresh = f.watcher.refresh()
   try {
-    await closing
+    expect(
+      await Promise.race([
+        retiring.promise.then(() => 'retiring provider'),
+        refresh.then(() => 'refresh finished'),
+      ]),
+    ).toBe('retiring provider')
     f.s.store.updateTask(child.id, (task) => ({ ...task, draft: 'New child work' }))
-    release()
+    retirement.resolve()
     await refresh
     expect(f.s.store.task(f.task.id).archivedAt).toBeUndefined()
     expect(f.s.store.task(child.id).archivedAt).toBeUndefined()
+    expect(close).not.toHaveBeenCalled()
   } finally {
-    release()
+    retirement.resolve()
     await refresh
+  }
+  f.s.store.updateTask(child.id, (task) => ({ ...task, draft: '' }))
+  await f.watcher.refresh()
+  for (const id of [f.task.id, child.id]) {
+    expect(f.s.store.task(id).archivedAt).toBeDefined()
+    expect(close).toHaveBeenCalledWith(id)
   }
 })
 it('smart-links branch PRs and verified message URLs, ignores foreign projects and keeps unlinked PRs dismissed', async () => {
