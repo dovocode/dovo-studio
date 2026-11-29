@@ -394,9 +394,10 @@ startup deadline, and WebSocket tickets that outlive a process. The candidate an
 readiness probe while ordinary requests and background work wait for the durable activation commit.
 The model requires a draft acknowledged by the server to survive rollback. It also checks that a
 hung boot leaves verification at the deadline and that a ticket from the previous process cannot put
-the replacement on stream cooldown. The process regression holds a real ticket across a restart and
-reconnects with the saved pairing after a blocked draft write is retried.
-[Server recovery tests](../apps/api/src/server-update-recovery.test.ts) ·
+the replacement on stream cooldown. The process regression saves a real ticket before restart and
+delivers it on the first sync request after the durable activation commit. It observes the stale
+socket attempt and a fresh connection using the saved pairing after a blocked draft write is
+retried. [Server recovery tests](../apps/api/src/server-update-recovery.test.ts) ·
 [Live sync tests](../packages/protocol/src/runtime/connection/live-sync.test.ts)
 
 The [TLA+ connection model](../verification/tla/RemoteConnection.tla) checks route discovery and

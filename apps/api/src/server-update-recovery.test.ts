@@ -29,6 +29,7 @@ import {
   SCRATCH_PROJECT_ID,
   snapshotSchema,
   startRuntimeSync,
+  syncTicketSchema,
   type RuntimeSnapshot,
 } from '@dovo/protocol'
 import {
@@ -998,6 +999,7 @@ it('holds paired work until the serving candidate has a durable activation commi
   const mutationId = randomUUID()
   const received = vi.fn<(snapshot: RuntimeSnapshot) => void>()
   const issued = new Set<string | null>()
+  let syncActive = true
   const RealWebSocket = WebSocket
   vi.stubGlobal(
     'WebSocket',
@@ -1011,30 +1013,21 @@ it('holds paired work until the serving candidate has a durable activation commi
   const live = startRuntimeSync(
     { address: owner.address, token, runtimeId: previous.runtimeId },
     {
+      active: () => syncActive,
       onSnapshot: received,
     },
   )
-  let releaseTicket!: () => void
-  const heldTicket = new Promise<void>((resolve) => {
-    releaseTicket = resolve
-  })
   try {
     await vi.waitFor(() => expect(live.online()).toBe(true))
-    const fetchOriginal = globalThis.fetch
-    let captured: string | undefined
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
-      const response = await fetchOriginal(input, options)
-      const url = new URL(input instanceof Request ? input.url : input)
-      if (!captured && url.pathname === '/api/sync/ticket' && response.ok) {
-        const ticket: unknown = (await response.clone().json()).ticket
-        if (typeof ticket !== 'string') throw new Error('Missing sync ticket')
-        captured = ticket
-        await heldTicket
-      }
-      return response
-    })
-    live.retry()
-    await waitFor(() => Boolean(captured), 'a real sync ticket from the previous process')
+    const previousTicket = await request(
+      '/api/sync/ticket?format=4&history=paged&subscriptions=live&incremental=1&files=1',
+      token,
+      {},
+    )
+    expect(previousTicket.status).toBe(200)
+    const previousSync = decode(syncTicketSchema, await previousTicket.clone().json())
+    expect(previousSync.runtimeInstanceId).toBe(previous.runtimeInstanceId)
+    syncActive = false
     await stopServer(f.directory)
     bootState(f, dist('index.js'), null)
     const unlock = acquireProcessLock(join(f.directory, 'server-operation.lock'))
@@ -1062,7 +1055,20 @@ it('holds paired work until the serving candidate has a durable activation commi
     expect(committed.workspace.tasks.filter(({ id }) => id === task.id)).toMatchObject([
       { draft: task.draft },
     ])
-    releaseTicket()
+    // Deliver the old response on a new fetch so boot time cannot exhaust its HTTP deadline.
+    const fetchOriginal = globalThis.fetch
+    let nextTicket: Response | undefined = previousTicket
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, options) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.pathname === '/api/sync/ticket' && nextTicket) {
+        const response = nextTicket
+        nextTicket = undefined
+        return Promise.resolve(response)
+      }
+      return fetchOriginal(input, options)
+    })
+    syncActive = true
+    live.retry()
     await vi.waitFor(
       () =>
         expect(received).toHaveBeenCalledWith(
@@ -1073,9 +1079,8 @@ it('holds paired work until the serving candidate has a durable activation commi
       { timeout: 8000 },
     )
     expect(live.online()).toBe(true)
-    expect(issued.has(captured ?? null)).toBe(true)
+    expect(issued.has(previousSync.ticket)).toBe(true)
   } finally {
-    releaseTicket()
     live.stop()
   }
 })
