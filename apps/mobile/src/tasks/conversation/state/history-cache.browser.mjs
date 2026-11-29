@@ -21,14 +21,13 @@ const root=createRoot(document.getElementById('app'));root.render(<App/>);window
     format: 'iife',
     platform: 'browser',
     jsx: 'automatic',
-    alias: { react: root + 'apps/mobile/node_modules/react' },
+    alias: {
+      react: root + 'apps/mobile/node_modules/react',
+      '@dovo/protocol': root + 'packages/protocol/src/index.ts',
+    },
     nodePaths: [root + 'apps/mobile/node_modules', root + 'node_modules'],
   },
   [
-    {
-      path: '@dovo/protocol',
-      contents: `export {conversationPageMessages} from '${root}packages/protocol/src/conversation/history.ts';export {conversationPagesSize,trimConversationPages} from '${root}packages/protocol/src/conversation/history-retention.ts';export const conversationPageSchema={};export const compactConversationPages=pages=>pages;export const mergeConversationHistory=(live,pages)=>({...live,messages:[...new Map([...pages.flatMap(page=>page.messages),...live.messages].map(message=>[message.id,message])).values()]});`,
-    },
     {
       path: 'react-native',
       contents: `export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};`,

@@ -48,6 +48,7 @@ const checks = [
     ['node', 'scripts/check-mobile-sheet-layout-browser.mjs'],
     ['node', 'scripts/check-mobile-bots-browser.mjs'],
     ['node', 'scripts/check-mobile-draft-transition-browser.mjs'],
+    ['pnpm', 'test:mobile-history-memory:browser'],
     ['pnpm', 'check:interface-catalogs'],
     ['pnpm', 'test:ci:scripts'],
     ['node', 'scripts/check-runtime-sync.mjs'],
