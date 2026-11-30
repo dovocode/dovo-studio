@@ -38,6 +38,7 @@ const mocks = {
   `,
   '@dovo/studio-ui': `
 export {BotAvatar} from '../studio-ui/src/bot-avatar';
+export {WorkspaceRowContent} from './src/workspace-row-content';
 export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory} from '../studio-ui/src/components/ai-elements/conversation';
 export {SearchField} from './src/search-field';
