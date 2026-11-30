@@ -55,21 +55,12 @@ appId: com.dovo.studio
     id: Task mobile-task
     width: ${TASK_ROW_HALF_WIDTH}
     tolerance: ${TASK_ROW_HALF_WIDTH}
-- assertNotVisible:
-    id: Task mobile-task actions
 - assertVisible:
     id: Device overview
     height: 44
     tolerance: 1
 - takeScreenshot: dovo-mobile-task-dashboard
-- longPressOn:
-    id: Task mobile-task
-- assertVisible: Select
-- takeScreenshot: dovo-mobile-task-menu
-- tapOn: Select
-- assertVisible: 1 selected
-- tapOn:
-    id: Clear task selection
+- runFlow: thread-row-menu.yaml
 - longPressOn:
     id: Task mobile-task
 - tapOn: Pin thread

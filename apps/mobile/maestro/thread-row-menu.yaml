@@ -1,0 +1,15 @@
+appId: com.dovo.studio
+---
+- assertNotVisible:
+    id: Task mobile-task actions
+- longPressOn:
+    id: Task mobile-task
+- assertNotVisible: 1 selected
+- assertVisible: Select
+- takeScreenshot: dovo-mobile-task-menu
+- tapOn: Select
+- assertVisible: 1 selected
+- longPressOn:
+    id: Task mobile-task
+- tapOn: Deselect task
+- assertNotVisible: 1 selected

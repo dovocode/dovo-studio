@@ -49,6 +49,7 @@ appId: com.dovo.studio
     visible:
       id: Task mobile-task
     timeout: 60000
+- runFlow: thread-row-menu.yaml
 - openLink: ${THREAD_LINK}
 - tapOn:
     text: Open
