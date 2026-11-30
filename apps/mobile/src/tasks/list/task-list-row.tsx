@@ -95,7 +95,7 @@ const subscribeNothing = () => () => {}
 export type TaskListRowActions = {
   open: (key: string) => void
   details: (key: string) => void
-  select: (key: string) => void
+  select?: (key: string) => void
 }
 function TaskListRowView({
   row,
@@ -163,7 +163,7 @@ function TaskListRowView({
   }, [])
   const onOpen = useCallback(() => commands.open(row.key), [commands, row.key])
   const onDetails = useCallback(() => commands.details(row.key), [commands, row.key])
-  const onSelect = useCallback(() => commands.select(row.key), [commands, row.key])
+  const onSelect = useCallback(() => commands.select?.(row.key), [commands, row.key])
 
   const task = row.task,
     repository = owner.repository,
@@ -220,6 +220,8 @@ function TaskListRowView({
     ),
   }
   const car = useCarMode()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const holdActions = car || disabled ? undefined : () => setMenuOpen(true)
   const savedLayout = useWorkspaceRowLayout('thread')
   const layout = car ? undefined : savedLayout
   const dense = !car && density === 'compact'
@@ -284,19 +286,13 @@ function TaskListRowView({
   const draft = task.status === 'draft' && !settled
   const unread = hasUnreadTaskActivity(task)
 
-  // If the last metadata item also opens a menu, stack two independent 44pt targets.
-  const stackedActions = !layout && !car && !settled && !agent && !showDevice && pulls.length > 0
-  const minLineHeight = stackedActions ? 44 : 0
-  const titleHeight = Math.max(minLineHeight, Math.ceil((dense ? 18 : 20) * fontScale))
-  const metadataHeight = Math.max(minLineHeight, 16, Math.ceil(16 * fontScale))
+  const titleHeight = Math.ceil((dense ? 18 : 20) * fontScale)
+  const metadataHeight = Math.max(16, Math.ceil(16 * fontScale))
   const rowGap = dense ? 3 : 4
   const contentHeight = metadataHeight + titleHeight + rowGap
   const openRowHeight = (dense ? 16 : 20) + contentHeight
-  const headerTop = (openRowHeight - contentHeight) / 2
   const badgeSize = settled ? 16 : 24
   const contextSize = dense ? 11 : 12
-  const trailingIconSize = showDevice ? contextSize : 12
-  const menuRight = stackedActions && pullPosition ? (pullPosition.width - 44) / 2 : 0
   const contextText = { fontSize: contextSize, lineHeight: dense ? 14 : 16 }
   const metadataText = { ...contextText, opacity: highContrast ? 1 : 0.94 }
   const projectImage =
@@ -386,6 +382,7 @@ function TaskListRowView({
         }
         disabled={disabled || selectionActive}
         onPress={viewPulls}
+        onLongPress={holdActions}
         style={{
           position: 'absolute',
           left: pullPosition.left,
@@ -625,6 +622,7 @@ function TaskListRowView({
             accessibilityLabel={uiText('Task details for {value0}', { value0: task.title })}
             disabled={disabled}
             onPress={onDetails}
+            onLongPress={holdActions}
             style={{
               width: 44,
               height: Math.max(44, titleHeight + 12),
@@ -644,39 +642,36 @@ function TaskListRowView({
               ? uiText('Open conversation.')
               : selectionActive
                 ? uiText('Tap to toggle selection.')
-                : settled
-                  ? task.bot
-                    ? uiText(
-                        'Open Bot conversation. Touch and hold to select. Tap the Bot icon for actions.',
-                      )
-                    : uiText(
-                        'Open conversation. Touch and hold to select. Tap the project icon for task details.',
-                      )
-                  : uiText(
-                      'Open conversation. Touch and hold to select. Task details are in the actions menu.',
-                    )
+                : uiText('Open conversation. Touch and hold for actions.')
           }
           accessibilityState={{ disabled, selected: selectionActive ? selected : current }}
           accessibilityActions={
             car
               ? []
               : [
-                  {
-                    name: 'select',
-                    label: selected ? uiText('Deselect task') : uiText('Select task'),
-                  },
+                  { name: 'thread-actions', label: uiText('Thread actions') },
+                  ...(commands.select
+                    ? [
+                        {
+                          name: 'select',
+                          label: selected ? uiText('Deselect task') : uiText('Select task'),
+                        },
+                      ]
+                    : []),
                   ...(pulls.length && !settled && !selectionActive
                     ? [{ name: 'linked-pulls', label: uiText('Linked pull requests') }]
                     : []),
                 ]
           }
           onAccessibilityAction={({ nativeEvent }) => {
-            if (!disabled && !car && nativeEvent.actionName === 'select') onSelect()
-            if (!disabled && !car && nativeEvent.actionName === 'linked-pulls') viewPulls()
+            if (disabled || car) return
+            if (nativeEvent.actionName === 'thread-actions') holdActions?.()
+            if (nativeEvent.actionName === 'select') onSelect()
+            if (nativeEvent.actionName === 'linked-pulls') viewPulls()
           }}
           disabled={disabled}
           onPress={onOpen}
-          onLongPress={car ? undefined : onSelect}
+          onLongPress={holdActions}
           style={({ pressed }) => ({
             flex: 1,
             minWidth: 0,
@@ -710,7 +705,7 @@ function TaskListRowView({
             </View>
           )}
           {layout && layoutValues ? (
-            <WorkspaceRowContent layout={layout} values={layoutValues} reserveActions={!settled} />
+            <WorkspaceRowContent layout={layout} values={layoutValues} />
           ) : settled ? (
             <View
               style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}
@@ -743,7 +738,6 @@ function TaskListRowView({
                     alignItems: 'center',
                     height: titleHeight,
                     gap: 6,
-                    paddingRight: car ? 0 : 32 + menuRight,
                   }}
                 >
                   {title}
@@ -756,8 +750,6 @@ function TaskListRowView({
                     alignItems: 'center',
                     height: metadataHeight,
                     gap: 5,
-                    marginRight: car ? 0 : -12,
-                    paddingRight: car || stackedActions ? 0 : 22 - trailingIconSize / 2,
                   }}
                 >
                   <View
@@ -821,8 +813,6 @@ function TaskListRowView({
                         alignItems: 'center',
                         justifyContent: 'flex-end',
                         gap: 5,
-                        // Leave the 44pt menu column clear of adjacent shortcut hit targets.
-                        minWidth: !car && pulls.length ? 28 : undefined,
                       }}
                     >
                       {!!agent && <HarnessIcon provider={agent.provider} size={12} />}
@@ -842,25 +832,23 @@ function TaskListRowView({
           )}
         </Pressable>
         {pullShortcut}
-        {!car && !settled && (
-          <View style={{ position: 'absolute', right: menuRight, top: 0 }}>
-            <TaskRowMenu
-              testID={`${testID} actions`}
-              contentOffsetY={headerTop + titleHeight / 2 - 22}
-              task={task}
-              runtimeIdentity={owner.runtimeIdentity}
-              actions={actions}
-              disabled={disabled}
-              onOpen={onOpen}
-              onDetails={onDetails}
-            />
-          </View>
-        )}
       </View>
       {(actions.error || pullError) && (
         <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 8 }]}>
           {actions.error || pullError}
         </Text>
+      )}
+      {menuOpen && !car && (
+        <TaskRowMenu
+          task={task}
+          runtimeIdentity={owner.runtimeIdentity}
+          actions={actions}
+          selected={selected}
+          onSelect={commands.select ? onSelect : undefined}
+          onOpen={selectionActive ? undefined : onOpen}
+          onDetails={onDetails}
+          onClose={() => setMenuOpen(false)}
+        />
       )}
       {pullsOpen && (
         <Sheet

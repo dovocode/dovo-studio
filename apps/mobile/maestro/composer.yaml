@@ -11,10 +11,8 @@ appId: com.dovo.studio
     id: Device overview
     height: 44
     tolerance: 1
-- assertVisible:
+- assertNotVisible:
     id: Task mobile-task actions
-    width: 44
-    tolerance: 1
 - tapOn:
     id: Task filters and sorting
 - tapOn:

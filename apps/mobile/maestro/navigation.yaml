@@ -55,30 +55,31 @@ appId: com.dovo.studio
     id: Task mobile-task
     width: ${TASK_ROW_HALF_WIDTH}
     tolerance: ${TASK_ROW_HALF_WIDTH}
-- assertVisible:
+- assertNotVisible:
     id: Task mobile-task actions
-    width: 44
-    height: 44
-    tolerance: 1
 - assertVisible:
     id: Device overview
     height: 44
     tolerance: 1
 - takeScreenshot: dovo-mobile-task-dashboard
-- tapOn:
-    id: Task mobile-task actions
-- assertVisible: Pin task
+- longPressOn:
+    id: Task mobile-task
+- assertVisible: Select
 - takeScreenshot: dovo-mobile-task-menu
+- tapOn: Select
+- assertVisible: 1 selected
 - tapOn:
-    id: Task menu pin
+    id: Clear task selection
+- longPressOn:
+    id: Task mobile-task
+- tapOn: Pin thread
 - extendedWaitUntil:
     visible: 'Pinned, .*'
     timeout: 10000
-- tapOn:
-    id: Task mobile-task actions
-- assertVisible: Unpin task
-- tapOn:
-    id: Task menu snooze
+- longPressOn:
+    id: Task mobile-task
+- assertVisible: Unpin thread
+- tapOn: Snooze
 - tapOn: Snooze 1 hour
 - extendedWaitUntil:
     notVisible:
@@ -95,10 +96,9 @@ appId: com.dovo.studio
     visible:
       id: Task mobile-task
     timeout: 10000
-- tapOn:
-    id: Task mobile-task actions
-- tapOn:
-    id: Task menu unsnooze
+- longPressOn:
+    id: Task mobile-task
+- tapOn: Unsnooze
 - extendedWaitUntil:
     notVisible:
       id: Task mobile-task
@@ -114,10 +114,9 @@ appId: com.dovo.studio
     visible:
       id: Task mobile-task
     timeout: 10000
-- tapOn:
-    id: Task mobile-task actions
-- tapOn:
-    id: Task menu settle
+- longPressOn:
+    id: Task mobile-task
+- tapOn: Settle thread
 - extendedWaitUntil:
     notVisible:
       id: Task mobile-task
@@ -133,11 +132,9 @@ appId: com.dovo.studio
     visible:
       id: Task mobile-task
     timeout: 10000
-- tapOn:
-    id: Task mobile-task actions
-- assertVisible: Reopen task
-- tapOn:
-    id: Task menu settle
+- longPressOn:
+    id: Task mobile-task
+- tapOn: Reopen thread
 - extendedWaitUntil:
     notVisible:
       id: Task mobile-task
@@ -153,10 +150,9 @@ appId: com.dovo.studio
     visible:
       id: Task mobile-task
     timeout: 10000
-- tapOn:
-    id: Task mobile-task actions
-- tapOn:
-    id: Task menu details
+- longPressOn:
+    id: Task mobile-task
+- tapOn: Thread details
 - assertVisible: Task details
 - assertVisible: Unpin task
 - tapOn: Close

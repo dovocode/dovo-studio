@@ -5,7 +5,7 @@ import { bundleBrowser, chromium } from './browser/harness.mjs'
 import { checkMobileTaskSearch } from './browser/mobile-task-search.mjs'
 
 // Real screen, rows, lifecycle actions, runtime provider/selectors and list view state.
-// Native controls/storage/network are browser adapters; row-menu leaves count renders.
+// Native controls/storage/network are browser adapters. Count renders at the row lifecycle hook.
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile/src/'
 const catalog = {
@@ -169,10 +169,13 @@ export const startRuntimeSync=(connection,options)=>{
     contents: `export const useCachedModelCatalog=()=>({modelName:'Fixture model',catalog:null});`,
   },
   {
-    path: './task-row-menu',
+    path: '../detail/use-task-lifecycle',
     importer: mobile + 'tasks/list/task-list-row.tsx',
     contents: `
-export const TaskRowMenu=({testID,task,actions,onDetails,contentOffsetY=0})=>{window.rowRenders[task.id]=(window.rowRenders[task.id]??0)+1;if(window.rowLayout)return <div data-testid={testID} style={{width:44,height:44,display:'flex',alignItems:'center',justifyContent:'center'}}><span data-menu-glyph style={{lineHeight:'20px',transform:'translateY('+contentOffsetY+'px)'}}>•••</span></div>;return <div data-testid={testID}><button onClick={onDetails}>Details {task.id}</button><button disabled={!actions.enabled||actions.busy} onClick={actions.togglePinned}>{task.pinned?'Unpin':'Pin'} {task.id}</button></div>};`,
+import {useTaskLifecycle as useLifecycle} from './apps/mobile/src/tasks/detail/use-task-lifecycle';
+export {chooseSnoozeDuration} from './apps/mobile/src/tasks/detail/use-task-lifecycle';
+export function useTaskLifecycle(task,...args){window.rowRenders[task.id]=(window.rowRenders[task.id]??0)+1;return useLifecycle(task,...args)}
+`,
   },
   {
     path: './task-swipe-actions',
@@ -202,7 +205,7 @@ for (const [path, importer] of [
   ['../../ui/theme', 'tasks/list/'],
   ['../../ui/layout/sheet', 'tasks/list/'],
   ['../../ui/content/text', 'tasks/detail/lifecycle-actions.tsx'],
-  ['../../ui/controls/action', 'tasks/detail/lifecycle-actions.tsx'],
+  ['../../ui/controls/action', 'tasks/'],
   ['../../ui/theme', 'tasks/detail/lifecycle-actions.tsx'],
   ['../theme', 'ui/content/pull-request-icon.tsx'],
   ['../theme', 'ui/content/empty-state.tsx'],
@@ -553,15 +556,9 @@ try {
         }
         const parentRow = page.getByTestId('Task parent')
         const statusBounds = await parentRow.getByTestId('Thread status').boundingBox()
-        const menuGlyph = await page
-          .getByTestId('Task parent actions')
-          .locator('[data-menu-glyph]')
-          .boundingBox()
-        assert.ok(
-          Math.abs(statusBounds.y + statusBounds.height / 2 - menuGlyph.y - menuGlyph.height / 2) <
-            1,
-          'Menu glyph aligns with status/time',
-        )
+        const rowBounds = await parentRow.boundingBox()
+        assert.ok(rowBounds.x + rowBounds.width - statusBounds.x - statusBounds.width <= 13)
+        assert.equal(await page.getByTestId('Task parent actions').count(), 0)
         assert.equal(await parentRow.locator('[data-harness]').count(), 1)
         assert.equal(
           await parentRow
@@ -606,15 +603,8 @@ try {
           'Comfortable execution indicators share the project metadata line',
         )
         const statusBounds = await row.getByTestId('Thread status').boundingBox()
-        const menuGlyph = await page
-          .getByTestId('Task parent actions')
-          .locator('[data-menu-glyph]')
-          .boundingBox()
-        assert.ok(
-          Math.abs(statusBounds.y + statusBounds.height / 2 - menuGlyph.y - menuGlyph.height / 2) <
-            1,
-          'Comfortable menu aligns at larger text sizes',
-        )
+        const rowBounds = await row.boundingBox()
+        assert.ok(rowBounds.x + rowBounds.width - statusBounds.x - statusBounds.width <= 13)
       }
     }
     await page.evaluate(() => {
@@ -670,27 +660,11 @@ try {
             const touch = await page
               .getByRole('button', { name: 'Open PR #42: PR', exact: true })
               .boundingBox()
-            const menu = await page.getByTestId(/Task .*parent.* actions/).boundingBox()
+            const rowBounds = await row.boundingBox()
             assert.ok(touch.width >= 44)
             assert.equal(touch.height, 44)
-            assert.ok(
-              touch.x + touch.width <= menu.x || touch.y >= menu.y + menu.height,
-              'Independent controls do not overlap',
-            )
-            const status = await row.getByTestId('Thread status').boundingBox()
-            const menuGlyph = await page
-              .getByTestId(/Task .*parent.* actions/)
-              .locator('[data-menu-glyph]')
-              .boundingBox()
-            const lastIcon = showDevice ? await runtimeIcon.boundingBox() : indicator
-            assert.ok(
-              Math.abs(menuGlyph.x + menuGlyph.width / 2 - lastIcon.x - lastIcon.width / 2) < 1,
-              'Menu sits directly above the rightmost execution icon, including rows with PRs',
-            )
-            assert.ok(
-              Math.abs(status.y + status.height / 2 - menuGlyph.y - menuGlyph.height / 2) < 1,
-              'Menu aligns with status/time',
-            )
+            assert.ok(touch.x + touch.width <= rowBounds.x + rowBounds.width)
+            assert.equal(await page.getByTestId(/Task .*parent.* actions/).count(), 0)
           }
         }
       }
@@ -710,11 +684,12 @@ try {
       window.publish({ parent: { repositoryId: 'repo', agentId: '' } })
     })
     const noAgentTouch = await pullShortcut.boundingBox()
-    const noAgentMenu = await page.getByTestId('Task parent actions').boundingBox()
-    assert.ok(
-      noAgentTouch.y >= noAgentMenu.y + noAgentMenu.height,
-      'PR and menu targets remain separate',
-    )
+    assert.equal(noAgentTouch.height, 44)
+    assert.ok(noAgentTouch.width >= 44)
+    await pullShortcut.dispatchEvent('contextmenu')
+    const pullRowMenu = page.getByRole('dialog', { name: /^Has several subagents/ })
+    await pullRowMenu.getByRole('button', { name: 'Thread details', exact: true }).waitFor()
+    await pullRowMenu.getByRole('button', { name: 'Close details', exact: true }).click()
     await page.evaluate(() => window.publish({ parent: { agentId: 'agent' } }))
     await page.screenshot({ path: '/tmp/dovo-compact-uniform-rows.png' })
     await page.setViewportSize({ width: 390, height: 844 })
@@ -967,8 +942,20 @@ try {
     ['running'],
     'streaming re-rendered unrelated mobile rows or lifecycle subscribers',
   )
+  const openThreadMenu = async (id) => {
+    await page.getByTestId(id).dispatchEvent('contextmenu')
+    const menu = page.getByRole('dialog').filter({
+      has: page.getByRole('button', { name: 'Thread details', exact: true }),
+    })
+    await menu.waitFor()
+    return menu
+  }
   await page.evaluate(() => window.publish({ 'task-5': { title: 'Renamed task' } }))
-  await page.getByRole('button', { name: 'Details task-5', exact: true }).click()
+  await (
+    await openThreadMenu('Task task-5')
+  )
+    .getByRole('button', { name: 'Thread details', exact: true })
+    .click()
   await page
     .getByRole('dialog', { name: 'Task details' })
     .getByText('Renamed task', { exact: true })
@@ -1090,12 +1077,25 @@ try {
   const parentStatus = page.getByTestId('Task parent').getByTestId('Thread status')
   await parentStatus.getByText('now', { exact: true }).waitFor()
   assert.equal(await parentStatus.locator('svg').count(), 0)
-  await page.getByTestId('Task task-2').dispatchEvent('contextmenu')
+  const rowActions = await openThreadMenu('Task task-2')
+  assert.equal(await page.getByText('1 selected', { exact: true }).count(), 0)
+  await rowActions.getByRole('button', { name: 'Select', exact: true }).click()
+  await page.getByText('1 selected', { exact: true }).waitFor()
   await page.getByTestId('Task task-3').click()
   await page.getByText('2 selected', { exact: true }).waitFor()
+  await (
+    await openThreadMenu('Task task-2')
+  )
+    .getByRole('button', { name: 'Deselect task', exact: true })
+    .click()
+  await page.getByText('1 selected', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Clear task selection', exact: true }).click()
   await page.evaluate(() => window.publish({ 'task-4': { pinned: true } }))
-  await page.getByRole('button', { name: 'Unpin task-4', exact: true }).click()
+  await (
+    await openThreadMenu('Task task-4')
+  )
+    .getByRole('button', { name: 'Unpin thread', exact: true })
+    .click()
   await page
     .waitForFunction(
       () =>
@@ -1247,7 +1247,7 @@ try {
   )
   await page.getByRole('button', { name: 'Close details', exact: true }).click()
   await page.evaluate(() => window.publish({ 'task-1': { archived: false } }))
-  await page.getByTestId('Task task-1 actions').waitFor()
+  await page.getByTestId('Task task-1').getByText('Project', { exact: true }).waitFor()
   assert.ok((await page.getByTestId('Task task-1').textContent()).includes('Project'))
   await page.evaluate(() =>
     window.publish({
@@ -1258,7 +1258,11 @@ try {
   assert.ok((await general.textContent()).includes('No Project'))
   assert.ok(!/stale-branch|Project checkout/.test(await general.textContent()))
   assert.ok(!/Local checkout|Worktree/.test(await general.getAttribute('aria-label')))
-  await page.getByRole('button', { name: 'Details task-5', exact: true }).click()
+  await (
+    await openThreadMenu('Task task-5')
+  )
+    .getByRole('button', { name: 'Thread details', exact: true })
+    .click()
   const generalDetails = page.getByRole('dialog', { name: 'Task details' })
   await generalDetails.waitFor()
   assert.ok((await generalDetails.textContent()).includes('No Project'))

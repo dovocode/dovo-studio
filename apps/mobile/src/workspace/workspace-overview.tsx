@@ -202,13 +202,6 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       )
       if (item) setActions(item)
     },
-    select: (key) => {
-      const item = allItems.find(
-        (item) =>
-          item.kind === 'thread' && runtimeResourceKey(item.runtimeId, item.task.id) === key,
-      )
-      if (item) setActions(item)
-    },
   }
   const latestCommands = useRef(commands)
   useLayoutEffect(() => {
@@ -218,7 +211,6 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     () => ({
       open: (key) => latestCommands.current.open(key),
       details: (key) => latestCommands.current.details(key),
-      select: (key) => latestCommands.current.select(key),
     }),
     [],
   )

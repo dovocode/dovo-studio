@@ -1219,8 +1219,9 @@ optional details.
 iOS icon actions use circular SwiftUI buttons with native press feedback. Thread controls stay in
 one glass capsule in the top-right toolbar; the subtitle keeps the project and execution device
 together. The composer uses a slim glass field with attachment, microphone and round Send/Stop
-controls. Task-row menus provide pin, snooze and settle actions without opening a form. Modal forms
-use system sheets with a native navigation toolbar, drag indicator and dismissal handling.
+controls. Touch and hold a thread row to open its actions, including pin, snooze and settle. In
+Threads, choose **Select** in that menu, then tap other rows to add them to the selection. Modal
+forms use system sheets with a native navigation toolbar, drag indicator and dismissal handling.
 Navigation uses compact headers and inset content, with secondary actions in plain buttons or menus.
 iOS tab scenes use the tab controller's measured safe area so the last list row stays above the tab
 bar. This follows

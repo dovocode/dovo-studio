@@ -732,7 +732,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         : undefined
     return [{ ...hit, owner, task, projectName }]
   })
-  const commands: TaskListRowActions = {
+  const commands = {
     open: (key) => {
       if (selecting) return toggleSelected(key)
       const item = rowData.get(key)?.row
@@ -740,7 +740,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     },
     details: (key) => setDetails(key),
     select: toggleSelected,
-  }
+  } satisfies TaskListRowActions
   const latestCommands = useRef(commands)
   useLayoutEffect(() => {
     latestCommands.current = commands

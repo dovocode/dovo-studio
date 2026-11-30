@@ -13,7 +13,7 @@ export const Image=()=>null;
 export const Keyboard={dismiss:()=>{}};
 export const Linking={openURL:()=>{}};
 export const useWindowDimensions=()=>({width:390,height:844,fontScale:1,scale:1});
-export const Pressable=({children,onPress,disabled,accessibilityLabel,testID})=><button data-testid={testID} aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
+export const Pressable=({children,onPress,onLongPress,disabled,accessibilityLabel,testID})=><button data-testid={testID} aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} onContextMenu={event=>{event.preventDefault();onLongPress?.()}}>{children}</button>;
 export const Alert={alert:(title,message)=>window.alerts.push({title,message})};
 export const AccessibilityInfo={announceForAccessibility:message=>window.announcements.push(message)};
 `
@@ -60,8 +60,8 @@ const stubs = [
   { path: '../../ui/content/text', importer: mobile + 'tasks/list/', contents: controls },
   {
     path: '../../ui/layout/sheet',
-    importer: mobile + 'tasks/list/task-list-row.tsx',
-    contents: `export const Sheet=()=>null;`,
+    importer: mobile + 'tasks/list/',
+    contents: `import {useImperativeHandle} from 'react';export function Sheet({ref,title,onClose,children}){useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section role="dialog" aria-label={title}>{children}</section>};`,
   },
   {
     path: '../theme',
@@ -75,9 +75,15 @@ const stubs = [
     contents: `export const DeviceLabel=()=>null;`,
   },
   {
-    path: './task-row-menu',
-    importer: mobile + 'tasks/list/task-list-row.tsx',
-    contents: `export const TaskRowMenu=({task,actions})=><div><button onClick={actions.toggleSettled}>Menu settle {task.id}</button><button onClick={()=>actions.snooze(window.until)}>Menu snooze {task.id}</button></div>;`,
+    path: '../detail/copy-thread-studio-id',
+    importer: mobile + 'tasks/list/task-row-menu.tsx',
+    contents: 'export const useCopyThreadStudioId=()=>undefined;',
+  },
+  {
+    path: '../../ui/controls/action',
+    importer: mobile + 'tasks/list/task-row-menu.tsx',
+    contents:
+      'export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;',
   },
   {
     path: './task-swipe-actions',
@@ -86,7 +92,7 @@ const stubs = [
   },
   {
     path: '../detail/use-task-lifecycle',
-    importer: mobile + 'tasks/list/task-list-row.tsx',
+    importer: mobile + 'tasks/list/',
     contents: `export const chooseSnoozeDuration=(_title,apply)=>apply(new Date(Date.now()+3600000).toISOString());export const useTaskLifecycle=task=>({busy:false,error:'',enabled:true,onCurrentRuntime:true,toggleSettled:()=>window.legacy('settle',task),snooze:until=>window.legacy('snooze',task,until)});`,
   },
   { path: '../../ui/theme', importer: mobile + 'tasks/list/', contents: controls },
@@ -124,7 +130,7 @@ const profile=runtimeProfile({address:'http://owner.lan:8787',token:'owner-priva
 const other=runtimeProfile({address:'http://other.lan:8787',token:'other-private-token-at-least-32-characters'},'Other');
 const task={id:'thread',title:'Fixture thread',repositoryId:'repo',agentId:'',status:'done',createdAt:'2026-09-23T00:00:00Z',messages:[],files:[],draft:'',example:false,snoozedUntil:'2026-09-24T00:00:00Z'};
 const makeSnapshot=supported=>decode(snapshotSchema,{revision:1,owner:false,...(supported?{taskListUndoSupported:true}:{}),workspace:{version:1,runtimeAddress:'',repositories:[{id:'repo',name:'Project',path:'/project',branch:'main'}],agents:[],automations:[],tasks:[task]},questions:[],approvals:[],terminals:[],runs:[],devices:[],pendingDevices:[],acpInstallations:[]});
-window.requests=[];window.alerts=[];window.announcements=[];window.legacyCalls=[];window.until='2026-12-01T00:00:00Z';
+window.requests=[];window.alerts=[];window.announcements=[];window.legacyCalls=[];
 window.legacy=(action,record,until)=>window.legacyCalls.push({action,id:record.id,until});
 function App(){
   const [snapshot,setSnapshot]=useState(()=>makeSnapshot(true));
@@ -200,7 +206,11 @@ try {
   await page.getByRole('button', { name: 'Undo snooze' }).click()
   await page.getByTestId('Thread row').waitFor()
 
-  await page.getByRole('button', { name: 'Menu snooze thread' }).click()
+  const menuAction = async (name) => {
+    await page.getByTestId('Thread row').dispatchEvent('contextmenu')
+    await page.getByRole('dialog').getByRole('button', { name, exact: true }).click()
+  }
+  await menuAction('Snooze')
   await page.getByRole('button', { name: 'Undo snooze' }).waitFor()
   await page.clock.fastForward(15_001)
   assert.equal(await page.getByRole('button', { name: 'Undo snooze' }).count(), 0)
@@ -208,7 +218,7 @@ try {
   await page.getByTestId('Thread row').waitFor()
 
   for (const action of ['settle', 'snooze']) {
-    await page.getByRole('button', { name: `Menu ${action} thread` }).click()
+    await menuAction(action === 'settle' ? 'Settle thread' : 'Snooze')
     await page.getByRole('button', { name: `Undo ${action}` }).waitFor()
     const beforeDismiss = await page.evaluate(() => window.requests.length)
     await page.getByRole('button', { name: 'Dismiss undo notification' }).click()
@@ -219,7 +229,7 @@ try {
     await page.getByTestId('Thread row').waitFor()
   }
 
-  await page.getByRole('button', { name: 'Menu settle thread' }).click()
+  await menuAction('Settle thread')
   await page.getByRole('button', { name: 'Undo settle' }).waitFor()
   await page.evaluate(() => {
     window.failUndo = true
@@ -230,20 +240,20 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Undo settle' }).count(), 0)
 
   await page.evaluate(() => window.reset(false))
-  await page.getByRole('button', { name: 'Menu settle thread' }).click()
-  await page.getByRole('button', { name: 'Menu snooze thread' }).click()
+  await menuAction('Settle thread')
+  await menuAction('Snooze')
   await page.getByRole('button', { name: 'Swipe Settle' }).click()
   await page.getByRole('button', { name: 'Swipe Snooze' }).click()
   const legacyCalls = await page.evaluate(() => window.legacyCalls)
-  assert.deepEqual(legacyCalls.slice(0, 3), [
-    { action: 'settle', id: 'thread', until: undefined },
-    { action: 'snooze', id: 'thread', until: '2026-12-01T00:00:00Z' },
-    { action: 'settle', id: 'thread', until: undefined },
-  ])
-  assert.equal(legacyCalls[3].action, 'snooze')
-  assert.equal(legacyCalls[3].id, 'thread')
-  const remaining = Date.parse(legacyCalls[3].until) - (await page.evaluate(() => Date.now()))
-  assert.ok(remaining > 3_590_000 && remaining <= 3_600_000)
+  assert.deepEqual(
+    legacyCalls.map(({ action, id }) => ({ action, id })),
+    ['settle', 'snooze', 'settle', 'snooze'].map((action) => ({ action, id: 'thread' })),
+  )
+  const now = await page.evaluate(() => Date.now())
+  for (const call of legacyCalls.filter(({ action }) => action === 'snooze')) {
+    const remaining = Date.parse(call.until) - now
+    assert.ok(remaining > 3_590_000 && remaining <= 3_600_000)
+  }
   assert.deepEqual(await page.evaluate(() => window.requests), [])
   assert.equal(await page.getByTestId('Task list undo').count(), 0)
   assert.deepEqual(errors, [])

@@ -104,7 +104,7 @@ const stubs = [
         data-testid={\`Workspace thread \${row.task.title}\`}
         data-type-indicator={showTypeIndicator} data-density={density}
         onClick={()=>commands.open(row.key)}
-        onContextMenu={event=>{event.preventDefault();commands.select(row.key)}}>{row.task.title}</button>;`,
+        onContextMenu={event=>{event.preventDefault();commands.details(row.key)}}>{row.task.title}</button>;`,
   },
   {
     path: '../tasks/list/task-swipe-actions',

@@ -1,59 +1,126 @@
+import { useRef } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Pressable } from 'react-native'
-import { Text } from '../../ui/content/text'
-import type { Task } from '@dovo/protocol'
-import type { TaskLifecycle } from '../detail/use-task-lifecycle'
-import { useTheme } from '../../ui/theme'
-
-export type TaskRowMenuProps = {
-  task: Task
-  runtimeIdentity?: string
-  actions: TaskLifecycle
-  testID: string
-  disabled: boolean
-  contentOffsetY?: number
-  onOpen: () => void
-  onDetails: () => void
-}
+import { isSnoozed, latestCompletedTaskTurn, type Task } from '@dovo/protocol'
+import { Action } from '../../ui/controls/action'
+import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
+import { useCopyThreadStudioId } from '../detail/copy-thread-studio-id'
+import { chooseSnoozeDuration, type TaskLifecycle } from '../detail/use-task-lifecycle'
 
 export function TaskRowMenu({
   task,
-  testID,
-  disabled,
+  runtimeIdentity,
+  actions,
+  selected,
+  onSelect,
+  onOpen,
   onDetails,
-  contentOffsetY = 0,
-}: TaskRowMenuProps) {
+  onClose,
+}: {
+  task: Task
+  runtimeIdentity?: string
+  actions: TaskLifecycle
+  selected: boolean
+  onSelect?: () => void
+  onOpen?: () => void
+  onDetails: () => void
+  onClose: () => void
+}) {
   const uiText = useInterfaceText()
-
-  const { colors, styles } = useTheme()
-
+  const ref = useRef<SheetHandle>(null)
+  const copyStudioId = useCopyThreadStudioId(task, runtimeIdentity)
+  const unavailable = !actions.enabled || actions.busy
+  const running = task.status === 'running'
+  const snoozed = isSnoozed(task, Date.now())
+  const dismiss = (action: () => void) => ref.current?.dismiss(action)
   return (
-    <Pressable
-      testID={testID}
-      accessibilityLabel={uiText('Actions for {value0}', { value0: task.title })}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onDetails}
-      style={({ pressed }) => ({
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        alignSelf: 'center',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: pressed ? colors.surface : 'transparent',
-        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-      })}
-    >
-      <Text
-        style={[
-          styles.muted,
-          { fontSize: 14, lineHeight: 20, transform: [{ translateY: contentOffsetY }] },
-        ]}
-      >
-        •••
-      </Text>
-    </Pressable>
+    <Sheet ref={ref} title={task.title} onClose={onClose} presentation="dialog">
+      {onSelect && (
+        <Action
+          secondary
+          label={selected ? uiText('Deselect task') : uiText('Select')}
+          onPress={() => dismiss(onSelect)}
+        />
+      )}
+      {onOpen && !actions.onCurrentRuntime && (
+        <Action secondary label={uiText('Open thread')} onPress={() => dismiss(onOpen)} />
+      )}
+      <Action secondary label={uiText('Thread details')} onPress={() => dismiss(onDetails)} />
+      {copyStudioId && (
+        <Action
+          secondary
+          label={copyStudioId.label}
+          onPress={() => dismiss(copyStudioId.onPress)}
+        />
+      )}
+      {!task.archived && latestCompletedTaskTurn(task) && (
+        <Action
+          secondary
+          label={actions.unread ? uiText('Mark as read') : uiText('Mark as unread')}
+          disabled={!actions.readStateEnabled || actions.busy}
+          onPress={() => dismiss(actions.toggleRead)}
+        />
+      )}
+      {actions.onCurrentRuntime && (
+        <>
+          <Action
+            secondary
+            label={
+              task.bot
+                ? task.pinned
+                  ? uiText('Unpin Bot')
+                  : uiText('Pin Bot')
+                : task.pinned
+                  ? uiText('Unpin thread')
+                  : uiText('Pin thread')
+            }
+            disabled={unavailable}
+            onPress={() => dismiss(actions.togglePinned)}
+          />
+          {!task.bot && !task.archivedAt && (
+            <Action
+              secondary
+              label={task.archived ? uiText('Reopen thread') : uiText('Settle thread')}
+              disabled={unavailable || running}
+              onPress={() => dismiss(actions.toggleSettled)}
+            />
+          )}
+          {!task.bot && !task.archived && !task.archivedAt && (
+            <Action
+              secondary
+              label={snoozed ? uiText('Unsnooze') : uiText('Snooze')}
+              disabled={unavailable}
+              onPress={() =>
+                dismiss(() => {
+                  if (snoozed) actions.snooze(null)
+                  else
+                    chooseSnoozeDuration(uiText('Snooze thread'), (until) => actions.snooze(until))
+                })
+              }
+            />
+          )}
+          {!task.bot && (
+            <>
+              <Action
+                secondary
+                label={task.archivedAt ? uiText('Restore thread') : uiText('Archive thread')}
+                disabled={
+                  unavailable ||
+                  running ||
+                  (!!task.archivedAt && task.machineHandoff?.state === 'moved')
+                }
+                onPress={() => dismiss(actions.toggleArchived)}
+              />
+              <Action
+                secondary
+                destructive
+                label={uiText('Delete thread…')}
+                disabled={unavailable || running || task.machineHandoff?.state === 'preparing'}
+                onPress={() => dismiss(actions.deleteThread)}
+              />
+            </>
+          )}
+        </>
+      )}
+    </Sheet>
   )
 }
