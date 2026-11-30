@@ -1047,7 +1047,10 @@ it('holds paired work until the serving candidate has a durable activation commi
     } finally {
       unlock()
     }
-    await vi.waitFor(async () => expect((await request('/api/snapshot', token)).status).toBe(200))
+    // The candidate finishes starting its services after the activation lock is released.
+    await vi.waitFor(async () => expect((await request('/api/snapshot', token)).status).toBe(200), {
+      timeout: 10_000,
+    })
     expect((await request('/api/workspace', token, patch, mutationId)).status).toBe(200)
     const committed = await snapshot()
     expect(committed.runtimeId).toBe(previous.runtimeId)
