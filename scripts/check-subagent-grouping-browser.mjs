@@ -83,7 +83,7 @@ async function bundle(contents) {
     '../detail/task-context-menu':
       'export const TaskContextMenu=({children,selectionMenu})=><div>{children}{selectionMenu}</div>;',
     '../detail/task-lifecycle-actions': 'export const TaskLifecycleActions=()=>null;',
-    './task-row-menu': 'export const TaskRowMenu=()=>null;',
+    '../detail/copy-thread-studio-id': 'export const useCopyThreadStudioId=()=>undefined;',
     './task-swipe-actions':
       'export const TaskSwipeActions=({children})=><div data-swipe="true">{children}</div>;',
     './device-label': 'export const DeviceLabel=()=>null;',
@@ -235,12 +235,19 @@ try {
     await search.fill('')
     await page.getByText('Another main thread', { exact: true }).waitFor()
     if (mobile) {
-      await page.getByRole('button', { name: /Project, Main thread/ }).click({ button: 'right' })
-      await page.getByText('1 selected', { exact: true }).waitFor()
+      const row = page.getByRole('button', { name: /Project, Main thread/ })
+      const menu = page.getByRole('dialog', { name: 'Main thread', exact: true })
+      const selectionCount = page.getByText('1 selected', { exact: true })
+      await row.click({ button: 'right' })
+      await menu.waitFor()
+      assert.equal(await selectionCount.count(), 0)
+      await menu.getByRole('button', { name: 'Select', exact: true }).click()
+      await selectionCount.waitFor()
       await assertParentOnly()
       assert.deepEqual(await page.evaluate(() => window.routes), [])
-      await page.getByRole('button', { name: /Project, Main thread/ }).click({ button: 'right' })
-      assert.equal(await page.getByText('1 selected', { exact: true }).count(), 0)
+      await row.click({ button: 'right' })
+      await menu.getByRole('button', { name: 'Deselect task', exact: true }).click()
+      await selectionCount.waitFor({ state: 'detached' })
       assert.equal(await page.locator('[data-swipe="true"]').count(), 2)
     } else {
       await page.waitForFunction(
