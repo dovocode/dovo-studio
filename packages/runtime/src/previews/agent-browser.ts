@@ -1,5 +1,10 @@
 import { Schema } from 'effect'
-import { mutableStruct, minValue, maxValue } from '@dovo/protocol/agent-tools'
+import {
+  mutableStruct,
+  minValue,
+  maxValue,
+  BROWSER_UPLOAD_MAX_FILES,
+} from '@dovo/protocol/agent-tools'
 import { browserObservationSchema } from './browser-observation.js'
 
 const text = maxValue(minValue(Schema.String, 1), 16000)
@@ -37,11 +42,26 @@ export const agentBrowserCommandSchema = Schema.Union([
     ),
   }),
 ])
+export const agentBrowserUploadSchema = mutableStruct({
+  action: Schema.Literal('upload'),
+  selector: text,
+  paths: maxValue(
+    Schema.Array(maxValue(minValue(Schema.String, 1), 4000)),
+    BROWSER_UPLOAD_MAX_FILES,
+  ),
+})
+
 export const agentBrowserRequestSchema = mutableStruct({
   taskId: maxValue(minValue(Schema.String, 1), 200),
-  command: agentBrowserCommandSchema,
+  command: Schema.Union([agentBrowserCommandSchema, agentBrowserUploadSchema]),
 })
 export type AgentBrowserCommand = Schema.Schema.Type<typeof agentBrowserCommandSchema>
+
+export type AgentBrowserUpload = {
+  action: 'upload'
+  selector: string
+  loadFiles: () => Promise<{ name: string; mimeType: string; buffer: Buffer }[]>
+}
 
 // Keep structured observations intact at the MCP boundary.
 export const agentBrowserResultSchema = mutableStruct({

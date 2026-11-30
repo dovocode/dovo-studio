@@ -129,14 +129,24 @@ Use this browser workflow:
 5. Use `screenshot` only when you need pixels to check layout or appearance. It returns a PNG image
    and page URL/title. Other browser actions do not return images.
 
+In the isolated `browser` tool, use `upload` on an enabled file input. Use a current ref or the
+input's CSS selector. The `elements` action shows accepted types and whether a file input allows
+multiple files. Send paths relative to the running thread's checkout. A multiple-file input can take
+up to five files, totaling at most 50 MB. An empty `paths` list clears the selection. The action
+returns a fresh snapshot. Use the page's submit control if the form requires a separate submission.
+
+```json
+{ "action": "upload", "selector": "input[type=file]", "paths": ["reports/weekly.pdf"] }
+```
+
 Accessibility text is limited to 32,000 characters. Live DOM element data has a separate
-32,000-character budget. It includes up to 150 visible elements, including elements outside the
-viewport, and up to 50 options per select. The response reports truncation through
-`snapshotTruncated`, `elementsTruncated` and `optionsTruncated`. Use a focused `evaluate` read when
-data is truncated. DOM element data covers the main document. Iframe entries report frame URLs;
-inner frame and shadow-root controls are not included in this list. Both the isolated `browser` tool
-and `studio_browsers` use this data-first workflow. `snapshot`, `elements` and `screenshot` work in
-read-only runs; existing pairing and private-tab rules still apply.
+32,000-character budget. It includes up to 150 elements and up to 50 options per select. Visible
+controls outside the viewport and hidden file inputs are included. The response reports truncation
+through `snapshotTruncated`, `elementsTruncated` and `optionsTruncated`. Use a focused `evaluate`
+read when data is truncated. DOM element data covers the main document. Iframe entries report frame
+URLs; inner frame and shadow-root controls are not included in this list. Both the isolated
+`browser` tool and `studio_browsers` use this data-first workflow. `snapshot`, `elements` and
+`screenshot` work in read-only runs; existing pairing and private-tab rules still apply.
 
 The tree and reference design follows the patterns used by
 [T3 Code](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/preview/ServerBrowserPage.ts),

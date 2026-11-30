@@ -223,6 +223,10 @@ it('allows read-only browser/device reads and cleanup but blocks mutations and t
   expect((await post('/api/memory/agent/list', { taskId, scope: 'system' })).status).toBe(200)
   for (const [path, input] of [
     ['/api/previews/browser/agent', { command: { action: 'evaluate', script: '1' } }],
+    [
+      '/api/previews/browser/agent',
+      { command: { action: 'upload', selector: '#file', paths: ['hello.txt'] } },
+    ],
     ['/api/previews/action', { id: 'ios:test', action: 'launch' }],
     ['/api/previews/action', { id: 'ios:test', action: 'stop', bundleId: 'com.example' }],
     ['/api/previews/action', { id: 'ios:test', action: 'uninstall', bundleId: 'com.example' }],

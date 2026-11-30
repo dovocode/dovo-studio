@@ -35,7 +35,7 @@ import { BrowserTransferStorage } from './browser-transfer-storage.js'
 import { decode, decodeResult } from '@dovo/protocol'
 import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import type { AgentBrowserCommand } from './agent-browser.js'
+import type { AgentBrowserCommand, AgentBrowserUpload } from './agent-browser.js'
 import type { Browser, BrowserContext, Dialog, Page, CDPSession } from 'playwright'
 import {
   previewUrl,
@@ -1741,7 +1741,7 @@ export class RemoteBrowsers {
   /** Default task sessions are isolated. Studio Tools may explicitly attach to an existing tab. */
   async agentCommand(
     taskId: string,
-    command: AgentBrowserCommand,
+    command: AgentBrowserCommand | AgentBrowserUpload,
     authorize: () => void,
     resourceId?: string,
   ) {
@@ -1808,6 +1808,32 @@ export class RemoteBrowsers {
         case 'fill':
           await browserLocator(page, command.selector).fill(command.text)
           break
+        case 'upload': {
+          const target = await browserLocator(page, command.selector).elementHandle({
+            timeout: 10000,
+          })
+          try {
+            const fileInput = await target.evaluate((element) =>
+              element instanceof HTMLInputElement &&
+              element.type === 'file' &&
+              !element.matches(':disabled') &&
+              !element.webkitdirectory
+                ? { multiple: element.multiple }
+                : undefined,
+            )
+            if (!fileInput) throw new HttpError(400, 'Choose an enabled file input')
+            const files = await command.loadFiles()
+            if (files.length > 1 && !fileInput.multiple)
+              throw new HttpError(400, 'This file input accepts only one file')
+            if (!(await target.evaluate((element) => element.isConnected)))
+              throw new HttpError(409, 'The file input changed. Take a fresh snapshot.')
+            authorize()
+            await target.setInputFiles(files, { timeout: 10000 })
+          } finally {
+            await target.dispose()
+          }
+          break
+        }
         case 'key':
           decode(remoteBrowserInputSchema, { type: 'key', key: command.key })
           if (command.selector) await browserLocator(page, command.selector).press(command.key)

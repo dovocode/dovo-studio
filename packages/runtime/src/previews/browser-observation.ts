@@ -9,6 +9,9 @@ export const browserObservationSchema = mutableStruct({
       name: Schema.String,
       role: Schema.optional(Schema.String),
       type: Schema.optional(Schema.String),
+      accept: Schema.optional(Schema.String),
+      multiple: Schema.optional(Schema.Boolean),
+      hidden: Schema.optional(Schema.Boolean),
       value: Schema.optional(Schema.String),
       checked: Schema.optional(Schema.Boolean),
       disabled: Schema.optional(Schema.Boolean),
@@ -64,12 +67,13 @@ export function readBrowserObservation(): BrowserObservation {
   for (const element of document.querySelectorAll(
     'a[href], button, input, textarea, select, summary, [contenteditable]:not([contenteditable="false"]), [role], iframe',
   )) {
-    if (!element.checkVisibility({ checkVisibilityCSS: true })) continue
+    const input = element instanceof HTMLInputElement ? element : undefined
+    const hidden = !element.checkVisibility({ checkVisibilityCSS: true })
+    if (hidden && input?.type !== 'file') continue
     if (elements.length === 150) {
       elementsTruncated = true
       break
     }
-    const input = element instanceof HTMLInputElement ? element : undefined
     const field =
       input ??
       (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement
@@ -106,6 +110,9 @@ export function readBrowserObservation(): BrowserObservation {
       ),
       ...(element.hasAttribute('role') ? { role: element.getAttribute('role') ?? '' } : {}),
       ...(input ? { type: input.type } : {}),
+      ...(input?.type === 'file'
+        ? { accept: clean(input.accept), multiple: input.multiple, ...(hidden ? { hidden } : {}) }
+        : {}),
       ...(field
         ? {
             // Passwords and file paths are not needed to inspect form state.

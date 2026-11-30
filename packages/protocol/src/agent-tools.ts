@@ -10,7 +10,10 @@ export {
   deviceHostForwardSchema,
 } from './runtime/previews/device-hosts.js'
 export { deviceGestureSchema, deviceButtonSchema } from './runtime/previews/device-input.js'
-export { remoteBrowserInputSchema } from './runtime/previews/remote-browser.js'
+export {
+  BROWSER_UPLOAD_MAX_FILES,
+  remoteBrowserInputSchema,
+} from './runtime/previews/remote-browser.js'
 export { linkedProjectsCommandSchema } from './runtime/linked-project-tools.js'
 export {
   agentQuestionCommandSchema,
