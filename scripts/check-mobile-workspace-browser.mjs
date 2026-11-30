@@ -7,6 +7,12 @@ const workspace = root + 'apps/mobile/src/workspace/'
 const mobile = root + 'apps/mobile/src/'
 const terminal = mobile + 'terminal/'
 const stubs = [
+  // The editor flow is covered in check-mobile-workspace-overview-browser.mjs.
+  {
+    path: './row-layout-settings',
+    importer: workspace,
+    contents: 'export const WorkspaceRowLayoutSheet=()=>null;',
+  },
   // Real Bot strip and creation controls are covered by check-mobile-task-list-rendering-browser.mjs.
   { path: '../bots/bot-strip', importer: workspace, contents: 'export const BotStrip=()=>null;' },
   { path: '../bots/bot-create', importer: workspace, contents: 'export const CreateBot=()=>null;' },
@@ -18,7 +24,7 @@ const stubs = [
   {
     path: '../runtime/preferences/app-preferences',
     importer: workspace,
-    contents: `export const setMobileThreadSectionCollapsed=()=>{};export const useMobilePreferences=()=>({threadSectionOrder:[],collapsedThreadSections:[],threadDensity:'compact',browserProfiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]});`,
+    contents: `export const useWorkspaceRowLayout=()=>undefined;export const setMobileThreadSectionCollapsed=()=>{};export const useMobilePreferences=()=>({threadSectionOrder:[],collapsedThreadSections:[],threadDensity:'compact',browserProfiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]});`,
   },
   {
     path: 'react-native',

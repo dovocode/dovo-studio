@@ -1,3 +1,4 @@
+import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
 import { SearchField } from '@dovo/studio-ui/search-field'
@@ -952,6 +953,7 @@ export function TaskList({
             )}
             <div className="studio-thread-toolbar flex shrink-0 items-center gap-1.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
               <SectionOrderDialog />
+              <WorkspaceRowLayoutSettings initialKind="thread" compact />
             </div>
           </div>
         </div>

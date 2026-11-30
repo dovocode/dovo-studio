@@ -253,6 +253,14 @@ it('isolates windows and never lets unrelated tab saves overwrite the shared lib
     expect(readSharedBrowserTabs(invalid).error).toBeTruthy()
   }
 })
+it('previews saved tabs without migrating the legacy library', () => {
+  const values = storage()
+  const original = JSON.stringify({ tabs: [local], active: local.id, bookmarks: [remote] })
+  values.set('dovo.shared-browser-tabs.v1', original)
+  expect(readSharedBrowserTabs('main', { migrateLibrary: false }).state?.tabs).toEqual([local])
+  expect([...values]).toEqual([['dovo.shared-browser-tabs.v1', original]])
+})
+
 it('migrates embedded main library once and preserves the original main key', () => {
   const values = storage()
   const legacyKey = 'dovo.shared-browser-tabs.v1'

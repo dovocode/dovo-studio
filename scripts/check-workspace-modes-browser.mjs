@@ -22,6 +22,7 @@ const profile=runtimeProfile({address:'http://host.lan:8787',token:'device-token
 localStorage.setItem('dovo.runtime-registry.v1',JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}));
 window.dovo={readRuntimeRegistry:async()=>JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}),runtimeConnection:async()=>profile.connection};
 const task=createTask({title:'Mode switch thread',objective:'',agentId:'',repositoryId:'scratch'});
+if(window.customizableRows)task.subagents=[{id:'worker',name:'Code review worker',provider:'codex',status:'working',sessionLive:true,startedAt:'2026-11-03T10:00:00.000Z',updatedAt:'2026-11-03T10:00:00.000Z'}];
 task.messages=[{id:'first-message',role:'user',text:'Saved user message https://example.test/thread-link',createdAt:'2026-11-03T10:00:00.000Z'}];
 const standalone={id:'standalone-shell',taskId:'studio:terminals',title:'Standalone shell',directory:'/tmp',exited:false,dormant:true};
 const projectShell={...standalone,id:'project-shell',title:'Project shell',directory:'/project',repositoryId:'project'};
@@ -30,7 +31,7 @@ const snapshot=decode(snapshotSchema,{revision:1,runtimeId:'fixture',owner:false
 window.setPreferences=updateAppPreferences;window.threadId=task.id;
 const threadTab={kind:'thread',runtimeId:profile.id,id:task.id};
 sessionStorage.setItem('dovo.unified-workspace.v1',JSON.stringify({tabs:[threadTab,{kind:'browser',runtimeId:'',id:'saved-page'}],active:JSON.stringify(['thread',profile.id,task.id])}));
-localStorage.setItem('dovo.shared-browser-tabs.v1',JSON.stringify({active:'saved-page',tabs:[{id:'saved-page',kind:'web',url:'http://example.lan',title:'Saved browser page',profileId:'default',pinned:true},...Array.from({length:window.fullBrowser?99:0},(_,index)=>({id:'fixture-'+index,kind:'web',url:'http://example.lan/'+index,title:'Page '+index,profileId:'default'}))]}));
+localStorage.setItem('dovo.shared-browser-tabs.v1',JSON.stringify({active:'saved-page',tabs:[{id:'saved-page',kind:'web',url:'http://example.lan',title:'Saved browser page',profileId:'default',pinned:true},...(window.customizableRows?[{id:'layout-page',kind:'web',url:'http://example.lan/docs/start',title:'Documentation',profileId:'default'}]:[]),...Array.from({length:window.fullBrowser?99:0},(_,index)=>({id:'fixture-'+index,kind:'web',url:'http://example.lan/'+index,title:'Page '+index,profileId:'default'}))]}));
 window.calls=[];window.revision=1;window.extensionCreations=0;window.viewLoads={};
 const terminalAttempts=new Map();window.launchedTerminals=[];
 window.fetch=async(url,init={})=>{
@@ -674,10 +675,136 @@ async function checkExternalLink() {
   }
 }
 
+async function checkWorkspaceRowLayouts() {
+  const { page, errors, selectMode } = await openHomeFixture({ customizableRows: true })
+  try {
+    const [{ createServer }, { default: tailwindcss }] = await Promise.all([
+      import('vite-plus'),
+      import('@tailwindcss/vite'),
+    ])
+    const cssServer = await createServer({
+      configFile: false,
+      root,
+      plugins: [tailwindcss()],
+      server: { middlewareMode: true },
+      logLevel: 'error',
+    })
+    try {
+      const stylesheet = await cssServer.transformRequest(
+        '/packages/studio-ui/src/styles.css?direct',
+      )
+      assert.ok(stylesheet?.code)
+      await page.addStyleTag({ content: stylesheet.code })
+    } finally {
+      await cssServer.close()
+    }
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const editor = page.getByRole('dialog', { name: 'Customize workspace rows', exact: true })
+    const openEditor = async () => {
+      await page.evaluate(() => window.host.navigate({ viewId: 'appearance' }))
+      await settings.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
+      await editor.waitFor()
+    }
+    const rowType = editor.getByRole('combobox', { name: 'Row type', exact: true })
+    const field = (name) => editor.getByRole('button', { name, exact: true })
+    const position = editor.getByRole('combobox', { name: 'Field position' })
+    const preview = editor.getByRole('region', { name: 'Row preview' })
+
+    const shortcut = page.getByRole('button', { name: 'Customize workspace rows', exact: true })
+    const done = editor.getByRole('button', { name: 'Done', exact: true })
+
+    await openEditor()
+    await preview.getByText('Mode switch thread', { exact: true }).waitFor()
+    await editor.getByRole('button', { name: 'Examples', exact: true }).click()
+    await field('Computer').click()
+    await position.selectOption('middle')
+    await editor.getByRole('checkbox', { name: 'Icon only' }).uncheck()
+    await preview
+      .locator('[data-row-line="middle"] [data-row-field="computer"]')
+      .getByText('Studio Mac')
+      .waitFor()
+    await editor.getByRole('button', { name: 'My rows', exact: true }).click()
+    await field('Running subagents').click()
+    await position.selectOption('middle')
+    await preview.locator('[data-row-field="subagents"]').getByText('1', { exact: true }).waitFor()
+    await done.click()
+    await settings.getByRole('button', { name: 'Close', exact: true }).click()
+
+    await selectMode('Browser')
+    await shortcut.click()
+    assert.equal(await rowType.inputValue(), 'website')
+    await preview.getByText('Documentation', { exact: true }).waitFor()
+    await field('Full URL').dragTo(editor.locator('[data-layout-line="middle"]'))
+    await preview
+      .locator('[data-row-line="middle"] [data-row-field="url"]')
+      .getByText('http://example.lan/docs/start', { exact: true })
+      .waitFor()
+    await done.click()
+
+    await selectMode('Terminals')
+    await shortcut.click()
+    assert.equal(await rowType.inputValue(), 'terminal')
+    await preview.getByText('Project shell', { exact: true }).waitFor()
+    await field('Working directory').click()
+    await position.selectOption('top')
+    await editor.getByRole('combobox', { name: 'Row height' }).selectOption('uniform')
+    await preview
+      .locator('[data-row-line="top"] [data-row-field="directory"]')
+      .getByText('/project', { exact: true })
+      .waitFor()
+    await page.setViewportSize({ width: 640, height: 860 })
+    const bounds = await editor.boundingBox()
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 640)
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 860)
+    await done.click()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await selectMode('Threads')
+    await shortcut.click()
+    assert.equal(await rowType.inputValue(), 'thread')
+    await preview.getByText('Mode switch thread', { exact: true }).waitFor()
+    await done.click()
+    await page
+      .locator('[data-custom-thread-row] [data-row-field="subagents"]')
+      .getByText('1', { exact: true })
+      .waitFor()
+    await page
+      .locator('[data-custom-thread-row] [data-row-line="middle"] [data-row-field="computer"]')
+      .first()
+      .waitFor()
+    await selectMode('Browser')
+    await page
+      .locator(
+        '[data-browser-tab-id="layout-page"] [data-row-line="middle"] [data-row-field="url"]',
+      )
+      .getByText('http://example.lan/docs/start')
+      .waitFor()
+    await selectMode('Terminals')
+    await page
+      .locator('[data-custom-terminal-row] [data-row-line="top"] [data-row-field="directory"]')
+      .getByText('/project', { exact: true })
+      .first()
+      .waitFor()
+
+    await openEditor()
+    await rowType.selectOption('website')
+    await editor.getByRole('button', { name: 'Reset to default', exact: true }).click()
+    assert.equal(await preview.locator('[data-row-field="url"]').count(), 0)
+    await rowType.selectOption('thread')
+    await preview.locator('[data-row-line="middle"] [data-row-field="computer"]').waitFor()
+    assert.deepEqual(errors, [])
+    console.log(
+      'Desktop workspace row layouts: drag, keyboard controls, independent defaults and all three production sidebars passed.',
+    )
+  } finally {
+    await page.close()
+  }
+}
+
 const recoveryChecks = {
   terminal: checkTerminalDraft,
   capacity: checkFullBrowser,
   external: checkExternalLink,
+  layouts: checkWorkspaceRowLayouts,
 }
 try {
   const scenario = process.argv[2]

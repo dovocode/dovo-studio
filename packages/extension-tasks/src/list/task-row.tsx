@@ -1,4 +1,6 @@
 import { ThreadRowStatus } from './thread-row-status'
+import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
+import { WorkspaceRowContent, type WorkspaceRowValues } from '@dovo/studio-ui'
 import { threadInputLabel, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { WorkspaceTypeBadge } from '../unified/workspace-type-badge'
 import { MiddleTruncate } from './middle-truncate'
@@ -11,6 +13,7 @@ import {
   taskPullStatusFor,
   taskDisplayProject,
   taskBackgroundTerminalCount,
+  taskRunningSubagentCount,
 } from '@dovo/protocol'
 import { taskPullLinks } from '../detail/task-pull-links'
 import {
@@ -35,6 +38,8 @@ import {
   Pin,
   Network,
   SquareTerminal,
+  CircleDot,
+  Clock,
 } from 'lucide-react'
 import { memo, type ReactNode } from 'react'
 import { providers, type Task } from '@dovo/studio-core'
@@ -73,6 +78,7 @@ function TaskRowView({
   titleIcon?: ReactNode
 }) {
   const uiText = useInterfaceText()
+  const layout = useWorkspaceRowLayout('thread')
   const activeTerminals = terminals + taskBackgroundTerminalCount(task)
   const terminalIndicator = activeTerminals > 0 && (
     <SquareTerminal
@@ -162,9 +168,10 @@ function TaskRowView({
   const statusBadge = (
     <ThreadRowStatus
       state={offline ? 'Offline' : inputLabel ? 'Needs input' : presentation.state}
-      label={status}
+      label={layout && !status ? uiText('Ready') : status}
       age={presentation.age}
       tone={offline ? 'neutral' : inputLabel ? 'attention' : presentation.tone}
+      showLabel={!!layout}
     />
   )
   const statusDetail = [
@@ -212,8 +219,9 @@ function TaskRowView({
           className={failedChecks ? 'text-destructive' : undefined}
         />
       )}
-      {linkedPulls.length > 1 ? `${linkedPulls.length} PRs` : `#${linkedPulls[0]!.number}`}
-      {stack && linkedPulls.length === 1 && (
+      {!layout?.iconOnly.includes('pulls') &&
+        (linkedPulls.length > 1 ? `${linkedPulls.length} PRs` : `#${linkedPulls[0]!.number}`)}
+      {!layout?.iconOnly.includes('pulls') && stack && linkedPulls.length === 1 && (
         <span className="text-[0.625rem]">
           {stack.complete ? `${stack.position}/${stack.size}` : 'Stack'}
         </span>
@@ -235,6 +243,7 @@ function TaskRowView({
     'studio-thread-pr-control inline-flex h-6 items-center justify-center rounded px-0.5 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring'
   const pullShortcut =
     !compact &&
+    (!layout || !layout.lines.hidden.includes('pulls')) &&
     pullIndicators &&
     (linkedPulls.length === 1 ? (
       <button
@@ -290,9 +299,85 @@ function TaskRowView({
     </span>
   )
   const highlighted = selected || multiSelected || !!selectedChildId
+  const runningSubagents =
+    layout && !layout.lines.hidden.includes('subagents') ? taskRunningSubagentCount(task) : 0
+  const subagentsLabel = runningSubagents
+    ? uiText('Running subagents, {value0}', { value0: runningSubagents })
+    : undefined
+  const layoutValues: WorkspaceRowValues | undefined = layout && {
+    icon: {
+      content: (
+        <span className="relative inline-flex">
+          {projectIcon}
+          {workspaceType && <WorkspaceTypeBadge kind="thread" />}
+        </span>
+      ),
+    },
+    title: {
+      text: task.title,
+      icon: titleIcon || (task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />),
+    },
+    status: { content: statusBadge },
+    project: { text: task.bot ? task.bot.role : projectName },
+    branch:
+      !task.bot && !general
+        ? { text: branch || 'Local checkout', icon: <GitBranch className="size-3 shrink-0" /> }
+        : undefined,
+    provider: provider
+      ? {
+          text: providers[provider].name,
+          icon: (
+            <AgentAvatar
+              provider={provider}
+              customIcon={customIcon}
+              className="size-3.5 shrink-0"
+            />
+          ),
+        }
+      : undefined,
+    computer: {
+      text: host ?? 'Unknown host',
+      icon: <RuntimeIcon icon={owner.runtimeIcon} className="size-3.5 shrink-0" />,
+    },
+    model: { text: modelName || model },
+    pulls: linkedPulls.length
+      ? {
+          content: (
+            <span className={cn(!compact && 'studio-thread-pr-anchor', 'inline-flex shrink-0')}>
+              {pullIndicators}
+            </span>
+          ),
+        }
+      : undefined,
+    terminals: activeTerminals
+      ? { text: String(activeTerminals), icon: terminalIndicator }
+      : undefined,
+    subagents: runningSubagents
+      ? {
+          text: String(runningSubagents),
+          label: subagentsLabel,
+          icon: <Bot className="size-3 shrink-0" aria-hidden />,
+        }
+      : undefined,
+    subthreads: subthreadCount
+      ? { text: String(subthreadCount), icon: <Network className="size-3 shrink-0" /> }
+      : undefined,
+    issues:
+      task.workItem?.kind === 'issue'
+        ? { text: task.workItem.id, icon: <CircleDot className="size-3 shrink-0" /> }
+        : undefined,
+    time:
+      task.updatedAt && Number.isFinite(Date.parse(task.updatedAt))
+        ? {
+            text: formatDateTime(Date.parse(task.updatedAt)),
+            icon: <Clock className="size-3 shrink-0" />,
+          }
+        : undefined,
+  }
   return (
     <div
       data-settled-action={(task.archived && editable && !task.bot) || undefined}
+      data-row-actions={editable || undefined}
       data-highlighted={highlighted || undefined}
       className="studio-thread-row group/task relative w-full min-w-0"
     >
@@ -302,14 +387,17 @@ function TaskRowView({
             <Button
               variant="ghost"
               aria-description={
-                [unread && uiText('Unread'), subthreadLabel].filter(Boolean).join(' · ') ||
-                undefined
+                [layout && status, unread && uiText('Unread'), subthreadLabel]
+                  .filter(Boolean)
+                  .join(' · ') || undefined
               }
               aria-current={selected ? 'true' : undefined}
               data-unread={unread || undefined}
               data-read={(!highlighted && !unread) || undefined}
               data-draft={draft || undefined}
               data-compact={compact || undefined}
+              data-custom-thread-row={!!layout || undefined}
+              aria-label={layout ? task.title : undefined}
               className={cn(
                 'studio-thread-card mb-[3px] h-auto w-full min-w-0 flex-row gap-2.5 whitespace-normal rounded-xl border border-transparent px-2.5 text-left font-normal',
                 compact
@@ -322,87 +410,93 @@ function TaskRowView({
               onClick={onSelect}
               disabled={disabled}
             >
-              <span
-                className="studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center"
-                title={projectName}
-              >
-                {projectIcon}
-                {workspaceType && <WorkspaceTypeBadge kind="thread" />}
-              </span>
-              <span
-                className={cn(
-                  'studio-thread-card-body flex min-w-0 flex-1',
-                  compact ? 'items-center gap-1.5' : 'flex-col items-stretch',
-                  compact &&
-                    !task.archived &&
-                    editable &&
-                    !task.bot &&
-                    'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',
-                )}
-              >
-                <span
-                  className={cn(
-                    'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium leading-5 text-foreground',
-                    compact ? 'flex-1' : 'w-full',
-                    editable &&
-                      !compact &&
-                      'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',
-                  )}
-                >
-                  {titleIcon}
+              {layout && layoutValues ? (
+                <WorkspaceRowContent layout={layout} values={layoutValues} />
+              ) : (
+                <>
                   <span
-                    className="min-w-0 flex-1 truncate"
-                    data-thread-title
-                    data-thread-copy=""
-                    title={task.title}
+                    className="studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center"
+                    title={projectName}
                   >
-                    {task.title}
+                    {projectIcon}
+                    {workspaceType && <WorkspaceTypeBadge kind="thread" />}
                   </span>
-                  {compact && subthreadIndicator}
-                  {compact && terminalIndicator}
-                  {!compact && statusBadge}
-                </span>
-                {compact && statusBadge}
-                {!compact && (
-                  <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
+                  <span
+                    className={cn(
+                      'studio-thread-card-body flex min-w-0 flex-1',
+                      compact ? 'items-center gap-1.5' : 'flex-col items-stretch',
+                      compact &&
+                        !task.archived &&
+                        editable &&
+                        !task.bot &&
+                        'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',
+                    )}
+                  >
                     <span
                       className={cn(
-                        'truncate',
-                        !task.bot && !general && 'studio-thread-checkout-project',
+                        'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium leading-5 text-foreground',
+                        compact ? 'flex-1' : 'w-full',
+                        editable &&
+                          !compact &&
+                          'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',
                       )}
-                      data-thread-copy=""
-                      title={task.bot ? task.bot.role : projectName}
                     >
-                      {task.bot ? task.bot.role : projectName}
+                      {titleIcon}
+                      <span
+                        className="min-w-0 flex-1 truncate"
+                        data-thread-title
+                        data-thread-copy=""
+                        title={task.title}
+                      >
+                        {task.title}
+                      </span>
+                      {compact && subthreadIndicator}
+                      {compact && terminalIndicator}
+                      {!compact && statusBadge}
                     </span>
-                    {!task.bot && !general && (
-                      <>
-                        <span className="studio-thread-checkout-project" aria-hidden="true">
-                          ·
-                        </span>
-                        <MiddleTruncate
-                          value={branch || 'Local checkout'}
-                          className="min-w-0 flex-1 text-left"
-                          aria-label={branch || 'Local checkout'}
-                          data-thread-branch
+                    {compact && statusBadge}
+                    {!compact && (
+                      <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
+                        <span
+                          className={cn(
+                            'truncate',
+                            !task.bot && !general && 'studio-thread-checkout-project',
+                          )}
                           data-thread-copy=""
-                        />
-                      </>
-                    )}
-                    {task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
-                    <span className="ml-auto inline-flex shrink-0 items-center gap-1">
-                      {pullIndicators && (
-                        <span className="studio-thread-pr-anchor inline-flex shrink-0">
-                          {pullIndicators}
+                          title={task.bot ? task.bot.role : projectName}
+                        >
+                          {task.bot ? task.bot.role : projectName}
                         </span>
-                      )}
-                      {subthreadIndicator}
-                      {terminalIndicator}
-                      {executionIcons}
-                    </span>
+                        {!task.bot && !general && (
+                          <>
+                            <span className="studio-thread-checkout-project" aria-hidden="true">
+                              ·
+                            </span>
+                            <MiddleTruncate
+                              value={branch || 'Local checkout'}
+                              className="min-w-0 flex-1 text-left"
+                              aria-label={branch || 'Local checkout'}
+                              data-thread-branch
+                              data-thread-copy=""
+                            />
+                          </>
+                        )}
+                        {task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
+                        <span className="ml-auto inline-flex shrink-0 items-center gap-1">
+                          {pullIndicators && (
+                            <span className="studio-thread-pr-anchor inline-flex shrink-0">
+                              {pullIndicators}
+                            </span>
+                          )}
+                          {subthreadIndicator}
+                          {terminalIndicator}
+                          {executionIcons}
+                        </span>
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
+                </>
+              )}
             </Button>
           </TooltipTrigger>
           <TooltipContent

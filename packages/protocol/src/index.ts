@@ -294,6 +294,8 @@ export * from './thread-window.js'
 export * from './runtime/connection/runtime-icon.js'
 
 export * from './tasks/thread-sections.js'
+export * from './tasks/workspace-row-layout.js'
+export * from './tasks/workspace-row-preview.js'
 
 export * from './tasks/task-waiting.js'
 export * from './tasks/task-working.js'

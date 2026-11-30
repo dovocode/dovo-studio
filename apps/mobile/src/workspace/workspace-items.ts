@@ -15,7 +15,7 @@ import {
   type TerminalInfo,
   type Repository,
 } from '@dovo/protocol'
-import { browserTabProjectName, type BrowserTab } from '../browser/browser-state'
+import { browserTabThreadContext, type BrowserTab } from '../browser/browser-state'
 
 export const workspaceSections = [
   { id: 'pinned', title: 'Pinned' },
@@ -45,8 +45,22 @@ export type WorkspaceItem = Common &
         repository?: Repository
         needsInput: boolean
       }
-    | { kind: 'terminal'; runtimeId: string; terminal: TerminalInfo; repository?: Repository }
-    | { kind: 'browser'; tab: BrowserTab; linkedProject?: string }
+    | {
+        kind: 'terminal'
+        runtimeId: string
+        terminal: TerminalInfo
+        repository?: Repository
+        computer?: string
+        activityDetail?: string
+        childAttention?: string
+      }
+    | {
+        kind: 'browser'
+        tab: BrowserTab
+        linkedProject?: string
+        linkedThread?: string
+        computer?: string
+      }
   )
 export const terminalHref = (runtimeId: string, terminalId: string) => ({
   pathname: '/terminal/[runtimeId]/[terminalId]' as const,
@@ -142,6 +156,9 @@ export function workspaceItems(
         runtimeId: owner.profile.id,
         terminal,
         repository,
+        computer,
+        activityDetail: status.detail,
+        childAttention: status.childAttention,
         title: terminal.title,
         detail: `${repository?.name ?? 'Home folder'}${terminal.checkoutBranch ? ` · ${terminal.checkoutBranch}` : ''} · ${computer}`,
         status: [status.label, status.childAttention].filter(Boolean).join(' · '),
@@ -158,13 +175,22 @@ export function workspaceItems(
         ? overviews.find((entry) => entry.profile.id === tab.runtimeId)
         : undefined
     const category = browserTabCategory(tab, now)
+    const context = browserTabThreadContext(tab, overviews)
+    const computer =
+      tab.kind === 'remote'
+        ? owner
+          ? runtimeComputerName(owner)
+          : 'Unpaired computer'
+        : 'This device'
     items.push({
       kind: 'browser',
       key: JSON.stringify(['browser', tab.id]),
       tab,
-      linkedProject: browserTabProjectName(tab, overviews),
+      linkedProject: context.project,
+      linkedThread: context.thread,
+      computer,
       title: tab.title || tab.url,
-      detail: `${new URL(tab.url).host} · ${tab.kind === 'remote' ? (owner ? runtimeComputerName(owner) : 'Unpaired computer') : 'This device'}`,
+      detail: `${new URL(tab.url).host} · ${computer}`,
       status: category === 'settled' ? 'Settled' : category === 'snoozed' ? 'Snoozed' : 'Page',
       section: category === 'active' && tab.pinned ? 'pinned' : category,
       pinned: !!tab.pinned,

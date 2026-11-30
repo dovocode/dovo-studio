@@ -7,7 +7,9 @@ import { chooseSnoozeDuration } from '../tasks/detail/use-task-lifecycle'
 import { Icon } from '../ui/controls/icon'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
-import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import { useMobilePreferences, useWorkspaceRowLayout } from '../runtime/preferences/app-preferences'
+import { WorkspaceRowContent, type WorkspaceRowValues } from './row-content'
+import { websiteRowValues } from './website-row-values'
 import { browserTabSite } from '../browser/browser-state'
 import { WorkspaceTypeBadge } from './type-badge'
 import { useStandaloneActions } from './resource-actions'
@@ -30,6 +32,7 @@ export function StandaloneRow({
 
   const { colors } = useTheme()
   const { threadDensity } = useMobilePreferences()
+  const layout = useWorkspaceRowLayout(item.kind === 'browser' ? 'website' : 'terminal')
   const actions = useStandaloneActions(item)
   const dense = threadDensity === 'compact'
   const settled = item.section === 'settled'
@@ -93,6 +96,62 @@ export function StandaloneRow({
           ? colors.success
           : colors.muted
   const status = item.offline ? 'Offline' : item.section === 'snoozed' ? 'Snoozed' : item.status
+  const layoutValues: WorkspaceRowValues | undefined =
+    layout && !tile
+      ? item.kind === 'browser'
+        ? websiteRowValues(item.tab, {
+            title: item.title,
+            status,
+            computer: item.computer ?? '',
+            project: item.linkedProject,
+            thread: item.linkedThread,
+            icon: badge,
+            color: colors.muted,
+          })
+        : {
+            title: {
+              text: item.title,
+              icon: item.pinned && <Icon name="pin" size={12} color={colors.muted} />,
+            },
+            icon: { content: badge },
+            status: {
+              content: (
+                <Text numberOfLines={1} style={{ fontSize: 11, color: statusColor }}>
+                  {status}
+                </Text>
+              ),
+            },
+            project: { text: context },
+            branch: item.terminal.checkoutBranch
+              ? {
+                  text: item.terminal.checkoutBranch,
+                  icon: <Icon name="changes" size={12} color={colors.muted} />,
+                }
+              : undefined,
+            directory: item.terminal.directory
+              ? {
+                  text: item.terminal.directory,
+                  icon: <Icon name="folder" size={12} color={colors.muted} />,
+                }
+              : undefined,
+            activity: item.activityDetail
+              ? {
+                  text: item.activityDetail,
+                  icon: <Icon name="info" size={12} color={colors.muted} />,
+                }
+              : undefined,
+            children: item.childAttention
+              ? {
+                  text: item.childAttention,
+                  icon: <Icon name="terminal" size={12} color={colors.warning} />,
+                }
+              : undefined,
+            computer: {
+              text: item.computer,
+              icon: <Icon name="device" size={12} color={colors.muted} />,
+            },
+          }
+      : undefined
   const content = (
     <View
       style={{
@@ -133,6 +192,8 @@ export function StandaloneRow({
               {item.title}
             </Text>
           </>
+        ) : layout && layoutValues ? (
+          <WorkspaceRowContent layout={layout} values={layoutValues} reserveActions={!settled} />
         ) : (
           <>
             {badge}

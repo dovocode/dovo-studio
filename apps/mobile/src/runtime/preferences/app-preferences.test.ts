@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
+import { defaultWorkspaceRowLayouts, moveWorkspaceRowItem } from '@dovo/protocol'
 
 const storage = vi.hoisted(() => {
   const state: {
@@ -416,6 +417,39 @@ it('restores Thread Info choices after restart and resets without changing other
   reopened.updateMobilePreferences({ threadInfoSections: {} })
   await vi.waitFor(() => expect(JSON.parse(saved ?? '{}').threadInfoSections).toEqual({}))
   expect(reopened.readMobilePreferences().theme).toBe('light')
+})
+
+it('keeps each row type after a cold start and persists an independent reset', async () => {
+  let saved = '{}'
+  storage.getItem = async () => saved
+  storage.setItem = async (value) => {
+    saved = value
+  }
+  const first = await loadPreferences()
+  await first.preferencesReady
+  const thread = moveWorkspaceRowItem(defaultWorkspaceRowLayouts.thread, 'provider', 'top')
+  const website = moveWorkspaceRowItem(defaultWorkspaceRowLayouts.website, 'url', 'middle')
+  const terminal = moveWorkspaceRowItem(defaultWorkspaceRowLayouts.terminal, 'directory', 'top')
+  first.updateMobilePreferences({ workspaceRowLayouts: { thread, website, terminal } })
+  await vi.waitFor(() =>
+    expect(JSON.parse(saved).workspaceRowLayouts).toEqual({ thread, website, terminal }),
+  )
+  const reopened = await loadPreferences()
+  await reopened.preferencesReady
+  expect(reopened.readMobilePreferences().workspaceRowLayouts).toEqual({
+    thread,
+    website,
+    terminal,
+  })
+  reopened.updateMobilePreferences({
+    workspaceRowLayouts: {
+      ...reopened.readMobilePreferences().workspaceRowLayouts,
+      thread: undefined,
+    },
+  })
+  await vi.waitFor(() =>
+    expect(JSON.parse(saved).workspaceRowLayouts).toEqual({ website, terminal }),
+  )
 })
 
 it('keeps sequential section choices and explicit full-list replacement independent', async () => {

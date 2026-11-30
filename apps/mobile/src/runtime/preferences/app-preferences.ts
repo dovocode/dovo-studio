@@ -11,6 +11,11 @@ import {
   taskSnoozeScheduleSchema,
 } from '@dovo/protocol'
 import { defaultThreadSectionOrder, threadSectionOrderSchema } from '@dovo/protocol'
+import {
+  workspaceRowLayoutsSchema,
+  normalizeWorkspaceRowLayout,
+  type WorkspaceRowKind,
+} from '@dovo/protocol'
 import { serviceUrlsSchema } from '@dovo/protocol'
 import {
   emptySharedOrganizations,
@@ -22,7 +27,7 @@ import {
 import { nerdFontFamily, terminalFontSizeSchema } from '@dovo/studio-core/fonts'
 import { studioThemeIds } from '@dovo/studio-core/themes'
 import { codeThemeSchema, importedCodeThemesSchema } from '@dovo/studio-core/code-themes'
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Schema } from 'effect'
 import {
@@ -67,6 +72,7 @@ const schema = mutableStruct({
   workingSection: Schema.Boolean,
   collapsedThreadSections: mutableArray(Schema.String),
   threadSectionOrder: threadSectionOrderSchema,
+  workspaceRowLayouts: workspaceRowLayoutsSchema,
   taskSnoozeMinutes: taskSnoozeMinutesSchema,
   taskSnoozeSchedule: taskSnoozeScheduleSchema,
   threadInfoOrder: mutableArray(Schema.String),
@@ -137,6 +143,7 @@ const defaults: MobilePreferences = {
   workingSection: false,
   collapsedThreadSections: ['working', 'snoozed', 'settled'],
   threadSectionOrder: [...defaultThreadSectionOrder],
+  workspaceRowLayouts: {},
   taskSnoozeMinutes: [...defaultTaskSnoozeMinutes],
   taskSnoozeSchedule: {
     ...defaultTaskSnoozeSchedule,
@@ -340,6 +347,10 @@ export function useMobilePreferences() {
   const preferences = useSyncExternalStore(subscribe, () => current)
   const ready = useSyncExternalStore(subscribe, () => loaded)
   return { ...preferences, ready }
+}
+export function useWorkspaceRowLayout(kind: WorkspaceRowKind) {
+  const saved = useSyncExternalStore(subscribe, () => current.workspaceRowLayouts[kind])
+  return useMemo(() => saved && normalizeWorkspaceRowLayout(kind, saved), [kind, saved])
 }
 
 /** Times in the chosen clock (Settings → General → Time format). */

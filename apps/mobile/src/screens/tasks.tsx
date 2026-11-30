@@ -1,3 +1,4 @@
+import { WorkspaceRowLayoutSheet } from '../workspace/row-layout-settings'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { CreateBot } from '../bots/bot-create'
@@ -131,6 +132,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       ? { ...view, search: '', sort: 'priority', project: '' }
       : { ...view, sort: preferences.taskSort }
   const [creatingBot, setCreatingBot] = useApplicationState(false)
+  const [rowLayoutOpen, setRowLayoutOpen] = useApplicationState(false)
   const [organizing, setOrganizing] = useApplicationState(false)
   const [filtering, setFiltering] = useApplicationState(false)
   const filterSheet = useRef<SheetHandle>(null)
@@ -799,6 +801,13 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                         onPress: () => setFiltering(true),
                       },
                       {
+                        label: uiText('Customize workspace rows'),
+                        icon: 'tune' as const,
+                        overflow: true,
+                        disabled: !preferences.ready,
+                        onPress: () => setRowLayoutOpen(true),
+                      },
+                      {
                         label: uiText('Projects'),
                         icon: 'projects' as const,
                         overflow: true,
@@ -838,6 +847,9 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
               ]
         }
       />
+      {rowLayoutOpen && !archived && !car && (
+        <WorkspaceRowLayoutSheet initialKind="thread" onClose={() => setRowLayoutOpen(false)} />
+      )}
       {selecting && (
         <View
           testID="Task selection toolbar"

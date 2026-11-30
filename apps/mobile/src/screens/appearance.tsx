@@ -17,6 +17,7 @@ import { ScreenHeader } from '../ui/layout/screen-header'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
 import { SettingsGroup, SettingsSwitchRow } from './settings-group'
 import { CodeThemeSettings } from './code-theme'
+import { WorkspaceRowLayoutSettings } from '../workspace/row-layout-settings'
 
 export default function AppearanceScreen() {
   const uiText = useInterfaceText()
@@ -107,6 +108,7 @@ export default function AppearanceScreen() {
             'Compact uses uniform rows with smaller text and single-line details. Comfortable keeps the original layout with more room for context.',
           )}
         >
+          <WorkspaceRowLayoutSettings />
           <SettingsSwitchRow
             label={uiText('Bots in thread overview')}
             value={botsInThreads}

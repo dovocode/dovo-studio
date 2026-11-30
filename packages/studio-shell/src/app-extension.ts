@@ -134,6 +134,7 @@ export const appSettingsExtension = defineStudioExtension(
     {
       id: 'appearance',
       settingsFields: [
+        'Workspace rows',
         'Status colors',
         'Higher contrast',
         'Animations',
@@ -154,7 +155,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 0.2,
       settingsSection: 'app',
       keywords:
-        'theme dark light system mode color glow intensity gradient text size font zoom motion animation reduce accessibility colorblind color blindness contrast blue orange',
+        'theme dark light system mode color glow intensity gradient text size font zoom motion animation reduce accessibility colorblind color blindness contrast blue orange workspace row sidebar metadata layout website tab terminal thread customize',
       load: () => import('./app-settings/appearance'),
     },
     {

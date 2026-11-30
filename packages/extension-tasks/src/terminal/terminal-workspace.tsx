@@ -1,3 +1,4 @@
+import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { terminalViewChange, terminalFamilyLinks } from '@dovo/protocol'
 import { Activity, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronDown, Monitor, Pencil, Plus, Search, Terminal } from 'lucide-react'
@@ -503,7 +504,10 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
               </div>
               <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
                 <span>Terminals</span>
-                <span className="tabular-nums">{sessions.length}</span>
+                <div className="flex items-center gap-1">
+                  <span className="tabular-nums">{sessions.length}</span>
+                  <WorkspaceRowLayoutSettings initialKind="terminal" compact />
+                </div>
               </div>
             </div>
             <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto p-2">

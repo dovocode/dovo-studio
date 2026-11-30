@@ -9,6 +9,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 // Exercise native input identity and imperative updates; RN Web replacements are covered by Storybook.
 const mocks = {
   'react-native-reanimated': `import {View} from 'react-native';const transition={duration:()=>transition,easing:()=>transition,reduceMotion:()=>transition};export const Easing={bezier:()=>undefined},LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View};`,
+  'expo-crypto': `let id=0;export const randomUUID=()=>'00000000-0000-4000-8000-'+String(++id).padStart(12,'0');`,
+  '../runtime/connection/context': `export const useRuntime=()=>({overviews:[]});`,
   'expo-document-picker': `export const getDocumentAsync=async()=>window.themeFile?{canceled:false,assets:[{uri:'theme.jsonc',name:'native.jsonc'}]}:{canceled:true};`,
   'expo-file-system': `export class File{get size(){return window.themeFile.length}async text(){return window.themeFile}}`,
   'react-native': `
@@ -57,6 +59,7 @@ const mocks = {
 }
 mocks['../content/text'] = mocks['../ui/content/text']
 mocks['./icon'] = mocks['../ui/controls/icon']
+mocks['../screens/settings-group'] = mocks['./settings-group']
 const built = await build({
   stdin: {
     contents: `
@@ -68,6 +71,7 @@ const built = await build({
       import {Pill} from './src/ui/controls/pill';
       import {PullTabs} from './src/scm/pulls/detail/pull-tabs.tsx';
       import AppearanceScreen from './src/screens/appearance';
+      import {BrowserWorkspaceProvider} from './src/browser/browser-workspace';
       import {ComposerField} from './src/tasks/composer/composer-field';
       import {useDraft} from './src/tasks/draft/use-draft';
       import {useMobilePreferences,updateMobilePreferences} from './src/runtime/preferences/app-preferences';
@@ -84,7 +88,7 @@ const built = await build({
           <div id="status-pill"><Pill label="Review changes" onPress={()=>window.pillPresses=(window.pillPresses||0)+1} onDismiss={()=>window.pillDismissed=true}/></div><PullTabs value={tab} items={[{id:"overview",name:"Overview"},{id:"files",name:"Files"}]} onChange={setTab}/><span id="error" style={{color:colors.error}}>Send failed</span>
         </div>;
       }
-      createRoot(document.getElementById('app')).render(<MobileAppearance><Surface testID="Draft surface" style={{borderRadius:26,backgroundColor:'transparent',shadowOpacity:0.18}}><Draft/></Surface><AppearanceScreen/></MobileAppearance>);
+      createRoot(document.getElementById('app')).render(<MobileAppearance><Surface testID="Draft surface" style={{borderRadius:26,backgroundColor:'transparent',shadowOpacity:0.18}}><Draft/></Surface><BrowserWorkspaceProvider><AppearanceScreen/></BrowserWorkspaceProvider></MobileAppearance>);
     `,
     resolveDir: root + 'apps/mobile/',
     loader: 'tsx',
@@ -158,6 +162,12 @@ try {
     await page.getByLabel('Message').waitFor()
   }
   await load()
+  await page.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
+  const rowEditor = page.getByRole('dialog', { name: 'Customize workspace rows', exact: true })
+  await rowEditor.getByText('No rows of this type yet.', { exact: true }).waitFor()
+  await rowEditor.getByRole('combobox', { name: 'Row preview' }).selectOption('examples')
+  await rowEditor.getByText('Review the new onboarding flow', { exact: true }).waitFor()
+  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
   for (const layout of ['grid-2', 'grid-3', 'grid-4', 'rows', 'horizontal']) {
     await page.getByLabel('Bot layout').selectOption(layout)
     await page.waitForFunction(

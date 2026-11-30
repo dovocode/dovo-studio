@@ -13,7 +13,7 @@ export const storage={getItem:async k=>localStorage.getItem(k),setItem:async(k,v
 export default storage;
 export const setStringAsync=async text=>{window.copied=text};let uuid=0;export const randomUUID=()=> '00000000-0000-4000-8000-'+String(++uuid).padStart(12,'0');
 const clean=s=>Object.assign({},...([s].flat(Infinity).filter(Boolean)));const css=s=>{const v=clean(s);if(v.paddingHorizontal){v.paddingLeft=v.paddingRight=v.paddingHorizontal;delete v.paddingHorizontal}if(v.paddingVertical){v.paddingTop=v.paddingBottom=v.paddingVertical;delete v.paddingVertical}return v};
-export const View=({children,style,pointerEvents})=><div style={{display:'flex',flexDirection:'column',pointerEvents,...css(style)}}>{children}</div>;
+export const View=({children,style,pointerEvents,testID})=><div data-testid={testID} style={{display:'flex',flexDirection:'column',pointerEvents,...css(style)}}>{children}</div>;
 export const Switch=({accessibilityLabel,value,onValueChange})=><input aria-label={accessibilityLabel} type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>;
 export const ScrollView=({children,style,contentContainerStyle})=><div style={{...css(style),overflow:'auto'}}><div style={{display:'flex',...css(contentContainerStyle)}}>{children}</div></div>;
 export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,accessibilityState})=><button role={accessibilityRole} aria-checked={accessibilityState?.checked} aria-label={accessibilityLabel} onClick={onPress}>{children}</button>;
@@ -26,7 +26,12 @@ export const Sheet=forwardRef(({title,children,onClose},ref)=>{useImperativeHand
 export const ScreenHeader=({title,onBack})=><header><h1>{title}</h1>{onBack&&<button onClick={onBack}>Back</button>}</header>;
 export const useTheme=()=>({mode:'dark',colors:{border:'#455063'},styles:{screen:{height:'100vh',display:'flex',flexDirection:'column'},content:{padding:12},muted:{color:'#b8c4d8'},error:{color:'#ff9999'},title:{fontWeight:'bold'}}});
 export const router={push:path=>window.navigation.push(path),navigate:path=>window.navigation.push(path)};
-let prefs={browserProfiles:[{id:'default',name:'Default'},{id:'device',name:'Device'}],browserWorkspaceEnabled:false,browserAutoSettleMinutes:0,browserCloseSettledMinutes:0};const listeners=new Set();window.setCleanup=change=>{prefs={...prefs,...change};listeners.forEach(f=>f())};export const updateMobilePreferences=change=>window.setCleanup(change);window.setExperimental=value=>window.setCleanup({browserWorkspaceEnabled:value});export const useMobilePreferences=()=>useSyncExternalStore(f=>{listeners.add(f);return ()=>listeners.delete(f)},()=>prefs);
+let prefs={ready:true,timeFormat:'auto',workspaceRowLayouts:{},browserProfiles:[{id:'default',name:'Default'},{id:'device',name:'Device'}],browserWorkspaceEnabled:false,browserAutoSettleMinutes:0,browserCloseSettledMinutes:0};const listeners=new Set();window.setCleanup=change=>{prefs={...prefs,...change};listeners.forEach(f=>f())};export const updateMobilePreferences=change=>window.setCleanup(change);window.setExperimental=value=>window.setCleanup({browserWorkspaceEnabled:value});export const useMobilePreferences=()=>useSyncExternalStore(f=>{listeners.add(f);return ()=>listeners.delete(f)},()=>prefs);
+export const readMobilePreferences=()=>prefs;export const formatTime=(date,options)=>date.toLocaleTimeString([],options);
+export const useWorkspaceRowLayout=kind=>useMobilePreferences().workspaceRowLayouts?.[kind];
+export const SettingsSheet=Sheet, useSettingsTheme=useTheme, SettingsAction=Action, SettingsChoice=Choice;
+export const SettingsSwitchRow=({label,value,onValueChange})=><Switch accessibilityLabel={label} value={value} onValueChange={onValueChange}/>;
+
 const profiles=[{id:'lan',name:'LAN computer'},{id:'mac',name:'Mac computer'}].map(profile=>({...profile,connection:{address:'http://'+profile.id+'.fixture',token:'paired'}}));
 const scope=createContext('lan');export const RuntimeScope=({runtimeId,children})=><scope.Provider value={runtimeId}>{children}</scope.Provider>;
 const overviews=profiles.map(profile=>({profile,connected:true,snapshot:{browserIdleCloseSupported:window.fixtureIdleClose&&window.fixtureLegacyBrowser!==profile.id||undefined,workspace:{tasks:[{id:'target',title:'Destination',messages:[],draft:'Server fallback'}]}}}));
@@ -87,6 +92,7 @@ const built = await build({
           if (
             p === './use-preview-active' ||
             p === './screenshot-attachment' ||
+            /\/screens\/settings-(?:theme|controls|group)$/.test(p) ||
             p === '../../screens/device-host-form' ||
             p === '@dovo/protocol/browser-viewer' ||
             p === 'expo' ||
@@ -97,7 +103,7 @@ const built = await build({
             p === 'expo-crypto' ||
             p === '@react-native-async-storage/async-storage' ||
             p === '@dovo/client-runtime' ||
-            /\/(?:ui\/|shell\/navigation|runtime\/connection\/provider|runtime\/preferences\/app-preferences|runtime\/state\/application-state|tasks\/preview\/use-preview-active)/.test(
+            /\/(?:ui\/|shell\/navigation|runtime\/connection\/(?:provider|context)|runtime\/preferences\/app-preferences|runtime\/state\/application-state|tasks\/preview\/use-preview-active)/.test(
               p,
             )
           )
@@ -174,6 +180,25 @@ try {
     await page.locator('iframe').evaluate((frame) => frame.contentWindow.retainedDraft),
     'Unsubmitted form',
     'Backgrounding retains the live fallback page',
+  )
+  await button('Tabs (1)').click()
+  const tabManager = page.getByRole('dialog', { name: 'Browser tabs', exact: true })
+  await tabManager.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
+  await tabManager.waitFor({ state: 'hidden' })
+  const rowEditor = page.getByRole('dialog', { name: 'Customize workspace rows', exact: true })
+  assert.equal(await rowEditor.getByRole('combobox', { name: 'Row type' }).inputValue(), 'website')
+  await rowEditor.getByRole('button', { name: 'Full URL', exact: true }).click()
+  await rowEditor.getByRole('combobox', { name: 'Field position' }).selectOption('middle')
+  await rowEditor
+    .getByTestId('Workspace row line middle')
+    .getByText('http://192.168.1.7:3000/dev')
+    .waitFor()
+  await rowEditor.getByRole('button', { name: 'Reset to default', exact: true }).click()
+  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  assert.equal(
+    await page.locator('iframe').evaluate((frame) => frame.contentWindow.retainedDraft),
+    'Unsubmitted form',
+    'Editing row layouts keeps the current page mounted',
   )
   await openControl('Page actions')
   await button('Bookmark page').click()
@@ -361,6 +386,30 @@ try {
   await button('Tabs (3)').click()
   const opens = page.getByRole('button', { name: /^Open / })
   assert.match(await opens.first().getAttribute('aria-label'), /Remote page/)
+  await page.evaluate(() =>
+    window.setCleanup({
+      workspaceRowLayouts: {
+        website: {
+          lines: {
+            top: ['title', 'status'],
+            middle: ['url'],
+            bottom: ['computer'],
+            hidden: ['site'],
+          },
+          iconOnly: [],
+          titleLines: 1,
+          height: 'fit',
+        },
+      },
+    }),
+  )
+  await opens
+    .first()
+    .getByTestId('Workspace row line middle')
+    .getByText('http://localhost:5000/', { exact: true })
+    .waitFor()
+  assert.equal(await opens.first().getByTestId('Workspace row field site').count(), 0)
+  await page.evaluate(() => window.setCleanup({ workspaceRowLayouts: {} }))
   assert.equal(
     remoteState.tabs.toSorted((a, b) => b.visitedAt - a.visitedAt)[0].id,
     remoteState.active,

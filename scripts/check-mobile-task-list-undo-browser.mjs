@@ -90,10 +90,16 @@ const stubs = [
     contents: `export const chooseSnoozeDuration=(_title,apply)=>apply(new Date(Date.now()+3600000).toISOString());export const useTaskLifecycle=task=>({busy:false,error:'',enabled:true,onCurrentRuntime:true,toggleSettled:()=>window.legacy('settle',task),snooze:until=>window.legacy('snooze',task,until)});`,
   },
   { path: '../../ui/theme', importer: mobile + 'tasks/list/', contents: controls },
+  { path: '../ui/theme', importer: mobile + 'workspace/row-content.tsx', contents: controls },
+  {
+    path: '../ui/content/text',
+    importer: mobile + 'workspace/row-content.tsx',
+    contents: controls,
+  },
   {
     path: '../../runtime/preferences/app-preferences',
     importer: mobile + 'tasks/list/task-list-row.tsx',
-    contents: `export const useCarMode=()=>false;`,
+    contents: `export const useCarMode=()=>false;export const useWorkspaceRowLayout=()=>undefined;export const formatTime=(date,options)=>date.toLocaleTimeString([],options);`,
   },
   {
     path: '../../runtime/connection/context',

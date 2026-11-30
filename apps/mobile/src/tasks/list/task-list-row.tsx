@@ -15,6 +15,7 @@ import {
   taskPullLinks,
   taskPullStatusFor,
   threadChildCount,
+  taskRunningSubagentCount,
   threadInputSummary,
 } from '@dovo/protocol'
 import {
@@ -64,7 +65,12 @@ import { memo, useCallback, useRef, useState, useSyncExternalStore, type Compone
 import { useAppActive } from '../../runtime/state/app-active'
 import type { TaskListOwner } from './task-list-projection'
 import type { MobilePreferences } from '../../runtime/preferences/app-preferences'
-import { useCarMode } from '../../runtime/preferences/app-preferences'
+import {
+  formatTime,
+  useCarMode,
+  useWorkspaceRowLayout,
+} from '../../runtime/preferences/app-preferences'
+import { WorkspaceRowContent, type WorkspaceRowValues } from '../../workspace/row-content'
 import { useTaskListUndo } from './task-list-undo'
 import { taskListActionHandlers } from './task-list-action'
 
@@ -214,6 +220,8 @@ function TaskListRowView({
     ),
   }
   const car = useCarMode()
+  const savedLayout = useWorkspaceRowLayout('thread')
+  const layout = car ? undefined : savedLayout
   const dense = !car && density === 'compact'
   const {
     state,
@@ -277,7 +285,7 @@ function TaskListRowView({
   const unread = hasUnreadTaskActivity(task)
 
   // If the last metadata item also opens a menu, stack two independent 44pt targets.
-  const stackedActions = !car && !settled && !agent && !showDevice && pulls.length > 0
+  const stackedActions = !layout && !car && !settled && !agent && !showDevice && pulls.length > 0
   const minLineHeight = stackedActions ? 44 : 0
   const titleHeight = Math.max(minLineHeight, Math.ceil((dense ? 18 : 20) * fontScale))
   const metadataHeight = Math.max(minLineHeight, 16, Math.ceil(16 * fontScale))
@@ -340,58 +348,66 @@ function TaskListRowView({
       {pulls.length > 0 && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
           <PullRequestIcon state={pullStatus?.state} draft={pullStatus?.draft} size={12} />
-          <Text numberOfLines={1} style={{ color: pullColor, ...contextText }}>
-            {pulls.length > 1
-              ? uiText('{value0} PRs', { value0: pulls.length })
-              : `#${pulls[0].number}`}
-          </Text>
+          {!layout?.iconOnly.includes('pulls') && (
+            <Text numberOfLines={1} style={{ color: pullColor, ...contextText }}>
+              {pulls.length > 1
+                ? uiText('{value0} PRs', { value0: pulls.length })
+                : `#${pulls[0].number}`}
+            </Text>
+          )}
         </View>
       )}
       {pulls.length <= 1 && task.pullStatus?.stack && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
           <Icon name="stack" size={12} color={pullColor} />
-          <Text numberOfLines={1} style={{ color: pullColor, ...contextText }}>
-            {pullStackLabel(task.pullStatus.stack)}
-          </Text>
+          {!layout?.iconOnly.includes('pulls') && (
+            <Text numberOfLines={1} style={{ color: pullColor, ...contextText }}>
+              {pullStackLabel(task.pullStatus.stack)}
+            </Text>
+          )}
         </View>
       )}
     </>
   )
-  const pullShortcut = !settled && !car && pulls.length > 0 && pullPosition && (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={
-        pulls.length === 1
-          ? uiText('Open PR #{value0}: {value1}', {
-              value0: pulls[0]!.number,
-              value1: pulls[0]!.title,
-            })
-          : uiText('Linked pull requests')
-      }
-      disabled={disabled || selectionActive}
-      onPress={viewPulls}
-      style={{
-        position: 'absolute',
-        left: pullPosition.left,
-        top: pullPosition.top,
-        width: pullPosition.width,
-        height: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <View
+  const pullShortcut = !settled &&
+    !car &&
+    (!layout || !layout.lines.hidden.includes('pulls')) &&
+    pulls.length > 0 &&
+    pullPosition && (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          pulls.length === 1
+            ? uiText('Open PR #{value0}: {value1}', {
+                value0: pulls[0]!.number,
+                value1: pulls[0]!.title,
+              })
+            : uiText('Linked pull requests')
+        }
+        disabled={disabled || selectionActive}
+        onPress={viewPulls}
         style={{
-          flexDirection: 'row',
+          position: 'absolute',
+          left: pullPosition.left,
+          top: pullPosition.top,
+          width: pullPosition.width,
+          height: 44,
           alignItems: 'center',
-          gap: 3,
-          transform: [{ translateY: pullPosition.offsetY }],
+          justifyContent: 'center',
         }}
       >
-        {pullIndicators}
-      </View>
-    </Pressable>
-  )
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 3,
+            transform: [{ translateY: pullPosition.offsetY }],
+          }}
+        >
+          {pullIndicators}
+        </View>
+      </Pressable>
+    )
   const terminalIndicator = owner.activeTerminals > 0 && (
     <SquareTerminal
       size={12}
@@ -465,6 +481,87 @@ function TaskListRowView({
     </View>
   )
 
+  const runningSubagents =
+    layout && !layout.lines.hidden.includes('subagents') ? taskRunningSubagentCount(task) : 0
+  const subagentsLabel = runningSubagents
+    ? uiText('Running subagents, {value0}', { value0: runningSubagents })
+    : undefined
+  const layoutValues: WorkspaceRowValues | undefined = layout && {
+    icon: settled ? undefined : { content: leadingBadge },
+    title: { text: task.title, icon: task.pinned && <Pin size={12} color={colors.muted} /> },
+    status: {
+      text: inputLabel || status || uiText('Ready'),
+      icon: StatusIcon && <StatusIcon size={12} color={stateColor} />,
+    },
+    project: { text: projectName },
+    branch: general
+      ? undefined
+      : { text: branch, icon: <Icon name="changes" size={12} color={colors.muted} /> },
+    computer: {
+      text: executionDevice,
+      icon: (
+        <DeviceLabel
+          runtimeIcon={owner.runtimeIcon}
+          task={task}
+          runtimeHost={executionDevice}
+          size={12}
+        />
+      ),
+    },
+    provider: agent
+      ? { text: providerName, icon: <HarnessIcon provider={agent.provider} size={12} /> }
+      : undefined,
+    model: agent?.model ? { text: modelName || agent.model } : undefined,
+    terminals:
+      owner.activeTerminals > 0
+        ? { text: String(owner.activeTerminals), icon: terminalIndicator }
+        : undefined,
+    subagents: runningSubagents
+      ? {
+          text: String(runningSubagents),
+          label: subagentsLabel,
+          icon: <Icon name="bot" size={12} color={colors.muted} />,
+        }
+      : undefined,
+    subthreads: subthreadCount
+      ? { text: String(subthreadCount), icon: <Network size={12} color={colors.muted} /> }
+      : undefined,
+    pulls: pulls.length
+      ? {
+          content: settled ? (
+            pullIndicators
+          ) : (
+            <View
+              ref={pullAnchorElement}
+              collapsable={false}
+              onLayout={positionPullShortcut}
+              importantForAccessibility="no-hide-descendants"
+              style={{
+                minWidth: 44,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 3,
+                opacity: pullPosition ? 0 : 1,
+              }}
+            >
+              {pullIndicators}
+            </View>
+          ),
+        }
+      : undefined,
+    issues:
+      task.workItem?.kind === 'issue'
+        ? { text: task.workItem.id, icon: <Icon name="issues" size={12} color={colors.muted} /> }
+        : undefined,
+    time:
+      task.updatedAt && Number.isFinite(Date.parse(task.updatedAt))
+        ? {
+            text: formatTime(new Date(task.updatedAt), { hour: 'numeric', minute: '2-digit' }),
+            icon: <Icon name="history" size={12} color={colors.muted} />,
+          }
+        : undefined,
+  }
   const content = (
     <View
       style={{
@@ -541,7 +638,7 @@ function TaskListRowView({
         <Pressable
           testID={testID}
           accessibilityRole="button"
-          accessibilityLabel={`${task.bot ? uiText('Bot, ') : ''}${task.pinned ? uiText('Pinned, ') : ''}${projectName}, ${task.title}, ${inputLabel || status}${unread ? `, ${uiText('Unread')}` : ''}, ${task.bot ? uiText('Bot') : general ? uiText('Conversation') : `${worktree ? uiText('Worktree') : uiText('Local checkout')}, ${branch}`}, ${executionDevice}${row.online ? '' : uiText(', Offline')}${agent ? `, ${providerName}${agent.model ? ` · ${modelName}` : ''}` : ''}${subthreadLabel ? `, ${subthreadLabel}` : ''}`}
+          accessibilityLabel={`${task.bot ? uiText('Bot, ') : ''}${task.pinned ? uiText('Pinned, ') : ''}${projectName}, ${task.title}, ${inputLabel || status}${unread ? `, ${uiText('Unread')}` : ''}, ${task.bot ? uiText('Bot') : general ? uiText('Conversation') : `${worktree ? uiText('Worktree') : uiText('Local checkout')}, ${branch}`}, ${executionDevice}${row.online ? '' : uiText(', Offline')}${agent ? `, ${providerName}${agent.model ? ` · ${modelName}` : ''}` : ''}${subthreadLabel ? `, ${subthreadLabel}` : ''}${subagentsLabel ? `, ${subagentsLabel}` : ''}`}
           accessibilityHint={
             car
               ? uiText('Open conversation.')
@@ -584,8 +681,8 @@ function TaskListRowView({
             flex: 1,
             minWidth: 0,
             flexDirection: 'row',
-            minHeight: settled ? 44 : undefined,
-            height: settled ? Math.max(44, titleHeight + 12) : openRowHeight,
+            minHeight: settled || layout ? 44 : undefined,
+            height: layout ? undefined : settled ? Math.max(44, titleHeight + 12) : openRowHeight,
             alignItems: 'center',
             paddingVertical: 6,
             paddingLeft: settled ? 0 : 12,
@@ -612,7 +709,9 @@ function TaskListRowView({
               </View>
             </View>
           )}
-          {settled ? (
+          {layout && layoutValues ? (
+            <WorkspaceRowContent layout={layout} values={layoutValues} reserveActions={!settled} />
+          ) : settled ? (
             <View
               style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}
             >

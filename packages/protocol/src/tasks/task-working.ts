@@ -55,3 +55,17 @@ export function taskBackgroundTerminalCount(task: Pick<TaskMetadata, 'subagents'
       .length ?? 0
   )
 }
+
+export function taskRunningSubagentCount(task: Pick<TaskMetadata, 'subagents'>) {
+  let count = 0
+  for (const agent of task.subagents ?? []) {
+    if (agent.queued || agent.kind === 'background') continue
+    if (
+      agent.source === 'dovo'
+        ? agent.status === 'working' && !agent.finishedAt
+        : nativeAgentWorking(agent)
+    )
+      count++
+  }
+  return count
+}

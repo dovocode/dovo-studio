@@ -1,3 +1,4 @@
+import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { BrowserStarter } from './browser-starter'
@@ -3998,6 +3999,12 @@ function BrowserContent({
                     <span className="min-w-0 truncate">Bookmarks</span>
                   </Button>
                   {newTabMenu}
+                  <WorkspaceRowLayoutSettings
+                    initialKind="website"
+                    compact
+                    tabs={tabs}
+                    activeTabId={activeTab}
+                  />
                 </div>
               </div>
               <div className="studio-sidebar-list flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5">

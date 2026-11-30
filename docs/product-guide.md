@@ -1283,6 +1283,29 @@ devices, boot simulators, open URLs, capture screenshots, tap and type in live s
 or read commands in the task’s shared terminal. Quick noninteractive commands still use each agent’s
 normal command tool; the Dovo terminal is for interactive, persistent or user-visible work.
 
+## Workspace row layouts
+
+Open **Settings → Appearance → Customize workspace rows** on desktop, web, or mobile. Choose
+**Threads**, **Website tabs**, or **Terminals** to edit that list. You can also open the editor from
+the Threads or Terminals list controls, or from the Browser tab list. On mobile, look in the list
+header menu for Threads and Terminals, and inside **Browser tabs** for websites.
+
+**My rows** previews up to three items from your workspace and includes different computers when
+available. Missing metadata stays blank, and private and temporary website tabs stay out of the
+preview. Switch to **Examples** to try fields your rows do not currently have. The preview updates
+as you move fields between **Top**, **Middle**, **Bottom**, and **Hidden**. Drag fields on desktop
+and web, or select a field and use **Field position**, **Move field earlier**, and **Move field
+later**. You can add spacers, show compatible fields as icons, wrap titles to two lines, and choose
+a uniform row height. Title and status always stay visible.
+
+Threads can show their branch, computer, model, linked work, running terminals, and subthreads. Move
+**Running subagents** out of **Hidden** to see active workers separately. Website tabs can show the
+site or full URL, browser profile, computer, and linked thread or project. Terminal rows can show
+their directory, checkout, computer, activity, and related terminal alerts. Details appear when the
+item supplies them. The layouts apply to lists and sidebars. Compact pinned-page tiles and Car mode
+keep their own presentations. Each device saves its layouts locally. **Reset to default** restores
+just the selected row type.
+
 ## Updating and Live Activities
 
 See [releases, local iPhone updates and Live Activities](releases-and-updates.md).

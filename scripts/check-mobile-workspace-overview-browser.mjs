@@ -46,6 +46,11 @@ const stubs = [
     contents: 'export default {getItem:async()=>null,setItem:async()=>{},removeItem:async()=>{}};',
   },
   {
+    path: '../runtime/connection/context',
+    importer: workspace + 'row-layout-settings.tsx',
+    contents: `import {useSyncExternalStore} from 'react';export function useRuntime(){useSyncExternalStore(window.subscribe,()=>window.version);return window.runtime}`,
+  },
+  {
     path: '../runtime/connection/provider',
     importer: workspace,
     contents: `import {useSyncExternalStore} from 'react';export function useRuntime(){useSyncExternalStore(window.subscribe,()=>window.version);return window.runtime}`,
@@ -53,7 +58,23 @@ const stubs = [
   {
     path: '../runtime/preferences/app-preferences',
     importer: workspace,
-    contents: `import {useSyncExternalStore} from 'react';export function useMobilePreferences(){useSyncExternalStore(window.subscribe,()=>window.version);return window.preferences};export const updateMobilePreferences=changes=>{Object.assign(window.preferences,changes);window.publish()};export const setMobileThreadSectionCollapsed=(id,closed)=>{window.preferences.collapsedThreadSections=closed?[...window.preferences.collapsedThreadSections,id]:window.preferences.collapsedThreadSections.filter(value=>value!==id);window.publish()};`,
+    contents: `import {useSyncExternalStore} from 'react';import {normalizeWorkspaceRowLayout} from '@dovo/protocol';export function useMobilePreferences(){useSyncExternalStore(window.subscribe,()=>window.version);return window.preferences};export const readMobilePreferences=()=>window.preferences;export const formatTime=(date,options)=>date.toLocaleTimeString([],options);export const useWorkspaceRowLayout=kind=>{const saved=useMobilePreferences().workspaceRowLayouts[kind];return saved&&normalizeWorkspaceRowLayout(kind,saved)};export const updateMobilePreferences=changes=>{Object.assign(window.preferences,changes);window.publish()};export const setMobileThreadSectionCollapsed=(id,closed)=>{window.preferences.collapsedThreadSections=closed?[...window.preferences.collapsedThreadSections,id]:window.preferences.collapsedThreadSections.filter(value=>value!==id);window.publish()};`,
+  },
+  {
+    path: '../screens/settings-controls',
+    importer: workspace,
+    contents: controls + `export {Action as SettingsAction,Choice as SettingsChoice};`,
+  },
+  {
+    path: '../screens/settings-theme',
+    importer: workspace,
+    contents: controls + `export {Sheet as SettingsSheet,useTheme as useSettingsTheme};`,
+  },
+  {
+    path: '../screens/settings-group',
+    importer: workspace,
+    contents:
+      'export const SettingsSwitchRow=({label,value,onValueChange})=><label><input type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>{label}</label>;',
   },
   {
     path: '../runtime/state/app-active',
@@ -120,15 +141,16 @@ import {createRoot} from 'react-dom/client';import {useState} from 'react';
 import {decode,snapshotSchema,runtimeProfile,taskSchema} from '@dovo/protocol';
 import {WorkspaceOverview} from './apps/mobile/src/workspace/workspace-overview';
 import {WorkspaceViewProvider} from './apps/mobile/src/workspace/workspace-view';
+import {WorkspaceRowLayoutSettings} from './apps/mobile/src/workspace/row-layout-settings';
 import {BrowserWorkspaceProvider,useBrowserWorkspace} from './apps/mobile/src/browser/browser-workspace';
 window.version=0;const listeners=new Set();window.subscribe=fn=>{listeners.add(fn);return()=>listeners.delete(fn)};window.publish=()=>{window.version++;listeners.forEach(fn=>fn())};
-window.preferences={threadDensity:'compact',threadSectionOrder:['pinned','active','working','waiting','snoozed','settled'],collapsedThreadSections:[],unifiedWorkspaceEnabled:true,unifiedWorkspaceActive:true,terminalWorkspaceEnabled:true,browserWorkspaceEnabled:true};
+window.preferences={ready:true,workspaceRowLayouts:{},threadDensity:'compact',threadSectionOrder:['pinned','active','working','waiting','snoozed','settled'],collapsedThreadSections:[],unifiedWorkspaceEnabled:true,unifiedWorkspaceActive:true,terminalWorkspaceEnabled:true,browserWorkspaceEnabled:true};
 window.routes=[];window.navigations=[];window.alerts=[];window.updates=[];window.navigation={focused:true,navigate:(...args)=>window.navigations.push(args)};
 const task=decode(taskSchema,{id:'same',title:'Thread A',repositoryId:'repo',agentId:'',status:'done',createdAt:'2026-11-04T00:00:00Z',messages:[],files:[],draft:'',example:false,pinned:true});
 const profile=runtimeProfile({address:'http://mac.lan',token:'device-token-private-at-least-32-characters'},'Mac');
-const snapshot=decode(snapshotSchema,{revision:1,owner:false,botsSupported:true,workspace:{version:1,runtimeAddress:'',repositories:[{id:'repo',name:'Project',path:'/project',branch:'main'}],agents:[],automations:[],tasks:[task]},questions:[],approvals:[],terminals:[{id:'same',taskId:'studio:terminals',title:'Shell A',exited:false,repositoryId:'repo',pinned:true},{id:'thread-pty',taskId:'same',title:'Thread PTY',exited:false}],runs:[],devices:[],pendingDevices:[]});
+const snapshot=decode(snapshotSchema,{revision:1,owner:false,botsSupported:true,workspace:{version:1,runtimeAddress:'',repositories:[{id:'repo',name:'Project',path:'/project',branch:'main'}],agents:[],automations:[],tasks:[task]},questions:[],approvals:[],terminals:[{id:'same',taskId:'studio:terminals',title:'Shell A',exited:false,repositoryId:'repo',directory:'/project/shell',pinned:true},{id:'thread-pty',taskId:'same',title:'Thread PTY',exited:false}],runs:[],devices:[],pendingDevices:[]});
 window.runtime={profiles:[profile],overviews:[{profile,snapshot,connected:true,lastSeen:null,error:null,pulls:null,pullError:null}],refreshAll:async()=>{},refreshRuntime:async()=>window.publish(),readRuntime:async(_profile,path,input)=>{window.updates.push({owner:_profile.id,path,input});if(path==='/api/terminals/update'){const index=snapshot.terminals.findIndex(item=>item.id===input.id);snapshot.terminals[index]={...snapshot.terminals[index],...(input.pinned!==undefined?{pinned:input.pinned}:{}),...(input.settled!==undefined?{settledAt:input.settled?new Date().toISOString():undefined}:{})};window.runtime.overviews=[{...window.runtime.overviews[0],snapshot:{...snapshot}}];window.publish();return snapshot.terminals[index]}throw Error(path)}};
-function App(){const[show,setShow]=useState(true);window.mountOverview=value=>setShow(value);const browser=useBrowserWorkspace();window.setPages=tabs=>browser.change(state=>({...state,tabs,active:tabs[0]?.id??state.active}));window.pages=browser.state.tabs;return show?<WorkspaceOverview unified/>:null};
+function App(){const[show,setShow]=useState(true);const[settings,setSettings]=useState(false);const[unified,setUnified]=useState(true);window.setUnified=setUnified;window.mountOverview=setShow;window.mountRowSettings=setSettings;const browser=useBrowserWorkspace();window.setPages=tabs=>browser.change(state=>({...state,tabs,active:tabs[0]?.id??state.active}));window.pages=browser.state.tabs;return <>{show&&<WorkspaceOverview unified={unified}/>}{settings&&<WorkspaceRowLayoutSettings/>}</>};
 createRoot(document.getElementById('app')).render(<WorkspaceViewProvider><BrowserWorkspaceProvider><App/></BrowserWorkspaceProvider></WorkspaceViewProvider>);
 `,
     },
@@ -186,6 +208,106 @@ try {
   )
   assert.equal(await page.getByText('Thread PTY', { exact: true }).count(), 0)
   assert.equal(await page.getByText('Workspace starter', { exact: true }).count(), 0)
+  const originalPages = await page.evaluate(() => window.pages)
+  await page.evaluate(() => {
+    window.setPages([
+      {
+        ...window.pages[0],
+        id: 'row-layout-page',
+        title: 'Documentation',
+        url: 'http://app.lan/docs/start',
+        pinned: false,
+      },
+      {
+        ...window.pages[0],
+        id: 'private-layout-page',
+        title: 'Private page',
+        url: 'http://app.lan/private',
+        pinned: false,
+        profileId: 'private-00000000-0000-4000-8000-000000000001',
+      },
+      {
+        ...window.pages[0],
+        id: 'temporary-layout-page',
+        title: 'Temporary page',
+        url: 'http://app.lan/temporary',
+        pinned: false,
+        previewOf: 'row-layout-page',
+      },
+      {
+        id: 'remote-layout-page',
+        kind: 'remote',
+        title: 'Remote status page',
+        url: 'http://remote.lan/status',
+        runtimeId: window.runtime.profiles[0].id,
+        profileId: 'default',
+        visitedAt: 0,
+      },
+    ])
+  })
+  await page.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
+  const rowEditor = page.getByRole('dialog', { name: 'Customize workspace rows' })
+  const rowType = rowEditor.getByRole('combobox', { name: 'Row type' })
+  const position = rowEditor.getByRole('combobox', { name: 'Field position' })
+  assert.equal(await rowType.inputValue(), 'thread')
+  await rowEditor.getByText('Thread A', { exact: true }).waitFor()
+  await rowType.selectOption('website')
+  await rowEditor.getByText('Remote status page', { exact: true }).waitFor()
+  assert.equal(await rowEditor.getByText('Private page', { exact: true }).count(), 0)
+  assert.equal(await rowEditor.getByText('Temporary page', { exact: true }).count(), 0)
+  await rowEditor.getByRole('button', { name: 'Linked thread', exact: true }).click()
+  await position.selectOption('bottom')
+  assert.equal(await rowEditor.getByTestId('Workspace row field thread').count(), 0)
+  await rowEditor.getByRole('button', { name: 'Full URL', exact: true }).click()
+  await position.selectOption('middle')
+  await rowEditor
+    .getByTestId('Workspace row line middle')
+    .getByText('http://app.lan/docs/start', { exact: true })
+    .waitFor()
+  await rowEditor.getByRole('combobox', { name: 'Row preview' }).selectOption('examples')
+  await rowEditor.getByText('https://docs.example.com/start', { exact: true }).waitFor()
+  await rowEditor
+    .getByTestId('Workspace row field thread')
+    .getByText('Review the onboarding flow', { exact: true })
+    .waitFor()
+  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.evaluate(() => window.setUnified(false))
+  await page.getByRole('heading', { name: 'Terminals', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
+  assert.equal(await rowType.inputValue(), 'terminal')
+  await rowEditor.getByRole('button', { name: 'Working directory', exact: true }).click()
+  await position.selectOption('top')
+  await rowEditor.getByRole('button', { name: 'Move field earlier', exact: true }).click()
+  await rowEditor.getByRole('combobox', { name: 'Row height' }).selectOption('uniform')
+  await rowEditor.getByText('/project/shell', { exact: true }).waitFor()
+  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.evaluate(() => window.setUnified(true))
+  await page
+    .getByTestId('Workspace browser Documentation')
+    .getByTestId('Workspace row line middle')
+    .getByText('http://app.lan/docs/start')
+    .waitFor()
+  const terminalRow = page
+    .getByTestId('Workspace terminal Shell A')
+    .getByTestId('Workspace row line top')
+  await terminalRow.getByText('/project/shell', { exact: true }).waitFor()
+  assert.deepEqual(
+    await terminalRow
+      .getByTestId(/^Workspace row field /)
+      .evaluateAll((fields) => fields.map((field) => field.dataset.testid)),
+    [
+      'Workspace row field icon',
+      'Workspace row field title',
+      'Workspace row field directory',
+      'Workspace row field status',
+    ],
+  )
+  await page.evaluate((pages) => {
+    window.mountRowSettings(false)
+    window.preferences.workspaceRowLayouts = {}
+    window.publish()
+    window.setPages(pages)
+  }, originalPages)
   await page.getByTestId('Workspace thread Thread A').click()
   assert.equal(await page.evaluate(() => window.navigations[0][1]), 'same')
   await page.getByTestId('Workspace thread Thread A').click({ button: 'right' })

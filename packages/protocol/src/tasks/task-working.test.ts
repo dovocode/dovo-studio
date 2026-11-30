@@ -1,6 +1,10 @@
 import { expect, it } from 'vite-plus/test'
 import { decode, taskSchema, type Task, type Subagent, type ThreadWatchSummary } from '../index.js'
-import { taskIsWorking, taskBackgroundTerminalCount } from './task-working.js'
+import {
+  taskIsWorking,
+  taskBackgroundTerminalCount,
+  taskRunningSubagentCount,
+} from './task-working.js'
 import { hasUnreadTaskActivity, hasUnviewedTaskCompletion } from '../workspace.js'
 
 const parent = decode(taskSchema, {
@@ -88,4 +92,20 @@ it('keeps terminal-only activity Open while an agent waiting on a shell stays Wo
     { ...shell, status: 'stopped' as const },
   ])
     expect(taskBackgroundTerminalCount({ subagents: [stopped] })).toBe(0)
+})
+
+it('counts running workers independently of queued, completed, and terminal work', () => {
+  const agents: Subagent[] = [
+    child,
+    { ...child, id: 'delegated', source: 'dovo', taskId: 'delegated' },
+    { ...child, id: 'provider-unknown', status: 'unknown' },
+    { ...child, id: 'queued', source: 'dovo', queued: true },
+    { ...child, id: 'background', kind: 'background' },
+    { ...child, id: 'stale', sessionLive: false },
+    { ...child, id: 'completed', status: 'completed', completion: 'pending' },
+    { ...child, id: 'finished', finishedAt: '2026-10-29T12:00:00Z' },
+  ]
+  expect(taskRunningSubagentCount({ subagents: agents })).toBe(3)
+  expect(taskBackgroundTerminalCount({ subagents: agents })).toBe(1)
+  expect(taskRunningSubagentCount({})).toBe(0)
 })

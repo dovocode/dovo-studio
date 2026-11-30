@@ -4,6 +4,9 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useBrowserWorkspace } from './browser-workspace'
 import { BrowserCertificateSheet } from './browser-certificate-sheet'
 import { BrowserNavigation } from './browser-navigation'
+import { WorkspaceRowLayoutSheet } from '../workspace/row-layout-settings'
+import { WorkspaceRowContent } from '../workspace/row-content'
+import { websiteRowValues } from '../workspace/website-row-values'
 import * as Clipboard from 'expo-clipboard'
 import { randomUUID } from 'expo-crypto'
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
@@ -32,6 +35,7 @@ import {
   studioReference,
   isPrivateBrowserProfile,
   browserTabCategory,
+  runtimeComputerName,
   tomorrowBrowserTabWake,
   cleanBrowserTabs,
   browserTabActivitySchema,
@@ -47,6 +51,7 @@ import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
 import { useNavigation } from '../shell/navigation'
 import {
   useMobilePreferences,
+  useWorkspaceRowLayout,
   updateMobilePreferences,
 } from '../runtime/preferences/app-preferences'
 import { appendRuntimeDraft } from '../tasks/draft/use-draft'
@@ -74,6 +79,7 @@ import {
   moveBrowserTab,
   browserAddress,
   browserTabProjectName,
+  browserTabThreadContext,
   browserTabSite,
   recordPage,
   recentTabs,
@@ -100,6 +106,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const runtimeRef = useRef(runtime)
   runtimeRef.current = runtime
   const preferences = useMobilePreferences()
+  const rowLayout = useWorkspaceRowLayout('website')
   const native = useNativeBrowser()
   const nativeAvailable = !!(
     native.status?.enabled &&
@@ -157,6 +164,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     text: string
   } | null>(null)
   const [websiteReload, setWebsiteReload] = useState(0)
+  const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
   const [library, setLibrary] = useState<'tabs' | 'bookmarks' | 'history' | null>(null)
   const [certificateFor, setCertificateFor] = useState('')
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -975,6 +983,47 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     ]
       .filter(Boolean)
       .join(' · ')
+  const customTabRow = (tab: BrowserTab) => {
+    if (!rowLayout) return null
+    const owner =
+      tab.kind === 'remote'
+        ? runtime.overviews.find((entry) => entry.profile.id === tab.runtimeId)
+        : undefined
+    const context = browserTabThreadContext(tab, runtime.overviews)
+    const category = browserTabCategory(tab, clock)
+    const profile =
+      tab.kind === 'local'
+        ? preferences.browserProfiles
+        : tab.runtimeId === profilesOwner
+          ? profiles
+          : []
+    return (
+      <WorkspaceRowContent
+        layout={rowLayout}
+        values={websiteRowValues(tab, {
+          ...context,
+          title: tab.title || tab.url || uiText('New tab'),
+          status:
+            category === 'settled'
+              ? uiText('Settled')
+              : category === 'snoozed'
+                ? uiText('Snoozed')
+                : tab.kind === 'remote' && !owner?.connected
+                  ? uiText('Offline')
+                  : tab.id === active.id
+                    ? uiText('Active')
+                    : uiText('Open'),
+          computer: owner
+            ? runtimeComputerName(owner)
+            : tab.kind === 'local'
+              ? uiText('This device')
+              : uiText('Unavailable computer'),
+          profile: profile.find((entry) => entry.id === tab.profileId)?.name,
+          color: colors.muted,
+        })}
+      />
+    )
+  }
   const list = (tabs: BrowserTab[], kind: 'tabs' | 'saved' | 'bookmarks') =>
     tabs.filter(matches).map((tab) => (
       <View
@@ -996,12 +1045,18 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             })
           }
         >
-          <Text style={styles.text}>{tab.title || tab.url || uiText('New tab')}</Text>
-          <Text style={styles.muted}>{describe(tab)}</Text>
-          {!!tab.title && (
-            <Text numberOfLines={1} style={styles.muted}>
-              {tab.url}
-            </Text>
+          {rowLayout ? (
+            customTabRow(tab)
+          ) : (
+            <>
+              <Text style={styles.text}>{tab.title || tab.url || uiText('New tab')}</Text>
+              <Text style={styles.muted}>{describe(tab)}</Text>
+              {!!tab.title && (
+                <Text numberOfLines={1} style={styles.muted}>
+                  {tab.url}
+                </Text>
+              )}
+            </>
           )}
         </Pressable>
         {kind === 'tabs' ? (
@@ -1855,6 +1910,17 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           )}
         </Sheet>
       )}
+      {rowLayoutOpen && (
+        <WorkspaceRowLayoutSheet
+          initialKind="website"
+          onClose={() => setRowLayoutOpen(false)}
+          profileName={(tab) =>
+            tab.kind === 'remote' && tab.runtimeId === profilesOwner
+              ? profiles.find(({ id }) => id === tab.profileId)?.name
+              : undefined
+          }
+        />
+      )}
       {library && (
         <Sheet
           ref={librarySheet}
@@ -1896,6 +1962,14 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             disabled={busy || state.tabs.length >= 100 || (source === 'device' && !nativeAvailable)}
             onPress={() => void act(async () => newTab(undefined, true))}
           />
+          {library === 'tabs' && (
+            <Action
+              secondary
+              label={uiText('Customize workspace rows')}
+              disabled={!preferences.ready}
+              onPress={() => librarySheet.current?.dismiss(() => setRowLayoutOpen(true))}
+            />
+          )}
           <SearchField
             label={uiText('Search browser pages')}
             value={query}
@@ -1952,38 +2026,44 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                           paddingVertical: 5,
                         }}
                       >
-                        <View
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 7,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            backgroundColor: colors.background,
-                          }}
-                        >
-                          <Icon
-                            name={tab.pinned ? 'pin' : 'web'}
-                            size={15}
-                            color={tab.pinned ? colors.accent : colors.muted}
-                          />
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text numberOfLines={1} style={styles.text}>
-                            {tab.title || uiText('New tab')}
-                          </Text>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.muted, { fontSize: 11, flex: 1 }]}
+                        {rowLayout ? (
+                          customTabRow(tab)
+                        ) : (
+                          <>
+                            <View
+                              style={{
+                                width: 24,
+                                height: 24,
+                                borderRadius: 7,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: colors.background,
+                              }}
                             >
-                              {tabMetadata(tab) || uiText('Search or enter address')}
-                            </Text>
-                            {tab.kind === 'remote' && (
-                              <Icon name="device" size={12} color={colors.muted} />
-                            )}
-                          </View>
-                        </View>
+                              <Icon
+                                name={tab.pinned ? 'pin' : 'web'}
+                                size={15}
+                                color={tab.pinned ? colors.accent : colors.muted}
+                              />
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                              <Text numberOfLines={1} style={styles.text}>
+                                {tab.title || uiText('New tab')}
+                              </Text>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[styles.muted, { fontSize: 11, flex: 1 }]}
+                                >
+                                  {tabMetadata(tab) || uiText('Search or enter address')}
+                                </Text>
+                                {tab.kind === 'remote' && (
+                                  <Icon name="device" size={12} color={colors.muted} />
+                                )}
+                              </View>
+                            </View>
+                          </>
+                        )}
                       </Pressable>
                       <IconButton
                         label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}

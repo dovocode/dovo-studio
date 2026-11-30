@@ -12,8 +12,13 @@ import {
   ArrowUpRight,
   Copy,
   Check,
+  CircleUser,
+  Globe,
+  Link,
+  MessagesSquare,
 } from 'lucide-react'
-import { cn, ContextMenu, IconButton } from '@dovo/studio-ui'
+import { cn, ContextMenu, IconButton, WorkspaceRowContent } from '@dovo/studio-ui'
+import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import { useWorkspace } from '@dovo/studio-core'
 import {
@@ -91,6 +96,8 @@ export function BrowserTabRow({
   }
 }) {
   const { activeRuntimeId, runtimes, workspace } = useWorkspace()
+  const savedLayout = useWorkspaceRowLayout('website')
+  const layout = pinnedTile ? undefined : savedLayout
   const { name: profile, emoji } = useBrowserProfileDetails(tab)
   const showProfile = tab.profileId !== 'default'
   const owner = runtimes.find((entry) => entry.profile.id === tab.runtimeId)
@@ -104,6 +111,17 @@ export function BrowserTabRow({
   const badge = state?.badge ?? browserTabBadge(title)
   const category = browserTabCategory(tab)
   const keepsAwake = category === 'active' && tab.kind === 'web' && browserTabKeepsAwake(tab)
+  const lifecycle =
+    [
+      tab.kind === 'remote' && !owner?.connected && 'Offline',
+      category === 'settled' && 'Settled',
+      category === 'snoozed' && 'Snoozed',
+      badge === 'unread' ? 'Unread' : badge ? `${badge} unread` : '',
+      tab.detached && 'Detached',
+      keepsAwake && 'Kept awake',
+    ]
+      .filter(Boolean)
+      .join(' · ') || (active ? 'Active' : 'Open')
   const menuItem =
     'flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:opacity-50'
   const site = URL.parse(tab.url)?.host.replace(/^www\./, '') || tab.url
@@ -135,6 +153,53 @@ export function BrowserTabRow({
       )}
     </span>
   )
+  const source = (
+    <span
+      className={cn(
+        'studio-browser-tab-source relative inline-flex shrink-0 justify-center',
+        pinnedTile ? 'h-10 w-8 items-start' : 'size-6 items-center',
+      )}
+    >
+      <span
+        className={cn(
+          'studio-browser-tab-favicon relative inline-flex items-center justify-center',
+          pinnedTile ? 'size-8' : 'size-6',
+        )}
+      >
+        <BrowserFavicon tab={tab} />
+        {workspaceType && <WorkspaceTypeBadge kind="browser" />}
+        {badge !== undefined && (
+          <span
+            aria-label={badge === 'unread' ? 'Unread activity' : `${badge} unread`}
+            className={cn(
+              'studio-browser-tab-badge absolute -right-1 -top-1 rounded-full bg-primary text-primary-foreground ring-2 ring-sidebar',
+              badge === 'unread'
+                ? 'size-2'
+                : 'min-w-3.5 px-1 text-center text-[9px] font-semibold leading-3.5',
+            )}
+          >
+            {badge === 'unread' ? null : badge > 99 ? '99+' : badge}
+          </span>
+        )}
+        {category !== 'active' && (
+          <span className="absolute -right-1 -top-0.5 rounded-full bg-sidebar">
+            {category === 'settled' ? (
+              <Check className="size-3.5 text-muted-foreground" aria-label="Settled" />
+            ) : (
+              <AlarmClock className="size-3.5 text-muted-foreground" aria-label="Snoozed" />
+            )}
+          </span>
+        )}
+        {keepsAwake && !pinnedTile && (
+          <span
+            aria-label="Kept awake"
+            title="Keep awake is on"
+            className="absolute -left-1 top-1 size-1.5 rounded-full bg-status-success ring-2 ring-sidebar"
+          />
+        )}
+      </span>
+    </span>
+  )
   return (
     <ContextMenu.Root
       onOpenChange={(open) => {
@@ -144,6 +209,7 @@ export function BrowserTabRow({
       <ContextMenu.Trigger asChild>
         <div
           data-browser-tab-id={tab.id}
+          data-custom-tab={!!layout || undefined}
           data-active={active || undefined}
           data-pinned={pinnedTile || undefined}
           data-detached={!!tab.detached || undefined}
@@ -230,52 +296,38 @@ export function BrowserTabRow({
                 }
               />
             )}
-            <span
-              className={cn(
-                'studio-browser-tab-source relative inline-flex shrink-0 justify-center',
-                pinnedTile ? 'h-10 w-8 items-start' : 'size-6 items-center',
-              )}
-            >
-              <span
-                className={cn(
-                  'studio-browser-tab-favicon relative inline-flex items-center justify-center',
-                  pinnedTile ? 'size-8' : 'size-6',
-                )}
-              >
-                <BrowserFavicon tab={tab} />
-                {workspaceType && <WorkspaceTypeBadge kind="browser" />}
-                {badge !== undefined && (
-                  <span
-                    aria-label={badge === 'unread' ? 'Unread activity' : `${badge} unread`}
-                    className={cn(
-                      'studio-browser-tab-badge absolute -right-1 -top-1 rounded-full bg-primary text-primary-foreground ring-2 ring-sidebar',
-                      badge === 'unread'
-                        ? 'size-2'
-                        : 'min-w-3.5 px-1 text-center text-[9px] font-semibold leading-3.5',
-                    )}
-                  >
-                    {badge === 'unread' ? null : badge > 99 ? '99+' : badge}
-                  </span>
-                )}
-                {category !== 'active' && (
-                  <span className="absolute -right-1 -top-0.5 rounded-full bg-sidebar">
-                    {category === 'settled' ? (
-                      <Check className="size-3.5 text-muted-foreground" aria-label="Settled" />
-                    ) : (
-                      <AlarmClock className="size-3.5 text-muted-foreground" aria-label="Snoozed" />
-                    )}
-                  </span>
-                )}
-                {keepsAwake && !pinnedTile && (
-                  <span
-                    aria-label="Kept awake"
-                    title="Keep awake is on"
-                    className="absolute -left-1 top-1 size-1.5 rounded-full bg-status-success ring-2 ring-sidebar"
-                  />
-                )}
-              </span>
-            </span>
-            {!pinnedTile && (
+            {layout ? (
+              <WorkspaceRowContent
+                layout={layout}
+                values={{
+                  icon: { content: source },
+                  title: { text: title, icon: tab.pinned && <Pin size={12} aria-label="Pinned" /> },
+                  status: { text: lifecycle },
+                  site: { text: site, icon: site && <Globe size={12} className="shrink-0" /> },
+                  url: { text: tab.url, icon: tab.url && <Link size={12} className="shrink-0" /> },
+                  project: { text: projectName },
+                  profile: { text: profile, icon: <CircleUser size={12} className="shrink-0" /> },
+                  computer: {
+                    text: computer,
+                    icon: (
+                      <RuntimeIcon
+                        icon={owner?.snapshot?.runtimeIcon}
+                        className="size-3 shrink-0"
+                      />
+                    ),
+                  },
+                  thread: linkedThread
+                    ? {
+                        text: linkedThread.title,
+                        icon: <MessagesSquare size={12} className="shrink-0" />,
+                      }
+                    : undefined,
+                }}
+              />
+            ) : (
+              source
+            )}
+            {!pinnedTile && !layout && (
               <>
                 <span className="studio-browser-tab-title min-w-0 truncate">{title}</span>
                 {identity}

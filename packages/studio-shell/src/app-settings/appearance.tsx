@@ -17,6 +17,7 @@ import { Button, Disclosure, Input } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
 import { CodeThemeSettings } from './code-theme'
+import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 
 export default function AppearanceSettings() {
   const uiText = useInterfaceText()
@@ -54,6 +55,9 @@ export default function AppearanceSettings() {
   return (
     <SettingsPage local title={uiText('Appearance')} description="How Dovo looks on this device.">
       <SettingsGroup title="Layout">
+        <SettingRow label={uiText('Workspace rows')}>
+          <WorkspaceRowLayoutSettings />
+        </SettingRow>
         <SettingRow
           label="Bots in thread overview"
           description="Show Bots above thread groups in Threads and Unified."

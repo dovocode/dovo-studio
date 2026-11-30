@@ -245,6 +245,18 @@ for (const [path, contents] of [
   ['./resource-actions', 'export const ResourceActions=()=>null;'],
 ])
   stubs.push({ path, importer: mobile + 'workspace/', contents })
+for (const [path, contents] of [
+  ['../screens/settings-controls', controls],
+  [
+    '../screens/settings-theme',
+    controls + 'export {Sheet as SettingsSheet,useTheme as useSettingsTheme};',
+  ],
+  [
+    '../screens/settings-group',
+    'export const SettingsSwitchRow=({label,value,onValueChange})=><label><input type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>{label}</label>;',
+  ],
+])
+  stubs.push({ path, importer: mobile + 'workspace/row-layout-settings.tsx', contents })
 const built = await bundleBrowser(
   {
     stdin: {
@@ -294,9 +306,9 @@ window.publish=changes=>flushSync(()=>{
 });
 function Probe(){window.runtime=useRuntime();window.messageReveal=useMessageReveal();return null}
 function PaneProbe({children}){const runtime=useRuntime();const {setView}=useTaskListView();window.resetThreadList=()=>setView({project:'',search:'',filter:'active',source:'all',sort:'newest'});const[sources,setSources]=useState(null);window.setListSources=value=>flushSync(()=>setSources(value));const[showDevice,setShowDevice]=useState(false);window.showDevices=value=>flushSync(()=>setShowDevice(value));const [panes,setPanes]=useState({expanded:false,detailWidth:390});window.setPanes=value=>flushSync(()=>setPanes(value));return <RuntimeContext.Provider value={sources?{...runtime,activeId:'shared-peer',overviews:sources,profiles:sources.map(source=>source.profile),selectRuntimeEffect:id=>window.holdSelection?Effect.promise(()=>new Promise(resolve=>window.releaseSelection=resolve)):runtime.selectRuntimeEffect(id)}:showDevice?{...runtime,profiles:[...runtime.profiles,{...runtime.profiles[0],id:'other-device'}]}:runtime}><TaskPanesContext.Provider value={panes}>{children}</TaskPanesContext.Provider></RuntimeContext.Provider>}
-function Screen(){const[focused,setFocused]=useState(true);window.focusThreads=value=>flushSync(()=>setFocused(value));window.navigation.focused=focused;const[lifecycle,setLifecycle]=useState(null);window.showBotLifecycle=setLifecycle;const[overview,setOverview]=useState(false);window.showOverview=()=>setOverview(true);window.showThreads=()=>setOverview(false);return lifecycle?<LifecycleActions task={lifecycle}/>:overview?<WorkspaceViewProvider><BrowserWorkspaceProvider><WorkspaceOverview unified/></BrowserWorkspaceProvider></WorkspaceViewProvider>:<TasksScreen/>}
+function Screen(){const[focused,setFocused]=useState(true);window.focusThreads=value=>flushSync(()=>setFocused(value));window.navigation.focused=focused;const[lifecycle,setLifecycle]=useState(null);window.showBotLifecycle=setLifecycle;const[overview,setOverview]=useState(false);window.showOverview=()=>setOverview(true);window.showThreads=()=>setOverview(false);return lifecycle?<LifecycleActions task={lifecycle}/>:overview?<WorkspaceViewProvider><WorkspaceOverview unified/></WorkspaceViewProvider>:<TasksScreen/>}
 function Language({children}){const[language,setLanguage]=useState('en-US');window.setInterfaceLanguage=setLanguage;return <InterfaceLanguageProvider language={language}>{children}</InterfaceLanguageProvider>}
-createRoot(document.getElementById('app')).render(<Language><ApplicationStateProvider><RuntimeProvider><Probe/><TaskListViewProvider><PaneProbe><Screen/></PaneProbe></TaskListViewProvider></RuntimeProvider></ApplicationStateProvider></Language>);
+createRoot(document.getElementById('app')).render(<Language><ApplicationStateProvider><RuntimeProvider><Probe/><TaskListViewProvider><PaneProbe><BrowserWorkspaceProvider><Screen/></BrowserWorkspaceProvider></PaneProbe></TaskListViewProvider></RuntimeProvider></ApplicationStateProvider></Language>);
 `,
     },
     conditions: ['development'],
@@ -368,6 +380,50 @@ try {
   await page.addScriptTag({ content: built.outputFiles[0].text })
   await page.getByTestId('Task task-99').waitFor()
   const list = page.getByTestId('Task list')
+  if (!process.env.DOVO_MOBILE_DENSITY_LAYOUT) {
+    await page.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
+    const editor = page.getByRole('dialog', { name: 'Customize workspace rows', exact: true })
+    assert.equal(await editor.getByRole('combobox', { name: 'Row type' }).inputValue(), 'thread')
+    await editor.getByText('Parent task', { exact: true }).waitFor()
+    await editor.getByRole('button', { name: 'Running subagents', exact: true }).click()
+    await editor.getByRole('combobox', { name: 'Field position' }).selectOption('middle')
+    await editor
+      .getByTestId('Workspace row field subagents')
+      .getByText('1', { exact: true })
+      .waitFor()
+    await editor.getByRole('button', { name: 'Done', exact: true }).click()
+    await page
+      .getByTestId('Task parent')
+      .getByTestId('Workspace row field subagents')
+      .getByText('1', { exact: true })
+      .waitFor()
+  }
+  const customizedThread = page.getByTestId('Task task-99')
+  await page.evaluate(() =>
+    window.setListPreferences({
+      workspaceRowLayouts: {
+        thread: {
+          lines: {
+            top: ['title', 'status'],
+            middle: ['computer'],
+            bottom: ['project'],
+            hidden: ['icon', 'branch'],
+          },
+          iconOnly: [],
+          titleLines: 2,
+          height: 'uniform',
+        },
+      },
+    }),
+  )
+  await customizedThread
+    .getByTestId('Workspace row line middle')
+    .getByTestId('Workspace row field computer')
+    .waitFor()
+  assert.equal(await customizedThread.getByTestId('Workspace row field branch').count(), 0)
+  await customizedThread.getByTestId('Workspace row field status').waitFor()
+  await page.evaluate(() => window.setListPreferences({ workspaceRowLayouts: {} }))
+  await customizedThread.getByTestId('Thread metadata').waitFor()
   assert.equal(await list.getAttribute('data-inset-adjustment'), 'never')
   assert.equal(await list.getAttribute('data-auto-insets'), 'false')
   const header = page.locator('header')

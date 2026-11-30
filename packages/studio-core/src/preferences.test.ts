@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { defaultWorkspaceRowLayouts, moveWorkspaceRowItem } from '@dovo/protocol'
 
 const subscriptions = vi.hoisted(() => ({ cleanups: [] as (() => void)[] }))
 vi.mock('react', async (original) => ({
@@ -179,6 +180,24 @@ it('restores Thread Info customization across restarts and resets it independent
   expect(reopened.readAppPreferences().theme).toBe('light')
   vi.resetModules()
   expect((await import('./preferences')).readAppPreferences().threadInfoSections).toEqual({})
+})
+
+it('persists independent row layouts and restores only the reset kind', async () => {
+  vi.stubGlobal('localStorage', storage())
+  const first = await import('./preferences')
+  const website = moveWorkspaceRowItem(defaultWorkspaceRowLayouts.website, 'url', 'middle')
+  const terminal = moveWorkspaceRowItem(defaultWorkspaceRowLayouts.terminal, 'directory', 'top')
+  first.updateAppPreferences({ workspaceRowLayouts: { website, terminal } })
+  vi.resetModules()
+  const reopened = await import('./preferences')
+  expect(reopened.readAppPreferences().workspaceRowLayouts).toEqual({ website, terminal })
+  reopened.updateAppPreferences((current) => ({
+    workspaceRowLayouts: { ...current.workspaceRowLayouts, website: undefined },
+  }))
+  vi.resetModules()
+  expect((await import('./preferences')).readAppPreferences().workspaceRowLayouts).toEqual({
+    terminal,
+  })
 })
 
 it('persists a palette independently of color scheme and restores it on reopening', async () => {

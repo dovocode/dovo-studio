@@ -2,6 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import {
   browserProfilesResultSchema,
   type BrowserProfile,
+  type RuntimeConnection,
   type RuntimeProfile,
   resolveRuntimeTarget,
 } from '@dovo/protocol'
@@ -27,11 +28,19 @@ function publish(entry: Catalog, state: State) {
   entry.state = state
   for (const listener of entry.listeners) listener()
 }
+function profileScope(owner: RuntimeConnection) {
+  return JSON.stringify([owner.address, owner.token, owner.runtimeId])
+}
+
+export function cachedRemoteBrowserProfiles(profile: RuntimeProfile) {
+  return catalogs.get(profileScope(profile.connection))?.state.profiles
+}
+
 /** Profile names sync between settings and open tabs; website data stays on the runtime. */
 export function useRemoteBrowserProfiles(profile?: RuntimeProfile, active = true) {
   const { connection, request, readRuntime, connected, runtimes } = useWorkspace()
   const owner = profile?.connection ?? connection
-  const scope = owner ? JSON.stringify([owner.address, owner.token, owner.runtimeId]) : ''
+  const scope = owner ? profileScope(owner) : ''
   const available = profile
     ? runtimes.some(
         (runtime) => resolveRuntimeTarget([runtime.profile], profile) && runtime.connected,

@@ -1,4 +1,5 @@
 export { ChoicePicker } from './choice-picker'
+export { WorkspaceRowContent, type WorkspaceRowValues } from './workspace-row-content'
 export { SearchField } from './search-field'
 export { FileBrowserTree, FileTypeIcon, FileChangeCounts } from './file-tree'
 export * from './lib/utils'

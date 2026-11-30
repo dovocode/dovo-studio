@@ -1,7 +1,17 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useId, type ReactNode } from 'react'
-import { AlarmClock, Check, GitBranch, FolderOpen, Pin, SquareTerminal } from 'lucide-react'
+import {
+  Activity,
+  AlarmClock,
+  Check,
+  GitBranch,
+  FolderOpen,
+  Network,
+  Pin,
+  SquareTerminal,
+} from 'lucide-react'
 import type { Task } from '@dovo/studio-core'
-import { cn, ProjectIcon } from '@dovo/studio-ui'
+import { cn, ProjectIcon, WorkspaceRowContent } from '@dovo/studio-ui'
+import { useWorkspaceRowLayout } from '@dovo/studio-core/preferences'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import type { Repository, RuntimeSnapshot } from '@dovo/protocol'
 import type { BrowserTabTarget } from '../browser/browser-pane'
@@ -288,6 +298,7 @@ export function WorkspaceTerminalRow({
   pinned: boolean
   offline: boolean
 }) {
+  const layout = useWorkspaceRowLayout('terminal')
   const toneClass = {
     muted: 'text-muted-foreground',
     working: 'text-primary',
@@ -320,6 +331,8 @@ export function WorkspaceTerminalRow({
         <button
           type="button"
           disabled={disabled}
+          aria-label={layout ? title : undefined}
+          data-custom-terminal-row={!!layout || undefined}
           aria-current={selected ? 'true' : undefined}
           onClick={onSelect}
           className={cn(
@@ -327,67 +340,133 @@ export function WorkspaceTerminalRow({
             selected ? 'bg-accent/70 hover:bg-accent/80' : 'hover:bg-accent/40',
           )}
         >
-          <span
-            className="studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center"
-            title={project}
-          >
-            {repository ? (
-              <ProjectIcon
-                repository={repository}
-                className="size-6 shrink-0 rounded-[7px] text-xs"
-              />
-            ) : (
-              <SquareTerminal
-                className="size-5 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-            )}
-            {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
-          </span>
-          <span className="studio-thread-card-body flex min-w-0 flex-1 flex-col items-stretch">
-            <span className="studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
-              <span className="min-w-0 flex-1 truncate" title={title}>
-                {title}
-              </span>
-              <LifecycleMark status={status} />
+          {layout ? (
+            <WorkspaceRowContent
+              layout={layout}
+              values={{
+                title: {
+                  text: title,
+                  icon: pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />,
+                },
+                icon: {
+                  content: (
+                    <span className="relative inline-flex">
+                      {repository ? (
+                        <ProjectIcon
+                          repository={repository}
+                          className="size-6 shrink-0 rounded-[7px] text-xs"
+                        />
+                      ) : (
+                        <SquareTerminal className="size-5 shrink-0 text-muted-foreground" />
+                      )}
+                      {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
+                    </span>
+                  ),
+                },
+                status: {
+                  content: (
+                    <>
+                      <LifecycleMark status={status} />
+                      <span className={cn('truncate', toneClass)}>
+                        {offline ? 'Offline' : state}
+                      </span>
+                    </>
+                  ),
+                },
+                project: { text: project },
+                branch: {
+                  text: checkout,
+                  icon: checkoutIsBranch ? (
+                    <GitBranch className="size-3 shrink-0" />
+                  ) : (
+                    <FolderOpen className="size-3 shrink-0" />
+                  ),
+                },
+                computer: {
+                  text: computer,
+                  icon: <RuntimeIcon icon={runtimeIcon} className="size-3 shrink-0" />,
+                },
+                directory: {
+                  text: menu.session.directory,
+                  icon: menu.session.directory && <FolderOpen className="size-3 shrink-0" />,
+                },
+                activity: stateDetail
+                  ? { text: stateDetail, icon: <Activity className="size-3 shrink-0" /> }
+                  : undefined,
+                children: childAttention
+                  ? { text: childAttention, icon: <Network className="size-3 shrink-0" /> }
+                  : undefined,
+              }}
+            />
+          ) : (
+            <>
               <span
-                title={stateDetail}
-                className={cn(
-                  'min-w-0 max-w-[56%] shrink-0 truncate text-xs font-normal',
-                  toneClass,
-                )}
+                className="studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center"
+                title={project}
               >
-                {offline ? 'Offline' : state}
+                {repository ? (
+                  <ProjectIcon
+                    repository={repository}
+                    className="size-6 shrink-0 rounded-[7px] text-xs"
+                  />
+                ) : (
+                  <SquareTerminal
+                    className="size-5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                )}
+                {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
               </span>
-            </span>
-            {childAttention && (
-              <span className="truncate text-xs text-status-warning" title={childAttention}>
-                {childAttention}
-              </span>
-            )}
-            <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
-              {project !== checkout && (
-                <>
-                  <span className="studio-thread-checkout-project truncate" title={project}>
-                    {project}
+              <span className="studio-thread-card-body flex min-w-0 flex-1 flex-col items-stretch">
+                <span className="studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+                  <span className="min-w-0 flex-1 truncate" title={title}>
+                    {title}
                   </span>
-                  <span className="studio-thread-checkout-project" aria-hidden="true">
-                    ·
+                  <LifecycleMark status={status} />
+                  <span
+                    title={stateDetail}
+                    className={cn(
+                      'min-w-0 max-w-[56%] shrink-0 truncate text-xs font-normal',
+                      toneClass,
+                    )}
+                  >
+                    {offline ? 'Offline' : state}
                   </span>
-                </>
-              )}
-              {checkoutIsBranch ? (
-                <GitBranch className="size-3 shrink-0" />
-              ) : (
-                <FolderOpen className="size-3 shrink-0" />
-              )}
-              <span className="min-w-0 flex-1 truncate" title={checkout}>
-                {checkout}
+                </span>
+                {childAttention && (
+                  <span className="truncate text-xs text-status-warning" title={childAttention}>
+                    {childAttention}
+                  </span>
+                )}
+                <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
+                  {project !== checkout && (
+                    <>
+                      <span className="studio-thread-checkout-project truncate" title={project}>
+                        {project}
+                      </span>
+                      <span className="studio-thread-checkout-project" aria-hidden="true">
+                        ·
+                      </span>
+                    </>
+                  )}
+                  {checkoutIsBranch ? (
+                    <GitBranch className="size-3 shrink-0" />
+                  ) : (
+                    <FolderOpen className="size-3 shrink-0" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate" title={checkout}>
+                    {checkout}
+                  </span>
+                  {pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
+                  <RuntimeIcon
+                    icon={runtimeIcon}
+                    className="size-3 shrink-0"
+                    aria-label={computer}
+                  />
+                </span>
               </span>
-              {pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
-              <RuntimeIcon icon={runtimeIcon} className="size-3 shrink-0" aria-label={computer} />
-            </span>
-          </span>
+            </>
+          )}
         </button>
       </div>
     </RowFrame>

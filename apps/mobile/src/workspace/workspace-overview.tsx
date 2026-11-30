@@ -25,6 +25,7 @@ import { SearchField } from '../ui/controls/field'
 import { Icon } from '../ui/controls/icon'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
+import { WorkspaceRowLayoutSheet } from './row-layout-settings'
 import { WorkspaceStarter } from './workspace-starter'
 import { ResourceActions } from './resource-actions'
 import { StandaloneRow } from './standalone-row'
@@ -59,6 +60,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const { styles, colors } = useTheme()
   const { view, setView, scroll: savedScroll } = useWorkspaceView(unified)
   const query = useDeferredValue(view.search.trim().toLowerCase())
+  const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const listScroll = useListScroll<Row>(savedScroll, focused)
   const previousThreads = useRef<ReturnType<typeof taskListProjection>>(new Map())
@@ -293,6 +295,13 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
             selected: filtered,
             onPress: () => setFiltering(true),
           },
+          {
+            label: uiText('Customize workspace rows'),
+            icon: 'tune',
+            overflow: true,
+            disabled: !preferences.ready,
+            onPress: () => setRowLayoutOpen(true),
+          },
           ...more,
         ]}
       />
@@ -446,6 +455,18 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
               renderRow(row.item)
             )
           }
+        />
+      )}
+      {rowLayoutOpen && (
+        <WorkspaceRowLayoutSheet
+          initialKind={
+            !unified || view.kind === 'terminal'
+              ? 'terminal'
+              : view.kind === 'browser'
+                ? 'website'
+                : 'thread'
+          }
+          onClose={() => setRowLayoutOpen(false)}
         />
       )}
       {filtering && (

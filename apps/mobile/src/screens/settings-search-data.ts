@@ -12,6 +12,7 @@ export const mobileSettingsFields: Readonly<Record<string, readonly string[]>> =
     'Close settled tabs after (minutes)',
   ],
   '/settings/appearance': [
+    'Customize workspace rows',
     'Status colors',
     'Higher contrast',
     'Animations',

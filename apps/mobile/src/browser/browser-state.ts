@@ -43,13 +43,16 @@ export function browserTabSite(tab: BrowserTab) {
   return tab.url ? new URL(tab.url).host.replace(/^www\./, '') : ''
 }
 export function browserTabProjectName(tab: BrowserTab, overviews: readonly RuntimeOverview[]) {
+  return browserTabThreadContext(tab, overviews).project
+}
+export function browserTabThreadContext(tab: BrowserTab, overviews: readonly RuntimeOverview[]) {
   const link = tab.thread
-  if (!link) return ''
+  if (!link) return { project: '', thread: undefined }
   const workspace = overviews.find((owner) => owner.profile.id === link.runtimeId)?.snapshot
     ?.workspace
   const task = workspace?.tasks.find((entry) => entry.id === link.id)
   const project = task && taskDisplayProject(task, workspace?.repositories ?? [])
-  return project && project.kind !== 'scratch' ? project.name : ''
+  return { project: project && project.kind !== 'scratch' ? project.name : '', thread: task?.title }
 }
 const bounded = (limit: number) =>
   mutableArray(tabSchema).pipe(Schema.check(Schema.isMaxLength(limit)))

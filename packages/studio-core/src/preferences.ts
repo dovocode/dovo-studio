@@ -12,6 +12,11 @@ import {
 } from '@dovo/protocol'
 import { accessibleThemeColors, statusColors } from './accessibility'
 import { defaultThreadSectionOrder, threadSectionOrderSchema } from '@dovo/protocol'
+import {
+  workspaceRowLayoutsSchema,
+  normalizeWorkspaceRowLayout,
+  type WorkspaceRowKind,
+} from '@dovo/protocol'
 import { serviceUrlsSchema } from '@dovo/protocol'
 import {
   botVoicePauseSchema,
@@ -58,6 +63,7 @@ const schema = mutableStruct({
   workingSection: Schema.Boolean,
   collapsedThreadSections: mutableArray(Schema.String),
   threadSectionOrder: threadSectionOrderSchema,
+  workspaceRowLayouts: workspaceRowLayoutsSchema,
   taskSnoozeMinutes: taskSnoozeMinutesSchema,
   taskSnoozeSchedule: taskSnoozeScheduleSchema,
   threadInfoOrder: mutableArray(Schema.String),
@@ -194,6 +200,7 @@ export const defaultAppPreferences: AppPreferences = {
   workingSection: false,
   collapsedThreadSections: ['working', 'waiting', 'snoozed', 'settled'],
   threadSectionOrder: [...defaultThreadSectionOrder],
+  workspaceRowLayouts: {},
   taskSnoozeMinutes: [...defaultTaskSnoozeMinutes],
   taskSnoozeSchedule: {
     ...defaultTaskSnoozeSchedule,
@@ -453,6 +460,14 @@ function subscribe(listener: () => void) {
 }
 export function useAppPreferences() {
   return useSyncExternalStore(subscribe, readAppPreferences, () => defaultAppPreferences)
+}
+export function useWorkspaceRowLayout(kind: WorkspaceRowKind) {
+  const saved = useSyncExternalStore(
+    subscribe,
+    () => readAppPreferences().workspaceRowLayouts[kind],
+    () => undefined,
+  )
+  return useMemo(() => saved && normalizeWorkspaceRowLayout(kind, saved), [kind, saved])
 }
 
 /** The theme actually shown: "system" resolved against the OS, updating live. */
