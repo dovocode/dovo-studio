@@ -9,6 +9,7 @@ import {
   useMemo,
   useState,
   type ComponentProps,
+  type ReactElement,
   type ReactNode,
 } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
@@ -100,7 +101,10 @@ export function SettingsPage({ children }: { children: ReactNode }) {
   )
 }
 
-export function SettingsSheet(props: ComponentProps<typeof Sheet>) {
+export function SettingsSheet({
+  wrapScrollView,
+  ...props
+}: ComponentProps<typeof Sheet> & { wrapScrollView?: (view: ReactElement) => ReactNode }) {
   const { colors, styles } = useSettingsTheme()
   // Dialogs size to their contents. A flex: 1 sheet body collapses in this intrinsic container.
   if (props.presentation === 'dialog')
@@ -109,21 +113,25 @@ export function SettingsSheet(props: ComponentProps<typeof Sheet>) {
         <Sheet {...props} />
       </SettingsTheme>
     )
+  const scroll = (
+    <ScrollView
+      {...props.scrollViewProps}
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="interactive"
+      automaticallyAdjustKeyboardInsets
+    >
+      {props.children}
+    </ScrollView>
+  )
   return (
     <SettingsTheme>
       <Sheet {...props} scrollable={false}>
         {props.scrollable === false ? (
           <View style={{ flex: 1, backgroundColor: colors.background }}>{props.children}</View>
         ) : (
-          <ScrollView
-            style={{ flex: 1, backgroundColor: colors.background }}
-            contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            automaticallyAdjustKeyboardInsets
-          >
-            {props.children}
-          </ScrollView>
+          (wrapScrollView?.(scroll) ?? scroll)
         )}
       </Sheet>
     </SettingsTheme>

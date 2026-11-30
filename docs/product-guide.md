@@ -1294,10 +1294,11 @@ header menu for Threads and Terminals, and inside **Browser tabs** for websites.
 **My rows** previews up to three items from your workspace and includes different computers when
 available. Missing metadata stays blank, and private and temporary website tabs stay out of the
 preview. Switch to **Examples** to try fields your rows do not currently have. The preview updates
-as you move fields between **Top**, **Middle**, **Bottom**, and **Hidden**. Drag fields on desktop
-and web, or select a field and use **Field position**, **Move field earlier**, and **Move field
-later**. You can add spacers, show compatible fields as icons, wrap titles to two lines, and choose
-a uniform row height. Title and status always stay visible.
+as you move fields between **Top**, **Middle**, **Bottom**, and **Hidden**. On mobile, touch and
+hold a field, then drag it to a line or between fields. Drag near the edge of the sheet to scroll.
+On desktop and web, click and drag. You can also select a field and use **Field position**, **Move
+field earlier**, and **Move field later**. You can add spacers, show compatible fields as icons,
+wrap titles to two lines, and choose a uniform row height. Title and status always stay visible.
 
 Threads can show their branch, computer, model, linked work, running terminals, and subthreads. Move
 **Running subagents** out of **Hidden** to see active workers separately. Website tabs can show the

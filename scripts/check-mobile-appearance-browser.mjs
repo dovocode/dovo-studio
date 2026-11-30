@@ -1,3 +1,4 @@
+import { passiveNativeGestures } from './browser/harness.mjs'
 import { installThemeCatalogRoutes, exerciseThemeBrowser } from './browser/theme-catalog.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
@@ -8,6 +9,7 @@ import { studioThemeIds, studioThemes } from '../packages/studio-core/src/themes
 const root = fileURLToPath(new URL('../', import.meta.url))
 // Exercise native input identity and imperative updates; RN Web replacements are covered by Storybook.
 const mocks = {
+  'react-native-gesture-handler': passiveNativeGestures,
   'react-native-reanimated': `import {View} from 'react-native';const transition={duration:()=>transition,easing:()=>transition,reduceMotion:()=>transition};export const Easing={bezier:()=>undefined},LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View};`,
   'expo-crypto': `let id=0;export const randomUUID=()=>'00000000-0000-4000-8000-'+String(++id).padStart(12,'0');`,
   '../runtime/connection/context': `export const useRuntime=()=>({overviews:[]});`,

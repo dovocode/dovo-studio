@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { bundleBrowser, chromium } from './browser/harness.mjs'
+import { passiveNativeGestures, bundleBrowser, chromium } from './browser/harness.mjs'
 import { checkMobileTaskSearch } from './browser/mobile-task-search.mjs'
 
 // Real screen, rows, lifecycle actions, runtime provider/selectors and list view state.
@@ -70,7 +70,7 @@ const stubs = [
     path: '@react-native-async-storage/async-storage',
     contents: `export default {getItem:async key=>localStorage.getItem(key),setItem:async(key,value)=>localStorage.setItem(key,value)};`,
   },
-  { path: 'react-native-gesture-handler', contents: controls },
+  { path: 'react-native-gesture-handler', contents: controls + passiveNativeGestures },
   { path: 'react-native', contents: controls },
   {
     path: 'lucide-react-native',
@@ -259,7 +259,7 @@ for (const [path, contents] of [
     'export const SettingsSwitchRow=({label,value,onValueChange})=><label><input type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>{label}</label>;',
   ],
 ])
-  stubs.push({ path, importer: mobile + 'workspace/row-layout-settings.tsx', contents })
+  stubs.push({ path, importer: mobile + 'workspace/row-layout-', contents })
 const built = await bundleBrowser(
   {
     stdin: {

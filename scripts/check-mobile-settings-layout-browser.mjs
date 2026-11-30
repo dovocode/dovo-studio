@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { chromium } from './browser/harness.mjs'
+import { passiveNativeGestures, chromium } from './browser/harness.mjs'
 
 const screenshotDirectory = '/tmp/dovo-mobile-settings'
 await mkdir(screenshotDirectory, { recursive: true })
@@ -87,6 +87,7 @@ const modifiers =
     .map((name) => `export const ${name}=value=>({name:'${name}',value});`)
     .join('\n') + `\nexport const shapes={rectangle:()=>({})};`
 const mocks = {
+  'react-native-gesture-handler': passiveNativeGestures,
   '../ui/controls/icon-button': `export const IconButton=({label,icon,onPress,disabled})=><button aria-label={label} disabled={disabled} onClick={onPress} style={{width:44,height:44,flexShrink:0}}>{icon==='moveUp'?'↑':'↓'}</button>;`,
   '../../screens/remote-desktop': 'export const MobileRemoteDesktop=()=>null;',
   'react-native': native,

@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { chromium } from './browser/harness.mjs'
+import { passiveNativeGestures, chromium } from './browser/harness.mjs'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
@@ -85,6 +85,10 @@ const built = await build({
         b.onLoad({ filter: /.*/, namespace: 'native-download-fixture' }, () => ({
           contents: `export const shareBrowserDownload=async()=>{throw new Error('Unexpected native download in shared browser fixture')};`,
         }))
+        b.onResolve({ filter: /^react-native-gesture-handler$/ }, () => ({
+          path: 'gestures',
+          namespace: 'fixture',
+        }))
         b.onResolve({ filter: /.*/ }, (args) => {
           const p = args.path
           // Plain responsive layout constants remain production code, including mode navigation.
@@ -109,8 +113,8 @@ const built = await build({
           )
             return { path: 'adapters', namespace: 'fixture' }
         })
-        b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-          contents: adapters,
+        b.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
+          contents: path === 'gestures' ? passiveNativeGestures : adapters,
           loader: 'tsx',
           resolveDir: mobile,
         }))

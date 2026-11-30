@@ -6,11 +6,12 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const workspace = root + 'apps/mobile/src/workspace/'
 const controls = `
 import {forwardRef,useImperativeHandle} from 'react';
-const css=style=>{if(!window.previewModes)return;const value=Array.isArray(style)?Object.assign({},...style):style??{};const {paddingHorizontal,paddingVertical,...rest}=value;return {...rest,paddingLeft:paddingHorizontal,paddingRight:paddingHorizontal,paddingTop:paddingVertical,paddingBottom:paddingVertical}};
-export const View=({children,testID,style})=><div data-testid={testID} style={window.previewModes?{display:'flex',flexDirection:'column',boxSizing:'border-box',...css(style)}:undefined}>{children}</div>;
+const styled=()=>window.previewModes||window.rowDragLayout;const css=style=>{if(!styled())return;const value=Array.isArray(style)?Object.assign({},...style):style??{};const {paddingHorizontal,paddingVertical,...rest}=value;return {...rest,paddingLeft:paddingHorizontal,paddingRight:paddingHorizontal,paddingTop:paddingVertical,paddingBottom:paddingVertical}};
+const layoutRef=onLayout=>onLayout?node=>{if(!node)return;const rect=node.getBoundingClientRect();const parent=node.parentElement.getBoundingClientRect();onLayout({nativeEvent:{layout:{x:rect.left-parent.left,y:rect.top-parent.top,width:rect.width,height:rect.height}}})}:undefined;
+export const View=({children,testID,style,onLayout,accessibilityElementsHidden})=><div ref={layoutRef(onLayout)} data-testid={testID} aria-hidden={accessibilityElementsHidden} style={styled()?{display:'flex',position:'relative',flexDirection:'column',boxSizing:'border-box',...css(style)}:undefined}>{children}</div>;
 export const Surface=View;export const Image=()=>null;
-export const Text=({children,accessibilityRole,style})=><span role={accessibilityRole} style={window.previewModes?{...css(style),fontSize:(style?.fontSize??13)*(window.fontScale??1),lineHeight:((style?.lineHeight??18)*(window.fontScale??1))+'px',overflowWrap:'anywhere'}:undefined}>{children}</span>;
-export const Pressable=({children,onPress,onLongPress,accessibilityLabel,accessibilityState,testID,style})=><button data-testid={testID} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} aria-pressed={accessibilityState?.selected} style={window.previewModes?{display:'flex',flexDirection:'column',border:0,boxSizing:'border-box',font:'inherit',...css(typeof style==='function'?style({pressed:false}):style)}:undefined} onClick={onPress} onContextMenu={event=>{event.preventDefault();onLongPress?.()}}>{children}</button>;
+export const Text=({children,accessibilityRole,style})=><span role={accessibilityRole} style={styled()?{...css(style),fontSize:(style?.fontSize??13)*(window.fontScale??1),lineHeight:((style?.lineHeight??18)*(window.fontScale??1))+'px',overflowWrap:'anywhere'}:undefined}>{children}</span>;
+export const Pressable=({children,onPress,onLongPress,accessibilityLabel,accessibilityState,testID,style,onLayout})=><button ref={layoutRef(onLayout)} data-testid={testID} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} aria-pressed={accessibilityState?.selected} style={styled()?{display:'flex',position:'relative',flexDirection:'column',border:0,boxSizing:'border-box',font:'inherit',...css(typeof style==='function'?style({pressed:false}):style)}:undefined} onClick={onPress} onContextMenu={event=>{event.preventDefault();onLongPress?.()}}>{children}</button>;
 export const FlatList=forwardRef(({data,renderItem,keyExtractor,ListEmptyComponent},ref)=>{useImperativeHandle(ref,()=>({scrollToOffset(){}}));return <main>{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>});
 export const Alert={alert:(title,message)=>window.alerts.push({title,message})};
 export const Share={share:async()=>{throw Error('Unexpected share fallback')}};
@@ -20,15 +21,30 @@ export const ScreenHeader=({title,buttons})=><header><h1>{title}</h1>{buttons.ma
 export const SearchField=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)}/>;
 export const Choice=({label,value,items,onChange})=><select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
-export const Sheet=({title,children,onClose})=><section role="dialog" aria-label={title}>{children}<button onClick={onClose}>Close sheet</button></section>;
+export const Sheet=({title,children,onClose,scrollViewProps,wrapScrollView})=><section role="dialog" aria-label={title}>{wrapScrollView?wrapScrollView(<View onLayout={scrollViewProps.onLayout}>{children}</View>):children}<button onClick={onClose}>Close sheet</button></section>;
 export const useTheme=()=>({styles:{},colors:window.previewModes?{text:'#f0f0f4',muted:'#a1a1aa',accent:'#91c5eb',selection:'#25313d'}:{}});
+`
+const dragGestures = `
+import {useLayoutEffect} from 'react';
+window.rowDragGestures=new Map();
+export const GestureHandlerRootView=({children})=>children;
+export const Gesture={Native:()=>({}),Pan:()=>{const pan={};for(const key of ['maxPointers','minDistance','activateAfterLongPress','blocksExternalGesture','runOnJS'])pan[key]=()=>pan;for(const key of ['onStart','onUpdate','onFinalize'])pan[key]=fn=>{pan[key+'.callback']=fn;return pan};return pan}};
+export const GestureDetector=({gesture,children})=>{
+  const label=children.props.accessibilityLabel;
+  useLayoutEffect(()=>{
+    if(!label)return;
+    window.rowDragGestures.set(label,gesture);
+    return ()=>window.rowDragGestures.delete(label);
+  },[label,gesture]);
+  return children;
+};
 `
 const stubs = [
   // Real Bot strip and creation controls are covered by check-mobile-task-list-rendering-browser.mjs.
   { path: '../bots/bot-strip', importer: workspace, contents: 'export const BotStrip=()=>null;' },
   { path: '../bots/bot-create', importer: workspace, contents: 'export const CreateBot=()=>null;' },
   { path: 'react-native', contents: controls },
-  { path: 'react-native-gesture-handler', contents: controls },
+  { path: 'react-native-gesture-handler', contents: controls + dragGestures },
   {
     path: 'expo',
     contents: `export const requireOptionalNativeModule=name=>name==='ExpoClipboard'
@@ -245,6 +261,9 @@ try {
       },
     ])
   })
+  await page.evaluate(() => {
+    window.rowDragLayout = true
+  })
   await page.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
   const rowEditor = page.getByRole('dialog', { name: 'Customize workspace rows' })
   const rowType = rowEditor.getByRole('combobox', { name: 'Row type' })
@@ -258,8 +277,42 @@ try {
   await rowEditor.getByRole('button', { name: 'Linked thread', exact: true }).click()
   await position.selectOption('bottom')
   assert.equal(await rowEditor.getByTestId('Workspace row field thread').count(), 0)
-  await rowEditor.getByRole('button', { name: 'Full URL', exact: true }).click()
-  await position.selectOption('middle')
+  // The adapter delivers native pan callbacks with real chip and line rectangles.
+  // The editor owns hit testing and writing the resulting preference.
+  const dragField = async (name, to, success = true) => {
+    const source = rowEditor.getByRole('button', { name, exact: true })
+    const from = await source.boundingBox()
+    const target = to && (await to.boundingBox())
+    await page.evaluate(
+      ({ name, from, target, success }) => {
+        const gesture = window.rowDragGestures?.get(name)
+        if (!gesture) throw new Error('Field does not have a drag gesture: ' + name)
+        const x = from.width / 2
+        const y = from.height / 2
+        gesture['onStart.callback']({ x, y, absoluteX: from.x + x, absoluteY: from.y + y })
+        gesture['onUpdate.callback']({
+          absoluteX: target ? target.x + 2 : -100,
+          absoluteY: target ? target.y + target.height / 2 : -100,
+        })
+        gesture['onFinalize.callback']({}, success)
+      },
+      { name, from, target, success },
+    )
+  }
+  const editLine = (name) =>
+    rowEditor
+      .locator('span')
+      .and(rowEditor.getByText(name, { exact: true }))
+      .locator('..')
+  await dragField('Title', editLine('Hidden'))
+  await dragField('Full URL', editLine('Middle'), false)
+  await dragField('Full URL', null)
+  assert.equal(await editLine('Top').getByRole('button', { name: 'Title', exact: true }).count(), 1)
+  assert.equal(
+    await editLine('Hidden').getByRole('button', { name: 'Full URL', exact: true }).count(),
+    1,
+  )
+  await dragField('Full URL', editLine('Middle'))
   await rowEditor
     .getByTestId('Workspace row line middle')
     .getByText('http://app.lan/docs/start', { exact: true })
@@ -277,7 +330,10 @@ try {
   assert.equal(await rowType.inputValue(), 'terminal')
   await rowEditor.getByRole('button', { name: 'Working directory', exact: true }).click()
   await position.selectOption('top')
-  await rowEditor.getByRole('button', { name: 'Move field earlier', exact: true }).click()
+  await dragField(
+    'Working directory',
+    rowEditor.getByRole('button', { name: 'Status', exact: true }),
+  )
   await rowEditor.getByRole('combobox', { name: 'Row height' }).selectOption('uniform')
   await rowEditor.getByText('/project/shell', { exact: true }).waitFor()
   await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
@@ -304,6 +360,7 @@ try {
   )
   await page.evaluate((pages) => {
     window.mountRowSettings(false)
+    window.rowDragLayout = false
     window.preferences.workspaceRowLayouts = {}
     window.publish()
     window.setPages(pages)

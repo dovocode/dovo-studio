@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { View } from 'react-native'
+import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import {
   addWorkspaceRowSpacer,
   canPlaceWorkspaceRowItem,
@@ -39,6 +40,7 @@ import { SettingsSwitchRow } from '../screens/settings-group'
 import { Text } from '../ui/content/text'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { WorkspaceRowContent, type WorkspaceRowValues } from './row-content'
+import { useWorkspaceRowFieldDrag, WorkspaceRowFields } from './row-layout-fields'
 
 const fieldIcons: Partial<Record<WorkspaceRowField, IconName>> = {
   branch: 'changes',
@@ -102,6 +104,10 @@ export function WorkspaceRowLayoutSheet({
         workspaceRowLayouts: { ...readMobilePreferences().workspaceRowLayouts, [kind]: value },
       })
   }
+  const fieldDrag = useWorkspaceRowFieldDrag(layout, (value, item) => {
+    update(value)
+    setSelected(item)
+  })
   const spacer = addWorkspaceRowSpacer(layout, line === 'hidden' ? 'top' : line)
   const samples = useMemo(() => {
     if (previewMode === 'examples') return workspaceRowExamples(kind)
@@ -122,7 +128,16 @@ export function WorkspaceRowLayoutSheet({
     })
   }, [kind, previewMode, overviews, state.tabs, state.active, uiText, profileName, browserProfiles])
   return (
-    <SettingsSheet title={uiText('Customize workspace rows')} onClose={onClose}>
+    <SettingsSheet
+      title={uiText('Customize workspace rows')}
+      onClose={onClose}
+      scrollViewProps={fieldDrag.scrollViewProps}
+      wrapScrollView={(scroll) => (
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <GestureDetector gesture={fieldDrag.scrollGesture}>{scroll}</GestureDetector>
+        </GestureHandlerRootView>
+      )}
+    >
       <Choice
         label={uiText('Row type')}
         value={kind}
@@ -189,43 +204,16 @@ export function WorkspaceRowLayoutSheet({
           })}
         </View>
       </View>
-      <Text style={styles.muted}>{uiText('Select a field to change its position.')}</Text>
-      {workspaceRowLines.map((target) => (
-        <View
-          key={target}
-          style={{
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 10,
-            padding: 8,
-            gap: 6,
-          }}
-        >
-          <Text style={styles.muted}>{uiText(workspaceRowLineLabels[target])}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {layout.lines[target].map((item) => (
-              <Pressable
-                key={item}
-                accessibilityRole="button"
-                accessibilityState={{ selected: selected === item }}
-                accessibilityLabel={label(item)}
-                onPress={() => setSelected(item)}
-                style={{
-                  minHeight: 44,
-                  justifyContent: 'center',
-                  paddingHorizontal: 10,
-                  borderWidth: 1,
-                  borderColor: selected === item ? colors.accent : colors.border,
-                  backgroundColor: selected === item ? colors.selection : colors.surface,
-                  borderRadius: 8,
-                }}
-              >
-                <Text style={{ fontSize: 13, color: colors.text }}>{label(item)}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      ))}
+      <Text style={styles.muted}>
+        {uiText('Touch and hold a field to drag it, or tap to select it.')}
+      </Text>
+      <WorkspaceRowFields
+        layout={layout}
+        label={label}
+        selected={selected}
+        select={setSelected}
+        controller={fieldDrag}
+      />
       <View style={{ gap: 8 }}>
         <Text style={styles.text}>{label(selected)}</Text>
         <Choice

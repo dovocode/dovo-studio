@@ -83,7 +83,7 @@ export function Sheet({
   validationAttempt?: number
   scrollViewProps?: Pick<
     React.ComponentPropsWithRef<typeof ScrollView>,
-    'ref' | 'onScroll' | 'scrollEventThrottle' | 'onContentSizeChange'
+    'ref' | 'onLayout' | 'onScroll' | 'scrollEventThrottle' | 'onContentSizeChange'
   >
   footer?: ReactNode
   headerAction?: { label: string; icon: IconName; onPress: () => void; disabled?: boolean }

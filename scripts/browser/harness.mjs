@@ -1,6 +1,12 @@
 import { build } from 'esbuild'
 export { chromium } from 'playwright'
 
+// Fixtures that exercise taps but do not drive native drag handlers.
+export const passiveNativeGestures = `
+export const GestureHandlerRootView=({children})=>children,GestureDetector=({children})=>children;
+export const Gesture={Native:()=>({}),Pan:()=>{const pan={};for(const key of ['maxPointers','minDistance','activateAfterLongPress','blocksExternalGesture','runOnJS','onStart','onUpdate','onFinalize'])pan[key]=()=>pan;return pan}};
+`
+
 /** Resolve relative stubs by importer, and reject stale fixtures before launching a browser. */
 export async function bundleBrowser(options, stubs) {
   for (const stub of stubs) {
