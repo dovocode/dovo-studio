@@ -45,6 +45,7 @@ const mocks = {
     export * as DropdownMenu from '@radix-ui/react-dropdown-menu';
     import * as Menu from '@radix-ui/react-dropdown-menu';
     export {ProjectIcon} from './src/project-icon';
+    export {WorkspaceRowContent} from './src/workspace-row-content';
     export * from './src/sidebar-header';
     export * from './src/pull-request-icon';
     export * as Popover from '@radix-ui/react-popover';
