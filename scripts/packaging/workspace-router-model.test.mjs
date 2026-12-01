@@ -96,7 +96,7 @@ await test('recovers from temporary gateway errors before verifying the download
     for (const body of bodies) assert.equal((await body.getReader().read()).done, true)
   })
 })
-await test('uses the public GitHub asset API after a download gateway error', async () => {
+await test('uses the public GitHub asset API after the release download returns HTTP 500', async () => {
   await fixture(async (directory) => {
     const descriptor = {
       ...model,
@@ -105,7 +105,7 @@ await test('uses the public GitHub asset API after a download gateway error', as
     const requests = []
     globalThis.fetch = async (url, options) => {
       requests.push(url)
-      if (url === descriptor.baseUrl + '/model.onnx') return new Response(null, { status: 504 })
+      if (url === descriptor.baseUrl + '/model.onnx') return new Response(null, { status: 500 })
       if (url === 'https://api.github.com/repos/team/models/releases/tags/pinned-revision')
         return Response.json({
           assets: [{ id: 42, name: 'model.onnx', url: 'https://untrusted.test' }],

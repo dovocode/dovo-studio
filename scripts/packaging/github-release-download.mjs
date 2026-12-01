@@ -20,7 +20,7 @@ async function fetchWithRetry(url, fallback) {
         signal: AbortSignal.timeout(600_000),
       })
     }
-    if (attempt === 3 || ![502, 503, 504].includes(response.status)) return response
+    if (attempt === 3 || ![500, 502, 503, 504].includes(response.status)) return response
     await response.body?.cancel()
     console.warn(`Release download returned HTTP ${response.status}; retrying (${attempt}/3)`)
     await delay(1000 * 2 ** (attempt - 1))
