@@ -6,6 +6,7 @@ import { exec } from '../process.js'
 vi.mock('../process.js', () => ({ exec: vi.fn<typeof exec>() }))
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -34,14 +35,14 @@ it('does not treat a failed or unrecognized probe as an unlocked Mac', async () 
 })
 
 it('separates a headless Linux runtime from a locked graphical session', async () => {
-  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+  vi.stubGlobal('process', { ...process, platform: 'linux', getuid: () => 1000 })
   vi.stubEnv('DISPLAY', undefined)
   vi.stubEnv('WAYLAND_DISPLAY', undefined)
   vi.stubEnv('XDG_SESSION_ID', undefined)
   vi.mocked(exec).mockResolvedValueOnce({ stdout: '', stderr: '' })
   expect(await desktopReadiness()).toMatchObject({ state: 'no_graphical_session' })
   const session = (locked: 'yes' | 'no') => ({
-    stdout: `User=${process.getuid?.()}\nType=wayland\nActive=yes\nCanLock=yes\nLockedHint=${locked}`,
+    stdout: `User=1000\nType=wayland\nActive=yes\nCanLock=yes\nLockedHint=${locked}`,
     stderr: '',
   })
   vi.stubEnv('XDG_SESSION_ID', 'ssh-session')
