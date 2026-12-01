@@ -1,6 +1,14 @@
 // Narrow entry for the per-agent MCP tool bridge. Keep it to schema leaves so each bridge process
 // avoids loading the full protocol barrel.
-export { decode, mutableArray, mutableStruct, minValue, maxValue } from './shared/schema.js'
+export {
+  decode,
+  mutableArray,
+  mutableStruct,
+  minValue,
+  maxValue,
+  uuidSchema,
+} from './shared/schema.js'
+export { attachmentSchema } from './shared/attachments.js'
 export { runtimeRequestTimeout } from './shared/request-timeout.js'
 export { memoryScopeSchema } from './runtime/memory.js'
 export { previewDevicesSchema, previewResultSchema } from './runtime/previews/previews.js'
@@ -12,6 +20,7 @@ export {
 export { deviceGestureSchema, deviceButtonSchema } from './runtime/previews/device-input.js'
 export {
   BROWSER_UPLOAD_MAX_FILES,
+  remoteBrowserDownloadSchema,
   remoteBrowserInputSchema,
 } from './runtime/previews/remote-browser.js'
 export { linkedProjectsCommandSchema } from './runtime/linked-project-tools.js'

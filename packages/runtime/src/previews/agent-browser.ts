@@ -4,9 +4,11 @@ import {
   minValue,
   maxValue,
   BROWSER_UPLOAD_MAX_FILES,
+  attachmentSchema,
+  remoteBrowserDownloadSchema,
+  uuidSchema,
 } from '@dovo/protocol/agent-tools'
 import { browserObservationSchema } from './browser-observation.js'
-import { attachmentSchema, remoteBrowserDownloadSchema, uuidSchema } from '@dovo/protocol'
 
 const text = maxValue(minValue(Schema.String, 1), 16000)
 const frame = Schema.optional(text)
