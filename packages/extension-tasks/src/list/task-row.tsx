@@ -167,11 +167,23 @@ function TaskRowView({
   const status = offline ? 'Offline · Cached' : inputLabel || presentation.label
   const statusBadge = (
     <ThreadRowStatus
-      state={offline ? 'Offline' : inputLabel ? 'Needs input' : presentation.state}
-      label={layout && !status ? uiText('Ready') : status}
+      state={
+        offline
+          ? 'Offline'
+          : inputLabel
+            ? 'Needs input'
+            : presentation.state || (layout ? 'Ready' : '')
+      }
+      label={
+        layout
+          ? offline
+            ? uiText('Offline')
+            : inputLabel || presentation.state || uiText('Ready')
+          : status
+      }
       age={presentation.age}
       tone={offline ? 'neutral' : inputLabel ? 'attention' : presentation.tone}
-      showLabel={!!layout}
+      format={layout ? (layout.statusFormat ?? 'icon-label-time') : undefined}
     />
   )
   const statusDetail = [

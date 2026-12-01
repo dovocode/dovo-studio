@@ -12,6 +12,7 @@ export type WorkspaceRowValues = Partial<
     {
       label?: string
       text?: string
+      time?: string
       icon?: ReactNode
       content?: ReactNode
     }
@@ -42,6 +43,7 @@ export function WorkspaceRowContent({
           const value = values[item]
           if (!value || !(value.text || value.icon || value.content)) return null
           const iconOnly = layout.iconOnly.includes(item) && !!value.icon
+          const text = item === 'status' && layout.statusFormat === 'icon-time' ? '' : value.text
           return (
             <span
               key={item}
@@ -51,9 +53,8 @@ export function WorkspaceRowContent({
               className={cn(
                 'inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground',
                 item === 'title' && 'min-w-8 flex-1 text-sm font-medium text-foreground',
-                (iconOnly || item === 'icon') && 'shrink-0',
+                (iconOnly || item === 'icon' || item === 'pulls') && 'shrink-0',
                 !iconOnly && item !== 'icon' && 'overflow-hidden',
-                item === 'status' && 'max-w-[36%] truncate',
                 reserveLabelSpace &&
                   item !== 'title' &&
                   value.text &&
@@ -65,7 +66,7 @@ export function WorkspaceRowContent({
               {iconOnly
                 ? value.content && value.icon
                 : (value.content ??
-                  (value.text && (
+                  (text && (
                     <span
                       className={
                         item === 'title' && layout.titleLines === 2
@@ -73,9 +74,14 @@ export function WorkspaceRowContent({
                           : 'truncate'
                       }
                     >
-                      {value.text}
+                      {text}
                     </span>
                   )))}
+              {value.time && (
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  {text ? `· ${value.time}` : value.time}
+                </span>
+              )}
             </span>
           )
         })

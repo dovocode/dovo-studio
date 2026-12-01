@@ -18,6 +18,8 @@ import {
   workspaceRowKinds,
   workspaceRowLineLabels,
   workspaceRowLines,
+  workspaceRowStatusFormats,
+  workspaceRowStatusFormatLabels,
   workspaceRowSupportsIconOnly,
   type WorkspaceRowItem,
   type WorkspaceRowKind,
@@ -372,6 +374,27 @@ function WorkspaceRowLayoutEditor({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {kind === 'thread' && (
+            <label className="flex items-center gap-2 text-xs">
+              {uiText('Status format')}
+              <select
+                className={selectClass}
+                value={layout.statusFormat ?? 'icon-label-time'}
+                onChange={(event) => {
+                  const statusFormat = workspaceRowStatusFormats.find(
+                    (format) => format === event.target.value,
+                  )
+                  if (statusFormat) save({ ...layout, statusFormat })
+                }}
+              >
+                {workspaceRowStatusFormats.map((format) => (
+                  <option key={format} value={format}>
+                    {uiText(workspaceRowStatusFormatLabels[format])}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="flex items-center gap-2 text-xs">
             {uiText('Title lines')}
             <select
@@ -504,7 +527,7 @@ function PreviewRows({
   samples: WorkspaceRowPreview[]
 }) {
   const uiText = useInterfaceText()
-  return samples.map(({ key, fields }, index) => {
+  return samples.map(({ key, fields, statusTime }, index) => {
     const values: WorkspaceRowValues = {}
     for (const field of Object.keys(fields) as WorkspaceRowField[]) {
       const text = fields[field]
@@ -516,9 +539,12 @@ function PreviewRows({
             : kind === 'terminal'
               ? SquareTerminal
               : FolderOpen
-          : fieldIcons[field]
+          : field === 'status' && kind === 'thread'
+            ? CircleDot
+            : fieldIcons[field]
       values[field] = {
         text,
+        time: field === 'status' ? statusTime : undefined,
         label:
           field === 'subagents' && text
             ? uiText('Running subagents, {value0}', { value0: text })

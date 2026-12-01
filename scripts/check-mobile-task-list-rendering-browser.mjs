@@ -388,6 +388,22 @@ try {
     const editor = page.getByRole('dialog', { name: 'Customize workspace rows', exact: true })
     assert.equal(await editor.getByRole('combobox', { name: 'Row type' }).inputValue(), 'thread')
     await editor.getByText('Parent task', { exact: true }).waitFor()
+    const previewMode = editor.getByRole('combobox', { name: 'Row preview' })
+    const statusFormat = editor.getByRole('combobox', { name: 'Status format' })
+    const previewStatus = editor.getByTestId('Workspace row field status').first()
+    await previewMode.selectOption('examples')
+    await previewStatus.getByText('Working', { exact: true }).waitFor()
+    await previewStatus.getByText('· 4m', { exact: true }).waitFor()
+    await statusFormat.selectOption('icon-time')
+    await previewStatus.getByText('4m', { exact: true }).waitFor()
+    assert.equal(await previewStatus.getByText('Working', { exact: true }).count(), 0)
+    assert.equal(
+      await page.evaluate(() => window.listPreferences.workspaceRowLayouts.thread.statusFormat),
+      'icon-time',
+    )
+    await statusFormat.selectOption('icon-label-time')
+    await previewStatus.getByText('Working', { exact: true }).waitFor()
+    await previewMode.selectOption('workspace')
     await editor.getByRole('button', { name: 'Running subagents', exact: true }).click()
     await editor.getByRole('combobox', { name: 'Field position' }).selectOption('middle')
     await editor

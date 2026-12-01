@@ -1,4 +1,5 @@
 import { expect, it } from 'vite-plus/test'
+import { decode } from '../shared/schema.js'
 import {
   addWorkspaceRowSpacer,
   defaultWorkspaceRowLayouts,
@@ -7,7 +8,18 @@ import {
   removeWorkspaceRowSpacer,
   stepWorkspaceRowItem,
   workspaceRowSupportsIconOnly,
+  workspaceRowLayoutsSchema,
 } from './workspace-row-layout.js'
+
+it('round trips the thread status format alongside existing layout preferences', () => {
+  const thread = defaultWorkspaceRowLayouts.thread
+  for (const statusFormat of ['icon-time', 'icon-label-time'] as const) {
+    const stored = JSON.parse(JSON.stringify({ thread: { ...thread, statusFormat } }))
+    const saved = decode(workspaceRowLayoutsSchema, stored)
+    expect(normalizeWorkspaceRowLayout('thread', saved.thread)).toEqual({ ...thread, statusFormat })
+  }
+  expect(decode(workspaceRowLayoutsSchema, { thread }).thread).toEqual(thread)
+})
 
 it('restores missing identity, ignores foreign fields and keeps visible order after a reload', () => {
   const layout = normalizeWorkspaceRowLayout('website', {

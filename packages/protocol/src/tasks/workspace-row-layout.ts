@@ -48,6 +48,12 @@ export function isWorkspaceRowSpacer(item: WorkspaceRowItem): item is (typeof sp
 }
 
 const rowItem = maxValue(Schema.String, 40)
+export const workspaceRowStatusFormats = ['icon-time', 'icon-label-time'] as const
+export type WorkspaceRowStatusFormat = (typeof workspaceRowStatusFormats)[number]
+export const workspaceRowStatusFormatLabels = {
+  'icon-time': 'Icon + time',
+  'icon-label-time': 'Icon + label + time',
+} as const
 const rowLayoutSchema = mutableStruct({
   lines: mutableStruct({
     top: maxValue(mutableArray(rowItem), 32),
@@ -56,6 +62,7 @@ const rowLayoutSchema = mutableStruct({
     hidden: maxValue(mutableArray(rowItem), 32),
   }),
   iconOnly: maxValue(mutableArray(rowItem), 32),
+  statusFormat: Schema.optional(Schema.Literals(workspaceRowStatusFormats)),
   titleLines: Schema.Literals([1, 2]),
   height: Schema.Literals(['fit', 'uniform']),
 })

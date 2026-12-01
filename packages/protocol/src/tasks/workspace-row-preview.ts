@@ -17,6 +17,8 @@ import { modelDisplayName } from './model-display-name.js'
 import { taskPullLinks } from './task-pull-links.js'
 import { taskBackgroundTerminalCount, taskRunningSubagentCount } from './task-working.js'
 import { buildThreadTree, threadChildCount, threadPhaseLabel } from './thread-tree.js'
+import { formatThreadAge } from '../conversation/presentation/turn-duration.js'
+import { threadStatusTimestamp } from './task-working.js'
 import {
   defaultWorkspaceRowLayouts,
   isWorkspaceRowSpacer,
@@ -57,6 +59,7 @@ export type WorkspaceRowPreviewTab = BrowserTabLifecycle & {
 export type WorkspaceRowPreview = {
   key: string
   fields: Partial<Record<WorkspaceRowField, string | undefined>>
+  statusTime?: string
 }
 
 function sampleRows<T>(rows: Iterable<T>, computer: (item: T) => string | null): T[] {
@@ -203,6 +206,9 @@ export function workspaceRowPreviews(
     const updated = Date.parse(task.updatedAt ?? '')
     return {
       key,
+      statusTime: formatThreadAge(
+        options.now - Date.parse(threadStatusTimestamp(task, turn) ?? ''),
+      ),
       fields: {
         icon: '',
         title: task.title,
@@ -255,7 +261,11 @@ export function workspaceRowExamples(kind: WorkspaceRowKind): WorkspaceRowPrevie
   for (const item of Object.values(defaultWorkspaceRowLayouts[kind].lines).flat())
     if (!isWorkspaceRowSpacer(item)) fields[item] = workspaceRowFields[item].example
   return [
-    { key: 'full', fields: { ...fields, title: exampleTitles[kind][0] } },
+    {
+      key: 'full',
+      fields: { ...fields, title: exampleTitles[kind][0] },
+      statusTime: kind === 'thread' ? '4m' : undefined,
+    },
     { key: 'sparse', fields: { icon: '', title: exampleTitles[kind][1], status: 'Ready' } },
   ]
 }

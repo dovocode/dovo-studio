@@ -22,7 +22,12 @@ const profile=runtimeProfile({address:'http://host.lan:8787',token:'device-token
 localStorage.setItem('dovo.runtime-registry.v1',JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}));
 window.dovo={readRuntimeRegistry:async()=>JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}),runtimeConnection:async()=>profile.connection};
 const task=createTask({title:'Mode switch thread',objective:'',agentId:'',repositoryId:'scratch'});
-if(window.customizableRows)task.subagents=[{id:'worker',name:'Code review worker',provider:'codex',status:'working',sessionLive:true,startedAt:'2026-11-03T10:00:00.000Z',updatedAt:'2026-11-03T10:00:00.000Z'}];
+if(window.customizableRows){
+ task.status='running';
+ task.turns=[{id:'active',assistantId:'assistant',agentId:'agent',provider:'codex',model:'fixture',status:'running',startedAt:new Date(Date.now()-240000).toISOString()}];
+ task.subagents=[{id:'worker',name:'Code review worker',provider:'codex',status:'working',sessionLive:true,startedAt:'2026-11-03T10:00:00.000Z',updatedAt:'2026-11-03T10:00:00.000Z'}];
+ task.linkedPullRequests=[{number:202840,url:'https://github.com/test/project/pull/202840',repositoryUrl:'https://github.com/test/project',title:'Long PR number'}];
+}
 task.messages=[{id:'first-message',role:'user',text:'Saved user message https://example.test/thread-link',createdAt:'2026-11-03T10:00:00.000Z'}];
 const standalone={id:'standalone-shell',taskId:'studio:terminals',title:'Standalone shell',directory:'/tmp',exited:false,dormant:true};
 const projectShell={...standalone,id:'project-shell',title:'Project shell',directory:'/project',repositoryId:'project'};
@@ -716,6 +721,13 @@ async function checkWorkspaceRowLayouts() {
     await openEditor()
     await preview.getByText('Mode switch thread', { exact: true }).waitFor()
     await editor.getByRole('button', { name: 'Examples', exact: true }).click()
+    const statusFormat = editor.getByRole('combobox', { name: 'Status format' })
+    const previewStatus = preview.locator('[data-row-field="status"]').first()
+    await previewStatus.getByText('Working', { exact: true }).waitFor()
+    await previewStatus.getByText('· 4m', { exact: true }).waitFor()
+    await statusFormat.selectOption('icon-time')
+    await previewStatus.getByText('4m', { exact: true }).waitFor()
+    assert.equal(await previewStatus.getByText('Working', { exact: true }).count(), 0)
     await field('Computer').click()
     await position.selectOption('middle')
     await editor.getByRole('checkbox', { name: 'Icon only' }).uncheck()
@@ -762,7 +774,18 @@ async function checkWorkspaceRowLayouts() {
     await shortcut.click()
     assert.equal(await rowType.inputValue(), 'thread')
     await preview.getByText('Mode switch thread', { exact: true }).waitFor()
+    assert.equal(await statusFormat.inputValue(), 'icon-time')
     await done.click()
+    const thread = page
+      .getByRole('button', { name: 'Mode switch thread', exact: true })
+      .and(page.locator('[data-custom-thread-row]'))
+      .first()
+    const threadStatus = thread.locator('[data-row-field="status"]')
+    assert.match((await threadStatus.innerText()).trim(), /^\d+[smh](?: \d+m)?$/)
+    assert.equal(await threadStatus.locator('svg').count(), 1)
+    const pulls = thread.locator('[data-row-field="pulls"]')
+    await pulls.waitFor()
+    assert.ok(await pulls.evaluate((node) => node.scrollWidth <= node.clientWidth + 1))
     await page
       .locator('[data-custom-thread-row] [data-row-field="subagents"]')
       .getByText('1', { exact: true })

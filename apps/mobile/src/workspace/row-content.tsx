@@ -14,6 +14,7 @@ export type WorkspaceRowValues = Partial<
     {
       label?: string
       text?: string
+      time?: string
       icon?: ReactNode
       content?: ReactNode
     }
@@ -42,6 +43,7 @@ export function WorkspaceRowContent({
           if (!value || !(value.text || value.icon || value.content)) return null
           const title = item === 'title'
           const iconOnly = layout.iconOnly.includes(item) && !!value.icon
+          const text = item === 'status' && layout.statusFormat === 'icon-time' ? '' : value.text
           return (
             <View
               key={item}
@@ -59,15 +61,14 @@ export function WorkspaceRowContent({
                 alignItems: 'center',
                 gap: 3,
                 flex: title ? 1 : undefined,
-                flexShrink: iconOnly || item === 'icon' ? 0 : 1,
-                maxWidth: item === 'status' ? '36%' : undefined,
+                flexShrink: iconOnly || item === 'icon' || item === 'pulls' ? 0 : 1,
               }}
             >
               {!value.content && value.icon}
               {iconOnly
                 ? value.content && value.icon
                 : (value.content ??
-                  (value.text && (
+                  (text && (
                     <Text
                       numberOfLines={title ? layout.titleLines : 1}
                       style={{
@@ -77,9 +78,17 @@ export function WorkspaceRowContent({
                         fontWeight: title ? '500' : '400',
                       }}
                     >
-                      {value.text}
+                      {text}
                     </Text>
                   )))}
+              {value.time && (
+                <Text
+                  numberOfLines={1}
+                  style={{ color: colors.muted, fontSize: 11, fontVariant: ['tabular-nums'] }}
+                >
+                  {text ? `· ${value.time}` : value.time}
+                </Text>
+              )}
             </View>
           )
         })

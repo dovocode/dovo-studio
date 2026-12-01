@@ -483,12 +483,16 @@ function TaskListRowView({
   const subagentsLabel = runningSubagents
     ? uiText('Running subagents, {value0}', { value0: runningSubagents })
     : undefined
+  const RowStatusIcon = StatusIcon ?? CircleDashed
+  const statusLabel = row.online ? inputLabel || state || uiText('Ready') : uiText('Offline')
   const layoutValues: WorkspaceRowValues | undefined = layout && {
     icon: settled ? undefined : { content: leadingBadge },
     title: { text: task.title, icon: task.pinned && <Pin size={12} color={colors.muted} /> },
     status: {
-      text: inputLabel || status || uiText('Ready'),
-      icon: StatusIcon && <StatusIcon size={12} color={stateColor} />,
+      text: statusLabel,
+      time: age,
+      label: [statusLabel, age].filter(Boolean).join(' · '),
+      icon: <RowStatusIcon size={12} color={stateColor} />,
     },
     project: { text: projectName },
     branch: general

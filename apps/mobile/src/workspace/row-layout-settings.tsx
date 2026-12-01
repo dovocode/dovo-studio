@@ -18,6 +18,8 @@ import {
   workspaceRowKinds,
   workspaceRowLineLabels,
   workspaceRowLines,
+  workspaceRowStatusFormats,
+  workspaceRowStatusFormatLabels,
   workspaceRowSupportsIconOnly,
   type WorkspaceRowField,
   type WorkspaceRowItem,
@@ -167,7 +169,7 @@ export function WorkspaceRowLayoutSheet({
           {!samples.length && (
             <Text style={styles.muted}>{uiText('No rows of this type yet.')}</Text>
           )}
-          {samples.map(({ key, fields }, index) => {
+          {samples.map(({ key, fields, statusTime }, index) => {
             const values: WorkspaceRowValues = {}
             for (const field of Object.keys(fields) as WorkspaceRowField[]) {
               const text = fields[field]
@@ -179,9 +181,12 @@ export function WorkspaceRowLayoutSheet({
                     : kind === 'terminal'
                       ? 'terminal'
                       : 'projects'
-                  : fieldIcons[field]
+                  : field === 'status' && kind === 'thread'
+                    ? 'history'
+                    : fieldIcons[field]
               values[field] = {
                 text,
+                time: field === 'status' ? statusTime : undefined,
                 label:
                   field === 'subagents' && text
                     ? uiText('Running subagents, {value0}', { value0: text })
@@ -278,6 +283,20 @@ export function WorkspaceRowLayoutSheet({
           }}
         />
       </View>
+      {kind === 'thread' && (
+        <Choice
+          label={uiText('Status format')}
+          value={layout.statusFormat ?? 'icon-label-time'}
+          items={workspaceRowStatusFormats.map((id) => ({
+            id,
+            name: uiText(workspaceRowStatusFormatLabels[id]),
+          }))}
+          onChange={(value) => {
+            const statusFormat = workspaceRowStatusFormats.find((format) => format === value)
+            if (statusFormat) update({ ...layout, statusFormat })
+          }}
+        />
+      )}
       <Choice
         label={uiText('Title lines')}
         value={String(layout.titleLines)}

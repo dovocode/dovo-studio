@@ -1298,7 +1298,9 @@ as you move fields between **Top**, **Middle**, **Bottom**, and **Hidden**. On m
 hold a field, then drag it to a line or between fields. Drag near the edge of the sheet to scroll.
 On desktop and web, click and drag. You can also select a field and use **Field position**, **Move
 field earlier**, and **Move field later**. You can add spacers, show compatible fields as icons,
-wrap titles to two lines, and choose a uniform row height. Title and status always stay visible.
+wrap titles to two lines, and choose a uniform row height. Title and status always stay visible. For
+Threads, **Status format** switches between **Icon + time** and **Icon + label + time**. The time
+shows a running turn's duration or the age of the latest status update.
 
 Threads can show their branch, computer, model, linked work, running terminals, and subthreads. Move
 **Running subagents** out of **Hidden** to see active workers separately. Website tabs can show the

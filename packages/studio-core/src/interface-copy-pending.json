@@ -714,5 +714,8 @@
   "Top",
   "Middle",
   "Bottom",
+  "Status format",
+  "Icon + time",
+  "Icon + label + time",
   "Open conversation. Touch and hold for actions."
 ]
