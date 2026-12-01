@@ -133,6 +133,14 @@ export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button
 const runtimeStub = stubs.find((stub) => stub.path === '../runtime/connection/provider')
 const navigationStub = stubs.find((stub) => stub.path === '../shell/navigation')
 for (const stub of [runtimeStub, navigationStub]) stubs.push({ ...stub, importer: terminal })
+const profileHook = mobile + 'browser/use-browser-tab-profiles.ts'
+stubs.push(
+  { ...runtimeStub, path: '../runtime/connection/context', importer: profileHook },
+  {
+    ...stubs.find((stub) => stub.path === '../runtime/preferences/app-preferences'),
+    importer: profileHook,
+  },
+)
 for (const [path, contents] of [
   ['../runtime/state/app-active', 'export const useForegroundInterval=()=>{};'],
   ['../shell/more-actions', 'export const useMoreActions=()=>[];'],
