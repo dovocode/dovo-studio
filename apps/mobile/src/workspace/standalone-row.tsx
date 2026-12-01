@@ -1,7 +1,12 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Image, View } from 'react-native'
 import { Pressable } from 'react-native-gesture-handler'
-import { projectIcon, projectIconColor, projectIconInitials } from '@dovo/protocol'
+import {
+  projectIcon,
+  projectIconColor,
+  projectIconInitials,
+  type BrowserProfile,
+} from '@dovo/protocol'
 import { TaskSwipeActions } from '../tasks/list/task-swipe-actions'
 import { chooseSnoozeDuration } from '../tasks/detail/use-task-lifecycle'
 import { Icon } from '../ui/controls/icon'
@@ -17,12 +22,14 @@ import type { WorkspaceItem } from './workspace-items'
 
 export function StandaloneRow({
   item,
+  profile,
   tile = false,
   workspaceType = false,
   onOpen,
   onActions,
 }: {
   item: Exclude<WorkspaceItem, { kind: 'thread' }>
+  profile?: BrowserProfile
   tile?: boolean
   workspaceType?: boolean
   onOpen: () => void
@@ -105,6 +112,7 @@ export function StandaloneRow({
             computer: item.computer ?? '',
             project: item.linkedProject,
             thread: item.linkedThread,
+            profile,
             icon: badge,
             color: colors.muted,
           })

@@ -19,6 +19,7 @@ import {
 import { useNavigation } from '../shell/navigation'
 import { useMoreActions } from '../shell/more-actions'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
+import { useBrowserTabProfiles } from '../browser/use-browser-tab-profiles'
 import { visitTab } from '../browser/browser-state'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { SearchField } from '../ui/controls/field'
@@ -70,6 +71,10 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const [error, setError] = useState('')
   const [starterActive, setStarterActive] = useState(false)
   const [creatingBot, setCreatingBot] = useState(false)
+  const tabProfile = useBrowserTabProfiles(
+    browser.state.tabs,
+    focused && unified && (!!preferences.workspaceRowLayouts?.website || rowLayoutOpen),
+  )
   const previousTree = useRef<ReturnType<typeof mobileThreadTree>['nodes']>(new Map())
   useForegroundInterval(() => setNow(Date.now()), focused ? 15000 : null)
   const waitingForThreads = runtime.overviews.some(
@@ -248,6 +253,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       return (
         <StandaloneRow
           item={item}
+          profile={item.kind === 'browser' ? tabProfile(item.tab) : undefined}
           workspaceType={unified}
           onOpen={() => open(item)}
           onActions={() => setActions(item)}
@@ -459,6 +465,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                 : 'thread'
           }
           onClose={() => setRowLayoutOpen(false)}
+          profile={unified ? tabProfile : undefined}
         />
       )}
       {filtering && (

@@ -1,7 +1,10 @@
 import { STUDIO_TERMINAL_SCOPE, type RuntimeSnapshot } from '../runtime/connection/runtime.js'
 import { runtimeComputerName, type RuntimeOverview } from '../runtime/connection/runtime-fleet.js'
 import { terminalStatus } from '../runtime/connection/terminal-status.js'
-import { isPrivateBrowserProfile } from '../runtime/previews/browser-profiles.js'
+import {
+  isPrivateBrowserProfile,
+  type BrowserProfile,
+} from '../runtime/previews/browser-profiles.js'
 import {
   browserTabCategory,
   type BrowserTabLifecycle,
@@ -60,6 +63,7 @@ export type WorkspaceRowPreview = {
   key: string
   fields: Partial<Record<WorkspaceRowField, string | undefined>>
   statusTime?: string
+  profileEmoji?: string
 }
 
 function sampleRows<T>(rows: Iterable<T>, computer: (item: T) => string | null): T[] {
@@ -86,7 +90,7 @@ export function workspaceRowPreviews(
     tabs?: readonly WorkspaceRowPreviewTab[]
     activeTabId?: string
     localComputer: string
-    profileName?: (tab: WorkspaceRowPreviewTab) => string | undefined
+    profile?: (tab: WorkspaceRowPreviewTab) => Pick<BrowserProfile, 'name' | 'emoji'> | undefined
     providerName?: (provider: Agent['provider']) => string
     formatTime?: (timestamp: number) => string
     now: number
@@ -108,8 +112,10 @@ export function workspaceRowPreviews(
       const thread = linked && workspace?.tasks.find((task) => task.id === linked.id)
       const project = thread && taskDisplayProject(thread, workspace?.repositories ?? [])
       const category = browserTabCategory(tab, options.now)
+      const profile = options.profile?.(tab)
       return {
         key: tab.id,
+        profileEmoji: profile?.emoji,
         fields: {
           icon: '',
           title: tab.title || tab.url,
@@ -125,8 +131,7 @@ export function workspaceRowPreviews(
                     : 'Open',
           site: websiteSite(tab.url),
           url: tab.url,
-          profile:
-            options.profileName?.(tab) ?? (tab.profileId === 'default' ? 'Default' : undefined),
+          profile: profile?.name ?? (tab.profileId === 'default' ? 'Default' : undefined),
           computer: owner ? owner.name : tab.kind === 'remote' ? undefined : options.localComputer,
           project: project?.kind === 'scratch' ? undefined : project?.name,
           thread: thread?.title,

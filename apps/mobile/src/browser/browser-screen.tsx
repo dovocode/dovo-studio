@@ -48,6 +48,7 @@ import {
   websiteCustomizationPrompt,
 } from '@dovo/protocol'
 import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import { useBrowserTabProfiles, type BrowserProfileTab } from './use-browser-tab-profiles'
 import { useNavigation } from '../shell/navigation'
 import {
   useMobilePreferences,
@@ -205,6 +206,15 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const currentProfileScope = useRef(profileScope)
   currentProfileScope.current = profileScope
   const profileApplyError = profileApply?.scope === profileScope ? profileApply.error : ''
+  const otherTabProfile = useBrowserTabProfiles(
+    state.tabs,
+    focused && (!!rowLayout || !!library || rowLayoutOpen),
+    owner?.profile.id,
+  )
+  const tabProfile = (tab: BrowserProfileTab) =>
+    tab.kind === 'remote' && tab.runtimeId === profilesOwner && profileApply?.scope === profileScope
+      ? profiles.find(({ id }) => id === tab.profileId)
+      : otherTabProfile(tab)
   const acceptRemoteProfiles = (result: typeof browserProfilesResultSchema.Type) => {
     if (currentProfileScope.current !== profileScope) return
     setProfiles(result.profiles)
@@ -991,12 +1001,6 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         : undefined
     const context = browserTabThreadContext(tab, runtime.overviews)
     const category = browserTabCategory(tab, clock)
-    const profile =
-      tab.kind === 'local'
-        ? preferences.browserProfiles
-        : tab.runtimeId === profilesOwner
-          ? profiles
-          : []
     return (
       <WorkspaceRowContent
         layout={rowLayout}
@@ -1018,7 +1022,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             : tab.kind === 'local'
               ? uiText('This device')
               : uiText('Unavailable computer'),
-          profile: profile.find((entry) => entry.id === tab.profileId)?.name,
+          profile: tabProfile(tab),
           color: colors.muted,
         })}
       />
@@ -1914,11 +1918,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         <WorkspaceRowLayoutSheet
           initialKind="website"
           onClose={() => setRowLayoutOpen(false)}
-          profileName={(tab) =>
-            tab.kind === 'remote' && tab.runtimeId === profilesOwner
-              ? profiles.find(({ id }) => id === tab.profileId)?.name
-              : undefined
-          }
+          profile={tabProfile}
         />
       )}
       {library && (

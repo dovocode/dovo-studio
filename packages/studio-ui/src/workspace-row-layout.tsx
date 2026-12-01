@@ -483,7 +483,7 @@ function MyRows({
         localComputer,
         now: Date.now(),
         formatTime: formatDateTime,
-        profileName: (tab) => {
+        profile: (tab) => {
           const owner =
             tab.kind === 'remote' && runtimes.find(({ profile }) => profile.id === tab.runtimeId)
           const profiles = owner
@@ -491,7 +491,7 @@ function MyRows({
             : tab.kind === 'web'
               ? browserProfiles
               : undefined
-          return profiles?.find(({ id }) => id === tab.profileId)?.name
+          return profiles?.find(({ id }) => id === tab.profileId)
         },
         providerName: (provider) => providers[provider].name,
       },
@@ -527,7 +527,7 @@ function PreviewRows({
   samples: WorkspaceRowPreview[]
 }) {
   const uiText = useInterfaceText()
-  return samples.map(({ key, fields, statusTime }, index) => {
+  return samples.map(({ key, fields, statusTime, profileEmoji }, index) => {
     const values: WorkspaceRowValues = {}
     for (const field of Object.keys(fields) as WorkspaceRowField[]) {
       const text = fields[field]
@@ -549,7 +549,14 @@ function PreviewRows({
           field === 'subagents' && text
             ? uiText('Running subagents, {value0}', { value0: text })
             : undefined,
-        icon: Icon && <Icon size={13} className="shrink-0" aria-hidden />,
+        icon:
+          field === 'profile' && profileEmoji ? (
+            <span className="shrink-0 leading-none" aria-hidden="true">
+              {profileEmoji}
+            </span>
+          ) : (
+            Icon && <Icon size={13} className="shrink-0" aria-hidden />
+          ),
       }
     }
     return (

@@ -60,6 +60,10 @@ Use **Browser options** to find the computer and profile for a workspace tab. Th
 identify their separate session. In a remote browser, **Local address on [computer]** appears next
 to navigation for a loopback address. That address refers to the named computer.
 
+In **Customize workspace rows**, show **Browser profile** to display the profile’s saved icon
+alongside its name. **Icon only** shows the same icon by itself. Each remote tab uses the profile
+from its own computer.
+
 When Browser workspace is off, **Open in Dovo** uses a standalone preview window. In that window,
 links with `target="_blank"` and `window.open` open child previews directly. They do not ask you to
 choose where to open the link again. Child previews keep the preview session, form submissions and

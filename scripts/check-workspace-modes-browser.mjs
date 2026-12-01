@@ -17,6 +17,7 @@ import {Workbench} from './packages/studio-shell/src/workbench.tsx';
 import {updateAppPreferences,createTask,useWorkspace,useStudioHost} from '@dovo/studio-core';
 import {tasksExtension} from './packages/extension-tasks/src/index.ts';
 updateAppPreferences({unifiedWorkspaceEnabled:true,browserWorkspaceEnabled:true,unifiedWorkspaceHideNormalModes:false});
+if(window.customizableRows)updateAppPreferences({browserProfiles:[{id:'default',name:'Default',emoji:'🧪'}]});
 if(window.hideNormalModes)updateAppPreferences({unifiedWorkspaceHideNormalModes:true});
 const profile=runtimeProfile({address:'http://host.lan:8787',token:'device-token-at-least-32-characters-fixture'},'Local computer');
 localStorage.setItem('dovo.runtime-registry.v1',JSON.stringify({version:1,activeId:profile.id,profiles:[profile]}));
@@ -746,6 +747,13 @@ async function checkWorkspaceRowLayouts() {
     await shortcut.click()
     assert.equal(await rowType.inputValue(), 'website')
     await preview.getByText('Documentation', { exact: true }).waitFor()
+    await field('Browser profile').click()
+    await editor.getByRole('checkbox', { name: 'Icon only' }).check()
+    await preview
+      .locator('[data-row-field="profile"]')
+      .getByText('🧪', { exact: true })
+      .first()
+      .waitFor()
     await field('Full URL').dragTo(editor.locator('[data-layout-line="middle"]'))
     await preview
       .locator('[data-row-line="middle"] [data-row-field="url"]')
@@ -801,6 +809,11 @@ async function checkWorkspaceRowLayouts() {
       )
       .getByText('http://example.lan/docs/start')
       .waitFor()
+    const profileField = page.locator(
+      '[data-browser-tab-id="layout-page"] [data-row-field="profile"]',
+    )
+    assert.equal(await profileField.innerText(), '🧪')
+    assert.equal(await profileField.getAttribute('aria-label'), 'Default')
     await selectMode('Terminals')
     await page
       .locator('[data-custom-terminal-row] [data-row-line="top"] [data-row-field="directory"]')

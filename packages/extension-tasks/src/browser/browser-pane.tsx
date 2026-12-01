@@ -2929,7 +2929,11 @@ function BrowserContent({
               </label>
               <div className="studio-browser-setting-control">
                 <span className="studio-browser-setting-icon" aria-hidden="true">
-                  <UserRound size={17} />
+                  {isPrivateBrowserProfile(profileId)
+                    ? '🔒'
+                    : tabProfiles.find(({ id }) => id === profileId)?.emoji || (
+                        <UserRound size={17} />
+                      )}
                 </span>
                 <div className="studio-browser-select min-w-0 flex-1">
                   <select

@@ -306,7 +306,16 @@ export function BrowserTabRow({
                   site: { text: site, icon: site && <Globe size={12} className="shrink-0" /> },
                   url: { text: tab.url, icon: tab.url && <Link size={12} className="shrink-0" /> },
                   project: { text: projectName },
-                  profile: { text: profile, icon: <CircleUser size={12} className="shrink-0" /> },
+                  profile: {
+                    text: profile,
+                    icon: emoji ? (
+                      <span className="shrink-0 leading-none" aria-hidden="true">
+                        {emoji}
+                      </span>
+                    ) : (
+                      <CircleUser size={12} className="shrink-0" aria-hidden="true" />
+                    ),
+                  },
                   computer: {
                     text: computer,
                     icon: (

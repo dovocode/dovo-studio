@@ -14,6 +14,7 @@ import {
   workspaceRowPreviews,
   workspaceRowPreviewSources,
   type WorkspaceRowPreviewTab,
+  type BrowserProfile,
   workspaceRowKindLabels,
   workspaceRowKinds,
   workspaceRowLineLabels,
@@ -28,6 +29,7 @@ import {
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
+import { useBrowserTabProfiles } from '../browser/use-browser-tab-profiles'
 import { useRuntime } from '../runtime/connection/context'
 import { harnessNames } from '../tasks/creation/harness-choices'
 import {
@@ -43,6 +45,7 @@ import { Text } from '../ui/content/text'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { WorkspaceRowContent, type WorkspaceRowValues } from './row-content'
 import { useWorkspaceRowFieldDrag, WorkspaceRowFields } from './row-layout-fields'
+import { WebsiteProfileIcon } from './website-row-values'
 
 const fieldIcons: Partial<Record<WorkspaceRowField, IconName>> = {
   branch: 'changes',
@@ -56,7 +59,6 @@ const fieldIcons: Partial<Record<WorkspaceRowField, IconName>> = {
   time: 'history',
   site: 'web',
   url: 'external',
-  profile: 'web',
   thread: 'chat',
   directory: 'folder',
   activity: 'info',
@@ -82,18 +84,19 @@ export function WorkspaceRowLayoutSettings() {
 export function WorkspaceRowLayoutSheet({
   initialKind,
   onClose,
-  profileName,
+  profile,
 }: {
   initialKind: WorkspaceRowKind
   onClose: () => void
-  profileName?: (tab: WorkspaceRowPreviewTab) => string | undefined
+  profile?: (tab: WorkspaceRowPreviewTab) => Pick<BrowserProfile, 'name' | 'emoji'> | undefined
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useSettingsTheme()
-  const { workspaceRowLayouts, browserProfiles } = useMobilePreferences()
+  const { workspaceRowLayouts } = useMobilePreferences()
   const { overviews } = useRuntime()
   const { state } = useBrowserWorkspace()
   const [kind, setKind] = useState(initialKind)
+  const tabProfile = useBrowserTabProfiles(state.tabs, kind === 'website' && !profile)
   const [previewMode, setPreviewMode] = useState('workspace')
   const [selected, setSelected] = useState<WorkspaceRowItem>('title')
   const layout = normalizeWorkspaceRowLayout(kind, workspaceRowLayouts[kind])
@@ -121,14 +124,12 @@ export function WorkspaceRowLayoutSheet({
       formatTime: (timestamp) =>
         formatTime(new Date(timestamp), { hour: 'numeric', minute: '2-digit' }),
       providerName: (provider) => harnessNames[provider],
-      profileName: (tab) =>
-        profileName?.(tab) ??
-        (tab.kind === 'local'
-          ? (browserProfiles?.find(({ id }) => id === tab.profileId)?.name ??
-            (tab.profileId === 'device' ? uiText('This device') : tab.profileId))
-          : tab.profileId),
+      profile: (tab) =>
+        (profile ?? tabProfile)(tab) ?? {
+          name: tab.profileId === 'device' ? uiText('This device') : tab.profileId,
+        },
     })
-  }, [kind, previewMode, overviews, state.tabs, state.active, uiText, profileName, browserProfiles])
+  }, [kind, previewMode, overviews, state.tabs, state.active, uiText, profile, tabProfile])
   return (
     <SettingsSheet
       title={uiText('Customize workspace rows')}
@@ -169,7 +170,7 @@ export function WorkspaceRowLayoutSheet({
           {!samples.length && (
             <Text style={styles.muted}>{uiText('No rows of this type yet.')}</Text>
           )}
-          {samples.map(({ key, fields, statusTime }, index) => {
+          {samples.map(({ key, fields, statusTime, profileEmoji }, index) => {
             const values: WorkspaceRowValues = {}
             for (const field of Object.keys(fields) as WorkspaceRowField[]) {
               const text = fields[field]
@@ -191,7 +192,12 @@ export function WorkspaceRowLayoutSheet({
                   field === 'subagents' && text
                     ? uiText('Running subagents, {value0}', { value0: text })
                     : undefined,
-                icon: icon && <Icon name={icon} size={13} color={colors.muted} />,
+                icon:
+                  field === 'profile' ? (
+                    <WebsiteProfileIcon emoji={profileEmoji} color={colors.muted} />
+                  ) : (
+                    icon && <Icon name={icon} size={13} color={colors.muted} />
+                  ),
               }
             }
             return (

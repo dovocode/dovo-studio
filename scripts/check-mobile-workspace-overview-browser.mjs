@@ -4,6 +4,7 @@ import { bundleBrowser, chromium } from './browser/harness.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const workspace = root + 'apps/mobile/src/workspace/'
+const profileHook = root + 'apps/mobile/src/browser/use-browser-tab-profiles.ts'
 const controls = `
 import {forwardRef,useImperativeHandle} from 'react';
 const styled=()=>window.previewModes||window.rowDragLayout;const css=style=>{if(!styled())return;const value=Array.isArray(style)?Object.assign({},...style):style??{};const {paddingHorizontal,paddingVertical,...rest}=value;return {...rest,paddingLeft:paddingHorizontal,paddingRight:paddingHorizontal,paddingTop:paddingVertical,paddingBottom:paddingVertical}};
@@ -67,6 +68,11 @@ const stubs = [
     contents: `import {useSyncExternalStore} from 'react';export function useRuntime(){useSyncExternalStore(window.subscribe,()=>window.version);return window.runtime}`,
   },
   {
+    path: '../runtime/connection/context',
+    importer: profileHook,
+    contents: `import {useSyncExternalStore} from 'react';export function useRuntime(){useSyncExternalStore(window.subscribe,()=>window.version);return window.runtime}`,
+  },
+  {
     path: '../runtime/connection/provider',
     importer: workspace,
     contents: `import {useSyncExternalStore} from 'react';export function useRuntime(){useSyncExternalStore(window.subscribe,()=>window.version);return window.runtime}`,
@@ -74,6 +80,11 @@ const stubs = [
   {
     path: '../runtime/preferences/app-preferences',
     importer: workspace,
+    contents: `import {useSyncExternalStore} from 'react';import {normalizeWorkspaceRowLayout} from '@dovo/protocol';export function useMobilePreferences(){useSyncExternalStore(window.subscribe,()=>window.version);return window.preferences};export const readMobilePreferences=()=>window.preferences;export const formatTime=(date,options)=>date.toLocaleTimeString([],options);export const useWorkspaceRowLayout=kind=>{const saved=useMobilePreferences().workspaceRowLayouts[kind];return saved&&normalizeWorkspaceRowLayout(kind,saved)};export const updateMobilePreferences=changes=>{Object.assign(window.preferences,changes);window.publish()};export const setMobileThreadSectionCollapsed=(id,closed)=>{window.preferences.collapsedThreadSections=closed?[...window.preferences.collapsedThreadSections,id]:window.preferences.collapsedThreadSections.filter(value=>value!==id);window.publish()};`,
+  },
+  {
+    path: '../runtime/preferences/app-preferences',
+    importer: profileHook,
     contents: `import {useSyncExternalStore} from 'react';import {normalizeWorkspaceRowLayout} from '@dovo/protocol';export function useMobilePreferences(){useSyncExternalStore(window.subscribe,()=>window.version);return window.preferences};export const readMobilePreferences=()=>window.preferences;export const formatTime=(date,options)=>date.toLocaleTimeString([],options);export const useWorkspaceRowLayout=kind=>{const saved=useMobilePreferences().workspaceRowLayouts[kind];return saved&&normalizeWorkspaceRowLayout(kind,saved)};export const updateMobilePreferences=changes=>{Object.assign(window.preferences,changes);window.publish()};export const setMobileThreadSectionCollapsed=(id,closed)=>{window.preferences.collapsedThreadSections=closed?[...window.preferences.collapsedThreadSections,id]:window.preferences.collapsedThreadSections.filter(value=>value!==id);window.publish()};`,
   },
   {
@@ -160,12 +171,12 @@ import {WorkspaceViewProvider} from './apps/mobile/src/workspace/workspace-view'
 import {WorkspaceRowLayoutSettings} from './apps/mobile/src/workspace/row-layout-settings';
 import {BrowserWorkspaceProvider,useBrowserWorkspace} from './apps/mobile/src/browser/browser-workspace';
 window.version=0;const listeners=new Set();window.subscribe=fn=>{listeners.add(fn);return()=>listeners.delete(fn)};window.publish=()=>{window.version++;listeners.forEach(fn=>fn())};
-window.preferences={ready:true,workspaceRowLayouts:{},threadDensity:'compact',threadSectionOrder:['pinned','active','working','waiting','snoozed','settled'],collapsedThreadSections:[],unifiedWorkspaceEnabled:true,unifiedWorkspaceActive:true,terminalWorkspaceEnabled:true,browserWorkspaceEnabled:true};
+window.preferences={ready:true,workspaceRowLayouts:{},browserProfiles:[{id:'device',name:'Device',emoji:'🧪'}],threadDensity:'compact',threadSectionOrder:['pinned','active','working','waiting','snoozed','settled'],collapsedThreadSections:[],unifiedWorkspaceEnabled:true,unifiedWorkspaceActive:true,terminalWorkspaceEnabled:true,browserWorkspaceEnabled:true};
 window.routes=[];window.navigations=[];window.alerts=[];window.updates=[];window.navigation={focused:true,navigate:(...args)=>window.navigations.push(args)};
 const task=decode(taskSchema,{id:'same',title:'Thread A',repositoryId:'repo',agentId:'',status:'done',createdAt:'2026-11-04T00:00:00Z',messages:[],files:[],draft:'',example:false,pinned:true});
 const profile=runtimeProfile({address:'http://mac.lan',token:'device-token-private-at-least-32-characters'},'Mac');
 const snapshot=decode(snapshotSchema,{revision:1,owner:false,botsSupported:true,workspace:{version:1,runtimeAddress:'',repositories:[{id:'repo',name:'Project',path:'/project',branch:'main'}],agents:[],automations:[],tasks:[task]},questions:[],approvals:[],terminals:[{id:'same',taskId:'studio:terminals',title:'Shell A',exited:false,repositoryId:'repo',directory:'/project/shell',pinned:true},{id:'thread-pty',taskId:'same',title:'Thread PTY',exited:false}],runs:[],devices:[],pendingDevices:[]});
-window.runtime={profiles:[profile],overviews:[{profile,snapshot,connected:true,lastSeen:null,error:null,pulls:null,pullError:null}],refreshAll:async()=>{},refreshRuntime:async()=>window.publish(),readRuntime:async(_profile,path,input)=>{window.updates.push({owner:_profile.id,path,input});if(path==='/api/terminals/update'){const index=snapshot.terminals.findIndex(item=>item.id===input.id);snapshot.terminals[index]={...snapshot.terminals[index],...(input.pinned!==undefined?{pinned:input.pinned}:{}),...(input.settled!==undefined?{settledAt:input.settled?new Date().toISOString():undefined}:{})};window.runtime.overviews=[{...window.runtime.overviews[0],snapshot:{...snapshot}}];window.publish();return snapshot.terminals[index]}throw Error(path)}};
+window.runtime={profiles:[profile],overviews:[{profile,snapshot,connected:true,lastSeen:null,error:null,pulls:null,pullError:null}],refreshAll:async()=>{},refreshRuntime:async()=>window.publish(),readRuntime:async(_profile,path,input)=>{if(path==='/api/previews/browser/profiles/read')return {profiles:[{id:'default',name:'Work',emoji:'🚀'}]};window.updates.push({owner:_profile.id,path,input});if(path==='/api/terminals/update'){const index=snapshot.terminals.findIndex(item=>item.id===input.id);snapshot.terminals[index]={...snapshot.terminals[index],...(input.pinned!==undefined?{pinned:input.pinned}:{}),...(input.settled!==undefined?{settledAt:input.settled?new Date().toISOString():undefined}:{})};window.runtime.overviews=[{...window.runtime.overviews[0],snapshot:{...snapshot}}];window.publish();return snapshot.terminals[index]}throw Error(path)}};
 function App(){const[show,setShow]=useState(true);const[settings,setSettings]=useState(false);const[unified,setUnified]=useState(true);window.setUnified=setUnified;window.mountOverview=setShow;window.mountRowSettings=setSettings;const browser=useBrowserWorkspace();window.setPages=tabs=>browser.change(state=>({...state,tabs,active:tabs[0]?.id??state.active}));window.pages=browser.state.tabs;return <>{show&&<WorkspaceOverview unified={unified}/>}{settings&&<WorkspaceRowLayoutSettings/>}</>};
 createRoot(document.getElementById('app')).render(<WorkspaceViewProvider><BrowserWorkspaceProvider><App/></BrowserWorkspaceProvider></WorkspaceViewProvider>);
 `,
@@ -274,6 +285,16 @@ try {
   await rowEditor.getByText('Remote status page', { exact: true }).waitFor()
   assert.equal(await rowEditor.getByText('Private page', { exact: true }).count(), 0)
   assert.equal(await rowEditor.getByText('Temporary page', { exact: true }).count(), 0)
+  await rowEditor.getByRole('button', { name: 'Browser profile', exact: true }).click()
+  await rowEditor.getByRole('checkbox', { name: 'Icon only' }).check()
+  await rowEditor
+    .getByTestId('Workspace row field profile')
+    .getByText('🧪', { exact: true })
+    .waitFor()
+  await rowEditor
+    .getByTestId('Workspace row field profile')
+    .getByText('🚀', { exact: true })
+    .waitFor()
   await rowEditor.getByRole('button', { name: 'Linked thread', exact: true }).click()
   await position.selectOption('bottom')
   assert.equal(await rowEditor.getByTestId('Workspace row field thread').count(), 0)
@@ -338,6 +359,11 @@ try {
   await rowEditor.getByText('/project/shell', { exact: true }).waitFor()
   await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
   await page.evaluate(() => window.setUnified(true))
+  const profileField = (title) =>
+    page.getByTestId(`Workspace browser ${title}`).getByTestId('Workspace row field profile')
+  await profileField('Documentation').getByText('🧪', { exact: true }).waitFor()
+  await profileField('Remote status page').getByText('🚀', { exact: true }).waitFor()
+  assert.equal(await profileField('Remote status page').innerText(), '🚀')
   await page
     .getByTestId('Workspace browser Documentation')
     .getByTestId('Workspace row line middle')
