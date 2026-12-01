@@ -23,6 +23,7 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
   const [locked, setLocked] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
   const [unlockUsername, setUnlockUsername] = useState<string | undefined>()
+  const [unlockSupported, setUnlockSupported] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [stopping, setStopping] = useState(false)
@@ -80,6 +81,7 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       const locked = result.session?.locked === true
       setLocked(locked)
       setUnlockUsername(result.session?.unlockUsername)
+      setUnlockSupported(result.session?.unlockSupported !== false)
       if (!locked && result.frame) setUnlocking(false)
       state.control = !locked && (result.session?.control ?? false)
       setControl(state.control)
@@ -349,10 +351,10 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       {locked && (
         <div className="space-y-2 rounded-md border bg-muted/30 p-3">
           <p role="status" className="text-sm">
-            This Mac is locked. Unlock it to resume viewing automatically. Enable control again
-            after unlocking.
+            {unlockSupported ? 'This Mac is locked.' : 'Unlock this desktop on its computer.'}{' '}
+            Viewing resumes automatically. Enable control again after unlocking.
           </p>
-          {!unlocking && (
+          {unlockSupported && !unlocking && (
             <Button
               variant="outline"
               disabled={!connected || stopping}

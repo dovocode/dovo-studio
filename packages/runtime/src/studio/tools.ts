@@ -43,7 +43,12 @@ import { HttpError } from '../errors.js'
 import { patchWorkspace } from '../http/endpoints/workspace-patch.js'
 import { taskLifecycle } from '../http/endpoints/agents-routes.js'
 import { runtimeDiagnostics } from '../http/diagnostics.js'
-import { agentBrowserCommandSchema } from '../previews/agent-browser.js'
+import {
+  agentBrowserCommandSchema,
+  agentBrowserSaveSchema,
+  agentBrowserUploadSchema,
+  readBrowserActions,
+} from '../previews/agent-browser.js'
 import {
   DESKTOP_BROWSER_PREFIX,
   desktopBrowserCommand,
@@ -52,6 +57,11 @@ import {
 import { studioSessions } from './ui-sessions.js'
 import type { RoutineActor } from '../jobs/routine-provenance.js'
 import { dryRunAutomation } from '../jobs/dry-run.js'
+import {
+  saveAgentBrowserDownload,
+  uploadAgentBrowserFiles,
+} from '../previews/agent-browser-files.js'
+import { desktopReadiness } from '../computer-use/desktop-lock.js'
 
 export type StudioPolicy = Pick<RunPolicy, 'permissions' | 'readOnly' | 'studioTools'> &
   Partial<Pick<RunPolicy, 'taskId' | 'codeDirectories'>>
@@ -223,9 +233,13 @@ export function studioReadAction(part: string, action: unknown) {
         'wait',
       ].includes(String(action))) ||
     (part === 'browsers' &&
-      ['list', 'snapshot', 'elements', 'screenshot', 'logs', 'certificate'].includes(
-        String(action),
-      )) ||
+      [
+        ...readBrowserActions.filter((entry) => entry !== 'close'),
+        'list',
+        'logs',
+        'certificate',
+        'capabilities',
+      ].includes(String(action))) ||
     (part === 'ui' && ['list', 'snapshot', 'theme-read'].includes(String(action))) ||
     part === 'diagnostics'
   )
@@ -265,19 +279,19 @@ function validateFlow(s: Services, flow: Automation, policy?: StudioPolicy) {
   return runtimeAutomationIssues(flow, s.store.get())
 }
 async function waitFor<T>(
-  read: () => T,
+  read: () => T | Promise<T>,
   working: (value: T) => boolean,
   timeoutMs: number,
   authorize: () => void,
   signal?: AbortSignal,
 ) {
   const until = Date.now() + timeoutMs
-  let result = read()
+  let result = await read()
   while (working(result) && Date.now() < until) {
     await new Promise<void>((resolve) => setTimeout(resolve, Math.min(250, until - Date.now())))
     signal?.throwIfAborted()
     authorize()
-    result = read()
+    result = await read()
   }
   return result
 }
@@ -328,10 +342,30 @@ export async function studioTool(
       check()
       return { agentId, catalog }
     }
+    const toolAvailability = Object.fromEntries(
+      studioToolSettings.map(({ part }) => {
+        const reason = !enabled[part]
+          ? 'disabled_on_runtime'
+          : policy && !policy.studioTools?.[part]
+            ? 'disabled_for_run'
+            : undefined
+        return [
+          part,
+          {
+            available: !reason,
+            ...(reason ? { reason } : {}),
+            ...(part === 'ui' ? { localSessionRequired: true } : {}),
+          },
+        ]
+      }),
+    )
     return {
+      toolAvailability,
       capabilities: {
         targetedSubagents: 1,
         compactToolResults: 1,
+        desktopReadiness: 1,
+        browserActions: 1,
         automationConcurrency: 1,
         automationStepPools: 1,
         automationPause: 1,
@@ -864,6 +898,73 @@ export async function studioTool(
       }
     }
     if (!command.id) throw new HttpError(400, 'Choose a browser session ID from list or open')
+    const desktop = command.id.startsWith(DESKTOP_BROWSER_PREFIX)
+    if (command.action === 'capabilities') {
+      const sessions = desktop ? await desktopBrowserList() : await s.browsers.studioList()
+      const selected = sessions.find((session) => session.id === command.id)
+      check()
+      if (!selected) throw new HttpError(404, 'Browser session not found')
+      const interactive = [
+        'click',
+        'fill',
+        'key',
+        'scroll',
+        'navigate',
+        'evaluate',
+        'back',
+        'forward',
+        'reload',
+        'close',
+      ]
+      const actions = [
+        'snapshot',
+        'elements',
+        'screenshot',
+        'wait',
+        ...(selected.certificateSupported ? ['certificate'] : []),
+        ...(desktop ? [] : ['logs', 'network']),
+        ...(!policy?.readOnly ? interactive : []),
+        ...(!policy?.readOnly
+          ? ['select', 'scroll_into_view', ...(desktop ? [] : ['hover', 'drag'])]
+          : []),
+        ...(!desktop && !policy?.readOnly && policy?.taskId === taskId
+          ? ['save_download', 'upload']
+          : []),
+      ]
+      return {
+        id: selected.id,
+        kind: selected.kind,
+        actions,
+        scopedSnapshots: !desktop,
+        waitConditions: desktop
+          ? ['selector', 'url']
+          : ['selector', 'url', 'popup', 'dialog', 'file_chooser', 'download'],
+        ...(desktop
+          ? { note: 'Use a runtime browser tab for file transfers, frame scoping and page events.' }
+          : {}),
+      }
+    }
+    if (command.action === 'upload' || command.action === 'save_download') {
+      if (desktop) throw new HttpError(409, 'Choose a runtime browser tab for file transfers.')
+      if (policy?.taskId !== taskId)
+        throw new HttpError(403, 'Use file transfers on the same computer that owns this thread.')
+      if (command.action === 'upload')
+        return uploadAgentBrowserFiles(
+          s,
+          taskId,
+          decode(agentBrowserUploadSchema, value),
+          check,
+          policy,
+          command.id,
+        )
+      return saveAgentBrowserDownload(
+        s,
+        taskId,
+        decode(agentBrowserSaveSchema, value),
+        check,
+        command.id,
+      )
+    }
     if (command.action === 'certificate') {
       const result = command.id.startsWith(DESKTOP_BROWSER_PREFIX)
         ? await desktopBrowserCommand(command.id, { action: 'certificate' }, check)
@@ -897,6 +998,21 @@ export async function studioTool(
   if (part === 'diagnostics') {
     const command = decode(studioDiagnosticsCommandSchema, value)
     if (command.action === 'health') return runtimeDiagnostics(s)
+    if (command.action === 'desktop_readiness') {
+      const result = await desktopReadiness()
+      check()
+      return result
+    }
+    if (command.action === 'wait_for_desktop_ready') {
+      const result = await waitFor(
+        desktopReadiness,
+        ({ state }) => state === 'locked',
+        command.timeoutMs ?? 10000,
+        check,
+      )
+      check()
+      return result
+    }
     if (command.action === 'event') {
       const event = s.activity.event(command.id, command.scope)
       if (!event) throw new HttpError(404, 'Activity event not found')

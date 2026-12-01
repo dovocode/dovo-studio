@@ -225,6 +225,22 @@ it.each([false, true])(
       const deploymentDescription = deployment?.description?.length ?? 0
       expect(deploymentCharacters).toBeLessThanOrEqual(900)
       expect(deploymentDescription).toBeLessThanOrEqual(300)
+      const browserDeviceTools = [
+        ['browser', 1800, 200],
+        ...(full
+          ? ([
+              ['studio_browsers', 2300, 400],
+              ['studio_diagnostics', 1500, 320],
+              ['device', 850, 260],
+            ] as const)
+          : []),
+      ] as const
+      for (const [name, characters, description] of browserDeviceTools) {
+        const tool = tools.find((tool) => tool.name === name)
+        if (!tool) throw new Error(`Missing ${name}`)
+        expect(JSON.stringify(tool).length + 1).toBeLessThanOrEqual(characters)
+        expect(tool.description?.length ?? 0).toBeLessThanOrEqual(description)
+      }
       const pipelineCi = tools.find((tool) => tool.name === 'pipeline_ci')
       expect(!!pipelineCi).toBe(full)
       const pipelineCiCharacters = pipelineCi ? JSON.stringify(pipelineCi).length + 1 : 0
@@ -428,7 +444,7 @@ it.each([false, true])(
           dashboardCharacters -
           eventCharacters -
           extensionCharacters,
-      ).toBeLessThanOrEqual(full ? 48500 : 10000)
+      ).toBeLessThanOrEqual(full ? 51000 : 11050)
       expect(
         descriptionCharacters -
           (vision?.description?.length ?? 0) -

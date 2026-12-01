@@ -6,15 +6,43 @@ import {
   BROWSER_UPLOAD_MAX_FILES,
 } from '@dovo/protocol/agent-tools'
 import { browserObservationSchema } from './browser-observation.js'
+import { attachmentSchema, remoteBrowserDownloadSchema, uuidSchema } from '@dovo/protocol'
 
 const text = maxValue(minValue(Schema.String, 1), 16000)
+const frame = Schema.optional(text)
+export const browserWaitCondition = Schema.Union([
+  mutableStruct({
+    kind: Schema.Literal('selector'),
+    selector: text,
+    visible: Schema.optional(Schema.Boolean),
+  }),
+  mutableStruct({ kind: Schema.Literal('url'), url: maxValue(text, 4096) }),
+  mutableStruct({
+    kind: Schema.Literals(['popup', 'dialog', 'file_chooser', 'download']),
+    after: Schema.optional(minValue(Schema.Int, 0)),
+  }),
+])
+export const browserWaitTimeout = maxValue(minValue(Schema.Int, 0), 20000)
+export const browserAgentEventSchema = mutableStruct({
+  sequence: Schema.Int,
+  kind: Schema.Literals(['popup', 'dialog', 'file_chooser', 'download']),
+  id: Schema.optional(Schema.String),
+  message: Schema.optional(Schema.String),
+})
+const networkEntry = mutableStruct({
+  url: Schema.String,
+  method: Schema.String,
+  status: Schema.optional(Schema.Int),
+  elapsedMs: Schema.optional(Schema.Number),
+  error: Schema.optional(Schema.String),
+})
 export const agentBrowserCommandSchema = Schema.Union([
   mutableStruct({ action: Schema.Literal('evaluate'), script: text }),
   mutableStruct({ action: Schema.Literal('navigate'), url: maxValue(text, 4096) }),
   mutableStruct({
     action: Schema.Literals([
-      'snapshot',
       'elements',
+      'network',
       'screenshot',
       'back',
       'forward',
@@ -22,11 +50,28 @@ export const agentBrowserCommandSchema = Schema.Union([
       'close',
     ]),
   }),
-  mutableStruct({ action: Schema.Literal('click'), selector: text }),
+  mutableStruct({ action: Schema.Literal('snapshot'), selector: Schema.optional(text), frame }),
+  mutableStruct({
+    action: Schema.Literal('wait'),
+    condition: browserWaitCondition,
+    frame,
+    timeoutMs: Schema.optional(browserWaitTimeout),
+  }),
+  mutableStruct({ action: Schema.Literal('click'), selector: text, frame }),
+  mutableStruct({ action: Schema.Literal('hover'), selector: text, frame }),
+  mutableStruct({ action: Schema.Literal('scroll_into_view'), selector: text, frame }),
+  mutableStruct({
+    action: Schema.Literal('select'),
+    selector: text,
+    option: maxValue(Schema.String, 16000),
+    frame,
+  }),
+  mutableStruct({ action: Schema.Literal('drag'), selector: text, target: text, frame }),
   mutableStruct({
     action: Schema.Literal('fill'),
     selector: text,
     text: maxValue(Schema.String, 16000),
+    frame,
   }),
   mutableStruct({
     action: Schema.Literal('key'),
@@ -45,21 +90,34 @@ export const agentBrowserCommandSchema = Schema.Union([
 export const agentBrowserUploadSchema = mutableStruct({
   action: Schema.Literal('upload'),
   selector: text,
+  frame,
   paths: maxValue(
     Schema.Array(maxValue(minValue(Schema.String, 1), 4000)),
     BROWSER_UPLOAD_MAX_FILES,
   ),
 })
 
+export const agentBrowserSaveSchema = mutableStruct({
+  action: Schema.Literal('save_download'),
+  downloadId: uuidSchema,
+  requestId: uuidSchema,
+})
 export const agentBrowserRequestSchema = mutableStruct({
   taskId: maxValue(minValue(Schema.String, 1), 200),
-  command: Schema.Union([agentBrowserCommandSchema, agentBrowserUploadSchema]),
+  command: Schema.Union([
+    agentBrowserCommandSchema,
+    agentBrowserUploadSchema,
+    agentBrowserSaveSchema,
+  ]),
 })
+export type BrowserAgentEvent = typeof browserAgentEventSchema.Type
+export type BrowserNetworkEntry = typeof networkEntry.Type
 export type AgentBrowserCommand = Schema.Schema.Type<typeof agentBrowserCommandSchema>
 
 export type AgentBrowserUpload = {
   action: 'upload'
   selector: string
+  frame?: string
   loadFiles: () => Promise<{ name: string; mimeType: string; buffer: Buffer }[]>
 }
 
@@ -72,6 +130,13 @@ export const agentBrowserResultSchema = mutableStruct({
   downloadErrors: Schema.optional(
     Schema.Array(mutableStruct({ message: Schema.String, at: Schema.String })),
   ),
+  attachment: Schema.optional(attachmentSchema),
+  downloads: Schema.optional(Schema.Array(remoteBrowserDownloadSchema)),
+  events: Schema.optional(Schema.Array(browserAgentEventSchema)),
+  eventCursor: Schema.optional(Schema.Int),
+  matched: Schema.optional(Schema.Boolean),
+  event: Schema.optional(browserAgentEventSchema),
+  network: Schema.optional(Schema.Array(networkEntry)),
   snapshot: Schema.optional(Schema.String),
   snapshotTruncated: Schema.optional(Schema.Boolean),
   elements: Schema.optional(browserObservationSchema.fields.elements),
@@ -79,3 +144,12 @@ export const agentBrowserResultSchema = mutableStruct({
   image: Schema.optional(Schema.String),
   result: Schema.optional(Schema.Unknown),
 })
+
+export const readBrowserActions = [
+  'snapshot',
+  'elements',
+  'screenshot',
+  'wait',
+  'network',
+  'close',
+] as const

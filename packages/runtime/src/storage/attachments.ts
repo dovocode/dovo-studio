@@ -443,7 +443,8 @@ export class Attachments {
     }
     return this.upload(value, undefined, device)
   }
-  async upload(value: unknown, replaceId?: string, device?: string) {
+  async upload(value: unknown, replaceId?: string, device?: string, authorize?: () => void) {
+    authorize?.()
     const input = decode(attachmentUploadSchema, value)
     const fingerprint = device
       ? createHash('sha256')
@@ -530,6 +531,7 @@ export class Attachments {
       size: data.length,
     })
     return this.store.transaction(() => {
+      authorize?.()
       const completed = previousReceipt()
       if (completed) return completed
       this.assertUploadActive(input.id)

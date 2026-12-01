@@ -13,7 +13,7 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 const guid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-async function fixture() {
+async function fixture(ownsFrame?: (id: string) => boolean) {
   const directory = await mkdtemp(join(tmpdir(), 'download-test-'))
   cleanups.push(() => rm(directory, { recursive: true, force: true }))
   const events = new EventEmitter()
@@ -28,12 +28,13 @@ async function fixture() {
     vi.fn<(message: RemoteBrowserDownload | { type: 'downloadRemoved'; id: string }) => void>()
   const failure = vi.fn<(message: string) => void>()
   const report = vi.fn<(error: unknown) => void>()
-  const manager = new BrowserDownloads(cdp, directory, publish, failure, report)
+  const manager = new BrowserDownloads(cdp, directory, publish, failure, report, ownsFrame)
   await manager.start()
   cleanups.push(() => manager.release())
-  const begin = (n: number, name = 'report.csv') =>
+  const begin = (n: number, name = 'report.csv', frameId = 'owned') =>
     events.emit('Browser.downloadWillBegin', {
       guid: guid(n),
+      frameId,
       url: 'http://lan/report',
       suggestedFilename: name,
     })
@@ -281,4 +282,14 @@ it('invalidates an open file grant when its download is removed or its manager i
   } finally {
     await closed.handle.close()
   }
+})
+
+it('keeps downloads from other tabs in the same context out of the selected tab', async () => {
+  const f = await fixture((frame) => frame === 'owned')
+  f.begin(1, 'other.csv', 'other-tab-frame')
+  f.begin(2)
+  await f.complete(2)
+  expect(f.manager.messages().map((entry) => entry.id)).toEqual([guid(2)])
+  await expect(f.manager.read(guid(1))).rejects.toMatchObject({ status: 404 })
+  expect(f.send.mock.calls.some(([method]) => method === 'Browser.cancelDownload')).toBe(false)
 })

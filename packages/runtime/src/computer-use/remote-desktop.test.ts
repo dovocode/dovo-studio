@@ -372,6 +372,7 @@ it('waits for unlock without capturing black images and resumes the same session
   await f.request({ action: 'control', id: f.id, enabled: true })
   expect(f.desktop.status()?.control).toBe(false)
   expect(f.call).not.toHaveBeenCalled()
+  expect(f.connect).not.toHaveBeenCalled()
   f.isLocked.mockResolvedValue(false)
   const resumed = await f.request({ action: 'frame', id: f.id })
   expect(resumed.frame?.width).toBe(200)
@@ -430,7 +431,8 @@ it('rechecks revoked credentials after the lock-state probe', async () => {
       if (!authorized) throw Error('Revoked device')
     }),
   ).rejects.toThrow('Revoked')
-  expect(f.calls.map((call) => call.name)).toEqual(['end_session'])
+  expect(f.connect).not.toHaveBeenCalled()
+  expect(f.call).not.toHaveBeenCalled()
   expect(f.desktop.status()).toBeNull()
 })
 

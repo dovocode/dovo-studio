@@ -398,7 +398,10 @@ try {
             window.session = { id: input.id, viewer: 'iPhone', control: false }
           if (input.action === 'stop') window.session = null
           else if (input.action === 'control') window.session.control = input.enabled
-          if (window.session) window.session.locked = window.locked
+          if (window.session) {
+            window.session.locked = window.locked
+            window.session.unlockSupported = window.unlockSupported
+          }
           post({
             type: 'result',
             id: message.id,
@@ -479,6 +482,21 @@ try {
       }),
     ),
   )
+  await mobile.getByRole('button', { name: 'Stop sharing', exact: true }).tap()
+  await mobile.getByRole('button', { name: 'Connect to desktop', exact: true }).waitFor()
+  await mobile.evaluate(() => {
+    window.locked = true
+    window.unlockSupported = false
+  })
+  await mobile.getByRole('button', { name: 'Connect to desktop', exact: true }).tap()
+  await mobile
+    .getByRole('status')
+    .filter({ hasText: 'Unlock this desktop on its computer.' })
+    .waitFor()
+  assert.equal(await mobile.getByRole('button', { name: 'Unlock in Studio' }).count(), 0)
+  await mobile.evaluate(() => (window.locked = false))
+  await mobileImage.waitFor()
+  await mobile.getByRole('button', { name: 'Enable control', exact: true }).waitFor()
   await mobile.getByRole('button', { name: 'Stop sharing', exact: true }).tap()
   await mobile.getByRole('button', { name: 'Connect to desktop', exact: true }).waitFor()
   await mobile.close()

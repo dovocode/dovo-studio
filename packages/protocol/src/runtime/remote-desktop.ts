@@ -59,6 +59,7 @@ export const remoteDesktopSessionSchema = mutableStruct({
   locked: Schema.optional(Schema.Boolean),
   unlocking: Schema.optional(Schema.Boolean),
   unlockUsername: Schema.optional(Schema.String),
+  unlockSupported: Schema.optional(Schema.Boolean),
 })
 export const remoteDesktopUnlockSchema = mutableStruct({ id: uuidSchema })
 export const remoteDesktopFrameSchema = mutableStruct({

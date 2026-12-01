@@ -74,6 +74,21 @@ session. Its opaque relay can reach only the host's loopback Screen Sharing serv
 Stopping sharing, disabling the feature, idle expiry or device revocation closes the relay. Agent
 credentials and agent-marked requests cannot obtain or use unlock tickets.
 
+## Desktop readiness for agents
+
+Use `studio_diagnostics` with `action: "desktop_readiness"` on the selected runtime. A supporting
+runtime advertises `capabilities.desktopReadiness` in `studio_discover`. The result distinguishes
+`ready`, `locked`, `no_graphical_session`, and `unknown`. A `ready` result describes the OS session.
+Use Cua Driver to obtain a fresh capture before sending graphical input. Shell operations and
+isolated browser work can continue independently.
+
+When a person needs to unlock the desktop, send the human handoff through the thread and use
+`wait_for_desktop_ready` with a bounded `timeoutMs` to observe the unlock. macOS still authenticates
+the person through the existing viewer. On Linux, Dovo checks the runtime account's graphical
+session with logind. When the Linux desktop reports a lock, unlock it through its normal desktop
+sign-in. For virtual displays without a logind desktop, readiness is `unknown` and the configured
+capture driver can still be tried.
+
 ## Verification
 
 `pnpm test:remote-desktop:browser` checks the production viewer with schema-validated demo

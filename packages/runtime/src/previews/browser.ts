@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   restoreBrowserSessionCookies,
   clearBrowserSessionCookies,
@@ -35,7 +36,12 @@ import { BrowserTransferStorage } from './browser-transfer-storage.js'
 import { decode, decodeResult } from '@dovo/protocol'
 import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import type { AgentBrowserCommand, AgentBrowserUpload } from './agent-browser.js'
+import type {
+  AgentBrowserCommand,
+  AgentBrowserUpload,
+  BrowserAgentEvent,
+  BrowserNetworkEntry,
+} from './agent-browser.js'
 import type { Browser, BrowserContext, Dialog, Page, CDPSession } from 'playwright'
 import {
   previewUrl,
@@ -138,6 +144,9 @@ type Session = {
   dialog?: Dialog
   failedNavigation?: string
   downloadErrors?: Array<{ message: string; at: string }>
+  agentEvents?: BrowserAgentEvent[]
+  agentEventCursor?: number
+  network?: BrowserNetworkEntry[]
   /** Epoch milliseconds of the last agent command; mirrored into recent state updates. */
   agentActiveAt?: number
 }
@@ -758,6 +767,17 @@ export class RemoteBrowsers {
         directory = this.transfers.allocate('download')
         this.downloadDirectories.set(context, directory)
       }
+      await session.cdp.send('Page.enable')
+      const { frameTree } = await session.cdp.send('Page.getFrameTree')
+      const frameIds = new Set<string>()
+      const addFrame = (tree: typeof frameTree) => {
+        frameIds.add(tree.frame.id)
+        tree.childFrames?.forEach(addFrame)
+      }
+      addFrame(frameTree)
+      session.cdp.on('Page.frameAttached', ({ frameId }) => frameIds.add(frameId))
+      session.cdp.on('Page.frameDetached', ({ frameId }) => frameIds.delete(frameId))
+      session.cdp.on('Page.frameNavigated', ({ frame }) => frameIds.add(frame.id))
       session.downloads = new BrowserDownloads(
         session.cdp,
         await directory,
@@ -770,6 +790,7 @@ export class RemoteBrowsers {
           this.emit(session, { type: 'error', message })
         },
         (error) => this.report(session, error),
+        (frameId) => frameIds.has(frameId),
       )
       await session.downloads.start()
       const faviconLoader = createBrowserFaviconLoader(
@@ -780,8 +801,6 @@ export class RemoteBrowsers {
         },
       )
       let faviconDocument = ''
-      await session.cdp.send('Page.enable')
-      const { frameTree } = await session.cdp.send('Page.getFrameTree')
       session.certificateDocumentId = frameTree.frame.loaderId
       session.state.certificateDocumentId = session.certificateDocumentId
       session.cdp.on('Page.frameNavigated', ({ frame }) => {
@@ -874,6 +893,33 @@ export class RemoteBrowsers {
         if (response.status() >= 400) log('http', response.status() + ' ' + response.url())
       })
 
+      const recordNetwork = (
+        request: import('playwright').Request,
+        status?: number,
+        error?: string,
+      ) => {
+        const address = new URL(request.url())
+        if (address.protocol !== 'https:' && address.protocol !== 'http:') return
+        const duration = request.timing().responseEnd
+        const entries = (session.network ??= [])
+        entries.push({
+          url: String(redact(`${address.origin}${address.pathname}`)).slice(0, 512),
+          method: request.method(),
+          ...(status !== undefined ? { status } : {}),
+          ...(duration >= 0 ? { elapsedMs: Math.round(duration) } : {}),
+          ...(error ? { error: error.slice(0, 100) } : {}),
+        })
+        if (entries.length > 50) entries.shift()
+      }
+      page.on('requestfinished', (request) => {
+        void request
+          .response()
+          .then((response) => recordNetwork(request, response?.status()))
+          .catch(() => {})
+      })
+      page.on('requestfailed', (request) =>
+        recordNetwork(request, undefined, request.failure()?.errorText),
+      )
       page.on('dialog', (dialog) => {
         session.dialog = dialog
         this.emit(session, dialogMessage(dialog))
@@ -892,9 +938,10 @@ export class RemoteBrowsers {
           void popup
             .close()
             .then(async () => {
-              if (/^https?:\/\//i.test(target))
+              if (/^https?:\/\//i.test(target)) {
                 await this.input(taskId, { type: 'navigate', url: target })
-              else
+                this.recordAgentEvent(session, { kind: 'popup' })
+              } else
                 this.emit(session, {
                   type: 'error',
                   message: 'This popup cannot be opened in the preview.',
@@ -932,12 +979,17 @@ export class RemoteBrowsers {
           children.delete(id)
           publish()
         })
-        void pending.then(publish).catch((error) => {
-          this.sessions.delete(resource)
-          this.owners.delete(resource)
-          children.delete(id)
-          this.report(session, error)
-        })
+        void pending
+          .then(() => {
+            publish()
+            this.recordAgentEvent(session, { kind: 'popup', id: `workspace:${id}` })
+          })
+          .catch((error) => {
+            this.sessions.delete(resource)
+            this.owners.delete(resource)
+            children.delete(id)
+            this.report(session, error)
+          })
       })
       page.on('framenavigated', (frame) => {
         void session.uploads.navigation().catch((error) => this.report(session, error))
@@ -1030,7 +1082,20 @@ export class RemoteBrowsers {
       throw error
     }
   }
+  private recordAgentEvent(session: Session, event: Omit<BrowserAgentEvent, 'sequence'>) {
+    const sequence = (session.agentEventCursor ?? 0) + 1
+    session.agentEventCursor = sequence
+    const events = (session.agentEvents ??= [])
+    events.push({ ...event, sequence })
+    if (events.length > 16) events.shift()
+  }
   private emit(session: Session, message: BrowserOutput) {
+    if (message.type === 'dialog')
+      this.recordAgentEvent(session, { kind: 'dialog', message: message.message.slice(0, 1000) })
+    else if (message.type === 'fileChooser')
+      this.recordAgentEvent(session, { kind: 'file_chooser', id: message.id })
+    else if (message.type === 'download' && message.status === 'ready')
+      this.recordAgentEvent(session, { kind: 'download', id: message.id })
     for (const listener of session.listeners) {
       if (message.type === 'frame' && !session.visibleListeners.has(listener)) continue
       try {
@@ -1738,6 +1803,15 @@ export class RemoteBrowsers {
     if (studioSessionIdentity(resource, this.owners.get(resource)).private)
       throw new HttpError(403, 'Private browser tabs are not available to agents.')
   }
+  async agentDownload(taskId: string, id: string, authorize: () => void, resourceId?: string) {
+    authorize()
+    const resource = resourceId
+      ? (this.resolveStudioSession(resourceId) ?? resourceId)
+      : `agent-browser:${taskId}`
+    this.requireAgentAccessible(resource)
+    return this.download(resource, id)
+  }
+
   /** Default task sessions are isolated. Studio Tools may explicitly attach to an existing tab. */
   async agentCommand(
     taskId: string,
@@ -1773,6 +1847,7 @@ export class RemoteBrowsers {
       this.scheduleState(session)
       const page = session.page
       let scriptResult: unknown
+      let match: { matched: boolean; event?: BrowserAgentEvent } | undefined
       switch (command.action) {
         case 'evaluate':
           scriptResult = await browserScript(session.cdp, command.script)
@@ -1780,7 +1855,10 @@ export class RemoteBrowsers {
         case 'navigate': {
           const url = previewUrl(command.url)
           try {
-            await page.goto(url, { waitUntil: 'domcontentloaded' })
+            const started = Date.now()
+            await page.goto(url, { waitUntil: 'domcontentloaded' }).catch((error: unknown) => {
+              if (!session.downloads?.isNavigationDownload(error, started)) throw error
+            })
             session.failedNavigation = undefined
           } catch (error) {
             session.failedNavigation = url
@@ -1803,13 +1881,57 @@ export class RemoteBrowsers {
           session.failedNavigation = undefined
           break
         case 'click':
-          await browserLocator(page, command.selector).click()
+          await browserLocator(page, command.selector, command.frame).click()
           break
         case 'fill':
-          await browserLocator(page, command.selector).fill(command.text)
+          await browserLocator(page, command.selector, command.frame).fill(command.text)
           break
+        case 'hover':
+          await browserLocator(page, command.selector, command.frame).hover()
+          break
+        case 'scroll_into_view':
+          await browserLocator(page, command.selector, command.frame).scrollIntoViewIfNeeded()
+          break
+        case 'select':
+          await browserLocator(page, command.selector, command.frame).selectOption({
+            value: command.option,
+          })
+          break
+        case 'drag':
+          await browserLocator(page, command.selector, command.frame).dragTo(
+            browserLocator(page, command.target, command.frame),
+          )
+          break
+        case 'wait': {
+          const condition = command.condition
+          const until = performance.now() + (command.timeoutMs ?? 10000)
+          const target =
+            condition.kind === 'selector'
+              ? browserLocator(page, condition.selector, command.frame)
+              : undefined
+          for (;;) {
+            authorize()
+            if (condition.kind === 'selector')
+              match = { matched: (await target!.isVisible()) === (condition.visible ?? true) }
+            else if (condition.kind === 'url')
+              match = { matched: page.url() === new URL(previewUrl(condition.url)).href }
+            else {
+              const event = session.agentEvents
+                ?.filter(
+                  (entry) =>
+                    entry.kind === condition.kind && entry.sequence > (condition.after ?? 0),
+                )
+                .at(-1)
+              match = { matched: !!event, ...(event ? { event } : {}) }
+            }
+            const remaining = until - performance.now()
+            if (match.matched || remaining <= 0) break
+            await delay(Math.min(100, remaining))
+          }
+          break
+        }
         case 'upload': {
-          const target = await browserLocator(page, command.selector).elementHandle({
+          const target = await browserLocator(page, command.selector, command.frame).elementHandle({
             timeout: 10000,
           })
           try {
@@ -1850,6 +1972,7 @@ export class RemoteBrowsers {
         case 'snapshot':
         case 'elements':
         case 'screenshot':
+        case 'network':
           break
       }
       if (!session.listeners.size) this.scheduleClose(resource, session)
@@ -1860,8 +1983,13 @@ export class RemoteBrowsers {
         title: await page.title(),
         timezone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
         ...(session.downloadErrors?.length ? { downloadErrors: session.downloadErrors } : {}),
+        ...(session.agentEvents?.length ? { events: session.agentEvents.slice(-5) } : {}),
+        eventCursor: session.agentEventCursor ?? 0,
+        downloads: session.downloads?.messages() ?? [],
       }
       if (command.action === 'evaluate') return { ...details, result: scriptResult }
+      if (command.action === 'network')
+        return { ...details, network: session.network?.slice(-25) ?? [] }
       if (command.action === 'elements')
         return {
           ...details,
@@ -1875,7 +2003,15 @@ export class RemoteBrowsers {
           ...details,
           image: (await page.screenshot({ type: 'png', timeout: 10000 })).toString('base64'),
         }
-      return { ...details, ...(await browserTree(page)) }
+      return {
+        ...details,
+        ...match,
+        ...(await browserTree(
+          page,
+          command.action === 'snapshot' ? command.selector : undefined,
+          command.action === 'snapshot' ? command.frame : undefined,
+        )),
+      }
     })
     session.queue = operation
       .then(

@@ -75,7 +75,8 @@ it('checks iOS build platform and physical signing before known devicectl/simctl
         name: 'iPhone',
         kind: 'physical',
         platform: 'ios',
-        state: 'booted',
+        state: 'stopped',
+        connection: 'paired',
         runtime: 'phone',
       },
     ],
@@ -84,22 +85,29 @@ it('checks iOS build platform and physical signing before known devicectl/simctl
   const app = join(root, 'Test.app')
   await mkdir(app)
   try {
-    commands.run.mockResolvedValue({
-      stdout: JSON.stringify({ CFBundleSupportedPlatforms: ['iPhoneSimulator'] }),
-      stderr: '',
-    })
+    const platform = (target: string, locked = false) =>
+      commands.run.mockImplementation(async (_file, args) => ({
+        stdout: args.includes('lockState')
+          ? JSON.stringify({ result: { passcodeRequired: locked, unlockedSinceBoot: true } })
+          : JSON.stringify({ CFBundleSupportedPlatforms: [target] }),
+        stderr: '',
+      }))
+    platform('iPhoneSimulator')
     await expect(installNative('physical-ios:phone', app)).rejects.toThrow('iPhoneOS')
-    expect(commands.run.mock.calls.every(([, args]) => args[0] === '-convert')).toBe(true)
+    expect(
+      commands.run.mock.calls.every(
+        ([, args]) => args[0] === '-convert' || args.includes('lockState'),
+      ),
+    ).toBe(true)
     await expect(installNative('ios:uuid', app)).resolves.toEqual({ ok: true })
     expect(commands.run).toHaveBeenCalledWith(
       'xcrun',
       ['simctl', 'install', 'uuid', app],
       expect.anything(),
     )
-    commands.run.mockResolvedValue({
-      stdout: JSON.stringify({ CFBundleSupportedPlatforms: ['iPhoneOS'] }),
-      stderr: '',
-    })
+    platform('iPhoneOS', true)
+    await expect(installNative('physical-ios:phone', app)).rejects.toThrow('Unlock the iPhone')
+    platform('iPhoneOS')
     await expect(installNative('physical-ios:phone', app)).rejects.toThrow('signed .app')
     await writeFile(join(app, 'embedded.mobileprovision'), 'profile')
     await expect(installNative('physical-ios:phone', app)).resolves.toEqual({ ok: true })

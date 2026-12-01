@@ -1,3 +1,4 @@
+import { requireInstallReady } from './device-readiness.js'
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { Schema } from 'effect'
@@ -424,6 +425,20 @@ export class DeviceHosts {
     }
     try {
       assertCurrent()
+      if (host && selected.id.startsWith('physical-ios:')) {
+        const preflight = await this.action(
+          { taskId: input.taskId, id: input.id, hostId: input.hostId, action: 'readiness' },
+          agent,
+          controller.signal,
+          assertCurrent,
+        ).catch((error: unknown) => {
+          // Older destination runtimes reject the new action before touching the device.
+          if (!(error instanceof HttpError) || error.status !== 400) throw error
+          return undefined
+        })
+        const readiness = preflight && decode(previewResultSchema, preflight).readiness
+        if (readiness) requireInstallReady(readiness.state)
+      }
       const artifact = await stageDeviceArtifact(input.artifactPath, checkoutRoot)
       try {
         assertCurrent()

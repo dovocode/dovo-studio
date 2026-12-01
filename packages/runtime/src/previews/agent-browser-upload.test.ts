@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -12,18 +13,26 @@ import { startRuntime } from '../index.js'
 import { fixture } from '../testing/fixture.js'
 import { agentBrowserResultSchema } from './agent-browser.js'
 
-it('selects, clears, and submits contained binary files through the browser MCP tool', async () => {
+it('uploads checkout files and saves a download to the thread draft through the browser MCP tool', async () => {
   const checkout = await fixture()
   const bytes = Buffer.from([0, 27, 255, 13, 10, 128, 28])
   await writeFile(join(checkout.directory, 'sample.bin'), bytes)
   let submitted: Buffer | undefined
   const site = createServer(async (request, response) => {
+    if (request.url === '/download') {
+      response.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="result.bin"',
+      })
+      response.end(bytes)
+      return
+    }
     response.setHeader('Content-Type', 'text/html')
     if (request.method === 'POST') {
       const chunks: Buffer[] = []
       for await (const chunk of request) chunks.push(chunk)
       submitted = Buffer.concat(chunks)
-      response.end('<h1>Files submitted</h1>')
+      response.end('<h1>Files submitted</h1><a href="/download">Download result</a>')
       return
     }
     response.end(`<form method="post" enctype="multipart/form-data">
@@ -48,7 +57,7 @@ it('selects, clears, and submits contained binary files through the browser MCP 
   const runtime = await startRuntime({ databasePath: ':memory:', port: 0, ownerToken })
   const client = new Client({ name: 'browser-upload-test', version: '1' })
   try {
-    const { store, tasks, runCredentials } = runtime.services
+    const { store, tasks, runCredentials, attachments } = runtime.services
     store.update(() => checkout.workspace)
     const task = tasks.create({
       title: 'Upload',
@@ -139,11 +148,30 @@ it('selects, clears, and submits contained binary files through the browser MCP 
     })
     expect(customSelection.result).toBe('sample.bin')
     await run(select(['sample.bin']))
-    expect((await run({ action: 'click', selector: 'button' })).snapshot).toContain(
-      'Files submitted',
-    )
+    const form = await run({ action: 'click', selector: 'button' })
+    expect(form.snapshot).toContain('Files submitted')
     expect(submitted?.includes(bytes)).toBe(true)
     expect(submitted?.toString('latin1')).toContain('filename="sample.bin"')
+
+    await run({ action: 'click', selector: 'a[href="/download"]' })
+    const completed = await run({
+      action: 'wait',
+      condition: { kind: 'download', after: form.eventCursor },
+    })
+    expect(completed.matched).toBe(true)
+    const downloadId = completed.event?.id
+    if (!downloadId) throw new Error('Missing completed download ID')
+    const requestId = randomUUID()
+    const save = { action: 'save_download', downloadId, requestId }
+    const saved = await run(save)
+    expect(saved.attachment).toMatchObject({
+      id: requestId,
+      name: 'result.bin',
+      size: bytes.length,
+    })
+    expect(await run(save)).toEqual(saved)
+    expect(store.taskSummary(task.id).draftAttachments).toEqual([saved.attachment])
+    expect(attachments.read(task.id, requestId).data).toBe(bytes.toString('base64'))
   } finally {
     await client.close()
     await runtime.close()

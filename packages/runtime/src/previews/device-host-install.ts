@@ -6,6 +6,7 @@ import { join, resolve, relative, isAbsolute, extname, basename } from 'node:pat
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../errors.js'
+import { deviceReadiness, requireInstallReady } from './device-readiness.js'
 import { previewDevices } from './devices.js'
 import { androidTool } from './android-tool.js'
 const exec = promisify(execFile)
@@ -49,8 +50,7 @@ export async function installNative(
 ) {
   const device = (await previewDevices()).devices.find((device) => device.id === id)
   if (!device) throw new HttpError(404, 'Device is no longer available')
-  if (device.state !== 'booted')
-    throw new HttpError(409, 'Start or connect this device before installing')
+  requireInstallReady((await deviceReadiness(device, signal, authorize)).state)
   authorize()
   const extension = extname(file)
   if (device.platform === 'android') {

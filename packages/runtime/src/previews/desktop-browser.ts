@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { WebSocket } from 'ws'
 import {
   decode,
@@ -293,7 +294,7 @@ export function desktopKeyInput(value: string) {
       0,
     )
   const named = keys[key]
-  if (!named && !prefix && [...key].length === 1) return { text: key }
+  if (!named && !prefix && /^.$/u.test(key)) return { text: key }
   const letter = /^[a-z]$/i.test(key)
   const digit = /^[0-9]$/.test(key)
   const punctuation: Record<string, [string, number]> = {
@@ -325,6 +326,9 @@ export function desktopKeyInput(value: string) {
 type ElementCommand =
   | { action: 'click' }
   | { action: 'focus' }
+  | { action: 'visible' }
+  | { action: 'scroll_into_view' }
+  | { action: 'select'; option: string }
   | { action: 'fill'; text: string }
   | { action: 'scroll'; deltaY: number }
 
@@ -333,6 +337,12 @@ function elementAction(command: ElementCommand) {
     return `el.scrollIntoView({ block: 'center' }); el.click(); return true`
   if (command.action === 'focus')
     return `el.focus({ preventScroll: true }); if (document.activeElement !== el && !el.contains(document.activeElement)) throw new Error('Element cannot receive keyboard input'); return true`
+  if (command.action === 'visible')
+    return `const size = el.getBoundingClientRect(); return size.width > 0 && size.height > 0 && getComputedStyle(el).visibility === 'visible'`
+  if (command.action === 'scroll_into_view')
+    return `el.scrollIntoView({ block: 'center' }); return true`
+  if (command.action === 'select')
+    return `if (!(el instanceof HTMLSelectElement) || el.matches(':disabled') || ![...el.options].some(option => option.value === ${JSON.stringify(command.option)} && !option.matches(':disabled'))) throw new Error('Choose an enabled select option'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, ${JSON.stringify(command.option)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true`
   if (command.action === 'scroll')
     return `el.scrollBy(0, ${JSON.stringify(command.deltaY)}); return true`
   return `{
@@ -353,7 +363,7 @@ function finderExpression(selector: string, command: ElementCommand) {
   const matches = selector.startsWith('text=')
     ? `[...document.querySelectorAll('body *')].filter((el) => el.children.length === 0 || ['BUTTON','A','LABEL','LI','SPAN'].includes(el.tagName)).filter((el) => (el.textContent ?? '').trim() === ${JSON.stringify(selector.slice(5).replace(/^"|"$/g, ''))})`
     : `[...document.querySelectorAll(${JSON.stringify(selector)})]`
-  return `(() => { const matches = ${matches}; if (matches.length !== 1) throw new Error('Expected one element; found ' + matches.length + '. Take a fresh snapshot and use its ref.'); const el = matches[0]; ${elementAction(command)} })()`
+  return `(() => { const matches = ${matches}; ${command.action === 'visible' ? 'if (!matches.length) return false;' : ''} if (matches.length !== 1) throw new Error('Expected one element; found ' + matches.length + '. Take a fresh snapshot and use its ref.'); const el = matches[0]; ${elementAction(command)} })()`
 }
 
 const withTimeout = async <T>(pending: Promise<T>, ms: number): Promise<T | undefined> => {
@@ -376,8 +386,7 @@ async function actOnElement(
   authorize: () => void,
 ) {
   if (!selector.startsWith('ref=')) {
-    await browserScript(cdp, finderExpression(selector, command))
-    return
+    return browserScript(cdp, finderExpression(selector, command))
   }
   const snapshot = snapshots.get(endpoint)
   const backendNodeId = snapshot?.refs.get(selector.slice(4))
@@ -390,7 +399,7 @@ async function actOnElement(
   if (!objectId) throw staleBrowserRef()
   try {
     authorize()
-    browserScriptResult(
+    return browserScriptResult(
       await cdp.send('Runtime.callFunctionOn', {
         objectId,
         functionDeclaration: `function() { const el = this; if (!el.isConnected || el.ownerDocument !== document || performance.timeOrigin !== ${snapshot.document} || location.href !== ${JSON.stringify(snapshot.url)}) throw new Error('This element reference is stale. Take a fresh snapshot.'); ${elementAction(command)} }`,
@@ -458,11 +467,18 @@ async function runDesktopBrowserCommand(
         throw new HttpError(409, 'The desktop tab changed during certificate inspection.')
       return { ok: true as const, certificate }
     }
+    if (
+      ('frame' in command && command.frame) ||
+      (command.action === 'snapshot' && command.selector) ||
+      ['hover', 'drag', 'network'].includes(command.action)
+    )
+      throw new HttpError(409, 'Choose a runtime browser tab for this action.')
     await cdp.send('Page.enable')
     if (['navigate', 'back', 'forward', 'reload', 'close'].includes(command.action))
       snapshots.delete(target.endpoint)
     const loaded = () => withTimeout(cdp.onceEvent('Page.loadEventFired'), 10000)
     let scriptResult: unknown
+    let matched: boolean | undefined
     switch (command.action) {
       case 'close':
         await cdp.send('Page.close')
@@ -492,7 +508,33 @@ async function runDesktopBrowserCommand(
       case 'evaluate':
         scriptResult = await browserScript(cdp, command.script)
         break
+      case 'wait': {
+        const { condition } = command
+        if (condition.kind !== 'selector' && condition.kind !== 'url')
+          throw new HttpError(409, 'Use a runtime browser tab to wait for browser events.')
+        const until = performance.now() + (command.timeoutMs ?? 10000)
+        for (;;) {
+          authorize()
+          matched =
+            condition.kind === 'selector'
+              ? (await actOnElement(
+                  cdp,
+                  target.endpoint,
+                  condition.selector,
+                  { action: 'visible' },
+                  authorize,
+                )) === (condition.visible ?? true)
+              : (await browserScript(cdp, 'location.href')) ===
+                new URL(previewUrl(condition.url)).href
+          const remaining = until - performance.now()
+          if (matched || remaining <= 0) break
+          await delay(Math.min(100, remaining))
+        }
+        break
+      }
       case 'click':
+      case 'scroll_into_view':
+      case 'select':
       case 'fill': {
         await actOnElement(cdp, target.endpoint, command.selector, command, authorize)
         break
@@ -531,6 +573,7 @@ async function runDesktopBrowserCommand(
       ok: true as const,
       url: page.url,
       title: page.title,
+      ...(matched !== undefined ? { matched } : {}),
     }
     if (command.action === 'evaluate') return { ...details, result: scriptResult }
     if (command.action === 'elements')

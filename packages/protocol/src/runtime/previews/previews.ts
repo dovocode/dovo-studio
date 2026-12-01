@@ -92,6 +92,15 @@ export const previewDeviceSchema = mutableStruct({
 })
 export type PreviewDevice = Schema.Schema.Type<typeof previewDeviceSchema>
 
+export function deviceCanAttemptInstall(device: PreviewDevice) {
+  return (
+    device.state === 'booted' ||
+    (device.kind === 'physical' &&
+      device.platform === 'ios' &&
+      ['paired', 'connected', 'available'].includes(device.connection ?? ''))
+  )
+}
+
 export function runningVirtualDevices(devices: readonly PreviewDevice[]) {
   return devices.filter((device) => device.kind !== 'physical' && device.state === 'booted')
 }
@@ -120,10 +129,17 @@ export const previewActionSchema = mutableStruct({
     'light',
     'dark',
     'capabilities',
+    'readiness',
+    'ui_snapshot',
+    'ui_tap',
+    'ui_wait',
     'deep-link',
     'stop',
     'uninstall',
   ]),
+  label: Schema.optional(maxValue(minValue(Schema.String, 1), 250)),
+  byId: Schema.optional(Schema.Boolean),
+  timeoutMs: Schema.optional(maxValue(minValue(Schema.Int, 1), 20000)),
   url: Schema.optional(maxValue(Schema.String, 4096)),
   bundleId: Schema.optional(
     maxValue(minValue(Schema.String, 1), 255).pipe(
@@ -136,6 +152,21 @@ export const previewResultSchema = mutableStruct({
   image: Schema.optional(Schema.String),
   controls: Schema.optional(mutableArray(Schema.String)),
   limitations: Schema.optional(mutableArray(Schema.String)),
+  readiness: Schema.optional(
+    mutableStruct({
+      state: Schema.Literals(['ready', 'locked', 'trust_required', 'unavailable', 'unknown']),
+      deployConfigured: Schema.optional(Schema.Boolean),
+    }),
+  ),
+  nodes: Schema.optional(
+    mutableArray(
+      mutableStruct({
+        label: Schema.optional(Schema.String),
+        identifier: Schema.optional(Schema.String),
+        enabled: Schema.Boolean,
+      }),
+    ),
+  ),
   apps: Schema.optional(
     mutableArray(
       mutableStruct({

@@ -90,7 +90,8 @@ it('offers task-scoped simulator controls through a provider MCP connection', as
       stderr: 'ignore',
     })
     await client.connect(transport)
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('terminal_run')
+    const tools = (await client.listTools()).tools
+    expect(tools.map((tool) => tool.name)).toContain('terminal_run')
     const browser = vi.spyOn(runtime.services.browsers, 'agentCommand').mockResolvedValue({
       ok: true,
       url: 'http://localhost:3000/',
@@ -213,6 +214,45 @@ it('offers task-scoped simulator controls through a provider MCP connection', as
       undefined,
       expect.any(Function),
     )
+    const nativeTap = {
+      id: 'ios:test',
+      action: 'ui_tap',
+      bundleId: 'com.dovo.studio',
+      label: 'Close',
+    }
+    const nodes = [{ label: 'Threads', enabled: true }]
+    action.mockResolvedValueOnce({ ok: true, nodes })
+    const tapped = await client.callTool({ name: 'device', arguments: nativeTap })
+    expect(tapped.isError).not.toBe(true)
+    expect(JSON.parse(decodeToolText(tapped))).toEqual({ ok: true, nodes })
+    expect(action).toHaveBeenLastCalledWith(
+      { taskId: 'task', ...nativeTap },
+      undefined,
+      expect.any(Function),
+    )
+
+    const deployment = tools.find((tool) => tool.name === 'device_deploy')
+    if (!deployment) throw new Error('Missing deployment tool')
+    const resume = { action: 'resume', requestId: 'qa-deploy' }
+    const validate = new AjvJsonSchemaValidator().getValidator(deployment.inputSchema)
+    expect(validate(resume).valid).toBe(true)
+    const deploy = vi.spyOn(runtime.services.deviceHosts, 'deploy').mockResolvedValue({
+      ...resume,
+      id: 'physical-ios:test',
+      revision: 'a'.repeat(40),
+      buildNumber: 1,
+      status: 'running',
+    })
+    const resumed = await client.callTool({ name: 'device_deploy', arguments: resume })
+    expect(resumed.isError).not.toBe(true)
+    expect(deploy).toHaveBeenCalledWith(
+      { taskId: 'task', ...resume },
+      expect.any(String),
+      true,
+      undefined,
+      expect.any(Function),
+    )
+    expect(JSON.parse(decodeToolText(resumed))).toMatchObject({ status: 'running' })
     const created = await client.callTool({
       name: 'artifact_create',
       arguments: {

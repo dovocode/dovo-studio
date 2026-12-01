@@ -129,22 +129,45 @@ Use this browser workflow:
 5. Use `screenshot` only when you need pixels to check layout or appearance. It returns a PNG image
    and page URL/title. Other browser actions do not return images.
 
-In the isolated `browser` tool, use `upload` on an enabled file input. Use a current ref or the
-input's CSS selector. The `elements` action shows accepted types and whether a file input allows
-multiple files. Send paths relative to the running thread's checkout. A multiple-file input can take
-up to five files, totaling at most 50 MB. An empty `paths` list clears the selection. The action
-returns a fresh snapshot. Use the page's submit control if the form requires a separate submission.
+Use `upload` on an enabled file input in the isolated `browser` or a signed-in runtime tab selected
+through `studio_browsers`. The running thread checkout and browser must belong to the same computer.
+Use a current ref or the input's CSS selector. The `elements` action shows accepted types and
+whether a file input allows multiple files. Send paths relative to the running thread's checkout. A
+multiple-file input can take up to five files, totaling at most 50 MB. An empty `paths` list clears
+the selection. The action returns a fresh snapshot. Use the page's submit control if the form
+requires a separate submission.
 
 ```json
 { "action": "upload", "selector": "input[type=file]", "paths": ["reports/weekly.pdf"] }
 ```
 
+Use `wait` with `condition.kind` set to `selector` or `url`. It returns `matched` and a fresh
+snapshot, including on timeout. A selector condition takes a `selector` and optional `visible`
+(default `true`). URL conditions compare a complete HTTP or HTTPS URL. Runtime browser tabs can also
+wait for `popup`, `dialog`, `file_chooser` or `download`. Save the `eventCursor` before the
+triggering action and pass it as `condition.after` to ignore earlier events. A download event
+identifies the completed file. A popup event includes its tab ID when the Browser workspace opens it
+as a separate tab. Isolated previews open supported popup URLs in their existing tab.
+
+Use `save_download` with the completed `downloadId` and a stable UUID `requestId` to attach the file
+to the current thread draft. It uses the existing draft attachment limit of 5 MB per file and
+respects concurrent edits. Retrying the same request ID while the download is retained does not add
+another file. The `network` action returns a bounded list of methods, sanitized URLs, statuses and
+durations without request bodies or headers.
+
+Use `select` with the option's `value` in `option`, and `scroll_into_view` with a selector. Runtime
+browser tabs also support `hover`, `drag` with a source `selector` and `target`, and `snapshot`
+scoped by `selector` or iframe `frame`. Scoped refs stay in the frame that produced them. Use
+`studio_browsers` with `action: "capabilities"` and the selected tab ID for the action list and
+supported wait conditions. `studio_discover` advertises `capabilities.browserActions` on runtimes
+that support these additions.
+
 Accessibility text is limited to 32,000 characters. Live DOM element data has a separate
 32,000-character budget. It includes up to 150 elements and up to 50 options per select. Visible
 controls outside the viewport and hidden file inputs are included. The response reports truncation
 through `snapshotTruncated`, `elementsTruncated` and `optionsTruncated`. Use a focused `evaluate`
-read when data is truncated. DOM element data covers the main document. Iframe entries report frame
-URLs; inner frame and shadow-root controls are not included in this list. Both the isolated
+read when data is truncated. The `elements` action covers the main document. Iframe entries report
+frame URLs; inner frame and shadow-root controls are not included in this list. Both the isolated
 `browser` tool and `studio_browsers` use this data-first workflow. `snapshot`, `elements` and
 `screenshot` work in read-only runs; existing pairing and private-tab rules still apply.
 

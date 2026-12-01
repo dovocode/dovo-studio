@@ -61,7 +61,10 @@ import {
   linearIssueActionSchema,
 } from '@dovo/protocol'
 import { agentBrowserRequestSchema } from '../previews/agent-browser.js'
-import { readAgentBrowserFiles } from '../previews/agent-browser-files.js'
+import {
+  saveAgentBrowserDownload,
+  uploadAgentBrowserFiles,
+} from '../previews/agent-browser-files.js'
 import { linkedThreadReadSchema, taskWaitingRequestSchema } from '@dovo/protocol'
 import { readLinkedThread } from '../studio/linked-thread.js'
 import { McpError } from '@modelcontextprotocol/sdk/types.js'
@@ -1407,23 +1410,10 @@ export function route(
         }
         if (command.action === 'upload') {
           if (!run) throw new HttpError(403, 'Browser uploads require an active agent run')
-          const authorizeFiles = () => {
-            authorize()
-            return checkCodeAccess(s.store, run)
-          }
-          const { cwd } = authorizeFiles()
-          return yield* serviceResult(
-            s.browsers.agentCommand(
-              taskId,
-              {
-                action: 'upload',
-                selector: command.selector,
-                loadFiles: () => readAgentBrowserFiles(cwd, command.paths, authorizeFiles),
-              },
-              authorizeFiles,
-            ),
-          )
+          return yield* serviceResult(uploadAgentBrowserFiles(s, taskId, command, authorize, run))
         }
+        if (command.action === 'save_download')
+          return yield* serviceResult(saveAgentBrowserDownload(s, taskId, command, authorize))
         return yield* serviceResult(s.browsers.agentCommand(taskId, command, authorize))
       }
       if (method === 'POST' && path === '/api/previews/browser/local-preview/ticket') {

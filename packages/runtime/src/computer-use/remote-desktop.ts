@@ -84,7 +84,7 @@ type Session = {
   control: boolean
   locked: boolean
   seen: number
-  driver: Promise<DesktopDriver>
+  driver?: Promise<DesktopDriver>
   busy: boolean
   pending: Promise<void>
   frame?: { value: RemoteDesktopFrame; captureId: string; time: number }
@@ -116,7 +116,9 @@ export class RemoteDesktop {
           id: session.id,
           viewer: session.viewer,
           control: session.control,
-          ...(session.locked ? { locked: true } : {}),
+          ...(session.locked
+            ? { locked: true, unlockSupported: process.platform === 'darwin' }
+            : {}),
           ...(session.locked && process.platform === 'darwin'
             ? { unlockUsername: userInfo().username }
             : {}),
@@ -193,16 +195,6 @@ export class RemoteDesktop {
         busy: false,
         pending: Promise.resolve(),
         inputs: new Set(),
-        driver: this.closing.then(
-          () => {
-            this.assert(session, authorize)
-            return this.connect(this.command())
-          },
-          () => {
-            this.assert(session, authorize)
-            return this.connect(this.command())
-          },
-        ),
       }
       this.session = session
       this.changed()
@@ -223,9 +215,24 @@ export class RemoteDesktop {
     })
     let failedStart = false
     try {
-      const driver = await session.driver
-      this.assert(session, authorize)
       if (await this.refreshLockState(session, authorize)) return { session: this.status() }
+      let driver: DesktopDriver
+      if (session.driver) driver = await session.driver
+      else {
+        const connect = () => {
+          this.assert(session, authorize)
+          return this.connect(this.command())
+        }
+        session.driver = this.closing.then(connect, connect)
+        try {
+          driver = await session.driver
+        } catch (error) {
+          session.driver = undefined
+          throw error
+        }
+        if (await this.refreshLockState(session, authorize)) return { session: this.status() }
+      }
+      this.assert(session, authorize)
       if (input.action === 'control') {
         session.control = input.enabled
         this.changed()
@@ -367,10 +374,11 @@ export class RemoteDesktop {
     this.closing = (async () => {
       let driver: DesktopDriver
       try {
+        if (!session.driver) return
         driver = await session.driver
       } catch {
         return
-      } // Connection failures are returned to the start request.
+      } // The request that started the driver reports connection failures.
       await session.pending
       try {
         await this.call(driver, 'end_session', { session: session.id })

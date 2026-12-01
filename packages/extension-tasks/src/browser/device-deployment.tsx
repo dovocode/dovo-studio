@@ -1,7 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useWorkspace, previewResultSchema, type PreviewDevice } from '@dovo/studio-core'
-import { deviceHostForwardResultSchema, deviceHostForwardsResultSchema } from '@dovo/protocol'
+import {
+  deviceCanAttemptInstall,
+  deviceHostForwardResultSchema,
+  deviceHostForwardsResultSchema,
+} from '@dovo/protocol'
 import {
   Button,
   ChoicePicker,
@@ -179,7 +183,7 @@ export function DeviceDeployment({
         <Button
           type="submit"
           size="sm"
-          disabled={busy || !connected || device.state !== 'booted' || !artifactPath.trim()}
+          disabled={busy || !connected || !deviceCanAttemptInstall(device) || !artifactPath.trim()}
         >
           {busy ? 'Working…' : bundleId.trim() ? 'Install and launch' : 'Install app'}
         </Button>
@@ -190,7 +194,7 @@ export function DeviceDeployment({
           disabled={
             busy ||
             !connected ||
-            device.state !== 'booted' ||
+            !deviceCanAttemptInstall(device) ||
             !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(bundleId.trim())
           }
           onClick={() =>

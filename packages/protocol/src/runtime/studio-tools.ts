@@ -258,6 +258,8 @@ export const studioUIPollSchema = mutableStruct({
 export const studioUIPollResultSchema = mutableStruct({ job: Schema.NullOr(studioUIJobSchema) })
 export const studioDiagnosticsCommandSchema = Schema.Union([
   mutableStruct({ action: Schema.Literal('health') }),
+  mutableStruct({ action: Schema.Literal('desktop_readiness') }),
+  mutableStruct({ action: Schema.Literal('wait_for_desktop_ready'), timeoutMs: timeout }),
   mutableStruct({
     action: Schema.Literal('activity'),
     scope: Schema.optional(id),

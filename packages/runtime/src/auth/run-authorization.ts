@@ -1,3 +1,4 @@
+import { readBrowserActions } from '../previews/agent-browser.js'
 import { requireStudioPart, studioReadAction } from '../studio/tools.js'
 import { targetedChildId } from '../studio/subagent-target.js'
 import { decode, permissionPolicyWithinCeiling, resolveTaskAgent } from '@dovo/protocol'
@@ -204,11 +205,7 @@ export function authorizeRunRoute(
       denied()
   } else if (path === '/api/previews/browser/agent') {
     const command = record(input.command)
-    if (
-      grant.readOnly &&
-      !['snapshot', 'elements', 'screenshot', 'close'].includes(String(command.action))
-    )
-      denied()
+    if (grant.readOnly && !readBrowserActions.some((action) => action === command.action)) denied()
   } else if (path === '/api/terminals/run') {
     if (
       grant.readOnly ||
@@ -226,9 +223,9 @@ export function authorizeRunRoute(
       path !== '/api/previews/devices' &&
       !(
         path === '/api/previews/action' &&
-        (input.action === 'screenshot' ||
-          input.action === 'apps' ||
-          input.action === 'capabilities')
+        ['screenshot', 'apps', 'capabilities', 'readiness', 'ui_snapshot', 'ui_wait'].some(
+          (action) => input.action === action,
+        )
       )
     )
       denied()

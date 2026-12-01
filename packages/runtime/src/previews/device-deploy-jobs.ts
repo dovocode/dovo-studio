@@ -9,6 +9,7 @@ type Job = {
   controller: AbortController
   signal: AbortSignal
   done: Promise<void>
+  deploy: (input: DeviceDeployTarget, signal: AbortSignal) => Promise<DeviceDeployResult>
   result?: DeviceDeployResult
   finishedAt?: number
 }
@@ -20,7 +21,9 @@ export class DeviceDeployJobs {
     const key = JSON.stringify([owner, input.taskId, input.requestId])
     const job = this.jobs.get(key)
     if (!job) throw new HttpError(404, 'This deployment request is no longer available.')
-    if (input.action === 'cancel' && !job.finishedAt) job.controller.abort()
+    if (input.action === 'cancel' && (!job.finishedAt || job.result?.blocker))
+      job.controller.abort()
+    if (input.action === 'resume' && job.result?.blocker && !job.signal.aborted) this.run(job)
     if (input.action === 'status' && input.waitMs && !job.finishedAt) {
       const timer = new AbortController()
       try {
@@ -64,27 +67,36 @@ export class DeviceDeployJobs {
       hostId,
       controller,
       signal,
-      done: Promise.resolve().then(async () => {
-        try {
-          signal.throwIfAborted()
-          job.result = await deploy(input, signal)
-        } catch (error) {
-          job.result = {
-            installed: false,
-            launched: false,
-            message: signal.aborted
-              ? 'Deployment stopped. Check the installed build before retrying.'
-              : error instanceof HttpError
-                ? error.message
-                : 'Device Hub could not complete the iPhone deployment.',
-          }
-        } finally {
-          job.finishedAt = Date.now()
-        }
-      }),
+      done: Promise.resolve(),
+      deploy,
     }
     this.jobs.set(key, job)
+    this.run(job)
     return this.status(job)
+  }
+
+  private run(job: Job) {
+    job.result = undefined
+    job.finishedAt = undefined
+    job.done = Promise.resolve().then(async () => {
+      const { signal } = job
+      try {
+        signal.throwIfAborted()
+        job.result = await job.deploy(job.input, signal)
+      } catch (error) {
+        job.result = {
+          installed: false,
+          launched: false,
+          message: signal.aborted
+            ? 'Deployment stopped. Check the installed build before retrying.'
+            : error instanceof HttpError
+              ? error.message
+              : 'Device Hub could not complete the iPhone deployment.',
+        }
+      } finally {
+        job.finishedAt = Date.now()
+      }
+    })
   }
 
   private status(job: Job) {
@@ -99,7 +111,11 @@ export class DeviceDeployJobs {
           ? 'succeeded'
           : job.signal.aborted
             ? 'cancelled'
-            : 'failed'
+            : job.result.blocker === 'locked'
+              ? 'waiting_for_unlock'
+              : job.result.blocker
+                ? 'waiting_for_device'
+                : 'failed'
         : job.signal.aborted
           ? 'cancelling'
           : 'running',
@@ -108,6 +124,7 @@ export class DeviceDeployJobs {
   }
 
   cancel(filter: (job: Job) => boolean = () => true) {
-    for (const job of this.jobs.values()) if (!job.finishedAt && filter(job)) job.controller.abort()
+    for (const job of this.jobs.values())
+      if ((!job.finishedAt || job.result?.blocker) && filter(job)) job.controller.abort()
   }
 }

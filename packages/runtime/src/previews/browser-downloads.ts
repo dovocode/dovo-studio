@@ -32,6 +32,7 @@ export class BrowserDownloads {
     ) => void,
     private failure: (message: string) => void,
     private report: (error: unknown) => void,
+    private ownsFrame?: (id: string) => boolean,
   ) {}
   async start() {
     const { targetInfo } = await this.cdp.send('Target.getTargetInfo')
@@ -71,8 +72,13 @@ export class BrowserDownloads {
       await this.erase(id)
     }
   }
-  private begin = (event: { guid: string; url: string; suggestedFilename: string }) => {
-    if (!guidPattern.test(event.guid)) return
+  private begin = (event: {
+    guid: string
+    url: string
+    suggestedFilename: string
+    frameId: string
+  }) => {
+    if (!guidPattern.test(event.guid) || (this.ownsFrame && !this.ownsFrame(event.frameId))) return
     this.lastNavigation = { url: event.url, at: Date.now() }
     if (
       this.closed ||

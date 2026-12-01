@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 import { decode, mutableStruct } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
 
-const targets = new WeakMap<Page, Map<string, string>>()
+const targets = new WeakMap<Page, Map<string, { native: string; frame?: string }>>()
 const namespace = randomUUID().slice(0, 8)
 let sequence = 0
 export const nextBrowserSnapshotId = () => `${namespace}-${(++sequence).toString(36)}`
@@ -31,14 +31,15 @@ export const staleBrowserRef = () =>
   )
 
 /** Namespace Playwright refs so they cannot alias another tab or an earlier snapshot. */
-export async function browserTree(page: Page) {
+export async function browserTree(page: Page, selector?: string, frame?: string) {
   if (!targets.has(page)) {
     page.on('framenavigated', () => targets.get(page)?.clear())
     page.on('framedetached', () => targets.get(page)?.clear())
   }
-  const refs = new Map<string, string>()
+  const root = selector || frame ? browserLocator(page, selector ?? 'html', frame) : page
+  const tree: unknown = await root.ariaSnapshotJSON({ mode: 'ai', timeout: 10000 })
+  const refs = new Map<string, { native: string; frame?: string }>()
   targets.set(page, refs)
-  const tree: unknown = await page.ariaSnapshotJSON({ mode: 'ai', timeout: 10000 })
   const generation = nextBrowserSnapshotId()
   const lines: string[] = []
   let length = 0
@@ -91,7 +92,7 @@ export async function browserTree(page: Page) {
       )
     )
       return
-    if (ref && node.ref) refs.set(ref, node.ref)
+    if (ref && node.ref) refs.set(ref, { native: node.ref, frame })
     if (node.url) append(`${indent}  - /url: ${JSON.stringify(node.url)}`)
     for (const child of node.children ?? []) visit(child, depth + 1)
   }
@@ -99,14 +100,18 @@ export async function browserTree(page: Page) {
   return { snapshot: lines.join('\n'), snapshotTruncated }
 }
 
-export function browserLocator(page: Page, selector: string) {
+export function browserLocator(page: Page, selector: string, frame?: string) {
   if (selector.startsWith('ref=')) {
-    const native = targets.get(page)?.get(selector.slice(4))
-    if (!native) throw staleBrowserRef()
-    return page.locator(`aria-ref=${native}`)
+    const entry = targets.get(page)?.get(selector.slice(4))
+    if (!entry || (frame && frame !== entry.frame)) throw staleBrowserRef()
+    const root = entry.frame ? page.frameLocator(entry.frame) : page
+    return root.locator(`aria-ref=${entry.native}`)
   }
-  // Do not allow a raw Playwright ref to bypass the tab and snapshot namespace.
-  const engines = selector.replace(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ' ')
-  if (/(?:^|>>)\s*\*?aria-ref\s*=/.test(engines)) throw staleBrowserRef()
-  return page.locator(selector)
+  // Do not allow raw Playwright refs to bypass the tab and snapshot namespace.
+  for (const value of [selector, frame]) {
+    if (!value) continue
+    const engines = value.replace(/\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ' ')
+    if (/(?:^|>>)\s*\*?aria-ref\s*=/.test(engines)) throw staleBrowserRef()
+  }
+  return (frame ? page.frameLocator(frame) : page).locator(selector)
 }

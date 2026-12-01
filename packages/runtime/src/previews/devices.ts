@@ -1,6 +1,8 @@
 import { androidTool } from './android-tool.js'
 import { appleDeviceCommand } from './apple-device-command.js'
 import { deviceApps, launchDeviceApp, manageDeviceApp } from './device-app-actions.js'
+import { deviceReadiness } from './device-readiness.js'
+import { deviceUi } from './device-ui.js'
 import { deviceControls } from './device-controls.js'
 import { mutableStruct, mutableArray } from '@dovo/protocol'
 import { decode } from '@dovo/protocol'
@@ -17,6 +19,7 @@ import {
   previewUrl,
   type PreviewDevice,
   type previewActionSchema,
+  type previewResultSchema,
 } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
 const exec = promisify(execFile)
@@ -425,7 +428,7 @@ export async function previewDeviceAction(
   input: Schema.Schema.Type<typeof previewActionSchema>,
   signal?: AbortSignal,
   authorize?: () => void,
-) {
+): Promise<typeof previewResultSchema.Type> {
   const assertCurrent = () => {
     authorize?.()
     signal?.throwIfAborted()
@@ -442,7 +445,30 @@ export async function previewDeviceAction(
     const device = (await previewDevices()).devices.find((d) => d.id === input.id)
     assertCurrent()
     if (!device) throw new HttpError(404, 'Device is no longer available. Refresh the device list.')
-    if (input.action === 'capabilities') return { ok: true as const, ...deviceControls(device) }
+    if (input.action === 'readiness')
+      return { ok: true as const, readiness: await deviceReadiness(device, signal, assertCurrent) }
+    if (input.action === 'capabilities') {
+      const nativeUi = device.kind !== 'physical' && (await executableAvailable('maestro'))
+      assertCurrent()
+      const result = deviceControls(device)
+      return {
+        ok: true as const,
+        ...result,
+        controls: [
+          ...result.controls,
+          'readiness',
+          ...(nativeUi ? ['ui_snapshot', 'ui_tap', 'ui_wait'] : []),
+        ],
+      }
+    }
+    if (input.action === 'ui_snapshot' || input.action === 'ui_tap' || input.action === 'ui_wait') {
+      if (!(await executableAvailable('maestro')))
+        throw new HttpError(
+          409,
+          'Maestro is required on the owning device host for native UI inspection.',
+        )
+      return deviceUi(device, input, assertCurrent, signal)
+    }
     if (input.action === 'stop' || input.action === 'uninstall') {
       if (!input.bundleId) throw new HttpError(400, 'Select an app by bundleId.')
       return manageDeviceApp(device, input.bundleId, input.action, signal, assertCurrent)

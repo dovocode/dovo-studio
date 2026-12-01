@@ -1,12 +1,20 @@
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { DeviceDeployResult, DeviceDeployTarget, PreviewDevice } from '@dovo/protocol'
+import {
+  decode,
+  mutableStruct,
+  type DeviceDeployResult,
+  type DeviceDeployTarget,
+  type PreviewDevice,
+} from '@dovo/protocol'
+import { Schema } from 'effect'
 import { HttpError } from '../errors.js'
-import { appleGuiBuild } from './apple-device-command.js'
+import { appleDeviceCommand, appleGuiBuild } from './apple-device-command.js'
 import { installNative } from './device-host-install.js'
+import { deviceReadiness, iosDeploymentConfigured } from './device-readiness.js'
 import { previewDeviceAction, previewDevices } from './devices.js'
 
 const exec = promisify(execFile)
@@ -21,14 +29,7 @@ const allowedOrigins = new Set([
 function deploymentProfile() {
   const repository = process.env.DOVO_IOS_DEPLOY_REPOSITORY
   const team = process.env.DOVO_APPLE_TEAM_ID
-  if (
-    process.platform === 'darwin' &&
-    repository &&
-    isAbsolute(repository) &&
-    team &&
-    /^[A-Z0-9]{10}$/.test(team)
-  )
-    return { repository, team }
+  if (repository && team && iosDeploymentConfigured()) return { repository, team }
 }
 
 export function iosDeployDevices<T extends { devices: PreviewDevice[] }>(result: T): T {
@@ -46,6 +47,7 @@ type Build = {
   app: string
   revision: string
   buildNumber: number
+  installedOn: Set<string>
 }
 type Deployment = DeviceDeployTarget & { taskId: string }
 const command = (file: string, args: string[], signal?: AbortSignal) =>
@@ -92,6 +94,49 @@ export class IosDeviceDeploy {
     })
   }
 
+  private async deviceBlocker(id: string, signal: AbortSignal, authorize: () => void) {
+    authorize()
+    const device = (await previewDevices(id)).devices.find((entry) => entry.id === id)
+    if (!device) return 'unavailable' as const
+    const { state } = await deviceReadiness(device, signal, authorize)
+    return state === 'ready' ? undefined : state === 'trust_required' ? 'unavailable' : state
+  }
+
+  private async installedBuild(id: string, signal: AbortSignal, authorize: () => void) {
+    authorize()
+    const { stdout } = await appleDeviceCommand(
+      'xcrun',
+      [
+        'devicectl',
+        'device',
+        'info',
+        'apps',
+        '--device',
+        id.slice('physical-ios:'.length),
+        '--bundle-id',
+        bundleId,
+        '--quiet',
+        '--json-output',
+        '-',
+        '--timeout',
+        '10',
+      ],
+      { signal, timeout: 15000, maxBuffer: 128 * 1024 },
+    )
+    authorize()
+    const { result } = decode(
+      mutableStruct({
+        result: mutableStruct({
+          apps: Schema.Array(
+            mutableStruct({ bundleIdentifier: Schema.String, bundleVersion: Schema.String }),
+          ),
+        }),
+      }),
+      JSON.parse(stdout),
+    )
+    return result.apps.find((item) => item.bundleIdentifier === bundleId)?.bundleVersion
+  }
+
   private async deploy(input: Deployment, signal: AbortSignal, authorize: () => void) {
     authorize()
     const profile = deploymentProfile()
@@ -101,6 +146,7 @@ export class IosDeviceDeploy {
     if (!input.id.startsWith('physical-ios:'))
       throw new HttpError(400, 'Choose a physical iPhone from Device Hub.')
 
+    let signedBuild = false
     let installed = false
     try {
       const device = (await previewDevices(input.id)).devices.find((entry) => entry.id === input.id)
@@ -122,9 +168,29 @@ export class IosDeviceDeploy {
         build = await this.prepare(repository, team, input, signal)
         this.build = build
       }
+      signedBuild = true
       authorize()
-      await installNative(device.id, build.app, authorize, signal)
+      const blocker = await this.deviceBlocker(device.id, signal, authorize)
+      if (blocker)
+        return {
+          installed: build.installedOn.has(device.id),
+          launched: false,
+          blocker,
+          message:
+            blocker === 'locked'
+              ? 'Signed app is ready. Unlock the iPhone and resume.'
+              : 'Signed app is ready. Connect the iPhone and resume.',
+        }
+      if (
+        !build.installedOn.has(device.id) ||
+        (await this.installedBuild(device.id, signal, authorize)) !== String(build.buildNumber)
+      ) {
+        await installNative(device.id, build.app, authorize, signal)
+        build.installedOn.add(device.id)
+      }
       installed = true
+      if ((await this.installedBuild(device.id, signal, authorize)) !== String(build.buildNumber))
+        throw new HttpError(409, 'The iPhone did not report the expected build after installation.')
       authorize()
       await previewDeviceAction(
         { taskId: input.taskId, id: input.id, action: 'relaunch', bundleId },
@@ -133,7 +199,16 @@ export class IosDeviceDeploy {
       )
       return { installed, launched: true, message: 'Installed and launched Dovo Studio.' }
     } catch (error) {
-      return { installed, launched: false, message: deploymentMessage(error, signal, installed) }
+      const blocker =
+        !signal.aborted && signedBuild
+          ? await this.deviceBlocker(input.id, signal, authorize).catch(() => undefined)
+          : undefined
+      return {
+        installed,
+        launched: false,
+        blocker,
+        message: deploymentMessage(error, signal, installed),
+      }
     }
   }
 
@@ -164,7 +239,15 @@ export class IosDeviceDeploy {
       checkout,
       'work/mobile-update-build/Build/Products/Release-iphoneos/DovoStudio.app',
     )
-    const build = { repository, directory, checkout, app, revision, buildNumber }
+    const build = {
+      repository,
+      directory,
+      checkout,
+      app,
+      revision,
+      buildNumber,
+      installedOn: new Set<string>(),
+    }
     try {
       await git(repository, ['worktree', 'add', '--detach', checkout, revision], signal)
       if (!(await stat(join(checkout, buildScript)).catch(() => undefined))?.isFile())

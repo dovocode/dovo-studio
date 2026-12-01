@@ -48,8 +48,19 @@ const commands = [
   { name: 'studio_browsers', command: { action: 'snapshot', id: 'tab-42' } },
   { name: 'studio_browsers', command: { action: 'elements', id: 'tab-42' } },
   { name: 'studio_browsers', command: { action: 'certificate', id: 'tab-42' } },
+  {
+    name: 'studio_browsers',
+    command: {
+      action: 'wait',
+      id: 'tab-42',
+      condition: { kind: 'download', after: 12 },
+      timeoutMs: 2000,
+    },
+  },
   { name: 'studio_ui', command: { action: 'theme-set', sessionId: 'ui-42', mode: 'dark' } },
   { name: 'studio_diagnostics', command: { action: 'health' } },
+  { name: 'studio_diagnostics', command: { action: 'desktop_readiness' } },
+  { name: 'studio_diagnostics', command: { action: 'wait_for_desktop_ready', timeoutMs: 2000 } },
   { name: 'studio_diagnostics', command: { action: 'event', id: 'event-42', offset: 8000 } },
 ]
 it.each(commands)('validates structured and encoded $name commands', ({ name, command }) => {

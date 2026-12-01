@@ -9,7 +9,11 @@ import { responsePrepareCommand } from './response-prepare-command.js'
 import { workflowCommand } from './workflow-command.js'
 import { terminalInputData } from './terminal-input-command.js'
 import { studioToolDefinitions, studioToolCommand } from '../studio/tool-definitions.js'
-import { agentBrowserResultSchema } from '../previews/agent-browser.js'
+import {
+  agentBrowserResultSchema,
+  browserWaitCondition,
+  readBrowserActions,
+} from '../previews/agent-browser.js'
 import { studioToolsSchema, noStudioTools } from '@dovo/protocol/agent-tools'
 import { deviceHubAgentInstructions } from './device-guidance.js'
 import { readFileSync } from 'node:fs'
@@ -69,6 +73,27 @@ const memoryScopes = decode(
   JSON.parse(process.env.DOVO_TASK_MEMORY_SCOPES ?? '[]'),
 )
 const deviceHubEnabled = process.env.DOVO_TASK_DEVICE_HUB_ENABLED === '1'
+const deviceActions = [
+  'boot',
+  'shutdown',
+  'open',
+  'screenshot',
+  'apps',
+  'launch',
+  'relaunch',
+  'portrait',
+  'landscape',
+  'light',
+  'dark',
+  'capabilities',
+  'readiness',
+  'ui_snapshot',
+  'ui_tap',
+  'ui_wait',
+  'deep-link',
+  'stop',
+  'uninstall',
+]
 const deviceTools = new Set([
   'devices',
   'device',
@@ -612,14 +637,14 @@ const tools: Array<
   {
     name: 'browser',
     description:
-      'Isolated Chromium. Use studio_browsers for signed-in tabs. upload takes a file input and checkout-relative paths.',
+      'Isolated Chromium. wait uses condition.kind. upload uses checkout paths; save_download attaches to the draft. Signed-in tabs use studio_browsers.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: readOnly
-            ? ['snapshot', 'elements', 'screenshot', 'close']
+            ? [...readBrowserActions]
             : [
                 'navigate',
                 'evaluate',
@@ -628,7 +653,14 @@ const tools: Array<
                 'screenshot',
                 'click',
                 'fill',
+                'select',
+                'hover',
+                'drag',
+                'scroll_into_view',
+                'wait',
+                'network',
                 'upload',
+                'save_download',
                 'key',
                 'scroll',
                 'back',
@@ -644,6 +676,13 @@ const tools: Array<
         },
         url: { type: 'string' },
         selector: { type: 'string' },
+        frame: { type: 'string' },
+        target: { type: 'string' },
+        option: { type: 'string' },
+        condition: Schema.toJsonSchemaDocument(browserWaitCondition).schema,
+        timeoutMs: { type: 'integer', minimum: 0, maximum: 20000 },
+        downloadId: { type: 'string' },
+        requestId: { type: 'string' },
         text: { type: 'string' },
         paths: {
           type: 'array',
@@ -941,26 +980,13 @@ const tools: Array<
         id: { type: 'string' as const },
         action: {
           type: 'string' as const,
-          enum: [
-            'boot',
-            'shutdown',
-            'open',
-            'screenshot',
-            'apps',
-            'launch',
-            'relaunch',
-            'portrait',
-            'landscape',
-            'light',
-            'dark',
-            'capabilities',
-            'deep-link',
-            'stop',
-            'uninstall',
-          ],
+          enum: deviceActions,
         },
         url: { type: 'string' as const },
         bundleId: { type: 'string' as const },
+        label: { type: 'string' as const },
+        byId: { type: 'boolean' as const },
+        timeoutMs: { type: 'integer' as const, minimum: 1, maximum: 20000 },
       },
       required: ['id', 'action'],
     },
@@ -983,11 +1009,11 @@ const tools: Array<
         {
           name: 'device_deploy',
           description:
-            'Build, install and launch Dovo Studio on a supported physical iPhone returned by devices. Start with a stable requestId, device id, full main commit and buildNumber. Use status with waitMs or cancel by requestId. A Mac owner must configure signing and the deployment checkout once.',
+            'Deploy Dovo Studio to a supported iPhone from devices. Start with requestId, device id, full main commit and buildNumber. Status can wait. After unlock or reconnect, resume with the same requestId. Requires Mac signing and a deployment checkout.',
           inputSchema: {
             type: 'object' as const,
             properties: {
-              action: { type: 'string' as const, enum: ['start', 'status', 'cancel'] },
+              action: { type: 'string' as const, enum: ['start', 'status', 'cancel', 'resume'] },
               requestId: { type: 'string' as const, minLength: 1, maxLength: 80 },
               id: { type: 'string' as const },
               revision: { type: 'string' as const, pattern: '^[a-f0-9]{40}$' },
@@ -1574,8 +1600,7 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
           ),
         )
       case 'browser': {
-        if (!['snapshot', 'elements', 'screenshot', 'close'].includes(String(input.action)))
-          writable()
+        if (!readBrowserActions.some((action) => action === input.action)) writable()
         const result = decode(
           agentBrowserResultSchema,
           await post('/api/previews/browser/agent', { taskId: task, command: input }),
@@ -1638,27 +1663,13 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
       case 'device': {
         const id = string(input.id, 'id')
         const action = string(input.action, 'action')
+        if (!deviceActions.includes(action)) throw new Error('Unsupported device action')
         if (
-          ![
-            'boot',
-            'shutdown',
-            'open',
-            'screenshot',
-            'apps',
-            'launch',
-            'relaunch',
-            'portrait',
-            'landscape',
-            'light',
-            'dark',
-            'capabilities',
-            'deep-link',
-            'stop',
-            'uninstall',
-          ].includes(action)
+          !['screenshot', 'apps', 'capabilities', 'readiness', 'ui_snapshot', 'ui_wait'].includes(
+            action,
+          )
         )
-          throw new Error('Unsupported device action')
-        if (!['screenshot', 'apps', 'capabilities'].includes(action)) writable()
+          writable()
         const result = decode(
           previewResultSchema,
           await post('/api/previews/action', {
@@ -1666,6 +1677,9 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
             id,
             action,
             ...(input.url === undefined ? {} : { url: string(input.url, 'url') }),
+            label: input.label,
+            byId: input.byId,
+            timeoutMs: input.timeoutMs,
             ...(input.bundleId === undefined
               ? {}
               : { bundleId: string(input.bundleId, 'bundleId') }),

@@ -138,10 +138,10 @@ Existing Android emulator and iOS simulator live controls remain available.
 
 Device Hub exposes the same task-scoped tools across agent harnesses and local/remote hosts:
 
-- `device` handles screenshots, capability discovery, installed apps, launch/relaunch, stop,
-  uninstall and deep links. Stop/uninstall require `bundleId`. Uninstall also removes app data.
-  `deep-link` accepts an absolute app URL without changing HTTP-only browser navigation; physical
-  iOS also requires the destination app's `bundleId`.
+- `device` handles readiness, screenshots, capability discovery, installed apps, launch/relaunch,
+  stop, uninstall and deep links. Stop/uninstall require `bundleId`. Uninstall also removes app
+  data. `deep-link` accepts an absolute app URL without changing HTTP-only browser navigation;
+  physical iOS also requires the destination app's `bundleId`.
 - `simulator_tap`, `simulator_swipe`, `simulator_text`, `simulator_key`, `simulator_button` and
   `simulator_gesture` work with physical devices as well as simulators. Coordinates and pinch radii
   are screenshot pixels. Gestures include double tap, long press, drag and pinch.
@@ -149,6 +149,15 @@ Device Hub exposes the same task-scoped tools across agent harnesses and local/r
   or `Meta+a` on iOS. Device buttons cover Home, Back, app switcher, lock and volume.
 - Complete gestures execute in the owning host's input queue. Held touches are released on
   cancellation or failure, and long gestures recheck authorization as they progress.
+
+Use `device readiness` on the selected host before sending a signed iPhone artifact. It
+distinguishes reachability, an unlock requirement, and a missing deployment configuration. A paired
+iPhone can be ready for installation even before the preview tunnel is connected.
+
+With Maestro installed on the owning host, a running simulator or emulator can use `ui_snapshot`,
+`ui_tap`, and `ui_wait`. The snapshot returns bounded native labels and identifiers. Tap and wait
+use an exact `label` and `bundleId`. Set `byId` when supplying an accessibility identifier instead
+of a label. Capabilities report these actions when the host can run the runner.
 
 Use `device` with `action: capabilities` to inspect limits before choosing a control. True
 multi-touch pinch works on Android emulators and iOS simulators with a recent idb_companion.
@@ -424,7 +433,8 @@ and the Apple Development identity available to the signed-in Mac account. Remov
 
 The build runs the project's fixed iPhone build command in an isolated checkout in the signed-in
 desktop session. Use the same request ID after a lost response. Use a new request ID after a failed
-attempt. If a phone disconnects after signing, reconnect and unlock it before retrying. The Mac
+attempt. If deployment is `waiting_for_unlock` or `waiting_for_device`, unlock or connect the phone
+and call `resume` with the same request ID. Keep the original run active while resuming. The Mac
 keeps its most recent build during the runtime session for an exact commit and build-number retry.
 Cancellation and loss of run access stop ongoing work. If an install was interrupted, inspect the
 installed version before retrying.

@@ -113,11 +113,13 @@ export const deviceDeployCommandSchema = Schema.Union([
     ),
   }),
   mutableStruct({ ...deviceDeployScope, action: Schema.Literal('cancel') }),
+  mutableStruct({ ...deviceDeployScope, action: Schema.Literal('resume') }),
 ])
 export const deviceDeployResultSchema = mutableStruct({
   installed: Schema.Boolean,
   launched: Schema.Boolean,
   message: Schema.String,
+  blocker: Schema.optional(Schema.Literals(['locked', 'unavailable', 'unknown'])),
 })
 export type DeviceDeployTarget = Schema.Schema.Type<typeof deviceDeployTargetSchema>
 export type DeviceDeployCommand = Schema.Schema.Type<typeof deviceDeployCommandSchema>

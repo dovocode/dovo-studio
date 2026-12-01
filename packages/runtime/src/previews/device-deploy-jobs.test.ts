@@ -51,3 +51,28 @@ it('cancels when the owning run ends and preserves a confirmed install if launch
     launched: false,
   })
 })
+
+it('resumes a waiting deployment once with the same request and preserves confirmed install status', async () => {
+  const jobs = new DeviceDeployJobs()
+  const deploy = vi
+    .fn<(target: DeviceDeployTarget, signal: AbortSignal) => Promise<DeviceDeployResult>>()
+    .mockResolvedValueOnce({
+      installed: true,
+      launched: false,
+      blocker: 'locked',
+      message: 'Unlock the phone',
+    })
+    .mockResolvedValueOnce(launched)
+  jobs.start(input, 'run-a', undefined, 'mac', deploy)
+  await expect(jobs.follow(status, 'run-a')).resolves.toMatchObject({
+    status: 'waiting_for_unlock',
+    installed: true,
+  })
+  await Promise.all([
+    jobs.follow({ ...scope, action: 'resume' }, 'run-a'),
+    jobs.follow({ ...scope, action: 'resume' }, 'run-a'),
+  ])
+  await expect(jobs.follow(status, 'run-a')).resolves.toMatchObject({ status: 'succeeded' })
+  expect(deploy).toHaveBeenCalledTimes(2)
+  expect(deploy.mock.calls[0]?.[0]).toEqual(deploy.mock.calls[1]?.[0])
+})

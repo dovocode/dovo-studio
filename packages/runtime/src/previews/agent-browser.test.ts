@@ -56,13 +56,19 @@ it('uses managed Chromium to inspect and interact with HTTP pages in isolated ta
       response.end(`<h1>${request.headers.cookie ?? 'No cookies'}</h1>`)
       return
     }
+    if (request.url?.startsWith('/export')) {
+      response.setHeader('Content-Type', 'text/csv')
+      response.setHeader('Content-Disposition', 'attachment; filename=report.csv')
+      response.end('name,score\nDovo,5\n')
+      return
+    }
     if (request.url === '/frame') {
       response.end('<label>Frame name<input></label>')
       return
     }
     response.end(
       `<title>Agent browser test</title><h1>Hello browser</h1><label>Name<input id="name"></label><button onclick="document.querySelector('h1').textContent=document.querySelector('input').value">Save</button>
-      <a href="/cookies">Cookies</a><label><input type="checkbox" checked>Active</label>
+      <a href="/cookies">Cookies</a><a id="export" href="/export?value=hidden-query">Export</a><label><input type="checkbox" checked>Active</label>
       <label>Plan<select><option value="free">Free</option><option value="pro" selected>Pro</option></select></label>
       <label>Password<input type="password" value="secret-password"></label>
       <input type="hidden" value="hidden-secret"><button hidden>Hidden action</button>
@@ -83,6 +89,66 @@ it('uses managed Chromium to inspect and interact with HTTP pages in isolated ta
     const page = await browsers.agentCommand('task-a', { action: 'navigate', url }, authorize)
     expect(page).toMatchObject({ title: 'Agent browser test', url: `${url}/` })
     expect('snapshot' in page && page.snapshot).toContain('Hello browser')
+    const scoped = await browsers.agentCommand(
+      'task-a',
+      { action: 'snapshot', frame: 'iframe' },
+      authorize,
+    )
+    expect('snapshot' in scoped && scoped.snapshot).toContain('Frame name')
+    expect('snapshot' in scoped && scoped.snapshot).not.toContain('Hello browser')
+    await browsers.agentCommand(
+      'task-a',
+      { action: 'select', selector: 'select', option: 'free' },
+      authorize,
+    )
+    expect(
+      await browsers.agentCommand(
+        'task-a',
+        { action: 'evaluate', script: 'document.querySelector("select").value' },
+        authorize,
+      ),
+    ).toMatchObject({ result: 'free' })
+    await browsers.agentCommand(
+      'task-a',
+      { action: 'select', selector: 'select', option: 'pro' },
+      authorize,
+    )
+    expect(
+      await browsers.agentCommand(
+        'task-a',
+        { action: 'wait', condition: { kind: 'selector', selector: '#never' }, timeoutMs: 0 },
+        authorize,
+      ),
+    ).toMatchObject({ matched: false })
+    const clickedExport = await browsers.agentCommand(
+      'task-a',
+      { action: 'click', selector: '#export' },
+      authorize,
+    )
+    const download = await browsers.agentCommand(
+      'task-a',
+      { action: 'wait', condition: { kind: 'download', after: 0 } },
+      authorize,
+    )
+    expect(download).toMatchObject({
+      matched: true,
+      downloads: [{ name: 'report.csv', status: 'ready' }],
+    })
+    const downloadId = 'event' in download && download.event?.id
+    if (!downloadId) throw new Error('Missing download event')
+    const file = await browsers.agentDownload('task-a', downloadId, authorize)
+    try {
+      expect(await file.handle.readFile('utf8')).toBe('name,score\nDovo,5\n')
+    } finally {
+      await file.handle.close()
+    }
+    await expect(browsers.agentDownload('task-b', downloadId, authorize)).rejects.toThrow(
+      'This browser tab closed',
+    )
+    const network = await browsers.agentCommand('task-a', { action: 'network' }, authorize)
+    expect(JSON.stringify('network' in network && network.network)).not.toContain('hidden-query')
+    expect(clickedExport).toHaveProperty('eventCursor')
+
     expect(page).not.toHaveProperty('image')
     expect(page).toMatchObject({ snapshotTruncated: false })
     expect(page).not.toHaveProperty('elements')

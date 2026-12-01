@@ -107,6 +107,14 @@ export function runtimeRequestTimeout(path: string, input?: unknown) {
         : 1
     return 180000 * Math.max(1, runs)
   }
+  if (
+    path === '/api/previews/action' &&
+    input &&
+    typeof input === 'object' &&
+    'action' in input &&
+    (input.action === 'ui_snapshot' || input.action === 'ui_tap' || input.action === 'ui_wait')
+  )
+    return 180000
   if (path === '/api/device-hosts/install') return 600000
   if (path === '/api/device-hosts/deploy') return 45000
   if (path === '/api/device-hosts/test') return 150000
