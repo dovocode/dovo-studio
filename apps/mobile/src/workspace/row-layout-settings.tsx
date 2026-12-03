@@ -255,6 +255,7 @@ export function WorkspaceRowLayoutSheet({
         {isWorkspaceRowSpacer(selected) ? (
           <Action
             secondary
+            destructive
             label={uiText('Remove spacer')}
             onPress={() => {
               update(removeWorkspaceRowSpacer(layout, line, selected))

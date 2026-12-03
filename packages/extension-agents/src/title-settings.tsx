@@ -26,6 +26,7 @@ import {
   SecretReferenceFields,
   SettingsSaveBar,
   Button,
+  Checkbox,
   ChoicePicker,
   FormField,
   ModelSettings,
@@ -229,17 +230,17 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                         />
                       </FormField>
                       <label className="flex items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={!!settings.generator.apiKey}
-                          onChange={(event) =>
+                          onCheckedChange={(checked) =>
                             edit({
                               ...settings,
                               generator: {
                                 ...settings.generator!,
-                                apiKey: event.target.checked
-                                  ? { provider: 'environment', reference: 'OPENAI_API_KEY' }
-                                  : undefined,
+                                apiKey:
+                                  checked === true
+                                    ? { provider: 'environment', reference: 'OPENAI_API_KEY' }
+                                    : undefined,
                               },
                             })
                           }

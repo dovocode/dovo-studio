@@ -25,7 +25,7 @@ async function bundle(mobile) {
   const ui = `${root}/packages/studio-ui/src/components/ui`
   if (!mobile)
     mocks['@dovo/studio-ui'] =
-      `export {Button} from '${ui}/button.tsx';export {Input} from '${ui}/input.tsx';export * from '${ui}/dialog.tsx';export * from '${ui}/select.tsx';`
+      `export {Button} from '${ui}/button.tsx';export {Checkbox} from '${ui}/checkbox.tsx';export {Input} from '${ui}/input.tsx';export * from '${ui}/dialog.tsx';export * from '${ui}/select.tsx';`
   const source = mobile ? 'apps/mobile/src/resources' : 'packages/extension-agents/src/resources'
   const built = await build({
     stdin: {

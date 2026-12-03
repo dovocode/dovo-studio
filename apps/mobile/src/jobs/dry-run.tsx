@@ -214,6 +214,7 @@ export function DryRun({ flow, disabled }: { flow: Automation; disabled: boolean
                   />
                   <Action
                     secondary
+                    destructive
                     disabled={scenarios.busy || !connected}
                     label={uiText('Delete scenario')}
                     onPress={() => void scenarios.remove(scenario)}

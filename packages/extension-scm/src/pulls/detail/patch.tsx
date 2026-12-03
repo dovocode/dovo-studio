@@ -1,5 +1,15 @@
 import { useApplicationState } from '@dovo/studio-core/state'
-import { Button, ChoicePicker, LineCommentForm } from '@dovo/studio-ui'
+import {
+  Button,
+  ChoicePicker,
+  Input,
+  LineCommentForm,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { preloadStudioHighlighter, useDiffOptions } from '@dovo/studio-ui/code-themes'
 import { selectedPatchCode } from './selected-code'
@@ -369,22 +379,25 @@ export function PullPatch({
               })
             }}
           >
-            <label className="grid gap-1">
-              {uiText('Diff side')}
-              <select name="side" className="h-7 rounded border bg-background px-2">
-                <option value="additions">{uiText('After')}</option>
-                <option value="deletions">{uiText('Before')}</option>
-              </select>
-            </label>
+            <div className="grid gap-1">
+              <span>{uiText('Diff side')}</span>
+              <Select
+                name="side"
+                defaultValue="additions"
+                onValueChange={() => setLineError(false)}
+              >
+                <SelectTrigger aria-label={uiText('Diff side')} className="h-8 w-28 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="additions">{uiText('After')}</SelectItem>
+                  <SelectItem value="deletions">{uiText('Before')}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <label className="grid gap-1">
               {uiText('Line in the diff')}
-              <input
-                className="h-7 w-24 rounded border bg-background px-2"
-                name="line"
-                type="number"
-                min={1}
-                required
-              />
+              <Input className="h-8 w-24 text-xs" name="line" type="number" min={1} required />
             </label>
             <Button type="submit" size="sm" variant="outline">
               {uiText('Open comment editor')}

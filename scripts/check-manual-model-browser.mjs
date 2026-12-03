@@ -58,6 +58,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const ModelSettings=()=>null;
     export const ProjectIcon=()=>null;
     export {SearchField} from '../studio-ui/src/search-field';export {Button} from '../studio-ui/src/components/ui/button';
+    export {Select,SelectContent,SelectGroup,SelectItem,SelectLabel,SelectTrigger,SelectValue} from '../studio-ui/src/components/ui/select';
     export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
     export const Input=props=><input {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
@@ -216,18 +217,23 @@ try {
     })
     if (fixture.autoProjects) {
       const projects = page.getByRole('combobox', { name: 'Project', exact: true })
-      await page.waitForFunction(
-        () => document.querySelector('select[aria-label="Project"]')?.value === 'auto-project',
+      await page.waitForFunction(() =>
+        document
+          .querySelector('[role="combobox"][aria-label="Project"]')
+          ?.textContent?.includes('Scope'),
       )
       await page
         .getByRole('button', { name: 'Choose agent and model' })
         .filter({ hasText: 'Inherit' })
         .waitFor()
-      await projects.selectOption({ label: 'No Project' })
-      assert.notEqual(await projects.inputValue(), 'auto-project')
-      await projects.selectOption('auto-project')
-      await projects.selectOption({ label: 'Project with Sonnet default' })
-      assert.notEqual(await projects.inputValue(), 'auto-project')
+      await projects.click()
+      await page.getByRole('option', { name: 'No Project', exact: true }).click()
+      assert.notEqual((await projects.innerText()).trim(), 'Scope')
+      await projects.click()
+      await page.getByRole('option', { name: 'Scope', exact: true }).click()
+      await projects.click()
+      await page.getByRole('option', { name: 'Project with Sonnet default', exact: true }).click()
+      assert.notEqual((await projects.innerText()).trim(), 'Scope')
     }
     if (!fixture.selectBeforeTyping) await editor.fill('Use my chosen Claude model')
     if (fixture.launcher)
@@ -316,11 +322,10 @@ try {
     if (fixture.selectBeforeTyping) await editor.fill('Use my chosen Claude model')
     if (!fixture.launcher) await page.waitForFunction(() => window.saved.length === 2)
     if (fixture.selectProject) {
-      if (fixture.launcher)
-        await page
-          .getByRole('combobox', { name: 'Project', exact: true })
-          .selectOption({ label: 'Project with Sonnet default' })
-      else {
+      if (fixture.launcher) {
+        await page.getByRole('combobox', { name: 'Project', exact: true }).click()
+        await page.getByRole('option', { name: 'Project with Sonnet default', exact: true }).click()
+      } else {
         await page.getByRole('button', { name: 'Thread project' }).click()
         await page.getByRole('button', { name: 'Project with Sonnet default' }).click()
         await page.waitForFunction(() =>

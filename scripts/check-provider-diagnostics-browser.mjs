@@ -87,17 +87,31 @@ try {
     const test = page.getByRole('button', { name: 'Test Codex network', exact: true })
     await test.waitFor()
     const profile = page.getByLabel('Codex diagnostic profile', { exact: true })
-    assert.deepEqual(await profile.locator('option').allTextContents(), [
-      'Default Codex executable',
-      'Work Codex',
-    ])
+    if (mobile) {
+      assert.deepEqual(await profile.locator('option').allTextContents(), [
+        'Default Codex executable',
+        'Work Codex',
+      ])
+    } else {
+      await profile.click()
+      assert.deepEqual(await page.getByRole('option').allTextContents(), [
+        'Default Codex executable',
+        'Work Codex',
+      ])
+      await page.keyboard.press('Escape')
+    }
     assert.equal(
       await page.evaluate(
         () => window.calls.filter((call) => call.path.endsWith('/network-diagnostics')).length,
       ),
       0,
     )
-    await profile.selectOption('custom')
+    if (mobile) {
+      await profile.selectOption('custom')
+    } else {
+      await profile.click()
+      await page.getByRole('option', { name: 'Work Codex', exact: true }).click()
+    }
     await test.click()
     await page.getByRole('button', { name: 'Testing Codex network…', exact: true }).waitFor()
     assert.equal(await profile.isDisabled(), true)
@@ -107,7 +121,12 @@ try {
     })
     await page.evaluate(() => window.finish())
     await page.getByText('WebSocket OK', { exact: true }).waitFor()
-    await profile.selectOption('')
+    if (mobile) {
+      await profile.selectOption('')
+    } else {
+      await profile.click()
+      await page.getByRole('option', { name: 'Default Codex executable', exact: true }).click()
+    }
     assert.equal(await page.getByText('WebSocket OK', { exact: true }).count(), 0)
     await page.evaluate(() => {
       window.fail = true
@@ -119,7 +138,10 @@ try {
       window.connected = false
       window.render()
     })
-    await page.waitForFunction(() => document.querySelector('select').disabled)
+    await page.waitForFunction(() => {
+      const control = document.querySelector('select, [aria-label="Codex diagnostic profile"]')
+      return Boolean(control && control.disabled)
+    })
     assert.equal(await test.isDisabled(), true)
     assert.deepEqual(errors, [])
     await page.close()

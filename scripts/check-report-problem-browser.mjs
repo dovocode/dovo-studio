@@ -88,6 +88,7 @@ export const WorkspaceScope=({children})=>children;`,
       path: '@dovo/studio-ui',
       contents: `
 export * from '${ui}/components/ui/dialog';
+export * from '${ui}/components/ui/select';
 export {Button} from '${ui}/components/ui/button';
 export {Checkbox} from '${ui}/components/ui/checkbox';
 export {Textarea} from '${ui}/components/ui/textarea';
@@ -130,10 +131,14 @@ try {
   await dialog.getByRole('button', { name: 'Back to report', exact: true }).click()
   // The description is required; older runtimes cannot be chosen.
   assert.equal(await previewButton.isDisabled(), true)
+  await dialog.getByRole('combobox', { name: 'Computer', exact: true }).click()
   assert.equal(
-    await page.getByRole('option', { name: /Old laptop \(update required\)/ }).isDisabled(),
-    true,
+    await page
+      .getByRole('option', { name: /Old laptop \(update required\)/ })
+      .getAttribute('aria-disabled'),
+    'true',
   )
+  await page.keyboard.press('Escape')
   assert.equal(await page.locator('[data-agent]').textContent(), 'codex')
   const checkboxes = page.getByRole('checkbox')
   assert.equal(await checkboxes.count(), 4)

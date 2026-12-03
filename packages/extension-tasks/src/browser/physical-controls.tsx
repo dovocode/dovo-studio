@@ -7,7 +7,17 @@ import {
   type PreviewDevice,
 } from '@dovo/studio-core'
 import { SlidersHorizontal } from 'lucide-react'
-import { Button, Input, IconButton, Popover } from '@dovo/studio-ui'
+import {
+  Button,
+  Input,
+  IconButton,
+  Popover,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 export function PhysicalControls({ taskId, device }: { taskId: string; device: PreviewDevice }) {
   const { request, connection } = useWorkspace()
   const [apps, setApps] = useApplicationState<
@@ -90,20 +100,18 @@ export function PhysicalControls({ taskId, device }: { taskId: string; device: P
             window needed.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Developer app"
-              className="min-w-0 max-w-full rounded-md border bg-background p-2 text-sm"
-              value={selected}
-              onChange={(event) => setSelected(event.target.value)}
-              disabled={busy}
-            >
-              {!apps.length && <option value="">No developer apps installed</option>}
-              {apps.map((app) => (
-                <option key={app.bundleId} value={app.bundleId}>
-                  {app.name}
-                </option>
-              ))}
-            </select>
+            <Select value={selected} onValueChange={setSelected} disabled={busy || !apps.length}>
+              <SelectTrigger aria-label="Developer app" className="min-w-0 flex-1">
+                <SelectValue placeholder="No developer apps installed" />
+              </SelectTrigger>
+              <SelectContent className="z-[80]">
+                {apps.map((app) => (
+                  <SelectItem key={app.bundleId} value={app.bundleId}>
+                    {app.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button size="sm" disabled={busy || !selected} onClick={() => void act('launch')}>
               Launch
             </Button>

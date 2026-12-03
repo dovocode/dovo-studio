@@ -1,7 +1,8 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
-import { Switch, View } from 'react-native'
+import { View } from 'react-native'
+import { Switch } from '../ui/controls/switch'
 import {
   browserWebsiteCustomizationSchema,
   browserWebsiteScriptError,

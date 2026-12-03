@@ -406,6 +406,7 @@ export function LineComment({
             {recovery.url}
           </Text>
           <Action
+            destructive
             label={uiText('Remove saved copy')}
             disabled={busy}
             onPress={() => void cleanupPosted(recovery.url)}

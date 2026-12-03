@@ -31,7 +31,7 @@ try {
     const mocks = {
       '@dovo/studio-core': preferences,
       '../runtime/preferences/app-preferences': preferences,
-      '@dovo/studio-ui': `export {Button} from '${root}packages/studio-ui/src/components/ui/button';export {Input} from '${root}packages/studio-ui/src/components/ui/input';export {SettingsPage,SettingsGroup} from '${root}packages/studio-ui/src/settings-layout';`,
+      '@dovo/studio-ui': `export {Button} from '${root}packages/studio-ui/src/components/ui/button';export {Input} from '${root}packages/studio-ui/src/components/ui/input';export * from '${root}packages/studio-ui/src/components/ui/select';export {SettingsPage,SettingsGroup} from '${root}packages/studio-ui/src/settings-layout';`,
       '@dovo/studio-core/interface-language': `export const useInterfaceText=()=>text=>text;`,
       'react-native': native,
       '../ui/controls/action': native,
@@ -115,18 +115,42 @@ function App(){const[value,setValue]=useState(initial),[scope,setScope]=useState
     await page.waitForFunction(() => window.preferences.savedFilterViews[0].name === 'My triage')
     await page.evaluate(() => window.remount())
     await expand()
-    await page.getByRole('combobox', { name: 'Saved view', exact: true }).selectOption(id)
+    const selectSavedView = async (id, label) => {
+      const combo = page.getByRole('combobox', { name: 'Saved view', exact: true })
+      if (mobile) {
+        await combo.selectOption(id)
+      } else {
+        await combo.click()
+        await page.getByRole('option', { name: label, exact: true }).click()
+      }
+    }
+    await selectSavedView(id, 'My triage')
     await page.waitForFunction(() => window.applied?.search === 'new search')
     await page.evaluate(() => window.addProject())
-    assert.equal(
-      await page.getByRole('combobox', { name: 'Saved view', exact: true }).inputValue(),
-      id,
-    )
+    if (mobile) {
+      assert.equal(
+        await page.getByRole('combobox', { name: 'Saved view', exact: true }).inputValue(),
+        id,
+      )
+    } else {
+      assert.equal(
+        (await page.getByRole('combobox', { name: 'Saved view', exact: true }).innerText()).trim(),
+        'My triage',
+      )
+    }
     await page.evaluate(() => window.changeAccount())
-    await page.waitForFunction(() => document.querySelector('select').options.length === 1)
+    if (mobile) {
+      await page.waitForFunction(() => document.querySelector('select').options.length === 1)
+    } else {
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[aria-label="Saved view"]')?.textContent?.trim() ===
+          'Choose a saved view',
+      )
+    }
     assert.equal(await page.getByRole('button', { name: 'Delete view', exact: true }).count(), 0)
     await page.evaluate(() => window.restoreAccount())
-    await page.getByRole('combobox', { name: 'Saved view', exact: true }).selectOption(id)
+    await selectSavedView(id, 'My triage')
     await page.evaluate(() => (window.failSave = true))
     await page.getByRole('textbox', { name: 'View name', exact: true }).fill('Cannot save')
     await page.getByRole('button', { name: 'Rename', exact: true }).click()

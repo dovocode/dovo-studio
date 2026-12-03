@@ -9,7 +9,17 @@ import {
   type SavedFilterValues,
 } from '@dovo/protocol'
 import { readAppPreferences, updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
-import { Button, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
+
+const EMPTY_SAVED_VIEW = '__empty__'
 
 export function SavedFilterViews({
   kind,
@@ -73,19 +83,22 @@ export function SavedFilterViews({
         Saved views{selected ? ` · ${selected.name}` : ''}
       </summary>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Saved view"
-          className="max-w-56 rounded border bg-background p-2"
-          value={selected?.id ?? ''}
-          onChange={(event) => choose(event.target.value)}
+        <Select
+          value={selected?.id || EMPTY_SAVED_VIEW}
+          onValueChange={(next) => choose(next === EMPTY_SAVED_VIEW ? '' : next)}
         >
-          <option value="">Choose a saved view</option>
-          {views.map((view) => (
-            <option key={view.id} value={view.id}>
-              {view.name}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="Saved view" className="w-56 max-w-full text-xs">
+            <SelectValue placeholder="Choose a saved view" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={EMPTY_SAVED_VIEW}>Choose a saved view</SelectItem>
+            {views.map((view) => (
+              <SelectItem key={view.id} value={view.id}>
+                {view.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Input
           aria-label="View name"
           className="h-8 w-48"

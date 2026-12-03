@@ -276,7 +276,11 @@ const bundle = await bundleBrowser(
         }
         export const useWorkspace = () => useContext(Workspace)
         export const WorkspaceScope = ({ children }) => children
-        const confirm = async () => true
+        window.confirmRequests = []
+        const confirm = async (options) => {
+          window.confirmRequests.push(options)
+          return true
+        }
         export const useConfirmation = () => confirm
       `,
     },
@@ -303,7 +307,7 @@ const browser = await chromium.launch({ headless: true })
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
   const errors = []
-  const confirmations = []
+  const nativeDialogs = []
   let embedRequests = 0
   await page.route('https://dashboard-embed.invalid/', (route) => {
     embedRequests++
@@ -311,13 +315,17 @@ try {
   })
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('dialog', (dialog) => {
-    confirmations.push(dialog.message())
-    return dialog.accept()
+    nativeDialogs.push(dialog.message())
+    return dialog.dismiss()
   })
   await page.setContent('<div id="app" style="height:100dvh"></div>')
   await page.addStyleTag({ content: css })
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
 
+  const choose = async (trigger, option) => {
+    await trigger.click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+  }
   const addTile = async (name) => {
     await page.getByRole('button', { name: 'Add tile', exact: true }).click()
     await page.getByRole('menuitem', { name, exact: true }).click()
@@ -331,8 +339,8 @@ try {
   await page.getByLabel('Dashboard title').fill('Delivery')
   await addTile('HTTP data')
   await page.getByLabel('URL', { exact: true }).fill('http://builds.lan/metrics')
-  await page.getByLabel('Display').selectOption('line')
-  await page.getByLabel('Width').selectOption('4')
+  await choose(page.getByLabel('Display'), 'Line graph')
+  await choose(page.getByLabel('Width'), '4 columns')
   await addTile('Command')
   assert.equal(await page.getByLabel('URL', { exact: true }).count(), 0)
   await page.getByRole('button', { name: 'HTTP data', exact: true }).click()
@@ -341,7 +349,7 @@ try {
     'http://builds.lan/metrics',
   )
   await page.getByRole('button', { name: 'Command', exact: true }).click()
-  await page.getByLabel('Project').selectOption('repo')
+  await choose(page.getByLabel('Project'), 'Example project')
   await page.getByRole('textbox', { name: 'Command', exact: true }).fill('pnpm build')
   await page.getByRole('button', { name: 'Move earlier' }).last().click()
   await addTile('Iframe')
@@ -356,17 +364,17 @@ try {
     layout
       .getByRole('button')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
-  await settings.getByLabel('Height').selectOption('1')
+  await choose(settings.getByLabel('Height'), '1 row')
   const short = await tile('Iframe').boundingBox()
   const tall = await tile('Command').boundingBox()
   assert.ok(tall.height > short.height * 2, 'Height immediately spans another row and its gutter')
-  await settings.getByLabel('Height').selectOption('2')
-  await settings.getByLabel('Width').selectOption('4')
+  await choose(settings.getByLabel('Height'), '2 rows')
+  await choose(settings.getByLabel('Width'), '4 columns')
   assert.ok(
     (await tile('Iframe').boundingBox()).width > tall.width * 1.9,
     'Width updates the draft grid',
   )
-  await settings.getByLabel('Width').selectOption('2')
+  await choose(settings.getByLabel('Width'), '2 columns')
   await tile('Iframe').locator('[draggable=true]').dragTo(tile('HTTP data'))
   assert.deepEqual(await order(), ['Command', 'Iframe', 'HTTP data'])
   const [firstBox, secondBox] = await Promise.all([
@@ -520,7 +528,7 @@ try {
   ])
   await retryPicker.setFiles(path)
   assert.equal(await page.getByLabel('Dashboard title').inputValue(), 'Delivery')
-  assert.equal(await page.getByLabel('Project').inputValue(), '')
+  assert.equal((await page.getByLabel('Project').textContent())?.trim(), 'Select project')
   assert.equal(
     await page.getByRole('textbox', { name: 'Command', exact: true }).inputValue(),
     'pnpm build',
@@ -528,7 +536,7 @@ try {
   assert.equal((await page.evaluate(() => window.calls)).length, calls.length)
 
   await page.evaluate(() => window.setConnected(true))
-  await page.getByLabel('Project').selectOption('repo')
+  await choose(page.getByLabel('Project'), 'Example project')
   await page.getByRole('button', { name: 'Save dashboard' }).click()
   await page.getByRole('heading', { name: 'HTTP data' }).waitFor()
   const finalCalls = await page.evaluate(() => window.calls)
@@ -780,7 +788,7 @@ try {
   await page.evaluate(() => window.showExtensions(false))
   await page.getByRole('button', { name: 'Edit dashboard' }).click()
   await addTile('Studio extension')
-  await page.getByLabel('Extension contribution').selectOption('example.ci/delivery-view')
+  await choose(page.getByLabel('Extension contribution'), 'Revised integration: Delivery overview')
   await page.getByRole('button', { name: 'Save dashboard' }).click()
   await page.getByText('73', { exact: true }).waitFor()
   const readCountBeforeTool = await page.evaluate(
@@ -866,8 +874,8 @@ try {
   const stagePackage = page.getByRole('button', { name: 'Stage package' })
   await stagePackage.waitFor()
   assert.equal(await stagePackage.isDisabled(), true)
-  await page.getByLabel('Source thread for Read service status').selectOption('thread')
-  await page.getByLabel('MCP server with read-only tool service_status').selectOption('health')
+  await choose(page.getByLabel('Source thread for Read service status'), 'Delivery thread')
+  await choose(page.getByLabel('MCP server with read-only tool service_status'), 'health')
   await stagePackage.click()
   await page.getByRole('button', { name: 'Review staged draft' }).click()
   await page
@@ -914,14 +922,14 @@ try {
     'The marketplace finds an installed dashboard with a timed tile',
   )
   await page.evaluate(() => window.showExtensions(false))
-  await page.getByLabel('Dashboard', { exact: true }).selectOption({ label: 'Service overview' })
+  await choose(page.getByLabel('Dashboard', { exact: true }), 'Service overview')
   await page.getByRole('button', { name: 'Read status', exact: true }).waitFor()
   await page.getByRole('button', { name: 'New dashboard' }).click()
   await page.getByLabel('Dashboard title').fill('Local metrics')
   await addTile('CLI data')
-  await page.getByLabel('Project').selectOption('repo')
+  await choose(page.getByLabel('Project'), 'Example project')
   await page.getByRole('textbox', { name: 'Command', exact: true }).fill('your-cli --json')
-  await page.getByLabel('Display').selectOption('number')
+  await choose(page.getByLabel('Display'), 'Metric')
   await page.getByLabel('Refresh interval in seconds').fill('30')
   await page.getByRole('button', { name: 'Add display' }).click()
   await page.getByLabel('Display title').fill('Total builds')
@@ -929,11 +937,8 @@ try {
   await page.getByRole('button', { name: 'Add display' }).click()
   await page.getByLabel('Display title').last().fill('Build duration')
   await page.getByLabel('JSON pointer', { exact: true }).last().fill('/durations')
-  await page
-    .getByRole('combobox', { name: /^Display/ })
-    .last()
-    .selectOption('line')
-  await page.getByLabel('Width').selectOption('4')
+  await choose(page.getByRole('combobox', { name: /^Display/ }).last(), 'Line graph')
+  await choose(page.getByLabel('Width'), '4 columns')
   await page.getByRole('button', { name: 'Save dashboard' }).click()
   await page.getByRole('heading', { name: 'CLI data' }).waitFor()
   const readCount = () =>
@@ -978,7 +983,7 @@ try {
   await page.evaluate(() => window.showExtensions(true))
   await page.getByRole('button', { name: 'Browse extension marketplace' }).waitFor()
   await page.evaluate(() => window.showExtensions(false))
-  await page.getByLabel('Dashboard', { exact: true }).selectOption({ label: 'Local metrics' })
+  await choose(page.getByLabel('Dashboard', { exact: true }), 'Local metrics')
   await page
     .getByRole('region', { name: 'Total builds' })
     .getByText('42', { exact: true })
@@ -1004,20 +1009,25 @@ try {
   await page.getByRole('button', { name: 'New dashboard' }).click()
   await page.getByLabel('Dashboard title').fill('Machine console')
   await addTile('TUI')
-  assert.equal(await page.getByLabel('Start in', { exact: true }).inputValue(), 'dovo:scratch')
+  assert.equal(
+    (await page.getByLabel('Start in', { exact: true }).textContent())?.trim(),
+    'Home folder',
+  )
   await page.getByLabel('Startup command', { exact: true }).fill('top')
   await page.getByRole('button', { name: 'Save dashboard' }).click()
   await page.getByText('Home folder · Test runtime', { exact: true }).waitFor()
   assert.equal(await runCount(), beforeTui)
   await page.getByRole('button', { name: 'Start TUI', exact: true }).click()
-  assert.equal(confirmations.at(-1), 'Start this TUI in Home folder on Test runtime?\n\ntop')
+  const tuiConfirm = await page.evaluate(() => window.confirmRequests.at(-1))
+  assert.equal(tuiConfirm.description, 'Start this TUI in Home folder on Test runtime?')
+  assert.equal(tuiConfirm.details, 'top')
   const tui = page.getByText('Terminal tty-2', { exact: true })
   await tui.waitFor()
   assert.equal(await tui.getAttribute('data-read-only'), 'false')
   await page.evaluate(() => window.showExtensions(true))
   await page.getByRole('button', { name: 'Browse extension marketplace' }).waitFor()
   await page.evaluate(() => window.showExtensions(false))
-  await page.getByLabel('Dashboard', { exact: true }).selectOption({ label: 'Machine console' })
+  await choose(page.getByLabel('Dashboard', { exact: true }), 'Machine console')
   await tui.waitFor()
   assert.equal(
     await runCount(),
@@ -1028,13 +1038,14 @@ try {
   await tui.waitFor({ state: 'detached' })
 
   await page.evaluate(() => window.setSourcePolicies(true))
-  await page.getByLabel('Dashboard', { exact: true }).selectOption({ label: 'Local metrics' })
+  await choose(page.getByLabel('Dashboard', { exact: true }), 'Local metrics')
   await cliTile.getByRole('button', { name: 'Load on open', exact: true }).waitFor()
   await cliTile.getByRole('button', { name: 'Start auto refresh (30s)' }).click()
   await cliTile.getByRole('button', { name: 'Run command', exact: true }).waitFor()
   const beforeAuto = await readCount()
   await cliTile.getByRole('button', { name: 'Load on open', exact: true }).click()
-  assert.match(confirmations.at(-1), /Enable automatic loading for this command\?/)
+  const autoConfirm = await page.evaluate(() => window.confirmRequests.at(-1))
+  assert.match(autoConfirm.title, /Enable automatic loading for this command\?/)
   await page.waitForFunction(
     (count) =>
       window.calls.filter(({ path, input }) => path.endsWith('/command-data') && input.automatic)
@@ -1060,7 +1071,7 @@ try {
   await appActions.getByRole('button', { name: 'Load on open', exact: true }).click()
   await page.getByRole('button', { name: 'Close app', exact: true }).waitFor()
   await page.evaluate(() => window.showExtensions(false))
-  await page.getByLabel('Dashboard', { exact: true }).selectOption({ label: 'Local metrics' })
+  await choose(page.getByLabel('Dashboard', { exact: true }), 'Local metrics')
   await page.waitForFunction(
     (count) => window.calls.filter(({ path }) => path.endsWith('/command-data')).length === count,
     beforeAuto + 3,
@@ -1073,13 +1084,13 @@ try {
   await page.getByLabel('Dashboard title').fill('Review workspace')
   await addTile('MCP App / A2UI card')
   await page.getByLabel('Tile title', { exact: true }).fill('Review card')
-  await page.getByLabel('Source thread', { exact: true }).selectOption('thread')
+  await choose(page.getByLabel('Source thread', { exact: true }), 'Delivery thread')
   const savedApps = page.getByLabel('Saved app or A2UI card')
-  await savedApps.selectOption({ label: 'Change review plan' })
-  await page.getByLabel('Source thread', { exact: true }).selectOption('')
+  await choose(savedApps, 'Change review plan')
+  await choose(page.getByLabel('Source thread', { exact: true }), 'Select source thread')
   assert.equal(await page.getByLabel('MCP App ID', { exact: true }).inputValue(), '')
-  await page.getByLabel('Source thread', { exact: true }).selectOption('thread')
-  await savedApps.selectOption({ label: 'Change review plan' })
+  await choose(page.getByLabel('Source thread', { exact: true }), 'Delivery thread')
+  await choose(savedApps, 'Change review plan')
   await page.getByRole('button', { name: 'Save dashboard' }).click()
   await page.getByRole('button', { name: 'Open MCP App', exact: true }).click()
   const card = page
@@ -1098,6 +1109,7 @@ try {
       ),
     ),
   )
+  assert.deepEqual(nativeDialogs, [], 'Dashboards and Studio extensions never use window.confirm')
   assert.deepEqual(errors, [])
   console.log(
     'Dashboard editor, offline draft, chart, run recovery, template export, timed CLI data and reconnect, compound data cards, extension pages, and saved A2UI card tiles passed.',

@@ -1,4 +1,17 @@
-import { Button, DropdownMenu } from '@dovo/studio-ui'
+import {
+  Button,
+  Disclosure,
+  DropdownMenu,
+  Input,
+  PageHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from '@dovo/studio-ui'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   LayoutGrid,
   Maximize2,
@@ -38,6 +51,7 @@ import {
   dashboardTileGroups,
   moveDashboardTile,
   newDashboardTile,
+  useConfirmation,
   useDashboardTile,
   useDashboards,
   useMarketplaceSources,
@@ -66,12 +80,12 @@ const RemoteDesktopViewer = lazy(async () => ({
 }))
 
 const menu =
-  'z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg'
+  'studio-menu-surface z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-auto border p-1'
 const menuItem =
   'cursor-pointer rounded-md px-2.5 py-1.5 text-sm outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
-const button = 'rounded-md border px-2.5 py-1.5 text-sm hover:bg-muted disabled:opacity-50'
-const field = 'min-w-0 rounded-md border bg-background px-2 py-1.5 text-sm'
+const EMPTY_SELECT = '__empty__'
 export default function DashboardsView() {
+  const uiText = useInterfaceText()
   const { runtimes, activeRuntimeId } = useWorkspace()
   const [owner, setOwner] = useState(activeRuntimeId ?? '')
   const computers = runtimes.filter((entry) => entry.snapshot?.dashboardsSupported)
@@ -80,28 +94,32 @@ export default function DashboardsView() {
     computers.find((entry) => entry.profile.id === activeRuntimeId) ??
     computers[0]
   return (
-    <main className="@container h-full overflow-auto bg-muted/15 p-4 md:p-6">
-      <header className="mb-4 flex items-center gap-2.5">
-        <LayoutGrid className="size-5 text-primary" aria-hidden="true" />
-        <h1 className="text-xl font-semibold tracking-tight">Dashboards</h1>
-      </header>
-      {selected ? (
-        <WorkspaceScope
-          key={clientScopeKey(selected.profile.connection)}
-          profile={selected.profile}
-        >
-          <Board
-            owner={selected.profile.id}
-            computers={computers.map((entry) => ({
-              id: entry.profile.id,
-              name: runtimeComputerName(entry),
-            }))}
-            setOwner={setOwner}
-          />
-        </WorkspaceScope>
-      ) : (
-        <p className="text-sm text-muted-foreground">Connect a computer with dashboard support.</p>
-      )}
+    <main className="flex h-full min-h-0 flex-col bg-muted/15">
+      <PageHeader
+        title={uiText('Dashboards')}
+        leading={<LayoutGrid className="size-5 text-primary" aria-hidden="true" />}
+      />
+      <div className="@container min-h-0 flex-1 overflow-auto p-4 md:p-6">
+        {selected ? (
+          <WorkspaceScope
+            key={clientScopeKey(selected.profile.connection)}
+            profile={selected.profile}
+          >
+            <Board
+              owner={selected.profile.id}
+              computers={computers.map((entry) => ({
+                id: entry.profile.id,
+                name: runtimeComputerName(entry),
+              }))}
+              setOwner={setOwner}
+            />
+          </WorkspaceScope>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {uiText('Connect a computer with dashboard support.')}
+          </p>
+        )}
+      </div>
     </main>
   )
 }
@@ -115,6 +133,8 @@ function Board({
   computers: { id: string; name: string }[]
   setOwner: (id: string) => void
 }) {
+  const uiText = useInterfaceText()
+  const confirm = useConfirmation(`dashboard:${owner}`)
   const { request, connected, readCache, snapshot } = useWorkspace()
   const dataSources = snapshot?.studioDataSourcesSupported === true
   const state = useDashboards(
@@ -228,41 +248,52 @@ function Board({
               </span>
             )}
             {computers.length > 1 && (
-              <select
-                aria-label="Computer"
-                className={field}
+              <Select
                 disabled={state.pending || readingFile}
                 value={owner}
-                onChange={(event) => setOwner(event.target.value)}
+                onValueChange={setOwner}
               >
-                {computers.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={uiText('Computer')} className="w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {computers.map((entry) => (
+                    <SelectItem key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
             {state.dashboards.length > 0 && (
-              <select
-                aria-label="Dashboard"
-                className={`${field} max-w-full font-medium`}
+              <Select
                 disabled={state.pending || readingFile}
-                value={dashboard?.id ?? ''}
-                onChange={(event) => state.select(event.target.value)}
+                value={dashboard?.id || EMPTY_SELECT}
+                onValueChange={(next) => {
+                  if (next !== EMPTY_SELECT) state.select(next)
+                }}
               >
-                {state.dashboards.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.title}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label={uiText('Dashboard')}
+                  className="w-56 max-w-full font-medium"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {state.dashboards.map((entry) => (
+                    <SelectItem key={entry.id} value={entry.id}>
+                      {entry.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
           </div>
         ) : (
           <label className="grid max-w-md grow gap-1 text-xs text-muted-foreground">
-            Dashboard title
-            <input
-              className={`${field} text-base font-medium text-foreground`}
+            {uiText('Dashboard title')}
+            <Input
+              className="text-base font-medium text-foreground"
               maxLength={100}
               value={draft.title}
               disabled={state.pending}
@@ -379,11 +410,21 @@ function Board({
                         <DropdownMenu.Item
                           className={`${menuItem} text-destructive`}
                           disabled={!connected}
-                          onSelect={() => {
-                            if (window.confirm(`Delete "${dashboard.title}"?`)) void state.remove()
+                          onSelect={async () => {
+                            if (
+                              await confirm({
+                                title: uiText('Delete dashboard?'),
+                                description: uiText('Delete "{title}"?', {
+                                  title: dashboard.title,
+                                }),
+                                confirmLabel: uiText('Delete dashboard'),
+                                destructive: true,
+                              })
+                            )
+                              void state.remove()
                           }}
                         >
-                          Delete dashboard
+                          {uiText('Delete dashboard')}
                         </DropdownMenu.Item>
                       </>
                     )}
@@ -409,25 +450,20 @@ function Board({
       {!draft && template !== undefined && (
         <section className="mb-4 grid max-w-2xl gap-2">
           <label className="grid gap-1 text-sm">
-            Dashboard template (JSON)
-            <textarea
-              className={field}
+            {uiText('Dashboard template (JSON)')}
+            <Textarea
               rows={8}
               value={template}
               onChange={(event) => setTemplate(event.target.value)}
             />
           </label>
           <div className="flex gap-2">
-            <button
-              className={button}
-              disabled={!template.trim() || readingFile}
-              onClick={importTemplate}
-            >
-              Open as draft
-            </button>
-            <button className={button} onClick={() => setTemplate(undefined)}>
-              Close template
-            </button>
+            <Button size="sm" disabled={!template.trim() || readingFile} onClick={importTemplate}>
+              {uiText('Open as draft')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setTemplate(undefined)}>
+              {uiText('Close template')}
+            </Button>
           </div>
         </section>
       )}
@@ -659,6 +695,7 @@ function TileEditor({
   last: boolean
   remove: () => void
 }) {
+  const uiText = useInterfaceText()
   const { workspace, snapshot, request, connected } = useWorkspace()
   const appSources = useMarketplaceSources(
     request,
@@ -669,56 +706,61 @@ function TileEditor({
   return (
     <div className="grid min-w-0 gap-3 p-3">
       <label className="grid gap-1 text-sm">
-        Tile title
-        <input
-          className={field}
+        {uiText('Tile title')}
+        <Input
           maxLength={100}
           value={tile.title}
           onChange={(event) => change({ ...tile, title: event.target.value })}
         />
       </label>
       <div className="flex flex-wrap items-center gap-2 border-b pb-3">
-        {(['span', 'height'] as const).map((key) => (
-          <label key={key} className="flex items-center gap-1 text-sm">
-            {key === 'span' ? 'Width' : 'Height'}
-            <select
-              className={field}
-              value={tile[key]}
-              onChange={(event) => change({ ...tile, [key]: Number(event.target.value) })}
-            >
-              {[1, 2, 3, 4].map((size) => (
-                <option key={size} value={size}>
-                  {size}{' '}
-                  {key === 'span'
-                    ? size === 1
-                      ? 'column'
-                      : 'columns'
-                    : size === 1
-                      ? 'row'
-                      : 'rows'}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <button className={button} disabled={first} onClick={() => move(-1)}>
-          Move earlier
-        </button>
-        <button className={button} disabled={last} onClick={() => move(1)}>
-          Move later
-        </button>
-        <button className={button} onClick={remove}>
-          Remove tile
-        </button>
+        {(['span', 'height'] as const).map((key) => {
+          const dimLabel = key === 'span' ? uiText('Width') : uiText('Height')
+          return (
+            <div key={key} className="flex items-center gap-1 text-sm">
+              <span>{dimLabel}</span>
+              <Select
+                value={String(tile[key])}
+                onValueChange={(next) => change({ ...tile, [key]: Number(next) })}
+              >
+                <SelectTrigger aria-label={dimLabel} className="w-28">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[1, 2, 3, 4].map((size) => (
+                    <SelectItem key={size} value={String(size)}>
+                      {size}{' '}
+                      {key === 'span'
+                        ? size === 1
+                          ? 'column'
+                          : 'columns'
+                        : size === 1
+                          ? 'row'
+                          : 'rows'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )
+        })}
+        <Button size="sm" variant="outline" disabled={first} onClick={() => move(-1)}>
+          {uiText('Move earlier')}
+        </Button>
+        <Button size="sm" variant="outline" disabled={last} onClick={() => move(1)}>
+          {uiText('Move later')}
+        </Button>
+        <Button size="sm" variant="destructive" onClick={remove}>
+          {uiText('Remove tile')}
+        </Button>
       </div>
       {tile.kind === 'extension' && (
-        <label className="grid gap-1 text-sm">
-          Extension contribution
-          <select
-            className={field}
-            value={`${tile.extensionId}/${tile.contributionId}`}
-            onChange={(event) => {
-              const option = extensionOptions.find((item) => item.id === event.target.value)
+        <div className="grid gap-1 text-sm">
+          <span>{uiText('Extension contribution')}</span>
+          <Select
+            value={tile.extensionId ? `${tile.extensionId}/${tile.contributionId}` : EMPTY_SELECT}
+            onValueChange={(next) => {
+              const option = extensionOptions.find((item) => item.id === next)
               if (option)
                 change({
                   ...tile,
@@ -727,116 +769,136 @@ function TileEditor({
                 })
             }}
           >
-            <option value={`${tile.extensionId}/${tile.contributionId}`}>
-              {tile.extensionId
-                ? `${tile.extensionId}/${tile.contributionId}`
-                : 'Choose an installed contribution'}
-            </option>
-            {extensionOptions
-              .filter((option) => option.id !== `${tile.extensionId}/${tile.contributionId}`)
-              .map((option) => (
-                <option key={option.id} value={option.id}>
+            <SelectTrigger aria-label={uiText('Extension contribution')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {!tile.extensionId ? (
+                <SelectItem value={EMPTY_SELECT}>
+                  {uiText('Choose an installed contribution')}
+                </SelectItem>
+              ) : (
+                !extensionOptions.some(
+                  (option) => option.id === `${tile.extensionId}/${tile.contributionId}`,
+                ) && (
+                  <SelectItem value={`${tile.extensionId}/${tile.contributionId}`}>
+                    {`${tile.extensionId}/${tile.contributionId}`}
+                  </SelectItem>
+                )
+              )}
+              {extensionOptions.map((option) => (
+                <SelectItem key={option.id} value={option.id}>
                   {option.name}
-                </option>
+                </SelectItem>
               ))}
-          </select>
-        </label>
+            </SelectContent>
+          </Select>
+        </div>
       )}
       {tile.kind !== 'extension' &&
-        dashboardTileFields(tile).map(([key, label, value]) => (
-          <label key={key} className="grid gap-1 text-sm">
-            {label}
-            {key === 'repositoryId' || key === 'terminalId' || key === 'taskId' ? (
-              <select
-                className={field}
-                aria-label={label}
-                value={value}
-                onChange={(event) => {
-                  const value = event.target.value
+        dashboardTileFields(tile).map(([key, label, value]) =>
+          key === 'repositoryId' || key === 'terminalId' || key === 'taskId' ? (
+            <div key={key} className="grid gap-1 text-sm">
+              <span>{label}</span>
+              <Select
+                value={value || EMPTY_SELECT}
+                onValueChange={(next) => {
+                  const chosen = next === EMPTY_SELECT ? '' : next
                   change(
                     tile.kind === 'app' && key === 'taskId'
-                      ? { ...tile, taskId: value, appId: '' }
-                      : { ...tile, [key]: value },
+                      ? { ...tile, taskId: chosen, appId: '' }
+                      : { ...tile, [key]: chosen },
                   )
                 }}
               >
-                <option value="">
-                  {key === 'repositoryId' && tile.kind === 'tui'
-                    ? 'Choose a folder'
-                    : `Select ${label.toLowerCase()}`}
-                </option>
-                {(key === 'repositoryId'
-                  ? dashboardProjectOptions(tile.kind, workspace.repositories).map((item) => [
-                      item.id,
-                      item.name,
-                    ])
-                  : key === 'taskId'
-                    ? workspace.tasks.map((item) => [item.id, item.title])
-                    : (snapshot?.terminals ?? []).map((item) => [
+                <SelectTrigger aria-label={label}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EMPTY_SELECT}>
+                    {key === 'repositoryId' && tile.kind === 'tui'
+                      ? uiText('Choose a folder')
+                      : `Select ${label.toLowerCase()}`}
+                  </SelectItem>
+                  {(key === 'repositoryId'
+                    ? dashboardProjectOptions(tile.kind, workspace.repositories).map((item) => [
                         item.id,
-                        item.customTitle ?? item.title,
+                        item.name,
                       ])
-                ).map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            ) : key === 'command' || key === 'arguments' ? (
-              <textarea
-                className={field}
-                value={value}
-                onChange={(event) => change({ ...tile, [key]: event.target.value })}
-              />
-            ) : (
-              <input
-                className={field}
-                value={value}
-                onChange={(event) => change({ ...tile, [key]: event.target.value })}
-              />
-            )}
-          </label>
-        ))}
+                    : key === 'taskId'
+                      ? workspace.tasks.map((item) => [item.id, item.title])
+                      : (snapshot?.terminals ?? []).map((item) => [
+                          item.id,
+                          item.customTitle ?? item.title,
+                        ])
+                  ).map(([id, name]) => (
+                    <SelectItem key={id} value={id}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <label key={key} className="grid gap-1 text-sm">
+              {label}
+              {key === 'command' || key === 'arguments' ? (
+                <Textarea
+                  value={value}
+                  onChange={(event) => change({ ...tile, [key]: event.target.value })}
+                />
+              ) : (
+                <Input
+                  value={value}
+                  onChange={(event) => change({ ...tile, [key]: event.target.value })}
+                />
+              )}
+            </label>
+          ),
+        )}
       {tile.kind === 'app' && (
         <div className="grid gap-2 text-sm">
           {!!apps.length && (
-            <label className="grid gap-1">
-              Saved app or A2UI card
-              <select
-                className={field}
-                value={tile.appId}
-                onChange={(event) => change({ ...tile, appId: event.target.value })}
+            <div className="grid gap-1">
+              <span>{uiText('Saved app or A2UI card')}</span>
+              <Select
+                value={tile.appId || EMPTY_SELECT}
+                onValueChange={(next) =>
+                  change({ ...tile, appId: next === EMPTY_SELECT ? '' : next })
+                }
               >
-                <option value="">Choose a saved app</option>
-                {tile.appId && !apps.some(({ id }) => id === tile.appId) && (
-                  <option value={tile.appId}>{tile.appId}</option>
-                )}
-                {apps.map(({ id, title }) => (
-                  <option key={id} value={id}>
-                    {title}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger aria-label={uiText('Saved app or A2UI card')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EMPTY_SELECT}>{uiText('Choose a saved app')}</SelectItem>
+                  {tile.appId && !apps.some(({ id }) => id === tile.appId) && (
+                    <SelectItem value={tile.appId}>{tile.appId}</SelectItem>
+                  )}
+                  {apps.map(({ id, title }) => (
+                    <SelectItem key={id} value={id}>
+                      {title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )}
-          <details open={apps.length ? undefined : true}>
-            <summary className="cursor-pointer">Enter app ID</summary>
-            <label className="grid gap-1">
-              MCP App ID
-              <input
-                className={field}
+          <Disclosure title={uiText('Enter app ID')} open={apps.length ? undefined : true}>
+            <label className="mt-2 grid gap-1">
+              {uiText('MCP App ID')}
+              <Input
                 value={tile.appId}
                 onChange={(event) => change({ ...tile, appId: event.target.value })}
               />
             </label>
-          </details>
+          </Disclosure>
         </div>
       )}
       {isStudioDataSource(tile) && snapshot?.studioDataSourcesSupported && (
         <label className="grid gap-1 text-sm">
-          Refresh interval in seconds
-          <input
-            className={field}
+          {uiText('Refresh interval in seconds')}
+          <Input
             type="number"
             min={30}
             max={86400}
@@ -870,6 +932,7 @@ function DisplayEditor({
   change: (tile: DashboardTile) => void
   compound: boolean
 }) {
+  const uiText = useInterfaceText()
   const panels = tile.panels ?? []
   const changePanels = (next: StudioDataPanel[]) => {
     const { panels: _, ...single } = tile
@@ -879,23 +942,26 @@ function DisplayEditor({
     chart: StudioDataPanel['chart'],
     onChange: (chart: StudioDataPanel['chart']) => void,
   ) => (
-    <label className="grid gap-1 text-sm">
-      Display
-      <select
-        className={field}
+    <div className="grid gap-1 text-sm">
+      <span>{uiText('Display')}</span>
+      <Select
         value={chart}
-        onChange={(event) => {
-          const value = event.currentTarget.value
+        onValueChange={(value) => {
           if (isDashboardDisplay(value)) onChange(value)
         }}
       >
-        {Object.entries(dashboardDisplayLabels).map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
+        <SelectTrigger aria-label={uiText('Display')}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(dashboardDisplayLabels).map(([value, label]) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
   return (
     <div className="grid gap-2 ">
@@ -910,18 +976,16 @@ function DisplayEditor({
         return (
           <div key={index} className="grid gap-2 rounded-lg border bg-muted/20 p-2">
             <label className="grid gap-1 text-sm">
-              Display title
-              <input
-                className={field}
+              {uiText('Display title')}
+              <Input
                 value={panel.title}
                 maxLength={100}
                 onChange={(event) => update({ title: event.currentTarget.value })}
               />
             </label>
             <label className="grid gap-1 text-sm">
-              JSON pointer
-              <input
-                className={field}
+              {uiText('JSON pointer')}
+              <Input
                 value={panel.pointer}
                 onChange={(event) => update({ pointer: event.currentTarget.value })}
               />
@@ -933,7 +997,7 @@ function DisplayEditor({
               size="sm"
               onClick={() => changePanels(panels.filter((_, position) => position !== index))}
             >
-              Remove display
+              {uiText('Remove display')}
             </Button>
           </div>
         )
@@ -949,7 +1013,7 @@ function DisplayEditor({
             changePanels([...panels, { title: dashboardDisplayLabels[chart], chart, pointer: '' }])
           }}
         >
-          <Plus size={16} /> Add display
+          <Plus size={16} /> {uiText('Add display')}
         </Button>
       )}
     </div>
@@ -957,6 +1021,8 @@ function DisplayEditor({
 }
 
 function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: DashboardTile }) {
+  const uiText = useInterfaceText()
+  const confirm = useConfirmation(`dashboard-tile:${dashboard.id}:${tile.id}`)
   const { request, connected, snapshot, workspace, activeRuntimeId, runtimes } = useWorkspace()
   const host = useStudioHost()
   const state = useDashboardTile(request, dashboard, tile, connected)
@@ -990,9 +1056,9 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
   if (tile.kind === 'app' && embedded)
     return (
       <div className="space-y-2 p-3">
-        <button className={button} onClick={() => setEmbedded(false)}>
-          Close app
-        </button>
+        <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
+          {uiText('Close app')}
+        </Button>
         <McpAppView reference={{ id: tile.appId, taskId: tile.taskId, title: tile.title }} />
       </div>
     )
@@ -1013,9 +1079,9 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
   if (tile.kind === 'gui' && embedded)
     return (
       <div className="space-y-2 p-3">
-        <button className={button} onClick={() => setEmbedded(false)}>
-          Close viewer
-        </button>
+        <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
+          {uiText('Close viewer')}
+        </Button>
         <RemoteDesktopViewer />
       </div>
     )
@@ -1024,9 +1090,9 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
     return embedded ? (
       <div className="flex h-full flex-col">
         <div className="px-3 py-1">
-          <button className={button} onClick={() => setEmbedded(false)}>
-            Close iframe
-          </button>
+          <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
+            {uiText('Close iframe')}
+          </Button>
         </div>
         <iframe
           title={tile.title}
@@ -1037,11 +1103,11 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
         />
       </div>
     ) : (
-      <div className="p-3">
-        <button className={button} onClick={() => setEmbedded(true)}>
-          Load iframe
-        </button>{' '}
-        <span className="break-all text-xs">{tile.url}</span>
+      <div className="flex flex-wrap items-center gap-2 p-3">
+        <Button size="sm" variant="outline" onClick={() => setEmbedded(true)}>
+          {uiText('Load iframe')}
+        </Button>
+        <span className="break-all text-xs text-muted-foreground">{tile.url}</span>
       </div>
     )
 
@@ -1054,42 +1120,54 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
           </p>
           <code className="whitespace-pre-wrap break-all">{tile.command}</code>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              className={button}
+            <Button
+              size="sm"
+              variant="outline"
               disabled={
                 !connected ||
                 busy ||
                 state.sessionLoading ||
                 (!!terminalId && commandSession?.exited !== true)
               }
-              onClick={() => {
+              onClick={async () => {
                 if (
                   state.recovering ||
-                  window.confirm(
-                    tile.kind === 'tui'
-                      ? `Start this TUI in ${project} on ${computer}?\n\n${tile.command}`
-                      : `Run this command in ${project} on the selected computer?\n\n${tile.command}`,
-                  )
+                  (await confirm({
+                    title:
+                      tile.kind === 'tui' ? uiText('Start this TUI?') : uiText('Run this command?'),
+                    description:
+                      tile.kind === 'tui'
+                        ? uiText('Start this TUI in {project} on {computer}?', {
+                            project: project ?? '',
+                            computer,
+                          })
+                        : uiText('Run this command in {project} on the selected computer?', {
+                            project: project ?? '',
+                          }),
+                    details: tile.command,
+                    confirmLabel: tile.kind === 'tui' ? uiText('Start TUI') : uiText('Run command'),
+                  }))
                 )
                   void state.run()
               }}
             >
               {busy
-                ? 'Working…'
+                ? uiText('Working…')
                 : state.recovering
-                  ? 'Recover run'
+                  ? uiText('Recover run')
                   : tile.kind === 'tui'
-                    ? 'Start TUI'
-                    : 'Run command'}
-            </button>
+                    ? uiText('Start TUI')
+                    : uiText('Run command')}
+            </Button>
             {terminalId && (
-              <button
-                className={button}
+              <Button
+                size="sm"
+                variant="outline"
                 disabled={!connected || busy}
                 onClick={() => void state.close()}
               >
-                Close session
-              </button>
+                {uiText('Close session')}
+              </Button>
             )}
             {commandSession?.exited && (
               <span>
@@ -1110,44 +1188,64 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       {tile.kind === 'browser' && (
         <>
           <span className="break-all">{tile.url}</span>
-          <button className={button} disabled={!connected} onClick={() => setEmbedded(true)}>
-            Open browser tile
-          </button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
+            disabled={!connected}
+            onClick={() => setEmbedded(true)}
+          >
+            {uiText('Open browser tile')}
+          </Button>
         </>
       )}
       {tile.kind === 'gui' && (
         <>
-          <button
-            className={button}
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
             disabled={!connected || !snapshot?.remoteDesktopEnabled}
             onClick={() => setEmbedded(true)}
           >
-            Open remote desktop
-          </button>
+            {uiText('Open remote desktop')}
+          </Button>
           {!snapshot?.remoteDesktopEnabled && (
-            <p>Enable Remote desktop on this computer to use this tile.</p>
+            <p className="text-xs text-muted-foreground">
+              {uiText('Enable Remote desktop on this computer to use this tile.')}
+            </p>
           )}
         </>
       )}
       {tile.kind === 'app' && (
-        <button className={button} disabled={!connected} onClick={() => setEmbedded(true)}>
-          Open MCP App
-        </button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={!connected}
+          onClick={() => setEmbedded(true)}
+        >
+          {uiText('Open MCP App')}
+        </Button>
       )}
       {tile.kind === 'pipelines' && (
         <>
-          <button
-            className={button}
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
             disabled={!connected || busy}
             onClick={() => void state.refreshPipelines()}
           >
-            Refresh pipelines
-          </button>
+            {uiText('Refresh pipelines')}
+          </Button>
           {pipelines?.refreshError && <p role="status">{pipelines.refreshError}</p>}
           {pipelines?.items.slice(0, 8).map((run) => (
-            <button
+            <Button
               key={run.id}
-              className={button}
+              size="sm"
+              variant="ghost"
+              className="justify-start"
               onClick={() => {
                 if (activeRuntimeId)
                   host.navigate({
@@ -1162,20 +1260,27 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
               }}
             >
               {run.title} · {run.status}
-            </button>
+            </Button>
           ))}
-          {pipelines?.items.length === 0 && <p>No pipelines found.</p>}
+          {pipelines?.items.length === 0 && <p>{uiText('No pipelines found.')}</p>}
         </>
       )}
       {tile.kind === 'jobs' && (
         <>
-          <button className={button} onClick={() => host.navigate({ viewId: 'jobs' })}>
-            Open automations
-          </button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={() => host.navigate({ viewId: 'jobs' })}
+          >
+            {uiText('Open automations')}
+          </Button>
           {workspace.automations.slice(0, 8).map((entry) => (
-            <button
+            <Button
               key={entry.id}
-              className={button}
+              size="sm"
+              variant="ghost"
+              className="justify-start"
               onClick={() => {
                 if (activeRuntimeId)
                   host.navigate({
@@ -1185,19 +1290,26 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
               }}
             >
               {entry.name}
-            </button>
+            </Button>
           ))}
         </>
       )}
       {tile.kind === 'threads' && (
         <>
-          <button className={button} onClick={() => host.navigate({ viewId: 'tasks' })}>
-            Open threads
-          </button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={() => host.navigate({ viewId: 'tasks' })}
+          >
+            {uiText('Open threads')}
+          </Button>
           {workspace.tasks.slice(0, 8).map((entry) => (
-            <button
+            <Button
               key={entry.id}
-              className={button}
+              size="sm"
+              variant="ghost"
+              className="justify-start"
               onClick={() =>
                 host.openThread?.({
                   runtimeId: activeRuntimeId,
@@ -1207,7 +1319,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
               }
             >
               {entry.title}
-            </button>
+            </Button>
           ))}
         </>
       )}

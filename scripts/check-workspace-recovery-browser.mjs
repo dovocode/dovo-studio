@@ -11,7 +11,7 @@ import React,{useEffect} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Schema} from 'effect';
 import {decode,runtimeProfile,runtimeSyncOnline,snapshotSchema,removeRuntime,upsertRuntime} from '@dovo/protocol';
-import {TooltipProvider} from '@dovo/studio-ui';
+import {StudioConfirmationProvider,TooltipProvider} from '@dovo/studio-ui';
 import DeviceHostsView from './packages/extension-runtime/src/device-hosts-view.tsx';
 import {PairingClient} from './packages/extension-runtime/src/pairing-client.tsx';
 import {WorkspaceProvider,useWorkspace} from './packages/studio-core/src/workspace/provider.tsx';
@@ -98,7 +98,7 @@ window.replaceScopedToken=async token=>{
  window.dispatchEvent(new StorageEvent('storage',{key:'dovo.runtimes.changed'}));
 };
 function Probe(){const value=useWorkspace();window.workspaceContext=value;return <div>{value.ready?'Ready':'Loading'}</div>}
-createRoot(document.getElementById('app')).render(<ApplicationStateProvider><WorkspaceProvider><Probe/><ScopedHost/><TooltipProvider><DeviceHostsView/><PairingClient onManage={()=>{}}/></TooltipProvider></WorkspaceProvider></ApplicationStateProvider>);
+createRoot(document.getElementById('app')).render(<ApplicationStateProvider><StudioConfirmationProvider><WorkspaceProvider><Probe/><ScopedHost/><TooltipProvider><DeviceHostsView/><PairingClient onManage={()=>{}}/></TooltipProvider></WorkspaceProvider></StudioConfirmationProvider></ApplicationStateProvider>);
 window.pendingCommands=()=>browserMutationStorage.read(window.profiles[0].connection);
 const saveRecovery=browserMutationStorage.recoverWorkspaceEdit.bind(browserMutationStorage);
 browserMutationStorage.recoverWorkspaceEdit=(connection,edit)=>window.failRecoveryStorage?Promise.reject(new Error('Recovery storage temporarily unavailable')):saveRecovery(connection,edit);
@@ -427,30 +427,34 @@ try {
   assert.equal(pending[0].input.text, 'Do not lose this command')
   await page.evaluate(() => window.seedReviewedAction())
   await page.getByRole('button', { name: 'Review saved actions', exact: true }).first().click()
-  const dialog = page.getByRole('dialog')
+  const dialog = page.getByRole('dialog', { name: /Saved actions/ })
   await dialog.getByText('Do not lose this command', { exact: true }).waitFor()
   const selected = dialog.locator('li').filter({ hasText: 'Review this second message' })
   await selected.getByText('Thread: another-thread', { exact: true }).waitFor()
   // Declining credential replay does not send or remove anything.
-  page.once('dialog', (confirmation) => confirmation.dismiss())
   await selected.getByRole('button', { name: 'Retry action', exact: true }).click()
+  const retryConfirm = page.getByRole('dialog', { name: 'Retry this saved action?' })
+  await retryConfirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await retryConfirm.waitFor({ state: 'hidden' })
   assert.equal((await page.evaluate(() => window.pendingCommands())).length, 2)
   await page.evaluate(() => {
     window.deliverMessage = 'second-message'
   })
-  page.once('dialog', (confirmation) => confirmation.accept())
   await selected.getByRole('button', { name: 'Retry action', exact: true }).click()
+  await retryConfirm.getByRole('button', { name: 'Retry action', exact: true }).click()
   await page.waitForFunction(async () => (await window.pendingCommands()).length === 1)
   await selected.waitFor({ state: 'detached' })
   assert.equal(
     (await page.evaluate(() => window.pendingCommands()))[0].input.text,
     'Do not lose this command',
   )
-  page.once('dialog', (confirmation) => confirmation.dismiss())
   await dialog.getByRole('button', { name: 'Discard action', exact: true }).click()
+  const discardConfirm = page.getByRole('dialog', { name: 'Discard this saved action?' })
+  await discardConfirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await discardConfirm.waitFor({ state: 'hidden' })
   assert.equal((await page.evaluate(() => window.pendingCommands())).length, 1)
-  page.once('dialog', (confirmation) => confirmation.accept())
   await dialog.getByRole('button', { name: 'Discard action', exact: true }).click()
+  await discardConfirm.getByRole('button', { name: 'Discard action', exact: true }).click()
   await dialog.getByText('No saved actions remain.', { exact: true }).waitFor()
   await dialog.getByRole('button', { name: 'Close', exact: true }).first().click()
   await page.evaluate(() => window.mountLauncher())

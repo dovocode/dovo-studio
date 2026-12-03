@@ -65,6 +65,7 @@ const built = await bundleBrowser(
       path: '@dovo/studio-ui',
       contents: `
       export {Input} from '${root}packages/studio-ui/src/components/ui/input';export {Button} from '${root}packages/studio-ui/src/components/ui/button.tsx';
+      export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';
       export {IconButton} from '${root}packages/studio-ui/src/components/icon-button.tsx';
       export {TooltipProvider} from '${root}packages/studio-ui/src/components/ui/tooltip.tsx';
       export * as DropdownMenu from '${root}packages/studio-ui/node_modules/@radix-ui/react-dropdown-menu/dist/index.mjs';

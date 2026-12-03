@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { useWorkspace, type RuntimeProfile } from '@dovo/studio-core'
+import { useConfirmation, useWorkspace, type RuntimeProfile } from '@dovo/studio-core'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 
 export function SavedActions({
@@ -11,6 +11,7 @@ export function SavedActions({
   connected: boolean
 }) {
   const uiText = useInterfaceText()
+  const confirm = useConfirmation(profile.id)
 
   const { mutationStatus, retryMutations, discardMutations, runtimes } = useWorkspace()
   const [open, setOpen] = useState(false)
@@ -77,34 +78,43 @@ export function SavedActions({
                   <Button
                     size="sm"
                     disabled={busy || !connected}
-                    onClick={() => {
+                    onClick={async () => {
                       if (
                         action.reviewRequired &&
-                        !window.confirm(
-                          'Computer access changed. This action may already have run. Check its current state before retrying. Retry this action?',
-                        )
+                        !(await confirm({
+                          title: uiText('Retry this saved action?'),
+                          description: uiText(
+                            'Computer access changed. This action may already have run. Check its current state before retrying.',
+                          ),
+                          confirmLabel: uiText('Retry action'),
+                        }))
                       )
                         return
                       void act(() => retryMutations(profile, action.reviewRequired, action.id))
                     }}
                   >
-                    Retry action
+                    {uiText('Retry action')}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={busy}
-                    onClick={() => {
+                    onClick={async () => {
                       if (
-                        !window.confirm(
-                          'Discard this saved action? Unsent work will be removed from this device. Work already applied on the computer remains applied.',
-                        )
+                        !(await confirm({
+                          title: uiText('Discard this saved action?'),
+                          description: uiText(
+                            'Unsent work will be removed from this device. Work already applied on the computer remains applied.',
+                          ),
+                          confirmLabel: uiText('Discard action'),
+                          destructive: true,
+                        }))
                       )
                         return
                       void act(() => discardMutations(profile, action.id))
                     }}
                   >
-                    Discard action
+                    {uiText('Discard action')}
                   </Button>
                 </div>
               </li>

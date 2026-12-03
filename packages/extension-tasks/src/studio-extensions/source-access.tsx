@@ -1,4 +1,4 @@
-import { type useStudioSourcePolicy } from '@dovo/studio-core'
+import { useConfirmation, type useStudioSourcePolicy } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 
@@ -12,12 +12,20 @@ export function ExtensionSourceAccess({
   app?: boolean
 }) {
   const uiText = useInterfaceText()
+  const confirm = useConfirmation(title)
   const current = policy.policy
-  const allow = (access: 'session' | 'persistent') => {
+  const allow = async (access: 'session' | 'persistent') => {
     if (
-      window.confirm(
-        `${uiText(app ? 'Allow this MCP App to use its server tools? These tools can make changes.' : 'Allow this extension to use the selected MCP tool?')}\n\n${title}`,
-      )
+      await confirm({
+        title: uiText(app ? 'Allow MCP App tool access?' : 'Allow extension tool access?'),
+        description: uiText(
+          app
+            ? 'Allow this MCP App to use its server tools? These tools can make changes.'
+            : 'Allow this extension to use the selected MCP tool?',
+        ),
+        details: title,
+        confirmLabel: uiText(access === 'persistent' ? 'Always allow' : 'Allow for session'),
+      })
     )
       void policy.save({ access, autoLoad: current?.autoLoad ?? false })
   }

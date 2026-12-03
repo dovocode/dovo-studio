@@ -715,6 +715,7 @@ function LocalMobilePullCodeReview({
                           {index > 0 && (
                             <Action
                               secondary
+                              destructive
                               label={uiText('Remove')}
                               disabled={!!blocked}
                               onPress={() =>
@@ -807,6 +808,7 @@ function LocalMobilePullCodeReview({
                         <Text style={styles.text}>{image.name}</Text>
                         <Action
                           secondary
+                          destructive
                           label={uiText('Remove')}
                           disabled={!!blocked}
                           onPress={() =>
@@ -1106,6 +1108,7 @@ function LocalMobilePullCodeReview({
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
                           <Action
                             variant="outline"
+                            destructive={added}
                             label={added ? uiText('Remove from draft') : uiText('Add to draft')}
                             disabled={!editable || (!!dismissed && !added)}
                             onPress={() => review.add(finding)}

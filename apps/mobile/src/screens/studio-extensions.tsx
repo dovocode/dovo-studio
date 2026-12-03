@@ -9,7 +9,8 @@ import { AgentPlugins } from './agent-plugins'
 import { ExtensionComponents, ExtensionSettingsConflicts } from './studio-extension-components'
 import { useState } from 'react'
 import { ExtensionAction } from './studio-extension-action'
-import { Alert, ScrollView, Switch, View } from 'react-native'
+import { Alert, ScrollView, View } from 'react-native'
+import { Switch } from '../ui/controls/switch'
 import {
   decode,
   extensionViewHasApp,
@@ -228,6 +229,7 @@ function ExtensionsList() {
                   />
                   <Action
                     secondary
+                    destructive
                     label={uiText('Discard draft')}
                     disabled={!connected || state.busy}
                     onPress={() =>

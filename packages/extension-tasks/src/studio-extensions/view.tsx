@@ -1,11 +1,22 @@
 import {
   Button,
+  Card,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
   Disclosure,
+  Input,
+  PageHeader,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
 } from '@dovo/studio-ui'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ExtensionMarketplace } from './marketplace'
 import { AgentPlugins } from './agent-plugins'
 import { ExtensionComponents, ExtensionSettingsConflicts } from './components'
@@ -21,6 +32,7 @@ import {
 } from '@dovo/protocol'
 import {
   clientScopeKey,
+  useConfirmation,
   useStudioExtensions,
   useSettingsDraft,
   useConfirmSettingsNavigation,
@@ -34,58 +46,70 @@ import {
   type SaveExtensionSettings,
 } from '@dovo/studio-core'
 
-const control = 'rounded-md border px-3 py-2 text-sm disabled:opacity-50'
-const item = 'space-y-3 rounded-lg border bg-card p-4'
-
 export default function ExtensionsView({ entityId }: StudioViewProps) {
+  const uiText = useInterfaceText()
   const { activeRuntimeId, runtimes } = useWorkspace()
   const [owner, setOwner] = useState(activeRuntimeId ?? '')
   const confirmNavigation = useConfirmSettingsNavigation()
   const sources = runtimes.filter((entry) => entry.snapshot?.studioExtensionsSupported)
   const source = sources.find((entry) => entry.profile.id === owner) ?? sources[0]
   return (
-    <section className="h-full overflow-auto p-5">
-      <h1 className="mb-4 text-xl font-semibold">Studio extensions</h1>
-      {source ? (
-        <>
-          <label className="mb-4 flex items-center gap-2 text-sm">
-            Computer
-            <select
-              className={control}
-              value={source.profile.id}
-              onChange={async (event) => {
-                const id = event.currentTarget.value
-                if (await confirmNavigation()) setOwner(id)
-              }}
+    <section className="flex h-full min-h-0 flex-col">
+      <PageHeader title={uiText('Studio extensions')} />
+      <div className="min-h-0 flex-1 overflow-auto p-5">
+        {source ? (
+          <>
+            <div className="mb-4 flex items-center gap-2 text-sm">
+              <span>{uiText('Computer')}</span>
+              <Select
+                value={source.profile.id}
+                onValueChange={async (id) => {
+                  if (await confirmNavigation()) setOwner(id)
+                }}
+              >
+                <SelectTrigger aria-label={uiText('Computer')} className="w-60">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {sources.map((entry) => (
+                    <SelectItem key={entry.profile.id} value={entry.profile.id}>
+                      {runtimeComputerName(entry)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <WorkspaceScope
+              key={clientScopeKey(source.profile.connection)}
+              profile={source.profile}
             >
-              {sources.map((entry) => (
-                <option key={entry.profile.id} value={entry.profile.id}>
-                  {runtimeComputerName(entry)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <WorkspaceScope key={clientScopeKey(source.profile.connection)} profile={source.profile}>
-            <ExtensionList focus={entityId} />
-            {source.snapshot?.harnessPluginsSupported ? (
-              <div className="mt-4 max-w-4xl">
-                <AgentPlugins focus={entityId} />
-              </div>
-            ) : (
-              <p className="mt-4 text-sm text-muted-foreground">
-                Update the runtime on this computer to install Claude Code and Codex plugins.
-              </p>
-            )}
-          </WorkspaceScope>
-        </>
-      ) : (
-        <p>Update a paired computer to manage Studio extensions.</p>
-      )}
+              <ExtensionList focus={entityId} />
+              {source.snapshot?.harnessPluginsSupported ? (
+                <div className="mt-4 max-w-4xl">
+                  <AgentPlugins focus={entityId} />
+                </div>
+              ) : (
+                <p className="mt-4 text-sm text-muted-foreground">
+                  {uiText(
+                    'Update the runtime on this computer to install Claude Code and Codex plugins.',
+                  )}
+                </p>
+              )}
+            </WorkspaceScope>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {uiText('Update a paired computer to manage Studio extensions.')}
+          </p>
+        )}
+      </div>
     </section>
   )
 }
 
 function ExtensionList({ focus }: { focus?: string }) {
+  const uiText = useInterfaceText()
+  const confirm = useConfirmation('studio-extensions')
   const { request, connected, snapshot, activeRuntimeId } = useWorkspace()
   const host = useStudioHost()
   const state = useStudioExtensions(
@@ -141,15 +165,14 @@ function ExtensionList({ focus }: { focus?: string }) {
         </p>
       )}
       <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={state.allowAgentInstall}
           disabled={!connected || !state.loaded || state.busy}
-          onChange={(event) =>
-            void state.change({ action: 'agent-install-policy', enabled: event.target.checked })
+          onCheckedChange={(checked) =>
+            void state.change({ action: 'agent-install-policy', enabled: checked === true })
           }
         />
-        Allow agents to install their own extensions on this computer
+        {uiText('Allow agents to install their own extensions on this computer')}
       </label>
       {snapshot?.studioExtensionMarketplaceSupported && (
         <>
@@ -158,7 +181,9 @@ function ExtensionList({ focus }: { focus?: string }) {
             size="sm"
             onClick={() => setMarketplace({ focus, open: !marketplace.open })}
           >
-            {marketplace.open ? 'Close marketplace' : 'Browse extension marketplace'}
+            {marketplace.open
+              ? uiText('Close marketplace')
+              : uiText('Browse extension marketplace')}
           </Button>
           {marketplace.open && (
             <ExtensionMarketplace
@@ -170,35 +195,39 @@ function ExtensionList({ focus }: { focus?: string }) {
           )}
         </>
       )}
-      <details className={item}>
-        <summary className="cursor-pointer">Add extension manifest</summary>
-        <textarea
-          aria-label="Extension manifest JSON"
-          className={`${control} min-h-36 w-full font-mono`}
-          value={source}
-          onChange={(event) => setSource(event.target.value)}
-        />
-        <button
-          className={control}
-          disabled={!connected || state.busy || !source.trim()}
-          onClick={() => void stage()}
-        >
-          Stage manifest
-        </button>
-      </details>
-      <button
-        className={control}
+      <Card className="p-4">
+        <Disclosure title={uiText('Add extension manifest')}>
+          <div className="mt-3 space-y-3">
+            <Textarea
+              aria-label={uiText('Extension manifest JSON')}
+              className="min-h-36 w-full font-mono"
+              value={source}
+              onChange={(event) => setSource(event.target.value)}
+            />
+            <Button
+              size="sm"
+              disabled={!connected || state.busy || !source.trim()}
+              onClick={() => void stage()}
+            >
+              {uiText('Stage manifest')}
+            </Button>
+          </div>
+        </Disclosure>
+      </Card>
+      <Button
+        variant="outline"
+        size="sm"
         disabled={!connected || state.busy}
         onClick={() => void state.load()}
       >
-        Reload extensions
-      </button>
+        {uiText('Reload extensions')}
+      </Button>
       {state.entries.map((entry) => {
         const save: SaveExtensionSettings = (settings) => state.saveSettings(entry, settings)
         return (
-          <section
+          <Card
             key={entry.id}
-            className={item}
+            className="space-y-3 p-4"
             aria-current={focus?.split('/')[0] === entry.id ? 'true' : undefined}
           >
             <div>
@@ -206,22 +235,29 @@ function ExtensionList({ focus }: { focus?: string }) {
                 {entry.installed?.name ?? entry.draft?.name ?? entry.id}
               </h2>
               <p className="text-sm text-muted-foreground">
-                {entry.id} · {entry.enabled ? 'Enabled' : entry.installed ? 'Disabled' : 'Draft'}
+                {entry.id} ·{' '}
+                {entry.enabled
+                  ? uiText('Enabled')
+                  : entry.installed
+                    ? uiText('Disabled')
+                    : uiText('Draft')}
               </p>
               {entry.error && <p role="alert">{entry.error}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
               {entry.draft && (
                 <>
-                  <button
-                    className={control}
+                  <Button
+                    size="sm"
+                    variant="outline"
                     disabled={!connected || state.busy}
                     onClick={() => setReview(entry)}
                   >
-                    Review draft
-                  </button>
-                  <button
-                    className={control}
+                    {uiText('Review draft')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
                     disabled={!connected || state.busy}
                     onClick={() =>
                       void state.change({
@@ -231,13 +267,14 @@ function ExtensionList({ focus }: { focus?: string }) {
                       })
                     }
                   >
-                    Discard draft
-                  </button>
+                    {uiText('Discard draft')}
+                  </Button>
                 </>
               )}
               {entry.installed && (
-                <button
-                  className={control}
+                <Button
+                  size="sm"
+                  variant="outline"
                   disabled={!connected || state.busy}
                   onClick={() =>
                     void state.change({
@@ -247,12 +284,13 @@ function ExtensionList({ focus }: { focus?: string }) {
                     })
                   }
                 >
-                  {entry.enabled ? 'Disable extension' : 'Enable extension'}
-                </button>
+                  {entry.enabled ? uiText('Disable extension') : uiText('Enable extension')}
+                </Button>
               )}
               {entry.canRollback && (
-                <button
-                  className={control}
+                <Button
+                  size="sm"
+                  variant="outline"
                   disabled={!connected || state.busy}
                   onClick={() =>
                     void state.change({
@@ -262,14 +300,22 @@ function ExtensionList({ focus }: { focus?: string }) {
                     })
                   }
                 >
-                  Restore previous version
-                </button>
+                  {uiText('Restore previous version')}
+                </Button>
               )}
-              <button
-                className={control}
+              <Button
+                size="sm"
+                variant="destructive"
                 disabled={!connected || state.busy}
-                onClick={() => {
-                  if (window.confirm(`Remove ${entry.id} from this computer?`))
+                onClick={async () => {
+                  if (
+                    await confirm({
+                      title: uiText('Remove extension?'),
+                      description: uiText('Remove {id} from this computer?', { id: entry.id }),
+                      confirmLabel: uiText('Remove extension'),
+                      destructive: true,
+                    })
+                  )
                     void state.change({
                       action: 'remove',
                       id: entry.id,
@@ -277,8 +323,8 @@ function ExtensionList({ focus }: { focus?: string }) {
                     })
                 }}
               >
-                Remove extension
-              </button>
+                {uiText('Remove extension')}
+              </Button>
             </div>
             <ExtensionSettings entry={entry} disabled={!connected || state.busy} save={save} />
             {entry.enabled &&
@@ -319,7 +365,7 @@ function ExtensionList({ focus }: { focus?: string }) {
                   />
                 ),
               )}
-          </section>
+          </Card>
         )
       })}
       {review && (
@@ -384,6 +430,7 @@ function ExtensionSettings({
   disabled: boolean
   save: SaveExtensionSettings
 }) {
+  const uiText = useInterfaceText()
   const {
     values: settings,
     dirty,
@@ -398,51 +445,51 @@ function ExtensionSettings({
   const fields = entry.installed?.settings
   if (!fields?.length) return null
   return (
-    <details className="space-y-2 rounded border p-3">
-      <summary>{entry.installed?.name} settings</summary>
-      {fields.map((field) => (
-        <label key={field.id} className="flex items-center gap-2 text-sm">
-          {field.title}
-          {typeof field.default === 'boolean' ? (
-            <input
-              type="checkbox"
-              disabled={disabled || saving}
-              checked={settings[field.id] === true}
-              onChange={(event) => edit(field.id, event.target.checked)}
-            />
-          ) : (
-            <input
-              className={control}
-              maxLength={4096}
-              disabled={disabled || saving}
-              value={String(settings[field.id] ?? field.default)}
-              onChange={(event) => edit(field.id, event.target.value)}
-            />
-          )}
-        </label>
-      ))}
-      <ExtensionSettingsConflicts
-        conflicts={conflicts}
-        resolveConflicts={resolveConflicts}
-        busy={saving}
-      />
-      <button
-        className={control}
-        disabled={disabled || saving || !dirty || conflicts.length > 0}
-        onClick={() => void commit()}
-      >
-        Save extension settings
-      </button>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
-    </details>
+    <Disclosure title={`${entry.installed?.name} settings`} className="rounded-md border p-3">
+      <div className="mt-2 space-y-2">
+        {fields.map((field) => (
+          <label key={field.id} className="flex items-center gap-2 text-sm">
+            {field.title}
+            {typeof field.default === 'boolean' ? (
+              <Checkbox
+                disabled={disabled || saving}
+                checked={settings[field.id] === true}
+                onCheckedChange={(checked) => edit(field.id, checked === true)}
+              />
+            ) : (
+              <Input
+                maxLength={4096}
+                disabled={disabled || saving}
+                value={String(settings[field.id] ?? field.default)}
+                onChange={(event) => edit(field.id, event.target.value)}
+              />
+            )}
+          </label>
+        ))}
+        <ExtensionSettingsConflicts
+          conflicts={conflicts}
+          resolveConflicts={resolveConflicts}
+          busy={saving}
+        />
+        <Button
+          size="sm"
+          disabled={disabled || saving || !dirty || conflicts.length > 0}
+          onClick={() => void commit()}
+        >
+          {uiText('Save extension settings')}
+        </Button>
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+    </Disclosure>
   )
 }
 
 export function ExtensionTile({ id, contributionId }: { id: string; contributionId: string }) {
+  const uiText = useInterfaceText()
   const { request, connected, snapshot } = useWorkspace()
   const state = useStudioExtensions(
     request,
@@ -457,7 +504,7 @@ export function ExtensionTile({ id, contributionId }: { id: string; contribution
   if (contribution?.kind === 'view' && entry)
     return (
       <div className="space-y-2 p-3">
-        {!connected && <p role="status">Computer offline.</p>}
+        {!connected && <p role="status">{uiText('Computer offline.')}</p>}
         <ExtensionComponents
           key={`${entry.id}/${contribution.id}`}
           entry={entry}
@@ -474,10 +521,10 @@ export function ExtensionTile({ id, contributionId }: { id: string; contribution
   )
     return (
       <div className="space-y-2 p-3 text-sm">
-        <p role="status">{state.error || 'This extension contribution is unavailable.'}</p>
-        <button className={control} disabled={!connected} onClick={() => void state.load()}>
-          Reload extension
-        </button>
+        <p role="status">{state.error || uiText('This extension contribution is unavailable.')}</p>
+        <Button size="sm" variant="outline" disabled={!connected} onClick={() => void state.load()}>
+          {uiText('Reload extension')}
+        </Button>
       </div>
     )
   return (

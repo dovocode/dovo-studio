@@ -37,8 +37,8 @@ function SettingsChoiceControl(props: ChoiceProps) {
           flexDirection: horizontal ? 'row' : 'column',
           alignItems: horizontal ? 'center' : 'stretch',
           minHeight: 48,
-          paddingHorizontal: 12,
-          paddingTop: horizontal || props.hideLabel ? 0 : 10,
+          paddingHorizontal: 16,
+          paddingVertical: horizontal || props.hideLabel ? 0 : 12,
           gap: 8,
         }}
       >
@@ -93,8 +93,10 @@ export function SettingsSearchField(props: ComponentProps<typeof SearchField>) {
 export function SettingsAction(props: ComponentProps<typeof Action>) {
   const settings = useInsideSettings()
   const { colors } = useTheme()
-  if (!settings) return <Action {...props} />
-  const danger = props.destructive ?? /^(Forget|Delete|Remove|Revoke|Discard)\b/.test(props.label)
+  if (!settings || props.icon) return <Action {...props} />
+  const variant = props.variant ?? (props.secondary ? 'ghost' : 'default')
+  const filled = variant === 'default'
+  const danger = props.destructive === true
   return (
     <Pressable
       testID={props.label}
@@ -109,10 +111,20 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
         flexShrink: 1,
         alignSelf: props.wide ? 'stretch' : 'flex-start',
         justifyContent: 'center',
-        paddingHorizontal: props.secondary ? 0 : 16,
+        paddingHorizontal: variant === 'ghost' && !props.wide ? 0 : 16,
         paddingVertical: 8,
-        borderRadius: 10,
-        backgroundColor: props.secondary ? 'transparent' : danger ? colors.error : colors.action,
+        borderRadius: 999,
+        borderWidth: variant === 'outline' ? 1 : 0,
+        borderColor: colors.border,
+        backgroundColor: filled
+          ? danger
+            ? colors.error
+            : colors.action
+          : variant === 'outline'
+            ? pressed
+              ? colors.selection
+              : colors.background
+            : 'transparent',
         opacity: props.disabled ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
@@ -122,7 +134,7 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
           lineHeight: 20,
           fontWeight: '600',
           textAlign: props.wide ? 'center' : 'left',
-          color: props.secondary
+          color: !filled
             ? danger
               ? colors.error
               : colors.text

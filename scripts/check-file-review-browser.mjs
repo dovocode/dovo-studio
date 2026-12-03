@@ -66,7 +66,8 @@ const mocks = {
   'react-native': native,
   'test-store': store,
   '../../shell/navigation': 'export const useNavigation=()=>({focused:true});',
-  'react-native-safe-area-context': 'export const useSafeAreaInsets=()=>({top:0,bottom:0});',
+  'react-native-safe-area-context':
+    'import {View} from "react-native";export const useSafeAreaInsets=()=>({top:0,bottom:0});export const SafeAreaProvider=({children})=>children;export const SafeAreaView=({children,style})=><View style={[{flex:1},style]}>{children}</View>;',
   '../workspace/context':
     "import {workspace} from 'test-store';export const useWorkspace=()=>workspace;",
   '../../runtime/connection/provider':
@@ -76,8 +77,10 @@ const mocks = {
   '../../ui/controls/action': `import {Pressable,Text} from 'react-native';export const Action=({label,onPress,disabled,icon})=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled} style={{minHeight:44,minWidth:44,justifyContent:'center',maxWidth:'100%'}}><Text style={{fontSize:14,color:'#8ad5b0'}}>{icon==='back'?'←':icon==='next'?'→':label}</Text></Pressable>;`,
 }
 mocks['./text'] = mocks['../../ui/content/text']
+mocks['../content/text'] = mocks['../../ui/content/text']
 mocks['../theme'] = mocks['../../ui/theme']
 mocks['../controls/icon'] = 'export const Icon=({name})=><span aria-hidden data-icon={name} />;'
+mocks['./icon'] = mocks['../controls/icon']
 mocks['../../ui/controls/icon'] = mocks['../controls/icon']
 const bundle = await build({
   stdin: {

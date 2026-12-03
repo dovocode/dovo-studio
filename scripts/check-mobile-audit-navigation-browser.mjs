@@ -15,7 +15,7 @@ export const Pressable=({children,style,onPress,disabled,accessibilityLabel,acce
 export const Text=({children,style,accessibilityRole})=>{const v=css(style);return <span role={accessibilityRole==='header'?'heading':accessibilityRole} style={{display:'block',...v,fontSize:(v.fontSize??14)*window.fontScale,lineHeight:v.lineHeight?v.lineHeight*window.fontScale+'px':undefined}}>{children}</span>};
 export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><button role="switch" aria-label={accessibilityLabel} aria-checked={value} disabled={disabled} onClick={()=>onValueChange(!value)} style={{width:51,height:31,flexShrink:0}}>●</button>;
 export const Modal=({visible,children})=>visible?<div role="dialog">{children}</div>:null;
-export const TextInput=()=>null;
+export const TextInput=({accessibilityLabel,value,onChangeText,placeholder})=><input aria-label={accessibilityLabel} placeholder={placeholder} value={value??''} onChange={e=>onChangeText?.(e.target.value)}/>;
 export const Platform={get OS(){return window.os}};export const Keyboard={dismiss:()=>window.events.push('keyboard-dismiss')};
 `
 const theme = `export const useTheme=()=>({colors:{text:'#111',muted:'#666',border:'#ddd',accent:'#005cc5'},styles:{row:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6}}});`
@@ -90,6 +90,11 @@ window.renderReview=()=>flushSync(()=>root.render(<Review/>));
       importer: mobile + 'src/ui/layout/',
       contents: `export const Icon=()=>null;`,
     },
+    {
+      path: './icon',
+      importer: mobile + 'src/ui/controls/',
+      contents: `export const Icon=()=>null;`,
+    },
     { path: '../controls/icon-button', importer: mobile + 'src/ui/layout/', contents: icons },
     { path: './icon-button', importer: mobile + 'src/ui/controls/', contents: icons },
     {
@@ -109,7 +114,7 @@ window.renderReview=()=>flushSync(()=>root.render(<Review/>));
     },
     {
       path: 'react-native-safe-area-context',
-      contents: `export const useSafeAreaInsets=()=>({top:0,bottom:0});`,
+      contents: `import {View} from 'react-native';export const useSafeAreaInsets=()=>({top:0,bottom:0});export const SafeAreaProvider=({children})=>children;export const SafeAreaView=({children,style})=><View style={[{flex:1},style]}>{children}</View>;`,
     },
   ],
 )

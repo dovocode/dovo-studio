@@ -52,6 +52,7 @@ export function ExtensionSourceAccess({
             <>
               <Action
                 secondary
+                destructive
                 label={uiText('Revoke access')}
                 disabled={policy.saving}
                 onPress={() => void policy.save({ access: 'off', autoLoad: false })}

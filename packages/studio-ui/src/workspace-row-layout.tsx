@@ -36,6 +36,7 @@ import { cachedRemoteBrowserProfiles } from '@dovo/studio-core/browser-profiles'
 import { providers } from '@dovo/studio-core/providers'
 import { readSharedBrowserTabs } from '@dovo/studio-core/shared-browser-tabs'
 import { Button } from './components/ui/button'
+import { Checkbox } from './components/ui/checkbox'
 import {
   Dialog,
   DialogClose,
@@ -46,6 +47,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from './components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './components/ui/select'
 import { WorkspaceRowContent, type WorkspaceRowValues } from './workspace-row-content'
 import { cn } from './lib/utils'
 import {
@@ -89,8 +97,6 @@ const fieldIcons: Partial<Record<WorkspaceRowField, LucideIcon>> = {
   activity: Activity,
   children: Network,
 }
-const selectClass =
-  'h-8 min-w-0 rounded-md border bg-background px-2 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring'
 
 export function WorkspaceRowLayoutSettings({
   initialKind = 'thread',
@@ -175,20 +181,21 @@ function WorkspaceRowLayoutEditor({
         </DialogDescription>
       </DialogHeader>
       <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
-        <label className="flex items-center gap-2 text-sm">
-          {uiText('Row type')}
-          <select
-            className={selectClass}
-            value={kind}
-            onChange={(event) => chooseKind(event.target.value)}
-          >
-            {workspaceRowKinds.map((kind) => (
-              <option key={kind} value={kind}>
-                {uiText(workspaceRowKindLabels[kind])}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="flex items-center gap-2 text-sm">
+          <span>{uiText('Row type')}</span>
+          <Select value={kind} onValueChange={chooseKind}>
+            <SelectTrigger aria-label={uiText('Row type')} className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {workspaceRowKinds.map((kind) => (
+                <SelectItem key={kind} value={kind}>
+                  {uiText(workspaceRowKindLabels[kind])}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <div className="space-y-2" aria-label={uiText('Row preview')} role="region">
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs font-medium text-muted-foreground">{uiText('Row preview')}</div>
@@ -305,23 +312,26 @@ function WorkspaceRowLayoutEditor({
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-md border p-2">
           <span className="mr-1 text-xs font-medium">{selectedLabel}</span>
-          <select
-            aria-label={uiText('Field position')}
-            className={selectClass}
+          <Select
             value={line}
-            onChange={(event) => {
-              const target = workspaceRowLines.find((line) => line === event.target.value)
+            onValueChange={(value) => {
+              const target = workspaceRowLines.find((line) => line === value)
               if (target) save(moveWorkspaceRowItem(layout, selected, target))
             }}
           >
-            {workspaceRowLines
-              .filter((line) => canPlaceWorkspaceRowItem(selected, line))
-              .map((line) => (
-                <option key={line} value={line}>
-                  {uiText(workspaceRowLineLabels[line])}
-                </option>
-              ))}
-          </select>
+            <SelectTrigger aria-label={uiText('Field position')} className="w-36 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {workspaceRowLines
+                .filter((line) => canPlaceWorkspaceRowItem(selected, line))
+                .map((line) => (
+                  <SelectItem key={line} value={line}>
+                    {uiText(workspaceRowLineLabels[line])}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
           <Button
             variant="outline"
             size="icon"
@@ -355,16 +365,16 @@ function WorkspaceRowLayoutEditor({
             </Button>
           ) : (
             workspaceRowSupportsIconOnly(selected) && (
-              <label className="flex items-center gap-1 text-xs">
-                <input
-                  type="checkbox"
+              <label className="flex items-center gap-1.5 text-xs">
+                <Checkbox
                   checked={layout.iconOnly.includes(selected)}
-                  onChange={(event) =>
+                  onCheckedChange={(checked) =>
                     save({
                       ...layout,
-                      iconOnly: event.target.checked
-                        ? [...layout.iconOnly, selected]
-                        : layout.iconOnly.filter((field) => field !== selected),
+                      iconOnly:
+                        checked === true
+                          ? [...layout.iconOnly, selected]
+                          : layout.iconOnly.filter((field) => field !== selected),
                     })
                   }
                 />
@@ -375,52 +385,60 @@ function WorkspaceRowLayoutEditor({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {kind === 'thread' && (
-            <label className="flex items-center gap-2 text-xs">
-              {uiText('Status format')}
-              <select
-                className={selectClass}
+            <div className="flex items-center gap-2 text-xs">
+              <span>{uiText('Status format')}</span>
+              <Select
                 value={layout.statusFormat ?? 'icon-label-time'}
-                onChange={(event) => {
-                  const statusFormat = workspaceRowStatusFormats.find(
-                    (format) => format === event.target.value,
-                  )
+                onValueChange={(value) => {
+                  const statusFormat = workspaceRowStatusFormats.find((format) => format === value)
                   if (statusFormat) save({ ...layout, statusFormat })
                 }}
               >
-                {workspaceRowStatusFormats.map((format) => (
-                  <option key={format} value={format}>
-                    {uiText(workspaceRowStatusFormatLabels[format])}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger aria-label={uiText('Status format')} className="w-44 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {workspaceRowStatusFormats.map((format) => (
+                    <SelectItem key={format} value={format}>
+                      {uiText(workspaceRowStatusFormatLabels[format])}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           )}
-          <label className="flex items-center gap-2 text-xs">
-            {uiText('Title lines')}
-            <select
-              className={selectClass}
-              value={layout.titleLines}
-              onChange={(event) =>
-                save({ ...layout, titleLines: event.target.value === '2' ? 2 : 1 })
-              }
+          <div className="flex items-center gap-2 text-xs">
+            <span>{uiText('Title lines')}</span>
+            <Select
+              value={String(layout.titleLines)}
+              onValueChange={(value) => save({ ...layout, titleLines: value === '2' ? 2 : 1 })}
             >
-              <option value="1">{uiText('One line')}</option>
-              <option value="2">{uiText('Two lines')}</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-xs">
-            {uiText('Row height')}
-            <select
-              className={selectClass}
+              <SelectTrigger aria-label={uiText('Title lines')} className="w-32 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="1">{uiText('One line')}</SelectItem>
+                <SelectItem value="2">{uiText('Two lines')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span>{uiText('Row height')}</span>
+            <Select
               value={layout.height}
-              onChange={(event) =>
-                save({ ...layout, height: event.target.value === 'uniform' ? 'uniform' : 'fit' })
+              onValueChange={(value) =>
+                save({ ...layout, height: value === 'uniform' ? 'uniform' : 'fit' })
               }
             >
-              <option value="fit">{uiText('Fit each row')}</option>
-              <option value="uniform">{uiText('Same height')}</option>
-            </select>
-          </label>
+              <SelectTrigger aria-label={uiText('Row height')} className="w-36 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="fit">{uiText('Fit each row')}</SelectItem>
+                <SelectItem value="uniform">{uiText('Same height')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
       <DialogFooter>

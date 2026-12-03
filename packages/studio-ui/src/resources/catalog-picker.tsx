@@ -26,6 +26,7 @@ import {
 import { ArrowLeft } from 'lucide-react'
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -295,13 +296,13 @@ export function CatalogPicker({
             <div className="min-h-0 space-y-2 overflow-y-auto">
               {bundle.skills.map((skill) => (
                 <label key={skill.name} className="flex items-start gap-3 rounded-lg border p-3">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    className="mt-0.5"
                     checked={chosen.includes(skill.name)}
                     disabled={importing || (!chosen.includes(skill.name) && chosen.length >= 20)}
-                    onChange={(event) =>
+                    onCheckedChange={(checked) =>
                       setChosen(
-                        event.target.checked
+                        checked === true
                           ? [...chosen, skill.name]
                           : chosen.filter((name) => name !== skill.name),
                       )

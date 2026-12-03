@@ -104,8 +104,6 @@ export function SettingsGroup({
                   {index > 0 && (
                     <View
                       style={{
-                        marginLeft: 16,
-                        marginRight: 0,
                         height: StyleSheet.hairlineWidth,
                         backgroundColor: colors.border,
                       }}
@@ -179,7 +177,7 @@ export function SettingsRow({
           minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
-          paddingLeft: 12,
+          paddingLeft: 16,
           gap: 12,
           minHeight: subtitle && !compact ? 60 : 48,
           opacity: disabled ? 0.45 : 1,
@@ -208,10 +206,8 @@ export function SettingsRow({
             alignItems: 'center',
             gap: 8,
             minHeight: subtitle && !compact ? 60 : 48,
-            paddingVertical: compact ? 8 : 10,
-            marginRight: 12,
-            borderBottomWidth: last || grouped ? 0 : StyleSheet.hairlineWidth,
-            borderColor: colors.border,
+            paddingVertical: compact ? 10 : 12,
+            marginRight: 16,
           }}
         >
           <View
@@ -261,7 +257,7 @@ export function SettingsRow({
           onPress={mark.onPress}
           style={{
             position: 'absolute',
-            right: 35,
+            right: 39,
             top: 0,
             bottom: 0,
             width: 44,
@@ -272,6 +268,19 @@ export function SettingsRow({
         >
           <Icon name={mark.icon} size={15} color={colors.muted} />
         </Pressable>
+      )}
+      {!last && !grouped && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: colors.border,
+          }}
+        />
       )}
     </View>
   )
@@ -307,8 +316,8 @@ function SettingsSwitchControl({
         flexDirection: fontScale >= 1.5 ? 'column' : 'row',
         alignItems: fontScale >= 1.5 ? 'stretch' : 'center',
         gap: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
         minHeight: 48,
       }}
     >
@@ -317,8 +326,8 @@ function SettingsSwitchControl({
           style={{
             position: 'absolute',
             top: 0,
-            left: 16,
-            right: 16,
+            left: 0,
+            right: 0,
             height: StyleSheet.hairlineWidth,
             backgroundColor: colors.border,
           }}

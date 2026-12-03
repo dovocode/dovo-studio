@@ -12,6 +12,13 @@ import { useState } from 'react'
 import { Button } from './components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './components/ui/dialog'
 import { Input } from './components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './components/ui/select'
 import { FormField } from './components/form-field'
 
 export function CreateOrganizationDialog({
@@ -94,22 +101,22 @@ export function CreateOrganizationDialog({
               />
             </FormField>
             <FormField label={uiText('First project')}>
-              <select
-                className="h-9 rounded-md border bg-background px-2 text-sm"
+              <Select
                 value={project?.id ?? ''}
                 disabled={busy}
-                required
-                onChange={(event) => setProjectId(event.target.value)}
+                onValueChange={(value) => setProjectId(value)}
               >
-                <option value="" disabled>
-                  {uiText('Choose a project')}
-                </option>
-                {projects.map((repo) => (
-                  <option key={repo.id} value={repo.id}>
-                    {projectDisplayName(repo)}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={uiText('First project')}>
+                  <SelectValue placeholder={uiText('Choose a project')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {projects.map((repo) => (
+                    <SelectItem key={repo.id} value={repo.id}>
+                      {projectDisplayName(repo)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </FormField>
             {duplicate && (
               <p role="alert" className="text-xs text-destructive">

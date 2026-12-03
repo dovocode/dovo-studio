@@ -7,7 +7,7 @@ import {
   type RuntimeProfile,
 } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
-import { Button, ChoicePicker, Input } from '@dovo/studio-ui'
+import { Button, Checkbox, ChoicePicker, Input } from '@dovo/studio-ui'
 export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: () => void }) {
   const { runtimes } = useWorkspace()
   const [selected, setSelected] = useState('')
@@ -217,11 +217,10 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
           </p>
         )}
         <label className="flex items-center gap-2 text-xs">
-          <input
-            type="checkbox"
+          <Checkbox
             disabled={busy}
             checked={draft.enabled}
-            onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
+            onCheckedChange={(checked) => setDraft({ ...draft, enabled: checked === true })}
           />
           Include in dashboard
         </label>

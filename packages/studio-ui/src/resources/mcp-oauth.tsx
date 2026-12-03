@@ -11,7 +11,7 @@ import {
   type ThreadMcpOAuthWarning,
 } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
-import { Button, FormField, Input } from '@dovo/studio-ui'
+import { Button, Checkbox, FormField, Input } from '@dovo/studio-ui'
 import { resourceError } from './error'
 
 /**
@@ -166,14 +166,14 @@ export function McpOAuthPanel(
       )}
       {editor && (
         <label className="flex items-start gap-2">
-          <input
-            type="checkbox"
+          <Checkbox
+            className="mt-0.5"
             checked={!!editor.draft.oauth}
             disabled={disabled || (!supported && !editor.draft.oauth)}
-            onChange={(event) =>
+            onCheckedChange={(checked) =>
               editor.onChange({
                 ...editor.draft,
-                oauth: event.target.checked ? { ...(editor.draft.oauth ?? {}) } : undefined,
+                oauth: checked === true ? { ...(editor.draft.oauth ?? {}) } : undefined,
               })
             }
           />

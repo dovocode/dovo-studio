@@ -19,6 +19,7 @@ import {
 } from '@dovo/studio-core'
 import {
   Button,
+  Checkbox,
   ComposerWorkspaceBar,
   ChoicePicker,
   Dialog,
@@ -368,12 +369,12 @@ export function ComposerWorkspace({
                 {choosingBase ? 'Create worktree from branch' : 'Switch branch'}
               </p>
               {choosingBase && (
-                <label className="flex gap-2 px-2 py-2 text-xs">
-                  <input
-                    type="checkbox"
+                <label className="flex items-start gap-2 px-2 py-2 text-xs">
+                  <Checkbox
+                    className="mt-0.5"
                     checked={task.worktreeIncludeChanges ?? false}
-                    onChange={(event) => {
-                      const checked = event.currentTarget.checked
+                    onCheckedChange={(value) => {
+                      const checked = value === true
                       setWorkspace((w) =>
                         updateTask(w, task.id, (current) =>
                           canChangeTaskCheckout(current)

@@ -34,8 +34,15 @@ import {
   EmptyState,
   IconButton,
   MessageResponse,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   cn,
 } from '@dovo/studio-ui'
+
+const LATEST_ARTIFACT_VERSION = '__latest__'
 import {
   ArrowUpRight,
   ChevronDown,
@@ -372,31 +379,34 @@ export function ArtifactBrowser({
             )}
           </span>
           <div className="min-w-0 flex-1">
-            <select
-              aria-label="Artifact"
-              className="w-full min-w-0 truncate rounded bg-transparent py-0.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            <Select
               value={id}
               disabled={!items?.length && !links.length}
-              onChange={(event) => {
-                setId(event.target.value)
+              onValueChange={(value) => {
+                setId(value)
                 setRevision(undefined)
                 setSource(false)
               }}
             >
-              <option value="" disabled>
-                Thread artifacts
-              </option>
-              {items?.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-              {links.map((item) => (
-                <option key={item.url} value={item.url}>
-                  {item.title} · {artifactLinkLabel(item.provider)}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="Artifact"
+                className="h-7 w-full min-w-0 border-transparent bg-transparent px-1 text-sm font-medium shadow-none hover:bg-muted/40"
+              >
+                <SelectValue placeholder="Thread artifacts" />
+              </SelectTrigger>
+              <SelectContent>
+                {items?.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.title}
+                  </SelectItem>
+                ))}
+                {links.map((item) => (
+                  <SelectItem key={item.url} value={item.url}>
+                    {item.title} · {artifactLinkLabel(item.provider)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {link
                 ? artifactLinkLabel(link.provider)
@@ -450,22 +460,28 @@ export function ArtifactBrowser({
             ))}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-0.5">
-            <select
-              aria-label="Artifact version"
-              className="min-w-0 max-w-36 rounded bg-transparent py-1 text-xs text-muted-foreground"
+            <Select
               disabled={!versions.length}
-              value={revision ?? ''}
-              onChange={(event) =>
-                setRevision(event.target.value ? Number(event.target.value) : undefined)
+              value={revision ? String(revision) : LATEST_ARTIFACT_VERSION}
+              onValueChange={(value) =>
+                setRevision(value === LATEST_ARTIFACT_VERSION ? undefined : Number(value))
               }
             >
-              <option value="">Latest version</option>
-              {versions.map((item) => (
-                <option key={item.revision} value={item.revision}>
-                  Version {item.revision} · {new Date(item.updatedAt).toLocaleString()}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="Artifact version"
+                className="h-7 min-w-0 max-w-44 border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-muted/40"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={LATEST_ARTIFACT_VERSION}>Latest version</SelectItem>
+                {versions.map((item) => (
+                  <SelectItem key={item.revision} value={String(item.revision)}>
+                    Version {item.revision} · {new Date(item.updatedAt).toLocaleString()}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {artifact && (
               <ArtifactSharing key={`${artifact.id}:${artifact.revision}`} artifact={artifact} />
             )}
@@ -505,22 +521,25 @@ export function ArtifactBrowser({
       {artifact?.files && (
         <div className="flex shrink-0 items-center gap-2 border-b bg-sidebar/60 px-4 py-2 text-xs dark:bg-[color-mix(in_srgb,var(--sidebar)_70%,#050709)]">
           <span className="shrink-0 text-muted-foreground">{uiText('Files')}</span>
-          <select
-            aria-label="Artifact file"
-            className="min-w-0 flex-1 truncate rounded bg-background py-1"
+          <Select
             value={selectedFile?.path ?? ''}
-            onChange={(event) => {
-              setFileSelection({ id, path: event.target.value })
+            onValueChange={(value) => {
+              setFileSelection({ id, path: value })
               setSource(true)
               setCopied(false)
             }}
           >
-            {artifact.files.map((file) => (
-              <option key={file.path} value={file.path}>
-                {file.path}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Artifact file" className="h-7 min-w-0 flex-1 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {artifact.files.map((file) => (
+                <SelectItem key={file.path} value={file.path}>
+                  {file.path}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <span className="shrink-0 text-muted-foreground">{artifact.files.length} files</span>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>

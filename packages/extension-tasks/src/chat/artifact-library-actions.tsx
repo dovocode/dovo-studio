@@ -16,7 +16,14 @@ import {
   DialogDescription,
   Input,
   DropdownMenu,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@dovo/studio-ui'
+
+const EMPTY_DESTINATION_THREAD = '__empty__'
 import { ArrowUpRight, Ellipsis, MessageSquarePlus, Trash2 } from 'lucide-react'
 
 export function ArtifactLibraryActions({
@@ -196,22 +203,27 @@ export function ArtifactLibraryActions({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <select
-                aria-label="Destination thread"
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                value={target}
-                onChange={(event) => setTarget(event.target.value)}
+              <Select
+                value={target || EMPTY_DESTINATION_THREAD}
+                onValueChange={(value) =>
+                  setTarget(value === EMPTY_DESTINATION_THREAD ? '' : value)
+                }
               >
-                <option value="">Choose a thread…</option>
-                {tasks.map((task) => (
-                  <option key={task.id} value={task.id}>
-                    {task.title} ·{' '}
-                    {runtime?.snapshot?.workspace.repositories.find(
-                      (repo) => repo.id === task.repositoryId,
-                    )?.name ?? 'No project'}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Destination thread">
+                  <SelectValue placeholder="Choose a thread…" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EMPTY_DESTINATION_THREAD}>Choose a thread…</SelectItem>
+                  {tasks.map((task) => (
+                    <SelectItem key={task.id} value={task.id}>
+                      {task.title} ·{' '}
+                      {runtime?.snapshot?.workspace.repositories.find(
+                        (repo) => repo.id === task.repositoryId,
+                      )?.name ?? 'No project'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {!!query.trim() && !tasks.length && (
                 <Button variant="outline" size="sm" onClick={() => setQuery('')}>
                   Clear thread search

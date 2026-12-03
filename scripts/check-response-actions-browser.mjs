@@ -78,7 +78,7 @@ createRoot(document.getElementById('app')).render(<App/>);
             },
             {
               path: '@dovo/studio-ui',
-              contents: `export {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './packages/web-ui/src/dialog';export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const FormField=({label,children})=><label>{label}{children}</label>;export const Textarea=props=><textarea {...props}/>;`,
+              contents: `export {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './packages/web-ui/src/dialog';export * from './packages/web-ui/src/select';export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const FormField=({label,children})=><label>{label}{children}</label>;export const Textarea=props=><textarea {...props}/>;`,
             },
           ]
         : [
@@ -173,7 +173,12 @@ createRoot(document.getElementById('app')).render(<App/>);
     await button('Open form').click()
     assert.equal(await page.getByRole('dialog').count(), 1)
     await page.getByLabel('Release name', { exact: true }).fill('November')
-    await page.getByLabel('Target', { exact: true }).selectOption('stable')
+    if (platform === 'desktop') {
+      await page.getByLabel('Target', { exact: true }).click()
+      await page.getByRole('option', { name: 'Stable', exact: true }).click()
+    } else {
+      await page.getByLabel('Target', { exact: true }).selectOption('stable')
+    }
     const before = (await sends()).length
     if (platform === 'desktop') {
       const denied = await page.evaluate(() =>

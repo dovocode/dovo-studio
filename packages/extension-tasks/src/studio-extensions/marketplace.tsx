@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { Button, Card, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  Card,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   marketplaceNeedsSource,
   SCRATCH_PROJECT_ID,
@@ -190,6 +200,8 @@ export function ExtensionMarketplace({
   )
 }
 
+const EMPTY_SELECT = '__empty__'
+
 function SourceFields({
   contribution,
   binding,
@@ -199,6 +211,7 @@ function SourceFields({
   binding?: MarketplaceBinding
   bind: (binding: MarketplaceBinding) => void
 }) {
+  const uiText = useInterfaceText()
   const { request, connected, snapshot } = useWorkspace()
   const taskId = binding?.taskId ?? ''
   const sources = useMarketplaceSources(request, taskId, connected)
@@ -209,27 +222,31 @@ function SourceFields({
         <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-2 text-xs">
           {contribution.command}
         </pre>
-        <label className="grid gap-1 text-sm">
-          Project
-          <select
-            className="max-w-72 rounded-md border bg-background p-2"
+        <div className="grid gap-1 text-sm">
+          <span>{uiText('Project')}</span>
+          <Select
             disabled={!connected}
-            value={binding?.source ?? ''}
-            onChange={(event) =>
-              bind({ contributionId: contribution.id, source: event.currentTarget.value })
+            value={binding?.source || EMPTY_SELECT}
+            onValueChange={(next) =>
+              bind({ contributionId: contribution.id, source: next === EMPTY_SELECT ? '' : next })
             }
           >
-            <option value="">Choose project</option>
-            {!repositories.some(({ id }) => id === SCRATCH_PROJECT_ID) && (
-              <option value={SCRATCH_PROJECT_ID}>No Project</option>
-            )}
-            {repositories.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger aria-label={uiText('Project')} className="max-w-72">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={EMPTY_SELECT}>{uiText('Choose project')}</SelectItem>
+              {!repositories.some(({ id }) => id === SCRATCH_PROJECT_ID) && (
+                <SelectItem value={SCRATCH_PROJECT_ID}>{uiText('No Project')}</SelectItem>
+              )}
+              {repositories.map(({ id, name }) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
     )
   }
@@ -238,42 +255,62 @@ function SourceFields({
       ? sources?.data?.servers.map((name) => ({ id: name, title: name }))
       : sources?.data?.apps
   const id = contribution.id
+  const threadLabel = `Source thread for ${contribution.title}`
+  const sourceLabel = marketplaceContributionSource(contribution)
   return (
     <div className="flex flex-wrap items-end gap-2 text-sm">
-      <label className="grid gap-1">
-        Source thread for {contribution.title}
-        <select
-          className="max-w-72 rounded-md border bg-background p-2"
+      <div className="grid gap-1">
+        <span>{threadLabel}</span>
+        <Select
           disabled={!connected}
-          value={taskId}
-          onChange={(event) => bind({ contributionId: id, taskId: event.target.value, source: '' })}
+          value={taskId || EMPTY_SELECT}
+          onValueChange={(next) =>
+            bind({
+              contributionId: id,
+              taskId: next === EMPTY_SELECT ? '' : next,
+              source: '',
+            })
+          }
         >
-          <option value="">Choose thread</option>
-          {snapshot?.workspace.tasks
-            .filter((task) => !task.archived && !task.archivedAt)
-            .map((task) => (
-              <option key={task.id} value={task.id}>
-                {task.title}
-              </option>
-            ))}
-        </select>
-      </label>
-      <label className="grid gap-1">
-        {marketplaceContributionSource(contribution)}
-        <select
-          className="max-w-72 rounded-md border bg-background p-2"
+          <SelectTrigger aria-label={threadLabel} className="max-w-72">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={EMPTY_SELECT}>{uiText('Choose thread')}</SelectItem>
+            {snapshot?.workspace.tasks
+              .filter((task) => !task.archived && !task.archivedAt)
+              .map((task) => (
+                <SelectItem key={task.id} value={task.id}>
+                  {task.title}
+                </SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-1">
+        <span>{sourceLabel}</span>
+        <Select
           disabled={!connected || !items?.length}
-          value={binding?.source ?? ''}
-          onChange={(event) => bind({ contributionId: id, taskId, source: event.target.value })}
+          value={binding?.source || EMPTY_SELECT}
+          onValueChange={(next) =>
+            bind({ contributionId: id, taskId, source: next === EMPTY_SELECT ? '' : next })
+          }
         >
-          <option value="">{items?.length === 0 ? 'No sources available' : 'Choose source'}</option>
-          {items?.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title}
-            </option>
-          ))}
-        </select>
-      </label>
+          <SelectTrigger aria-label={sourceLabel} className="max-w-72">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={EMPTY_SELECT}>
+              {items?.length === 0 ? uiText('No sources available') : uiText('Choose source')}
+            </SelectItem>
+            {items?.map((item) => (
+              <SelectItem key={item.id} value={item.id}>
+                {item.title}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       {sources?.error && <p role="alert">{sources.error}</p>}
     </div>
   )

@@ -1687,7 +1687,7 @@ textarea {
   }
 }
 .studio-browser-toolbar > button,
-.studio-browser-address > button {
+.studio-browser-address > button:not(.studio-browser-address-profile) {
   width: 34px;
   height: 34px;
   border: 1px solid transparent;
@@ -1697,7 +1697,7 @@ textarea {
   color: var(--muted-foreground);
 }
 .studio-browser-toolbar > button:not(:disabled):hover,
-.studio-browser-address > button:not(:disabled):hover {
+.studio-browser-address > button:not(.studio-browser-address-profile):not(:disabled):hover {
   background: color-mix(in srgb, var(--foreground) 6%, transparent);
   color: var(--foreground);
 }
@@ -1726,7 +1726,7 @@ textarea {
   border-color: color-mix(in srgb, var(--primary) 65%, var(--border));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent);
 }
-.studio-browser-address > button {
+.studio-browser-address > button:not(.studio-browser-address-profile) {
   margin-right: 3px;
   border-radius: 50%;
 }
@@ -1735,7 +1735,7 @@ textarea {
   height: calc(100% - 4px);
   background: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
-.studio-browser-address-profile:has(select:not(:disabled)):hover {
+.studio-browser-address-profile:not(:disabled):hover {
   background: var(--accent);
 }
 .studio-browser-settings {
@@ -1790,7 +1790,7 @@ textarea {
 .studio-browser-select {
   position: relative;
 }
-.studio-browser-select select,
+.studio-browser-select [data-slot='select-trigger'],
 .studio-browser-location {
   min-height: 34px;
   min-width: 0;
@@ -1801,28 +1801,15 @@ textarea {
   font-size: 13px;
   line-height: 20px;
 }
-.studio-browser-select select {
-  appearance: none;
-  padding: 6px 30px 6px 12px;
-  cursor: pointer;
-}
-.studio-browser-select select:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.studio-browser-select > svg {
+.studio-browser-select-leading > svg:first-child {
   position: absolute;
   top: 50%;
-  right: 12px;
+  left: 12px;
   transform: translateY(-50%);
   pointer-events: none;
-}
-.studio-browser-select-leading > svg:first-child {
-  left: 12px;
-  right: auto;
   color: var(--muted-foreground);
 }
-.studio-browser-select-leading select {
+.studio-browser-select-leading [data-slot='select-trigger'] {
   padding-left: 40px;
 }
 .studio-browser-location {

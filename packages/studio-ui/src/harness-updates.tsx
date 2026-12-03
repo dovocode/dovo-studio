@@ -7,7 +7,17 @@ import {
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useWorkspace, useAppPreferences } from '@dovo/studio-core'
 import { Button } from './components/ui/button'
+import { Disclosure } from './disclosure'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from './components/ui/select'
 import { useCallback, useEffect, useRef } from 'react'
+
+const DEFAULT_CODEX = '__default__'
 export function HarnessUpdates() {
   const { providerUpdateChecks } = useAppPreferences()
   const { connected, request, workspace } = useWorkspace()
@@ -68,47 +78,52 @@ export function HarnessUpdates() {
           {error}
         </p>
       )}
-      <select
-        aria-label="Codex diagnostic profile"
-        className="h-8 rounded-md border bg-background px-2 text-xs"
-        value={networkAgentId}
-        disabled={!connected || networkBusy}
-        onChange={(event) => {
-          setNetworkAgentId(event.target.value)
-          setNetwork(undefined)
-        }}
-      >
-        <option value="">Default Codex executable</option>
-        {codexAgents.map((agent) => (
-          <option key={agent.id} value={agent.id}>
-            {agent.name}
-          </option>
-        ))}
-      </select>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={!connected || networkBusy}
-        onClick={async () => {
-          const attempt = generation.current
-          setNetworkBusy(true)
-          setError('')
-          try {
-            const result = await request(
-              '/api/agents/codex/network-diagnostics',
-              networkAgentId ? { agentId: networkAgentId } : {},
-              codexNetworkDiagnosticSchema,
-            )
-            if (attempt === generation.current) setNetwork(result)
-          } catch (error) {
-            if (attempt === generation.current) setError(String(error))
-          } finally {
-            setNetworkBusy(false)
-          }
-        }}
-      >
-        {networkBusy ? 'Testing Codex network…' : 'Test Codex network'}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          value={networkAgentId || DEFAULT_CODEX}
+          disabled={!connected || networkBusy}
+          onValueChange={(value) => {
+            setNetworkAgentId(value === DEFAULT_CODEX ? '' : value)
+            setNetwork(undefined)
+          }}
+        >
+          <SelectTrigger aria-label="Codex diagnostic profile" className="w-56 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={DEFAULT_CODEX}>Default Codex executable</SelectItem>
+            {codexAgents.map((agent) => (
+              <SelectItem key={agent.id} value={agent.id}>
+                {agent.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!connected || networkBusy}
+          onClick={async () => {
+            const attempt = generation.current
+            setNetworkBusy(true)
+            setError('')
+            try {
+              const result = await request(
+                '/api/agents/codex/network-diagnostics',
+                networkAgentId ? { agentId: networkAgentId } : {},
+                codexNetworkDiagnosticSchema,
+              )
+              if (attempt === generation.current) setNetwork(result)
+            } catch (error) {
+              if (attempt === generation.current) setError(String(error))
+            } finally {
+              setNetworkBusy(false)
+            }
+          }}
+        >
+          {networkBusy ? 'Testing Codex network…' : 'Test Codex network'}
+        </Button>
+      </div>
       {network && (
         <div role="status" className="space-y-2 text-xs">
           <p>
@@ -119,21 +134,22 @@ export function HarnessUpdates() {
         </div>
       )}
       {items.map((item) => (
-        <details key={item.id} className="text-sm">
-          <summary className="cursor-pointer">
-            {item.name} · {item.installedVersion ?? 'Unavailable'} ·{' '}
-            {item.updateStatus === 'update-available'
+        <Disclosure
+          key={item.id}
+          title={`${item.name} · ${item.installedVersion ?? 'Unavailable'} · ${
+            item.updateStatus === 'update-available'
               ? `Update available: ${item.latestVersion}`
               : item.updateStatus === 'current'
                 ? 'Up to date'
                 : item.updateStatus === 'ahead'
                   ? 'Ahead of latest release'
-                  : 'Version not confirmed'}
-          </summary>
+                  : 'Version not confirmed'
+          }`}
+        >
           <p className="mt-2 text-xs text-muted-foreground">
             {item.detail} {item.guidance}
           </p>
-        </details>
+        </Disclosure>
       ))}
     </section>
   )

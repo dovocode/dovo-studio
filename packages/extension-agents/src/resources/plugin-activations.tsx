@@ -6,6 +6,14 @@ import {
   type ResourceSettings,
 } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 
 type Choice = 'inherit' | 'on' | 'off'
 
@@ -96,17 +104,23 @@ export function PluginActivations({
                 </div>
               </div>
               {plugin.harness === 'claude' && (
-                <select
-                  aria-label={`${plugin.name} for ${scopeLabel}`}
-                  className="rounded-md border px-2 py-1 text-xs disabled:opacity-50"
+                <Select
                   disabled={disabled}
                   value={own === undefined ? 'inherit' : own ? 'on' : 'off'}
-                  onChange={(event) => void choose(plugin.id, event.target.value as Choice)}
+                  onValueChange={(value) => void choose(plugin.id, value as Choice)}
                 >
-                  <option value="inherit">Inherit</option>
-                  <option value="on">On</option>
-                  <option value="off">Off</option>
-                </select>
+                  <SelectTrigger
+                    aria-label={`${plugin.name} for ${scopeLabel}`}
+                    className="w-28 text-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="inherit">Inherit</SelectItem>
+                    <SelectItem value="on">On</SelectItem>
+                    <SelectItem value="off">Off</SelectItem>
+                  </SelectContent>
+                </Select>
               )}
             </li>
           )
@@ -120,14 +134,15 @@ export function PluginActivations({
                 effect until you install it.
               </div>
             </div>
-            <button
+            <Button
               type="button"
-              className="rounded-md border px-2 py-1 disabled:opacity-50"
+              size="sm"
+              variant="outline"
               disabled={disabled}
               onClick={() => void choose(name, 'inherit')}
             >
               Remove choice
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

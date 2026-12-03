@@ -11,6 +11,7 @@ import {
 } from '@dovo/protocol'
 import {
   Button,
+  Checkbox,
   MessageResponse,
   Dialog,
   DialogTrigger,
@@ -129,8 +130,7 @@ export function ComputerUpdates() {
               const downloaded = desktop && status?.status === 'downloaded'
               return (
                 <div key={id} className="flex gap-3 py-3">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     className="mt-1 shrink-0"
                     aria-label={`Select ${entry.profile.name} for update`}
                     checked={state.selected.includes(id)}
@@ -138,7 +138,7 @@ export function ComputerUpdates() {
                       !!state.busy.length ||
                       (!eligible(entry) && !downloaded && !state.selected.includes(id))
                     }
-                    onChange={() => manager.toggle(id)}
+                    onCheckedChange={() => manager.toggle(id)}
                   />
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="text-sm font-medium">
@@ -245,10 +245,9 @@ export function ComputerUpdates() {
                 enable it to resume automatically after this restart.
               </DialogDescription>
               <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={resumeInterrupted}
-                  onChange={(event) => setResumeInterrupted(event.target.checked)}
+                  onCheckedChange={(checked) => setResumeInterrupted(checked === true)}
                 />
                 Resume interrupted threads after restart
               </label>

@@ -166,8 +166,10 @@ try {
   await main
     .getByRole('dialog', { name: 'Copy worktree to another computer', exact: true })
     .waitFor()
-  await main.waitForFunction(
-    () => document.querySelector('[aria-label="Source checkout"]')?.value === '/worktrees/feature',
+  await main.waitForFunction(() =>
+    document
+      .querySelector('[aria-label="Source checkout"]')
+      ?.textContent?.includes('/worktrees/feature'),
   )
   assert.equal(
     await main

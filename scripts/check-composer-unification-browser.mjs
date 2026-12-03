@@ -35,6 +35,7 @@ const mocks = {
     export {ModelSettings} from './src/model-settings';
     export {Button} from './src/components/ui/button';
     export {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './src/components/ui/dialog';
+    export {Select,SelectContent,SelectGroup,SelectItem,SelectLabel,SelectTrigger,SelectValue} from './src/components/ui/select';
   `,
 }
 const built = await build({
@@ -295,18 +296,21 @@ try {
   await page.evaluate(() => window.setPreferences({ markdownComposerPreview: true }))
   await page.getByLabel('Formatted message preview').waitFor()
   await page.evaluate(() => window.setPreferences({ markdownComposerPreview: false }))
-  await project.selectOption({ label: 'Another project' })
+  await project.click()
+  await page.getByRole('option', { name: 'Another project', exact: true }).click()
   assert(
     (await input.inputValue()).startsWith('Make it uniform'),
     'Project selection lost the draft',
   )
 
   await page.evaluate(() => (window.holdSnapshots = true))
-  await server.selectOption('two')
+  await server.click()
+  await page.getByRole('option', { name: 'two', exact: true }).click()
   await page.waitForFunction(() => window.pendingSnapshots.length === 1)
   await assertEditorRetained()
   assert(await send.isDisabled(), 'Dispatch remained enabled while switching computers')
-  await server.selectOption('one')
+  await server.click()
+  await page.getByRole('option', { name: 'one', exact: true }).click()
   await page.waitForFunction(() => window.pendingSnapshots.length === 2)
   await page.evaluate(() => window.pendingSnapshots[0]())
   assert(await send.isDisabled(), 'Stale computer response enabled dispatch')
@@ -316,10 +320,12 @@ try {
   })
   await reasoning.waitFor()
   await assertEditorRetained()
-  await server.selectOption('two')
-  await page.waitForFunction(
-    () =>
-      document.querySelector('select[aria-label="Project"]').value === 'github.com/team/another',
+  await server.click()
+  await page.getByRole('option', { name: 'two', exact: true }).click()
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[role="combobox"][aria-label="Project"]')
+      ?.textContent?.includes('Another project'),
   )
   await reasoning.waitFor()
   assert(
@@ -328,7 +334,8 @@ try {
   )
 
   await page.evaluate(() => (window.failNextSnapshot = true))
-  await server.selectOption('one')
+  await server.click()
+  await page.getByRole('option', { name: 'one', exact: true }).click()
   await page.getByRole('alert').filter({ hasText: 'Computer unavailable' }).waitFor()
   await assertEditorRetained()
   assert(await send.isDisabled(), 'Unavailable computer enabled dispatch')
@@ -338,14 +345,17 @@ try {
   )
   await page.getByRole('button', { name: 'Retry server connection', exact: true }).click()
   await reasoning.waitFor()
-  await server.selectOption('two')
-  await page.waitForFunction(
-    () =>
-      document.querySelector('select[aria-label="Project"]').value === 'github.com/team/another',
+  await server.click()
+  await page.getByRole('option', { name: 'two', exact: true }).click()
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[role="combobox"][aria-label="Project"]')
+      ?.textContent?.includes('Another project'),
   )
   await reasoning.waitFor()
 
-  await project.selectOption({ label: 'dovo-studio' })
+  await project.click()
+  await page.getByRole('option', { name: 'dovo-studio', exact: true }).click()
   await reasoning.click()
   const popup = await page.locator('[data-model-picker]').elementHandle()
   const searchModels = page.getByRole('combobox', { name: 'Search models', exact: true })

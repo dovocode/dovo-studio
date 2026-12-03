@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
 import { useStudioHost, useWorkspace, WorkspaceScope } from '@dovo/studio-core'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
@@ -10,6 +9,11 @@ import {
   DialogHeader,
   DialogTitle,
   FormField,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   permissionPolicyUIIssue,
 } from '@dovo/studio-ui'
 import {
@@ -198,8 +202,6 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const selectClass =
-    'h-8 w-full appearance-none rounded-md border border-input bg-transparent px-2 pr-7 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50'
   return (
     <Dialog
       open
@@ -236,33 +238,30 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
             timelineSupported={snapshot?.problemReportTimelineSupported === true}
           >
             <FormField label="Computer">
-              <span className="relative">
-                <select
-                  aria-label="Computer"
-                  className={selectClass}
-                  value={target?.profile.id ?? ''}
-                  disabled={locked}
-                  onChange={(event) => {
-                    manualSelection.current = false
-                    setRuntimeId(event.target.value)
-                  }}
-                >
-                  {!available && (
-                    <option value="">No connected computer supports problem reports</option>
-                  )}
+              <Select
+                value={target?.profile.id ?? ''}
+                disabled={locked}
+                onValueChange={(value) => {
+                  manualSelection.current = false
+                  setRuntimeId(value)
+                }}
+              >
+                <SelectTrigger aria-label="Computer">
+                  <SelectValue placeholder="No connected computer supports problem reports" />
+                </SelectTrigger>
+                <SelectContent>
                   {targets.map((entry) => (
-                    <option
+                    <SelectItem
                       key={entry.profile.id}
                       value={entry.profile.id}
                       disabled={!entry.available}
                     >
                       {runtimeComputerName({ profile: entry.profile, snapshot: entry.snapshot })}
                       {entry.available ? '' : entry.supported ? ' (offline)' : ' (update required)'}
-                    </option>
+                    </SelectItem>
                   ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute top-2.5 right-2 size-3" />
-              </span>
+                </SelectContent>
+              </Select>
             </FormField>
             {target?.available && target.scratch && selection && (
               <div className="grid gap-2 text-xs font-medium text-muted-foreground">

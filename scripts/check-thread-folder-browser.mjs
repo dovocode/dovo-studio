@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 const mocks = {
   '../../list/task-collection': `export const taskSources=store=>[{runtimeId:store.activeRuntimeId,name:'Selected machine',workspace:store.workspace,snapshot:{checkedDraftMoveSupported:true},online:true},...(store.otherSources??[])];`,
-  '@dovo/studio-ui': `export {Button} from './src/components/ui/button'; export {Input} from './src/components/ui/input'; export {ProjectIcon} from './src/project-icon'; export {Dialog,DialogContent,DialogDescription,DialogTitle} from './src/components/ui/dialog'; export * as Popover from '@radix-ui/react-popover';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
+  '@dovo/studio-ui': `export {Button} from './src/components/ui/button'; export {Input} from './src/components/ui/input'; export * from './src/components/ui/select'; export {ProjectIcon} from './src/project-icon'; export {Dialog,DialogContent,DialogDescription,DialogTitle} from './src/components/ui/dialog'; export * as Popover from '@radix-ui/react-popover';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
   '@dovo/studio-core': `import {createContext,useContext} from 'react'; export const useAppPreferences=()=>({projectGrouping:'name',projectOrder:'name'}); export const projectActivity=()=>0;export const useStudioHost=()=>({navigate:value=>window.navigation=value});export const WorkspaceScope=({profile,children})=>{window.addScope=profile.id;return children}; export const Context=createContext(null); export const useWorkspace=()=>useContext(Context); export const canChangeTaskCheckout=t=>t.status==='draft'; export const resolveTaskDefaults=()=>({execution:'main'}); export const updateTask=(w,id,fn)=>({...w,tasks:w.tasks.map(t=>t.id===id?fn(t):t)});`,
   '@dovo/extension-scm/project-transfer': 'export const ProjectTransferDialog=()=>null;',
   '@dovo/extension-scm/repository-dialog': `export const RepositoryDialog=({initialSource,onClose,onAdded})=><div role="dialog" aria-label="Add repository"><span>{String(initialSource)}</span><button onClick={()=>{onAdded?.({id:'added',name:'Added folder',path:'/added',kind:'folder'});onClose()}}>Add folder</button><button onClick={onClose}>Close</button></div>;`,
@@ -76,10 +76,14 @@ try {
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Machines', exact: true }).click()
-  assert.equal(await page.getByLabel('New thread computer').inputValue(), 'a')
+  assert.equal(
+    (await page.getByLabel('New thread computer').innerText()).trim(),
+    'Selected machine',
+  )
   assert.equal(await page.getByRole('button', { name: /Local folder/ }).count(), 1)
   assert.equal(await page.getByRole('button', { name: /Remote folder/ }).count(), 0)
-  await page.getByLabel('New thread computer').selectOption('b')
+  await page.getByLabel('New thread computer').click()
+  await page.getByRole('option', { name: 'Other machine', exact: true }).click()
   assert.equal(await page.getByRole('button', { name: /Local folder/ }).count(), 0)
   await page.getByRole('button', { name: /Remote folder/ }).click()
   assert.equal(await page.evaluate(() => window.selection), JSON.stringify(['b', 'b-folder']))

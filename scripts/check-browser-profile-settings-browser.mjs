@@ -43,6 +43,7 @@ const built = await build({
           contents: `
 export * from '${root}packages/studio-ui/src/settings-layout.tsx';
 export * from '${root}packages/studio-ui/src/components/ui/button.tsx';
+export * from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';
 export * from '${root}packages/studio-ui/src/components/ui/input.tsx';
 export * from '${root}packages/studio-ui/src/components/ui/select.tsx';
 export * from '${root}packages/studio-ui/src/components/ui/tooltip.tsx';

@@ -9,6 +9,7 @@ export const View=({children})=><div>{children}</div>;
 export const ScrollView=View;
 export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 export const TextInput=({accessibilityLabel,value,onChangeText})=><input aria-label={accessibilityLabel} value={value} onChange={e=>onChangeText(e.target.value)}/>;
+export const SearchField=({label,value,onChangeText,placeholder})=><input aria-label={label} placeholder={placeholder} value={value} onChange={e=>onChangeText(e.target.value)}/>;
 export const Text=({children,accessibilityRole})=><p role={accessibilityRole}>{children}</p>;
 export const SafeModal=({visible,children})=>visible?<div role="dialog">{children}</div>:null;
 export const Icon=()=>null;
@@ -44,6 +45,7 @@ try {
             ...[
               '../../ui/layout/safe-modal',
               '../../ui/content/text',
+              '../../ui/controls/field',
               '../../ui/controls/icon',
               '../../ui/theme',
             ].map((path) => ({ path, importer: mobile, contents: native })),

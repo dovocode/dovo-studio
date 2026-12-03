@@ -236,6 +236,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       contents: `
 export const FormField=({label,children})=><label>{label}{children}</label>;
 export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;
+export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={checked===true} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
 export const Button=({children,...props})=><button {...props}>{children}</button>;
 export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={e=>onValueChange(e.target.value)}>{children}</select>;
 export const HarnessFields=()=>null;export const LinkedCheckoutEditor=()=>null;`,

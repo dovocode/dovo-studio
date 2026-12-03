@@ -2,11 +2,12 @@ import { useState, type ReactNode } from 'react'
 import { queueTemplateSource, type Task } from '@dovo/protocol'
 import { useQueueTemplates } from '@dovo/studio-core/queue-templates'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { TextInput, View } from 'react-native'
+import { View } from 'react-native'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Action } from '../../ui/controls/action'
 import type { MenuAction } from '../../ui/controls/action-menu'
 import { Choice } from '../../ui/controls/choice'
+import { Field } from '../../ui/controls/field'
 import { Text } from '../../ui/content/text'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
@@ -19,7 +20,7 @@ export function QueueTemplates({
   children: (action?: MenuAction) => ReactNode
 }) {
   const uiText = useInterfaceText()
-  const { styles, colors } = useTheme()
+  const { styles } = useTheme()
   const { snapshot, connected, read, call } = useRuntime()
   const templates = useQueueTemplates(task.id, task.repositoryId, read, call)
   const [name, setName] = useState('')
@@ -99,6 +100,7 @@ export function QueueTemplates({
                 />
                 <Action
                   secondary
+                  destructive
                   label={uiText(confirmDelete ? 'Confirm delete' : 'Delete template')}
                   disabled={disabled}
                   onPress={() => {
@@ -111,20 +113,12 @@ export function QueueTemplates({
                 )}
               </>
             )}
-            <Text>{uiText('Template name')}</Text>
-            <TextInput
-              accessibilityLabel={uiText('Template name')}
+            <Field
+              label={uiText('Template name')}
               value={name}
               onChangeText={setName}
               maxLength={80}
               editable={!!source && !disabled}
-              style={{
-                color: colors.text,
-                borderColor: colors.border,
-                borderWidth: 1,
-                borderRadius: 8,
-                padding: 10,
-              }}
             />
             {!source && (
               <Text style={styles.muted}>

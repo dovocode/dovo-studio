@@ -149,6 +149,11 @@ import {
   DialogTitle,
   DialogDescription,
   Popover,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   HeaderContent,
   SidebarHeader,
   Toggle,
@@ -2874,21 +2879,22 @@ function BrowserContent({
               </label>
               <div className="studio-browser-select studio-browser-select-leading">
                 <Link size={16} aria-hidden="true" />
-                <select
-                  id={`${controlsId}-links`}
-                  aria-label="Open links in"
-                  className="w-full"
+                <Select
                   value={preferences.browserLinkOpening ?? 'preview'}
-                  onChange={(event) =>
+                  onValueChange={(value) =>
                     updateAppPreferences({
-                      browserLinkOpening: event.target.value === 'tab' ? 'tab' : 'preview',
+                      browserLinkOpening: value === 'tab' ? 'tab' : 'preview',
                     })
                   }
                 >
-                  <option value="preview">Link preview</option>
-                  <option value="tab">New tab</option>
-                </select>
-                <ChevronDown size={14} aria-hidden="true" />
+                  <SelectTrigger id={`${controlsId}-links`} aria-label="Open links in">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="z-[80]">
+                    <SelectItem value="preview">Link preview</SelectItem>
+                    <SelectItem value="tab">New tab</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="studio-browser-activity-toggle">
                 <span>Order tabs by activity</span>
@@ -2936,34 +2942,35 @@ function BrowserContent({
                       )}
                 </span>
                 <div className="studio-browser-select min-w-0 flex-1">
-                  <select
-                    id={`${controlsId}-profile`}
-                    aria-label="Profile for this tab"
-                    className="w-full"
+                  <Select
                     value={profileId}
                     disabled={
                       busy ||
                       isPrivateBrowserProfile(profileId) ||
                       (mode === 'remote' && (!remoteProfiles.profiles || !remoteConnected))
                     }
-                    onChange={(event) => changeProfile(event.target.value)}
+                    onValueChange={changeProfile}
                   >
-                    {!tabProfiles.some((profile) => profile.id === profileId) && (
-                      <option value={profileId} disabled>
-                        {isPrivateBrowserProfile(profileId)
-                          ? 'Private · temporary'
-                          : mode === 'remote' && !remoteProfiles.profiles
-                            ? 'Loading remote profiles…'
-                            : 'Unavailable profile'}
-                      </option>
-                    )}
-                    {tabProfiles.map((profile) => (
-                      <option key={profile.id} value={profile.id}>
-                        {profile.name}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} aria-hidden="true" />
+                    <SelectTrigger id={`${controlsId}-profile`} aria-label="Profile for this tab">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="z-[80]">
+                      {!tabProfiles.some((profile) => profile.id === profileId) && profileId && (
+                        <SelectItem value={profileId} disabled>
+                          {isPrivateBrowserProfile(profileId)
+                            ? 'Private · temporary'
+                            : mode === 'remote' && !remoteProfiles.profiles
+                              ? 'Loading remote profiles…'
+                              : 'Unavailable profile'}
+                        </SelectItem>
+                      )}
+                      {tabProfiles.map((profile) => (
+                        <SelectItem key={profile.id} value={profile.id}>
+                          {profile.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
               {threadPreview && browser && mode === 'web' && (
@@ -3104,23 +3111,24 @@ function BrowserContent({
                     <Monitor size={17} />
                   </span>
                   <div className="studio-browser-select min-w-0 flex-1">
-                    <select
-                      id={`${controlsId}-viewport`}
-                      aria-label="Viewport"
-                      className="w-full"
+                    <Select
                       value={preset}
-                      onChange={(e) => {
-                        setPreset(e.target.value)
+                      onValueChange={(value) => {
+                        setPreset(value)
                         setOptionsOpen(false)
                       }}
                     >
-                      {previewPresets.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown size={14} aria-hidden="true" />
+                      <SelectTrigger id={`${controlsId}-viewport`} aria-label="Viewport">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="z-[80]">
+                        {previewPresets.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <Button
                     type="button"
@@ -3631,41 +3639,42 @@ function BrowserContent({
                 </IconButton>
               )}
               {!compact && (mode === 'remote' || browser) && (
-                <div
-                  className="studio-browser-address-profile relative flex shrink-0 items-center justify-center rounded-full text-xs leading-none text-foreground has-[:disabled]:opacity-60"
-                  title={`Browser profile: ${isPrivateBrowserProfile(profileId) ? 'Private · temporary' : (websiteProfile?.name ?? 'Unavailable profile')}`}
+                <Select
+                  value={profileId}
+                  disabled={
+                    busy ||
+                    isPrivateBrowserProfile(profileId) ||
+                    (mode === 'remote' && (!remoteProfiles.profiles || !remoteConnected))
+                  }
+                  onValueChange={changeProfile}
                 >
-                  <span aria-hidden="true">
-                    {isPrivateBrowserProfile(profileId)
-                      ? '🔒'
-                      : websiteProfile?.emoji || <UserRound size={13} />}
-                  </span>
-                  <select
+                  <SelectTrigger
                     aria-label="Switch browser profile"
-                    value={profileId}
-                    disabled={
-                      busy ||
-                      isPrivateBrowserProfile(profileId) ||
-                      (mode === 'remote' && (!remoteProfiles.profiles || !remoteConnected))
-                    }
-                    onChange={(event) => changeProfile(event.target.value)}
-                    className="absolute inset-0 h-full w-full cursor-pointer rounded-full opacity-0 disabled:cursor-default"
+                    title={`Browser profile: ${isPrivateBrowserProfile(profileId) ? 'Private · temporary' : (websiteProfile?.name ?? 'Unavailable profile')}`}
+                    className="studio-browser-address-profile aspect-square h-[calc(100%-4px)] w-auto shrink-0 justify-center rounded-full border-0 p-0 text-xs leading-none text-foreground shadow-none [&>svg:last-child]:hidden"
                   >
-                    {!tabProfiles.some((profile) => profile.id === profileId) && (
-                      <option value={profileId} disabled>
+                    <span aria-hidden="true">
+                      {isPrivateBrowserProfile(profileId)
+                        ? '🔒'
+                        : websiteProfile?.emoji || <UserRound size={13} />}
+                    </span>
+                  </SelectTrigger>
+                  <SelectContent className="z-[80]">
+                    {!tabProfiles.some((profile) => profile.id === profileId) && profileId && (
+                      <SelectItem value={profileId} disabled>
                         {isPrivateBrowserProfile(profileId)
                           ? 'Private · temporary'
                           : 'Unavailable profile'}
-                      </option>
+                      </SelectItem>
                     )}
                     {tabProfiles.map((profile) => (
-                      <option key={profile.id} value={profile.id}>
+                      <SelectItem key={profile.id} value={profile.id}>
                         {profile.emoji ? `${profile.emoji} ` : ''}
                         {profile.name}
-                      </option>
+                      </SelectItem>
                     ))}
-                  </select>
-                </div>
+                  </SelectContent>
+                </Select>
               )}
             </div>
             {addressInPaneHeader && (

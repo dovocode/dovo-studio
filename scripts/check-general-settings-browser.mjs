@@ -29,6 +29,7 @@ export * from '${root}/packages/studio-ui/src/sidebar-header.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/tooltip.tsx';
 export {Button} from '${root}/packages/studio-ui/src/components/ui/button.tsx';
+export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';
 export {Input} from '${root}/packages/studio-ui/src/components/ui/input.tsx';
 export {Textarea} from '${root}/packages/studio-ui/src/components/ui/textarea.tsx';

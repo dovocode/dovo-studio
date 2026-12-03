@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { nativeEffect, mobileWorkflow } from '../../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
@@ -39,6 +40,7 @@ export function useComposerDictation({
   connected: boolean
   transient?: boolean
 }) {
+  const uiText = useInterfaceText()
   const service = useMobileDictation()
   const serviceRef = useRef(service)
   serviceRef.current = service
@@ -213,7 +215,9 @@ export function useComposerDictation({
             } else {
               void runClientEffect(
                 drafts.finishDictationEffect(draftKey, initial, expected, raw, transcript.trim()),
-              ).catch((error: unknown) => Alert.alert('Could not save dictation', String(error)))
+              ).catch((error: unknown) =>
+                Alert.alert(uiText('Could not save dictation'), String(error)),
+              )
             }
           },
         },

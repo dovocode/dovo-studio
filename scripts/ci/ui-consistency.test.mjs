@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import { test } from 'node:test'
+
+const root = resolve(import.meta.dirname, '../..')
+
+function walkFiles(directory, extensions, excluded = []) {
+  const results = []
+  if (!existsSync(directory)) return results
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name)
+    const rel = relative(root, full).replaceAll('\\', '/')
+    if (excluded.some((pattern) => pattern.test(rel))) continue
+    if (entry.isDirectory()) {
+      results.push(...walkFiles(full, extensions, excluded))
+    } else if (extensions.some((ext) => entry.name.endsWith(ext))) {
+      results.push({ full, rel })
+    }
+  }
+  return results
+}
+
+const desktopUiRoots = [
+  'packages/studio-ui/src',
+  'packages/studio-shell/src',
+  'packages/extension-agents/src',
+  'packages/extension-jobs/src',
+  'packages/extension-runtime/src',
+  'packages/extension-scm/src',
+  'packages/extension-tasks/src',
+  'apps/desktop/src',
+  'apps/web/src',
+]
+
+const testFilePattern = /\.(test|spec|stories)\.[cm]?[jt]sx?$/
+
+void test('desktop and web UI code uses Studio confirmations instead of native window dialogs', () => {
+  const violations = []
+  for (const dir of desktopUiRoots) {
+    for (const { full, rel } of walkFiles(join(root, dir), ['.ts', '.tsx'], [testFilePattern])) {
+      const source = readFileSync(full, 'utf8')
+      if (/\bwindow\.(confirm|alert|prompt)\s*\(/.test(source)) violations.push(rel)
+    }
+  }
+  assert.deepEqual(violations, [], 'Replace window.confirm/alert/prompt with useConfirmation')
+})
+
+void test('desktop and web UI code uses shared Checkbox instead of raw checkbox inputs', () => {
+  const violations = []
+  for (const dir of desktopUiRoots) {
+    for (const { full, rel } of walkFiles(join(root, dir), ['.tsx'], [testFilePattern])) {
+      const source = readFileSync(full, 'utf8')
+      if (/<input\b[^>]*type=["']checkbox["']/s.test(source)) violations.push(rel)
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'Use @dovo/studio-ui Checkbox instead of raw <input type="checkbox">',
+  )
+})
+
+void test('desktop and web UI code uses shared Select instead of raw select elements', () => {
+  const violations = []
+  for (const dir of desktopUiRoots) {
+    for (const { full, rel } of walkFiles(join(root, dir), ['.tsx'], [testFilePattern])) {
+      const source = readFileSync(full, 'utf8')
+      if (/<select\b/.test(source)) violations.push(rel)
+    }
+  }
+  assert.deepEqual(violations, [], 'Use @dovo/studio-ui Select instead of raw <select>')
+})
+
+void test('mobile feature code uses Dovo Switch and SafeModal wrappers instead of raw react-native imports', () => {
+  const violations = []
+  const excluded = [testFilePattern, /^apps\/mobile\/src\/ui\//, /^apps\/mobile\/src\/catalog\//]
+  for (const { full, rel } of walkFiles(join(root, 'apps/mobile/src'), ['.ts', '.tsx'], excluded)) {
+    const source = readFileSync(full, 'utf8')
+    for (const match of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]react-native['"]/gs)) {
+      const names = match[1].split(',').map((part) => part.trim().split(/\s+as\s+/)[0])
+      if (names.includes('Switch')) violations.push(`${rel} (Switch)`)
+      if (names.includes('Modal')) violations.push(`${rel} (Modal)`)
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'Import Switch from ui/controls/switch and SafeModal from ui/layout/safe-modal',
+  )
+})
+
+void test('mobile Action and SettingsAction rely on explicit destructive props rather than English text regexes', () => {
+  for (const rel of [
+    'apps/mobile/src/ui/controls/action.tsx',
+    'apps/mobile/src/screens/settings-controls.tsx',
+  ]) {
+    const source = readFileSync(join(root, rel), 'utf8')
+    assert.equal(
+      /\/\^\((?:Forget|Delete|Remove)/.test(source),
+      false,
+      `${rel} must not infer destructive actions from English label prefixes`,
+    )
+  }
+})
+
+void test('shared web-ui primitives preserve aligned heights, card radius, dialog close shape and error contrast', () => {
+  const select = readFileSync(join(root, 'packages/web-ui/src/select.tsx'), 'utf8')
+  assert.match(select, /\bh-8\b/, 'SelectTrigger should match Input/Button h-8 height')
+  assert.doesNotMatch(select, /\bh-9\b/, 'SelectTrigger should not drift back to h-9')
+
+  const card = readFileSync(join(root, 'packages/web-ui/src/card.tsx'), 'utf8')
+  assert.match(card, /\brounded-lg\b/, 'Card should use --dovo-radius-card (rounded-lg)')
+
+  const textarea = readFileSync(join(root, 'packages/web-ui/src/textarea.tsx'), 'utf8')
+  assert.doesNotMatch(textarea, /\bshadow-sm\b/, 'Textarea should match flat Input styling')
+
+  const theme = readFileSync(join(root, 'packages/web-ui/src/theme.css'), 'utf8')
+  assert.match(
+    theme,
+    /--destructive-foreground:\s*var\(--dovo-status-onError\)/,
+    'Light destructive buttons must use --dovo-status-onError for readable contrast',
+  )
+  assert.doesNotMatch(
+    theme,
+    /\[data-dialog-close\]\s*\{[^}]*border-radius:\s*6px/s,
+    'DialogClose should retain its circular rounded-full shape',
+  )
+})
+
+void test('embedded HTML surfaces align with canonical Dovo accent and semantic danger colors', () => {
+  const a2ui = readFileSync(join(root, 'packages/a2ui/src/style.css'), 'utf8')
+  assert.doesNotMatch(a2ui, /#d44b4b/i, 'A2UI alerts should use var(--danger)')
+  assert.match(a2ui, /--accent:\s*#3565a1/i)
+  assert.match(a2ui, /--accent:\s*#89bde3/i)
+
+  const imageEditor = readFileSync(
+    join(root, 'packages/client-runtime/src/images/image-editor.ts'),
+    'utf8',
+  )
+  assert.match(imageEditor, /--focus:#89bde3/i)
+  assert.match(imageEditor, /--focus:#3565a1/i)
+
+  const exportEditor = readFileSync(
+    join(root, 'packages/protocol/src/conversation/artifact-export-editor.ts'),
+    'utf8',
+  )
+  assert.doesNotMatch(exportEditor, /#d75050/i, 'Export editor should use var(--error)')
+  assert.match(exportEditor, /--focus:#89bde3/i)
+  assert.match(exportEditor, /--focus:#3565a1/i)
+})

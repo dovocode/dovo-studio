@@ -21,8 +21,15 @@ import {
   DialogHeader,
   DialogTitle,
   FormField,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Textarea,
 } from '@dovo/studio-ui'
+
+const EMPTY_RESPONSE_CHOICE = '__empty__'
 import { botScope } from '../../bots/bot-scope'
 import { taskActionClient } from '../../list/task-row-actions'
 
@@ -287,26 +294,32 @@ function ResponseActionBody({
                   {response.fields.map((field) => (
                     <FormField key={field.id} label={field.label + (field.required ? ' *' : '')}>
                       {field.type === 'choice' ? (
-                        <select
-                          aria-label={field.label}
-                          className="rounded-md border bg-background p-2 text-sm"
-                          value={draft.values?.[field.id] ?? ''}
+                        <Select
+                          value={draft.values?.[field.id] || EMPTY_RESPONSE_CHOICE}
                           disabled={busy || frozen}
-                          onChange={(event) =>
+                          onValueChange={(value) =>
                             write({
                               ...draft,
-                              values: { ...draft.values, [field.id]: event.target.value },
+                              values: {
+                                ...draft.values,
+                                [field.id]: value === EMPTY_RESPONSE_CHOICE ? '' : value,
+                              },
                               stale: true,
                             })
                           }
                         >
-                          <option value="">Choose…</option>
-                          {field.options?.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger aria-label={field.label}>
+                            <SelectValue placeholder="Choose…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={EMPTY_RESPONSE_CHOICE}>Choose…</SelectItem>
+                            {field.options?.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       ) : (
                         <Textarea
                           aria-label={field.label}

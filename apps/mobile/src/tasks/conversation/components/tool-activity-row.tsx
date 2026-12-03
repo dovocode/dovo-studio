@@ -46,7 +46,13 @@ function MobileMcpApp({ reference }: { reference: McpAppReference }) {
   const foreground = usePreviewActive()
   return <McpAppView reference={reference} visible={conversationVisible && foreground} />
 }
-function MobileDiffText({ text, colors }: { text: string; colors: { text: string } }) {
+function MobileDiffText({
+  text,
+  colors,
+}: {
+  text: string
+  colors: { text: string; success: string; error: string }
+}) {
   return (
     <>
       {text.split('\n').map((line, index) => (
@@ -59,9 +65,9 @@ function MobileDiffText({ text, colors }: { text: string; colors: { text: string
             lineHeight: 16,
             color:
               line.startsWith('+') && !line.startsWith('+++')
-                ? '#1a7f37'
+                ? colors.success
                 : line.startsWith('-') && !line.startsWith('---')
-                  ? '#cf222e'
+                  ? colors.error
                   : colors.text,
           }}
         >

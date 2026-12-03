@@ -60,12 +60,13 @@ const Box=({children})=><div>{children}</div>;
 export {permissionPolicyUIIssue} from './packages/studio-ui/src/permission-policy-fields';
 export const HarnessFields=({value,onChange})=><div><label>Action harness<select aria-label="Action harness" value={value.provider} onChange={event=>onChange({...value,provider:event.target.value})}><option value='codex'>Codex</option><option value='claude'>Claude</option></select></label><label>Action model<input aria-label="Action model" value={value.model} onChange={event=>onChange({...value,model:event.target.value})}/></label></div>;
 export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;
+export {Checkbox} from './packages/studio-ui/src/components/ui/checkbox';
+export * from './packages/studio-ui/src/components/ui/select';
 export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;
 export const Switch=({checked,onCheckedChange,...props})=><input {...props} type="checkbox" checked={checked} onChange={event=>onCheckedChange(event.target.checked)}/>;
 export const FormField=({label,children})=>{const id=useId();return <div><label htmlFor={id}>{label}</label>{isValidElement(children)?cloneElement(children,{id}):children}</div>};
 export const Dialog=({children,open})=>open?<section role="dialog">{children}</section>:null;
 export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,Disclosure=Box;
-export const Select=Box,SelectContent=Box,SelectItem=Box,SelectTrigger=Box,SelectValue=Box;
 `,
     },
   ],
@@ -135,7 +136,8 @@ try {
     0,
     'Preparing and opening starts no work',
   )
-  await page.getByLabel('New thread project', { exact: true }).selectOption('dovo:scratch')
+  await page.getByLabel('New thread project', { exact: true }).click()
+  await page.getByRole('option', { name: 'No project', exact: true }).click()
   await page.getByLabel('New thread prompt', { exact: true }).fill('Human edited work')
   await page.getByLabel('Action harness', { exact: true }).selectOption('claude')
   await page.getByLabel('Action model', { exact: true }).fill('human-model')
@@ -182,12 +184,13 @@ try {
   await page.getByRole('button', { name: 'Review and Send', exact: true }).click()
   assert.equal(await page.evaluate(() => window.dispatchCalls.length), 0)
   assert.equal(
-    await page.getByLabel('New thread project', { exact: true }).inputValue(),
-    'project',
+    (await page.getByLabel('New thread project', { exact: true }).innerText()).trim(),
+    'Project',
     'Default destination is the source backing project',
   )
   await page.getByLabel('New thread prompt', { exact: true }).fill('Human-approved release work')
-  await page.getByLabel('New thread project', { exact: true }).selectOption('other-project')
+  await page.getByLabel('New thread project', { exact: true }).click()
+  await page.getByRole('option', { name: 'Other project', exact: true }).click()
   await page.getByLabel('Action model', { exact: true }).fill('chosen-model')
   await page.evaluate(() => (window.failDispatch = true))
   await page.getByRole('button', { name: 'Send', exact: true }).click()

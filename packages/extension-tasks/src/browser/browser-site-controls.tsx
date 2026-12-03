@@ -23,7 +23,16 @@ import {
   PanelsTopLeft,
 } from 'lucide-react'
 import { useStudioHost } from '@dovo/studio-core'
-import { Button, IconButton, Popover } from '@dovo/studio-ui'
+import {
+  Button,
+  IconButton,
+  Popover,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 import {
   browserCertificateEntries,
   type BrowserCommand,
@@ -194,14 +203,10 @@ export function BrowserSiteControls({
                       <label htmlFor={`${tabKey}-${permission}`} className="flex-1 text-sm">
                         {label}
                       </label>
-                      <select
-                        id={`${tabKey}-${permission}`}
-                        aria-label={`${label} permission`}
-                        className="min-w-0 rounded border bg-background px-1.5 py-1 text-xs"
+                      <Select
                         disabled={busy || !state || !page}
                         value={state?.permissions[permission] ?? 'ask'}
-                        onChange={(event) => {
-                          const value = event.target.value
+                        onValueChange={(value) => {
                           if (value === 'ask' || value === 'allow' || value === 'block')
                             void call({
                               action: 'set-site-permission',
@@ -212,12 +217,21 @@ export function BrowserSiteControls({
                             })
                         }}
                       >
-                        {permission !== 'automatic-pip' && (
-                          <option value="ask">Ask every time</option>
-                        )}
-                        <option value="allow">Allow</option>
-                        <option value="block">Block</option>
-                      </select>
+                        <SelectTrigger
+                          id={`${tabKey}-${permission}`}
+                          aria-label={`${label} permission`}
+                          className="h-7 w-32 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="z-[80]">
+                          {permission !== 'automatic-pip' && (
+                            <SelectItem value="ask">Ask every time</SelectItem>
+                          )}
+                          <SelectItem value="allow">Allow</SelectItem>
+                          <SelectItem value="block">Block</SelectItem>
+                        </SelectContent>
+                      </Select>
                       {(permission === 'camera' ||
                         permission === 'microphone' ||
                         permission === 'notifications') && (

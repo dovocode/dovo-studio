@@ -718,5 +718,7 @@
   "Status format",
   "Icon + time",
   "Icon + label + time",
-  "Open conversation. Touch and hold for actions."
+  "Open conversation. Touch and hold for actions.",
+  "Could not save dictation",
+  "Draft limit reached"
 ]

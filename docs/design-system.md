@@ -23,13 +23,25 @@ narrow viewports before shipping component changes.
 
 ## Ownership
 
-- **Colors and geometry:** `packages/design/src/tokens.ts`. CSS custom properties are generated
-  during the package build; do not copy or edit generated `dist/tokens.css`.
-- **Desktop and web controls:** existing components in `packages/studio-ui`. Add stories for new
-  shared components here instead of inventing a parallel catalog-only version.
-- **Native mobile:** `apps/mobile/src/ui`, using Studio's shared palette. Native controls keep
+- **Colors and geometry:** `packages/design/src/tokens.ts` (including semantic status colors and
+  shared `categoryColors` / `--dovo-cat-*` file category accents). CSS custom properties are
+  generated during the package build; do not copy or edit generated `dist/tokens.css`.
+- **Desktop and web controls:** existing components in `packages/studio-ui` (`Button`, `Checkbox`,
+  `Select`, `Input`, `Textarea`, `Card`, `Disclosure`, `PageHeader`, `useConfirmation`). Do not use
+  native `window.confirm` / `window.alert` / `window.prompt`, raw `<input type="checkbox">`, or raw
+  `<select>` in product UI. Add stories for new shared components here instead of inventing a
+  parallel catalog-only version.
+- **Native mobile:** `apps/mobile/src/ui`, using Studio's shared palette. Use Dovo's `Switch`,
+  `SafeModal`, `Field`, `SearchField`, `Action`, and `SettingsAction` wrappers instead of raw
+  `react-native` `Switch` or `Modal` imports in feature screens. Pass `destructive` explicitly on
+  destructive actions instead of inferring danger from English button labels. Native controls keep
   platform behavior, text scaling and at least 44-point touch targets. Browser stories are
   references, not a substitute for iOS/Android device verification.
+- **Embedded HTML surfaces:** `packages/a2ui/src/style.css`, the image editor
+  (`packages/client-runtime/src/images/image-editor.ts`), and the artifact export editor
+  (`packages/protocol/src/conversation/artifact-export-editor.ts`) align their chrome colors,
+  semantic status roles, control radii (`10px`), card/modal radii (`16px`/`20px`), and capsule
+  actions to the canonical Dovo tokens.
 - **Website:** imports shared token CSS and keeps its editorial layout.
 - **Auth, Connect and Artifacts:** use `hostedStyles` for their trusted page chrome, with each
   service retaining its own content, layout, consent and security policy. Never apply service styles

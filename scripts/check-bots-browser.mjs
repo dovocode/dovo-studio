@@ -413,7 +413,8 @@ try {
     }
     await page.setViewportSize({ width: 1440, height: 900 })
   }
-  await page.getByLabel('Avatar generation harness', { exact: true }).selectOption('harness:claude')
+  await page.getByLabel('Avatar generation harness', { exact: true }).click()
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click()
   await page.evaluate(() => (window.failAvatar = true))
   await page.getByRole('button', { name: 'Generate avatar', exact: true }).click()
   await page.getByText('Avatar response lost', { exact: true }).waitFor()

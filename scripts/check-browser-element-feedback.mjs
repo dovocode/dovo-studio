@@ -78,7 +78,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       },
       {
         path: '@dovo/studio-ui',
-        contents: `export * from '${root}/packages/studio-ui/src/components/ui/button.tsx';export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';export * from '${root}/packages/studio-ui/src/components/ui/input.tsx';export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
+        contents: `export * from '${root}/packages/studio-ui/src/components/ui/button.tsx';export * from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';export * from '${root}/packages/studio-ui/src/components/ui/input.tsx';export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
       },
     ],
   )

@@ -11,7 +11,18 @@ import {
   type Task,
 } from '@dovo/protocol'
 import { responses, useWorkspace } from '@dovo/studio-core'
-import { BotAvatar, Button, Input } from '@dovo/studio-ui'
+import {
+  BotAvatar,
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
+
+const DEFAULT_BOT_HARNESS = '__default__'
 import { botScope } from './bot-scope'
 
 type Draft = {
@@ -118,23 +129,28 @@ export function BotAvatarEditor({
           }}
         />
       </label>
-      <label className="grid gap-1 text-xs">
-        Avatar generation harness
-        <select
-          aria-label="Avatar generation harness"
-          className="rounded-md border border-input bg-background p-2 text-foreground"
-          value={draft.harnessId ?? ''}
+      <div className="grid gap-1 text-xs">
+        <span>Avatar generation harness</span>
+        <Select
+          value={draft.harnessId || DEFAULT_BOT_HARNESS}
           disabled={disabled || !!draft.request || !snapshot?.botAvatarHarnessSelectionSupported}
-          onChange={(event) => retain({ ...draft, harnessId: event.target.value || undefined })}
+          onValueChange={(value) =>
+            retain({ ...draft, harnessId: value === DEFAULT_BOT_HARNESS ? undefined : value })
+          }
         >
-          <option value="">Use Bot harness</option>
-          {harnesses.map((choice) => (
-            <option key={choice.id} value={choice.id}>
-              {choice.name}
-            </option>
-          ))}
-        </select>
-      </label>
+          <SelectTrigger aria-label="Avatar generation harness" className="text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={DEFAULT_BOT_HARNESS}>Use Bot harness</SelectItem>
+            {harnesses.map((choice) => (
+              <SelectItem key={choice.id} value={choice.id}>
+                {choice.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
       <label className="grid gap-1 text-xs">
         Describe an avatar
         <Input

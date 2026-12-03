@@ -9,7 +9,14 @@ import {
   DialogDescription,
   DialogTitle,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@dovo/studio-ui'
+
+const LOCAL_MACHINE = '__local__'
 import { ChevronRight, Folder } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { taskCollectionKey, type TaskSource } from '../list/task-collection'
@@ -129,27 +136,30 @@ export function ProjectSelectionDialog({
           </p>
         )}
         {sources.length > 1 && (
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <RuntimeIcon icon={machineSources[0]?.snapshot?.runtimeIcon} className="size-4" />
-            <select
-              aria-label="New thread computer"
-              value={selectedMachine ?? ''}
+            <Select
+              value={selectedMachine ?? LOCAL_MACHINE}
               disabled={busy}
-              className="min-w-0 flex-1 bg-transparent"
-              onChange={(event) => setMachine(event.target.value || null)}
+              onValueChange={(value) => setMachine(value === LOCAL_MACHINE ? null : value)}
             >
-              {sources.map((source) => (
-                <option
-                  key={source.runtimeId ?? 'local'}
-                  value={source.runtimeId ?? ''}
-                  disabled={!source.online}
-                >
-                  {source.name}
-                  {source.online ? '' : ' · Offline'}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger aria-label="New thread computer" className="min-w-0 flex-1 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sources.map((source) => (
+                  <SelectItem
+                    key={source.runtimeId ?? 'local'}
+                    value={source.runtimeId ?? LOCAL_MACHINE}
+                    disabled={!source.online}
+                  >
+                    {source.name}
+                    {source.online ? '' : ' · Offline'}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         )}
         {!noProject && (
           <Input

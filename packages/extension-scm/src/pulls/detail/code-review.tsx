@@ -44,6 +44,7 @@ import {
 } from '@dovo/studio-core/pull-code-review'
 import {
   Button,
+  Checkbox,
   ModelSettings,
   ChoicePicker,
   Textarea,
@@ -281,7 +282,7 @@ function LocalPullCodeReviewPanel({
     >
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
         <div className="flex items-center gap-2 font-medium">
-          <ShieldCheck className="size-4 text-emerald-500" />
+          <ShieldCheck className="size-4 text-status-success" />
           {uiText('Agent review')}
         </div>
         <Button
@@ -305,15 +306,15 @@ function LocalPullCodeReviewPanel({
         </div>
       )}
       {!current && (
-        <div className="flex items-center gap-5 bg-[#17191c] px-5 py-4 text-white">
+        <div className="flex items-center gap-5 border-b bg-muted/40 px-5 py-4 text-foreground">
           <img
             src={prReviewIllustration}
             alt=""
-            className="hidden w-40 shrink-0 rounded-lg sm:block"
+            className="hidden w-40 shrink-0 rounded-lg border border-border/60 sm:block"
           />
           <div className="space-y-2">
             <h3 className="font-medium">{uiText('A second look before you review')}</h3>
-            <p className="max-w-md text-xs leading-5 text-white/65">
+            <p className="max-w-md text-xs leading-5 text-muted-foreground">
               {uiText(
                 'Find concrete bugs in this PR. Read the findings, check the evidence, and choose what to share.',
               )}
@@ -502,11 +503,10 @@ function LocalPullCodeReviewPanel({
               </ChoicePicker>
             </label>
             <label className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={review.depth !== 'quick' && review.runChecks}
                 disabled={!!blocked || review.depth === 'quick'}
-                onChange={(event) => review.setRunChecks(event.target.checked)}
+                onCheckedChange={(checked) => review.setRunChecks(checked === true)}
               />
               {uiText('Run project checks')}
             </label>
@@ -810,7 +810,7 @@ function LocalPullCodeReviewPanel({
             {stale && (
               <p
                 role="status"
-                className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs"
+                className="rounded-lg border border-status-warning/30 bg-status-warning/5 p-3 text-xs"
               >
                 {uiText(
                   'This PR has new changes. This report and its draft are kept. Review the latest revision before publishing.',
@@ -1348,7 +1348,7 @@ function LocalPullCodeReviewPanel({
               {pullCodeReviewBody(preview)}
             </pre>
             {pullReviewReferences(pullCodeReviewBody(preview)).length > 0 && (
-              <p className="break-all text-xs text-amber-600">
+              <p className="break-all text-xs text-status-warning">
                 {uiText('Mentions and references: {value0}', {
                   value0: pullReviewReferences(pullCodeReviewBody(preview)).join(', '),
                 })}

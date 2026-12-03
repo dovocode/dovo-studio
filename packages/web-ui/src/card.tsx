@@ -12,7 +12,7 @@ export function Card({
     <Comp
       data-slot="card"
       className={cn(
-        'studio-glass-pane rounded-xl border border-border bg-card text-card-foreground p-6',
+        'studio-glass-pane rounded-lg border border-border bg-card text-card-foreground p-6',
         className,
       )}
       {...props}

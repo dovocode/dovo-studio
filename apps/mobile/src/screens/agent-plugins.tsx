@@ -157,6 +157,7 @@ export function AgentPlugins() {
             />
             <Action
               secondary
+              destructive
               label={uiText('Remove marketplace')}
               disabled={busy || !connected}
               onPress={() =>
@@ -329,6 +330,7 @@ export function AgentPlugins() {
             />
             <Action
               secondary
+              destructive
               label={uiText('Remove {value0}', { value0: plugin.name })}
               disabled={busy || !connected}
               onPress={() => void change({ action: 'remove', id: plugin.id })}

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { Alert } from 'react-native'
 import { Result, Schema } from 'effect'
@@ -353,6 +354,7 @@ export function useDetailDraft<A, Key extends string>(
   key: Key,
   initial: () => NoInfer<A>,
 ) {
+  const uiText = useInterfaceText()
   const [state, setState] = useState(() => ({ key, value: cache.read(key) ?? initial() }))
   // A changed pairing or entity must never reuse another owner's draft.
   const value = state.key === key ? state.value : (cache.read(key) ?? initial())
@@ -388,7 +390,7 @@ export function useDetailDraft<A, Key extends string>(
     const updated = { ...previous, [field]: next }
     if (!cache.write(key, updated, [field])) {
       setState({ key, value: previous })
-      Alert.alert('Draft limit reached', detailDraftPressureMessage)
+      Alert.alert(uiText('Draft limit reached'), uiText(detailDraftPressureMessage))
       return
     }
     show(updated)

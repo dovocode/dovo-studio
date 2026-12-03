@@ -1,13 +1,15 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useDeferredValue, useMemo, useState } from 'react'
-import { Modal, Pressable, Switch, TextInput, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Pressable, View } from 'react-native'
 import type { ReviewGroup, FileTreeEntry } from '@dovo/protocol'
 import { MobileFileTree, MobileFileTypeIcon } from '../../ui/content/file-tree'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
+import { SearchField } from '../../ui/controls/field'
 import { Icon } from '../../ui/controls/icon'
+import { Switch } from '../../ui/controls/switch'
+import { SafeModal } from '../../ui/layout/safe-modal'
 import { useTheme } from '../../ui/theme'
 export type ReviewListFile = FileTreeEntry & { viewed: boolean }
 export function MobileFileReview({
@@ -46,7 +48,6 @@ export function MobileFileReview({
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
-  const insets = useSafeAreaInsets()
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(''),
     [unviewed, setUnviewed] = useState(false)
@@ -237,79 +238,69 @@ export function MobileFileReview({
           <Action secondary label={uiText('Retry viewed progress')} onPress={onRetry} />
         </View>
       )}
-      <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: colors.background,
-            paddingTop: insets.top + 12,
-            paddingBottom: insets.bottom,
-            paddingHorizontal: 16,
-            gap: 10,
-          }}
-        >
-          <View style={[styles.row, { justifyContent: 'space-between' }]}>
-            <Text
-              accessibilityRole="header"
-              style={{ color: colors.text, fontSize: 20, fontWeight: '600' }}
-            >
-              <InterfaceText>{'Changed files'}</InterfaceText>
-            </Text>
-            <Action secondary label={uiText('Close')} onPress={() => setOpen(false)} />
-          </View>
-          <Text style={styles.muted}>
-            <InterfaceText
-              values={{ value0: files.filter((file) => file.viewed).length, value1: files.length }}
-            >
-              {'{value0} of {value1} viewed'}
-            </InterfaceText>
+      <SafeModal
+        visible={open}
+        animationType="slide"
+        onRequestClose={() => setOpen(false)}
+        contentStyle={{ paddingTop: 12, paddingHorizontal: 16, gap: 10 }}
+      >
+        <View style={[styles.row, { justifyContent: 'space-between' }]}>
+          <Text
+            accessibilityRole="header"
+            style={{ color: colors.text, fontSize: 20, fontWeight: '600' }}
+          >
+            <InterfaceText>{'Changed files'}</InterfaceText>
           </Text>
-          <TextInput
-            accessibilityLabel={uiText('Search changed files')}
-            placeholder={uiText('Search files…')}
-            placeholderTextColor={colors.muted}
-            value={query}
-            onChangeText={setQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[styles.input, { minHeight: 44, color: colors.text }]}
-          />
-          <View style={[styles.row, { justifyContent: 'space-between' }]}>
-            {groups.some((group) => group.basis === 'feature') && (
-              <Action
-                secondary
-                label={related ? uiText('Features') : uiText('Folders')}
-                onPress={() => onRelatedChange(!related)}
-              />
-            )}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={styles.muted}>
-                <InterfaceText>{'Unviewed only'}</InterfaceText>
-              </Text>
-              <Switch
-                accessibilityLabel={uiText('Unviewed only')}
-                value={unviewed}
-                onValueChange={setUnviewed}
-              />
-            </View>
-          </View>
-          {!filtered.length ? (
-            <Text style={styles.muted}>
-              {unviewed && !filter ? uiText('All files viewed.') : uiText('No matching files.')}
-            </Text>
-          ) : (
-            <MobileFileTree
-              files={filtered}
-              groups={groups}
-              related={related}
-              search={filter}
-              selected={selected}
-              onSelect={select}
-              disabled={navigationDisabled}
+          <Action secondary label={uiText('Close')} onPress={() => setOpen(false)} />
+        </View>
+        <Text style={styles.muted}>
+          <InterfaceText
+            values={{ value0: files.filter((file) => file.viewed).length, value1: files.length }}
+          >
+            {'{value0} of {value1} viewed'}
+          </InterfaceText>
+        </Text>
+        <SearchField
+          label={uiText('Search changed files')}
+          placeholder={uiText('Search files…')}
+          value={query}
+          onChangeText={setQuery}
+        />
+        <View style={[styles.row, { justifyContent: 'space-between' }]}>
+          {groups.some((group) => group.basis === 'feature') && (
+            <Action
+              secondary
+              label={related ? uiText('Features') : uiText('Folders')}
+              onPress={() => onRelatedChange(!related)}
             />
           )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={styles.muted}>
+              <InterfaceText>{'Unviewed only'}</InterfaceText>
+            </Text>
+            <Switch
+              accessibilityLabel={uiText('Unviewed only')}
+              value={unviewed}
+              onValueChange={setUnviewed}
+            />
+          </View>
         </View>
-      </Modal>
+        {!filtered.length ? (
+          <Text style={styles.muted}>
+            {unviewed && !filter ? uiText('All files viewed.') : uiText('No matching files.')}
+          </Text>
+        ) : (
+          <MobileFileTree
+            files={filtered}
+            groups={groups}
+            related={related}
+            search={filter}
+            selected={selected}
+            onSelect={select}
+            disabled={navigationDisabled}
+          />
+        )}
+      </SafeModal>
     </View>
   )
 }

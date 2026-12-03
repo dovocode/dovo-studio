@@ -8,7 +8,16 @@ import {
   decodeResult,
   type ArtifactPdfOptions,
 } from '@dovo/protocol'
-import { Button, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  Checkbox,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 import { LoaderCircle, X } from 'lucide-react'
 
 export function ArtifactExportOptions({
@@ -40,7 +49,6 @@ export function ArtifactExportOptions({
   }).data
   const pngWidth = decodeResult(artifactPngWidthSchema, width.trim() ? Number(width) : NaN).data
   const valid = format === 'pdf' ? !!options : pngWidth !== undefined
-  const control = 'h-8 rounded-md border bg-background px-2 text-xs'
   return (
     <section
       aria-label="Export options"
@@ -75,33 +83,37 @@ export function ArtifactExportOptions({
       <fieldset disabled={busy} className="grid grid-cols-2 gap-3">
         {format === 'pdf' ? (
           <>
-            <label className="flex flex-col gap-1">
-              Paper size
-              <select
-                aria-label="Paper size"
-                className={control}
-                value={paperSize}
-                onChange={(event) => setPaperSize(event.target.value)}
-              >
-                {artifactPdfPaperChoices.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
-              Orientation
-              <select
-                aria-label="Orientation"
-                className={control}
+            <div className="flex flex-col gap-1">
+              <span>Paper size</span>
+              <Select value={paperSize} disabled={busy} onValueChange={setPaperSize}>
+                <SelectTrigger aria-label="Paper size" className="text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {artifactPdfPaperChoices.map((choice) => (
+                    <SelectItem key={choice.value} value={choice.value}>
+                      {choice.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <span>Orientation</span>
+              <Select
                 value={landscape ? 'landscape' : 'portrait'}
-                onChange={(event) => setLandscape(event.target.value === 'landscape')}
+                disabled={busy}
+                onValueChange={(value) => setLandscape(value === 'landscape')}
               >
-                <option value="portrait">Portrait</option>
-                <option value="landscape">Landscape</option>
-              </select>
-            </label>
+                <SelectTrigger aria-label="Orientation" className="text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="portrait">Portrait</SelectItem>
+                  <SelectItem value="landscape">Landscape</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             <label className="flex flex-col gap-1">
               Margins (mm)
               <Input
@@ -129,10 +141,9 @@ export function ArtifactExportOptions({
               />
             </label>
             <label className="col-span-2 flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={background}
-                onChange={(event) => setBackground(event.target.checked)}
+                onCheckedChange={(checked) => setBackground(checked === true)}
               />
               Include backgrounds
             </label>

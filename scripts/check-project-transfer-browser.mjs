@@ -58,7 +58,7 @@ try {
           },
           {
             path: '@dovo/studio-ui',
-            contents: `export {Button} from './packages/studio-ui/src/components/ui/button';export {Input} from './packages/studio-ui/src/components/ui/input';export {SearchField} from './packages/studio-ui/src/search-field';export {FormField} from './packages/studio-ui/src/components/form-field';export * from './packages/studio-ui/src/components/ui/dialog';`,
+            contents: `export {Button} from './packages/studio-ui/src/components/ui/button';export {Checkbox} from './packages/studio-ui/src/components/ui/checkbox';export {Input} from './packages/studio-ui/src/components/ui/input';export {SearchField} from './packages/studio-ui/src/search-field';export {FormField} from './packages/studio-ui/src/components/form-field';export * from './packages/studio-ui/src/components/ui/dialog';export * from './packages/studio-ui/src/components/ui/select';`,
           },
         ]
     const built = await bundleBrowser(
@@ -122,6 +122,20 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     await page.evaluate(() => {
       window.failInspect = true
     })
+    const pickOption = async (label, value, text) => {
+      const control = page.getByLabel(label, { exact: true })
+      if (mobile) {
+        await control.selectOption(value)
+      } else {
+        await control.click()
+        await page.getByRole('option', { name: text, exact: true }).click()
+      }
+    }
+    const assertOption = async (label, value, text) => {
+      const control = page.getByLabel(label, { exact: true })
+      if (mobile) assert.equal(await control.inputValue(), value)
+      else assert.equal((await control.innerText()).trim(), text)
+    }
     await page
       .getByRole('button', {
         name: mobile ? 'Add to another computer' : 'Configure project copy',
@@ -131,7 +145,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     const copy = page.getByRole('button', { name: 'Copy project', exact: true })
     await page.getByRole('alert').filter({ hasText: 'Inspection failed' }).waitFor()
     // A file-inspection error must not hide otherwise valid destination computers.
-    assert.equal(await page.getByLabel('Destination computer').inputValue(), 'machine-b')
+    await assertOption('Destination computer', 'machine-b', 'Desktop')
     assert.equal(await copy.isDisabled(), true)
     await page.evaluate(() => {
       window.failInspect = false
@@ -146,8 +160,8 @@ createRoot(document.getElementById('app')).render(<App/>);`,
         (button) => button.textContent === 'Copy project' && !button.disabled,
       ),
     )
-    assert.equal(await page.getByLabel('Destination computer').inputValue(), 'machine-b')
-    assert.equal(await page.getByLabel('Project copy connection').inputValue(), 'p2p')
+    await assertOption('Destination computer', 'machine-b', 'Desktop')
+    await assertOption('Project copy connection', 'p2p', 'Dovo P2P')
     await page.evaluate(() => {
       window.internetOnly = true
     })
@@ -158,7 +172,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       .getByText('This destination requires an SSH tunnel or a LAN/VPN pairing for project copies.')
       .waitFor()
     assert.equal(await copy.isDisabled(), true)
-    await page.getByLabel('Project copy connection').selectOption('ssh')
+    await pickOption('Project copy connection', 'ssh', 'SSH tunnel')
     assert.equal(await copy.isDisabled(), false)
     await page.evaluate(() => {
       window.internetOnly = false
@@ -166,7 +180,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     await page
       .getByRole('button', { name: mobile ? 'Refresh copy options' : 'Refresh', exact: true })
       .click()
-    await page.getByLabel('Project copy connection').selectOption('p2p')
+    await pickOption('Project copy connection', 'p2p', 'Dovo P2P')
     await page.waitForFunction(() =>
       [...document.querySelectorAll('button')].some(
         (button) => button.textContent === 'Copy project' && !button.disabled,
@@ -198,7 +212,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     assert.equal(first.ssh, undefined)
     await page.getByRole('button', { name: 'Cancel copy', exact: true }).click()
     await page.getByText('Copy cancelled', { exact: true }).waitFor()
-    await page.getByLabel('Project copy connection').selectOption('ssh')
+    await pickOption('Project copy connection', 'ssh', 'SSH tunnel')
     await copy.click()
     await page.getByRole('alert').waitFor()
     assert.equal(
@@ -254,12 +268,17 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       window.setJob({ state: 'cancelled' })
       window.setConnected(true)
     })
-    await page.getByLabel('Project copy connection').selectOption('p2p')
-    await page.getByLabel('Source checkout').selectOption('/worktrees/feature')
+    await pickOption('Project copy connection', 'p2p', 'Dovo P2P')
+    await pickOption(
+      'Source checkout',
+      '/worktrees/feature',
+      'feature · Local changes · /worktrees/feature',
+    )
     await page.getByLabel('Destination project', { exact: true }).waitFor()
-    assert.equal(
-      await page.getByLabel('Destination project', { exact: true }).inputValue(),
+    await assertOption(
+      'Destination project',
       'destination-project',
+      'Existing project · /projects/main',
     )
     await page.getByText(/Copied worktree directory: \/custom\/worktrees/).waitFor()
     // A missing main project requires a destination parent, before any files are sent.
@@ -332,10 +351,12 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       })
     })
     await page.getByLabel('Source checkout').waitFor()
-    await page.waitForFunction(
-      () =>
-        document.querySelector('[aria-label="Source checkout"]')?.value === '/worktrees/feature',
-    )
+    await page.waitForFunction((isMobile) => {
+      const el = document.querySelector('[aria-label="Source checkout"]')
+      return isMobile
+        ? el?.value === '/worktrees/feature'
+        : el?.textContent?.includes('/worktrees/feature')
+    }, mobile)
     assert.equal(
       await page
         .getByRole('checkbox', { name: 'Create a thread on destination', exact: true })
@@ -382,10 +403,12 @@ createRoot(document.getElementById('app')).render(<App/>);`,
         existingWorktreePath: '/worktrees/feature',
       }),
     )
-    await page.waitForFunction(
-      () =>
-        document.querySelector('[aria-label="Source checkout"]')?.value === '/worktrees/feature',
-    )
+    await page.waitForFunction((isMobile) => {
+      const el = document.querySelector('[aria-label="Source checkout"]')
+      return isMobile
+        ? el?.value === '/worktrees/feature'
+        : el?.textContent?.includes('/worktrees/feature')
+    }, mobile)
     await page.getByRole('button', { name: 'Copy and create thread', exact: true }).waitFor()
     // Project-folder threads must open the copy flow without looking up a worktree.
     await page.evaluate(() => {
@@ -401,7 +424,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
         (button) => button.textContent === 'Copy and create thread' && !button.disabled,
       ),
     )
-    assert.equal(await page.getByLabel('Destination computer').inputValue(), 'machine-b')
+    await assertOption('Destination computer', 'machine-b', 'Desktop')
     assert.equal(
       await page.evaluate(() =>
         window.calls.some((call) => call.path === '/api/scm/worktrees/read'),
@@ -429,7 +452,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
         .getByText('Copy project checkout to another computer', { exact: true })
         .waitFor()
       await page.getByRole('button', { name: 'Copy and create thread', exact: true }).waitFor()
-      await page.getByLabel('Project copy connection').selectOption('ssh')
+      await pickOption('Project copy connection', 'ssh', 'SSH tunnel')
       assert.equal(
         await page.getByRole('textbox', { name: 'SSH user', exact: true }).inputValue(),
         'shared-user',

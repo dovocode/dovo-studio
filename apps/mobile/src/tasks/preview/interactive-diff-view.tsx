@@ -1,16 +1,9 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useCallback, useMemo, useState, useRef } from 'react'
-import {
-  FlatList,
-  ScrollView,
-  Switch,
-  View,
-  Pressable,
-  Platform,
-  useWindowDimensions,
-} from 'react-native'
+import { FlatList, ScrollView, View, Pressable, Platform, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Text } from '../../ui/content/text'
+import { Switch } from '../../ui/controls/switch'
 import { useTheme } from '../../ui/theme'
 import type { ReviewDiffProps } from './diff-lines'
 import { diffLanguages, highlightedDiffRows, type HighlightedDiffRow } from './diff-syntax'

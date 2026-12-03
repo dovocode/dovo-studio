@@ -20,6 +20,7 @@ import {
 } from '@dovo/studio-core'
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogHeader,
@@ -244,10 +245,12 @@ export function McpEditor({
                   />
                 </FormField>
                 <label className="flex items-start gap-2 text-xs">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    className="mt-0.5"
                     checked={draft.acpTransport ?? false}
-                    onChange={(event) => setDraft({ ...draft, acpTransport: event.target.checked })}
+                    onCheckedChange={(checked) =>
+                      setDraft({ ...draft, acpTransport: checked === true })
+                    }
                   />
                   Prefer MCP-over-ACP when supported (requires a native MCP 2026-07-28 server)
                 </label>

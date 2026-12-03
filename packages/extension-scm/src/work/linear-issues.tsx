@@ -10,7 +10,19 @@ import {
 import { useLinearIssues, useLinearIssueActions, useWorkspace } from '@dovo/studio-core'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, Dialog, DialogContent, DialogTitle } from '@dovo/studio-ui'
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from '@dovo/studio-ui'
 
 export function LinearIssuesDialog({
   sources,
@@ -32,20 +44,21 @@ export function LinearIssuesDialog({
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-auto">
         <DialogTitle>{uiText('Linear issues')}</DialogTitle>
         {sources.length > 1 && (
-          <label className="grid gap-1 text-sm">
-            {uiText('Computer')}
-            <select
-              value={id}
-              onChange={(event) => setId(event.target.value)}
-              className="rounded border p-2"
-            >
-              {sources.map((source) => (
-                <option key={source.profile.id} value={source.profile.id}>
-                  {runtimeComputerName(source)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="grid gap-1 text-sm">
+            <span>{uiText('Computer')}</span>
+            <Select value={id} onValueChange={setId}>
+              <SelectTrigger aria-label={uiText('Computer')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sources.map((source) => (
+                  <SelectItem key={source.profile.id} value={source.profile.id}>
+                    {runtimeComputerName(source)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         )}
         {source ? (
           <LinearSources key={id} source={source} />
@@ -69,21 +82,21 @@ function LinearSources({ source }: { source: RuntimeOverview }) {
   return (
     <>
       {(options.length > 1 || !selected) && (
-        <label className="grid gap-1 text-sm">
-          {uiText('Linear source')}
-          <select
-            value={selected ? id : ''}
-            onChange={(event) => setId(event.target.value)}
-            className="rounded border p-2"
-          >
-            {!selected && <option value="">{uiText('Select a Linear source')}</option>}
-            {options.map((item) => (
-              <option key={item.id} value={item.id}>
-                {uiText(item.name)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="grid gap-1 text-sm">
+          <span>{uiText('Linear source')}</span>
+          <Select value={selected ? id : ''} onValueChange={setId}>
+            <SelectTrigger aria-label={uiText('Linear source')}>
+              <SelectValue placeholder={uiText('Select a Linear source')} />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {uiText(item.name)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       )}
       {selected && <LinearList key={id} source={source} selection={selected.input} />}
     </>
@@ -123,8 +136,8 @@ function LinearList({
           void issues.go(search)
         }}
       >
-        <input
-          className="min-w-0 flex-1 rounded border px-3 py-1.5"
+        <Input
+          className="min-w-0 flex-1"
           aria-label={uiText('Search Linear issues')}
           placeholder={uiText('Title or issue ID')}
           value={search}
@@ -220,21 +233,25 @@ function LinearIssueEditor({
       {actions.issue ? (
         <>
           <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1 text-sm">
-              {uiText('Status')}
-              <select
-                className="rounded border p-2"
+            <div className="grid gap-1 text-sm">
+              <span>{uiText('Status')}</span>
+              <Select
                 value={actions.stateId}
                 disabled={disabled}
-                onChange={(event) => actions.setStateId(event.target.value)}
+                onValueChange={actions.setStateId}
               >
-                {actions.issue.states.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger aria-label={uiText('Status')} className="w-44">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {actions.issue.states.map(({ id, name }) => (
+                    <SelectItem key={id} value={id}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <Button
               type="button"
               disabled={disabled || actions.stateId === actions.issue.state.id}
@@ -251,8 +268,8 @@ function LinearIssueEditor({
           ))}
           <label className="grid gap-1 text-sm">
             {uiText('Comment')}
-            <textarea
-              className="min-w-0 rounded border p-2"
+            <Textarea
+              className="min-w-0"
               rows={3}
               maxLength={12000}
               value={actions.comment}

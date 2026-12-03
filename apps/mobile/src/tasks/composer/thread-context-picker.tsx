@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import { File, Paths } from 'expo-file-system'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -13,6 +13,7 @@ import {
 import { useRuntime } from '../../runtime/connection/provider'
 import { SafeModal } from '../../ui/layout/safe-modal'
 import { Text } from '../../ui/content/text'
+import { SearchField } from '../../ui/controls/field'
 import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
 import { blockAccessibleNotificationInputs } from '../../notifications/visibility'
@@ -129,19 +130,11 @@ export function ThreadContextPicker({
               }
             </InterfaceText>
           </Text>
-          <TextInput
-            accessibilityLabel={uiText('Search threads')}
+          <SearchField
+            label={uiText('Search threads')}
             value={query}
             onChangeText={setQuery}
             placeholder={uiText('Search threads')}
-            placeholderTextColor={colors.muted}
-            style={{
-              color: colors.text,
-              borderColor: colors.border,
-              borderWidth: 1,
-              borderRadius: 8,
-              padding: 10,
-            }}
           />
           {error ? (
             <Text accessibilityRole="alert" style={{ color: colors.error }}>

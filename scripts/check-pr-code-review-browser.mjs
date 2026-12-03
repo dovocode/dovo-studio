@@ -125,7 +125,7 @@ const desktopMocks = [
   },
   {
     path: '@dovo/studio-ui',
-    contents: `export {Button} from '${root}packages/studio-ui/src/components/ui/button';export {ChoicePicker} from '${root}packages/studio-ui/src/choice-picker';export {Textarea} from '${root}packages/studio-ui/src/components/ui/textarea';export {Dialog,DialogContent,DialogTitle,DialogDescription} from '${root}packages/studio-ui/src/components/ui/dialog';export const LineCommentForm=()=>null;export const ModelSettings=({agent,onChange})=><label>Reviewer model<select aria-label="Reviewer model" value={agent.model} onChange={e=>onChange({...agent,model:e.target.value})}><option value="">Choose a model</option><option value="Review model">Review model</option><option value="Second model">Second model</option></select></label>;`,
+    contents: `export {Button} from '${root}packages/studio-ui/src/components/ui/button';export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox';export {ChoicePicker} from '${root}packages/studio-ui/src/choice-picker';export {Textarea} from '${root}packages/studio-ui/src/components/ui/textarea';export {Dialog,DialogContent,DialogTitle,DialogDescription} from '${root}packages/studio-ui/src/components/ui/dialog';export const LineCommentForm=()=>null;export const ModelSettings=({agent,onChange})=><label>Reviewer model<select aria-label="Reviewer model" value={agent.model} onChange={e=>onChange({...agent,model:e.target.value})}><option value="">Choose a model</option><option value="Review model">Review model</option><option value="Second model">Second model</option></select></label>;`,
   },
 ]
 const browser = await chromium.launch()

@@ -76,6 +76,7 @@ const Box=({children})=><div>{children}</div>;
 export {permissionPolicyUIIssue} from './packages/studio-ui/src/permission-policy-fields';
 export const HarnessFields=()=>null;
 export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;
+export * from './packages/studio-ui/src/components/ui/select';
 export const Textarea=props=><textarea {...props}/>;
 export const FormField=({label,children})=>{const id=useId();return <div><label htmlFor={id}>{label}</label>{isValidElement(children)?cloneElement(children,{id}):children}</div>};
 ${
@@ -358,7 +359,10 @@ try {
   await page.evaluate(() => window.show('legacy'))
   await page.getByRole('button', { name: 'Review and Send', exact: true }).click()
   await page.getByLabel('New thread prompt', { exact: true }).waitFor()
-  assert.equal(await page.getByLabel('New thread project', { exact: true }).inputValue(), 'project')
+  assert.equal(
+    (await page.getByLabel('New thread project', { exact: true }).innerText()).trim(),
+    'Project',
+  )
   // Paired human consent: the real Studio UI handler cannot press Send/Start or type in the
   // cards or their real portaled dialogs.
   const gate = await browser.newPage()

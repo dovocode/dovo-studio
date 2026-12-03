@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { SharingPeoplePanel } from '@dovo/studio-ui/sharing-people'
 import { accountServerAddresses, responses, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
 import { useAccount, useStudioHost, useRuntimeSources, useWorkspace } from '@dovo/studio-core'
-import { Button, ChoicePicker } from '@dovo/studio-ui'
+import { Button, Checkbox, ChoicePicker } from '@dovo/studio-ui'
 export function AccountPanel({ onPair }: { onPair: (address: string) => void }) {
   const host = useStudioHost()
   if (!host.accountStorage || !host.openExternalLink) return null
@@ -88,13 +88,12 @@ function AccountPanelContent({
       {snapshot?.owner && snapshot.internet && (
         <div className="space-y-2 border-t pt-3">
           <label className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={snapshot.internet.enabled}
               disabled={
                 busy || internetBusy || !connected || (!directory && !snapshot.internet.enabled)
               }
-              onChange={(event) => void setInternet(event.target.checked)}
+              onCheckedChange={(checked) => void setInternet(checked === true)}
             />
             Enable Dovo Connect
           </label>

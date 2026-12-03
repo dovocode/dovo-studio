@@ -54,6 +54,7 @@ function LinearSettingsForm({ connections }: { connections?: LinearConnections }
           label={uiText('Remove key')}
           disabled={disabled}
           secondary
+          destructive
           onPress={() => void settings.change('remove')}
         />
       )}
@@ -106,6 +107,7 @@ function LinearConnectionsForm({ snapshot }: { snapshot: LinearConnections }) {
         <SettingsAction
           label={uiText('Remove connection')}
           secondary
+          destructive
           disabled={disabled}
           onPress={() => void editor.remove()}
         />
@@ -150,6 +152,7 @@ function LinearConnectionsForm({ snapshot }: { snapshot: LinearConnections }) {
                 <SettingsAction
                   label={uiText('Remove project binding')}
                   secondary
+                  destructive
                   disabled={disabled}
                   onPress={() => void editor.unbind()}
                 />

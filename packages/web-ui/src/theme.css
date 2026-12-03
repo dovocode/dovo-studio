@@ -134,7 +134,7 @@
   --status-error: var(--dovo-status-error);
   --status-warning: var(--dovo-status-warning);
   --destructive: var(--dovo-status-error);
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: var(--dovo-status-onError);
 }
 
 /* Destructive actions reuse the palette effects with a red accent. */
@@ -234,7 +234,6 @@
 }
 .dovo-dialog-content [data-dialog-close] {
   border: 1px solid transparent;
-  border-radius: 6px;
   background: transparent;
 }
 .dovo-dialog-content [data-dialog-close]:hover {

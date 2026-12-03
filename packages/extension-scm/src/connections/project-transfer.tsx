@@ -27,13 +27,21 @@ import {
 import { useWorkspace, useStudioHost } from '@dovo/studio-core'
 import {
   Button,
+  Checkbox,
   Input,
   FormField,
   SearchField,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Dialog,
   DialogContent,
   DialogTitle,
 } from '@dovo/studio-ui'
+
+const EMPTY_TRANSFER_OPTION = '__empty__'
 
 export function ProjectTransferSettings({
   repository,
@@ -499,26 +507,30 @@ export function ProjectTransferSettings({
           >
             {!handoffTask && !!worktrees.length && (
               <FormField label="Source checkout">
-                <select
-                  aria-label="Source checkout"
-                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                  value={worktreePath}
-                  onChange={(event) => {
-                    const path = event.target.value
+                <Select
+                  value={worktreePath || EMPTY_TRANSFER_OPTION}
+                  disabled={busy || active || !store.connected}
+                  onValueChange={(value) => {
+                    const path = value === EMPTY_TRANSFER_OPTION ? '' : value
                     setWorktreePath(path)
                     setIgnored([])
                     setLocalJob(null)
                     void load(path)
                   }}
                 >
-                  <option value="">Project checkout</option>
-                  {worktrees.map((entry) => (
-                    <option key={entry.path} value={entry.path}>
-                      {entry.branch || 'Detached HEAD'}
-                      {entry.dirty ? ' · Local changes' : ''} · {entry.path}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Source checkout" className="text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={EMPTY_TRANSFER_OPTION}>Project checkout</SelectItem>
+                    {worktrees.map((entry) => (
+                      <SelectItem key={entry.path} value={entry.path}>
+                        {entry.branch || 'Detached HEAD'}
+                        {entry.dirty ? ' · Local changes' : ''} · {entry.path}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </FormField>
             )}
             {handoffTask && (
@@ -530,10 +542,9 @@ export function ProjectTransferSettings({
                 </p>
                 {sourceRunning && (
                   <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={stopSource}
-                      onChange={(event) => setStopSource(event.target.checked)}
+                      onCheckedChange={(checked) => setStopSource(checked === true)}
                     />
                     Stop the current turn first
                   </label>
@@ -543,10 +554,9 @@ export function ProjectTransferSettings({
             {!handoffTask && !!store.snapshot?.projectWorktreeTransfersSupported && (
               <div className="space-y-2 text-xs">
                 <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={createThread}
-                    onChange={(event) => setCreateThread(event.target.checked)}
+                    onCheckedChange={(checked) => setCreateThread(checked === true)}
                   />
                   Create a thread on destination
                 </label>
@@ -564,19 +574,23 @@ export function ProjectTransferSettings({
               </div>
             )}
             <FormField label="Destination computer">
-              <select
-                aria-label="Destination computer"
-                className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                value={targetId}
-                onChange={(event) => choose(event.target.value)}
+              <Select
+                value={targetId || EMPTY_TRANSFER_OPTION}
+                disabled={busy || active || !store.connected}
+                onValueChange={(value) => choose(value === EMPTY_TRANSFER_OPTION ? '' : value)}
               >
-                <option value="">Choose a paired computer</option>
-                {targets.map((target) => (
-                  <option key={target.id} value={target.id}>
-                    {target.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Destination computer" className="text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EMPTY_TRANSFER_OPTION}>Choose a paired computer</SelectItem>
+                  {targets.map((target) => (
+                    <SelectItem key={target.id} value={target.id}>
+                      {target.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </FormField>
             {directUnavailable && transport !== 'ssh' && (
               <p role="alert" className="text-destructive">
@@ -596,21 +610,30 @@ export function ProjectTransferSettings({
                 {plan &&
                   (plan.repositories.length ? (
                     <FormField label="Destination project">
-                      <select
-                        aria-label="Destination project"
-                        className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+                      <Select
                         value={
-                          'repositoryId' in destination ? (destination.repositoryId ?? '') : ''
+                          ('repositoryId' in destination ? destination.repositoryId : '') ||
+                          EMPTY_TRANSFER_OPTION
                         }
-                        onChange={(event) => setDestinationRepositoryId(event.target.value)}
+                        disabled={busy || active || !store.connected}
+                        onValueChange={(value) =>
+                          setDestinationRepositoryId(value === EMPTY_TRANSFER_OPTION ? '' : value)
+                        }
                       >
-                        <option value="">Choose an existing project</option>
-                        {plan.repositories.map((repo) => (
-                          <option key={repo.id} value={repo.id}>
-                            {repo.name} · {repo.path}
-                          </option>
-                        ))}
-                      </select>
+                        <SelectTrigger aria-label="Destination project" className="text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={EMPTY_TRANSFER_OPTION}>
+                            Choose an existing project
+                          </SelectItem>
+                          {plan.repositories.map((repo) => (
+                            <SelectItem key={repo.id} value={repo.id}>
+                              {repo.name} · {repo.path}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </FormField>
                   ) : (
                     <>
@@ -650,15 +673,19 @@ export function ProjectTransferSettings({
               </p>
             )}
             <FormField label="Connection">
-              <select
-                aria-label="Project copy connection"
-                className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+              <Select
                 value={transport}
-                onChange={(event) => setTransport(event.target.value)}
+                disabled={busy || active || !store.connected}
+                onValueChange={setTransport}
               >
-                <option value="p2p">Dovo P2P</option>
-                <option value="ssh">SSH tunnel</option>
-              </select>
+                <SelectTrigger aria-label="Project copy connection" className="text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="p2p">Dovo P2P</SelectItem>
+                  <SelectItem value="ssh">SSH tunnel</SelectItem>
+                </SelectContent>
+              </Select>
             </FormField>
             {transport === 'ssh' && (
               <div className="space-y-2 rounded-md bg-muted/40 p-2">
@@ -757,12 +784,12 @@ export function ProjectTransferSettings({
                       )}
                       {matchingIgnored.map((file) => (
                         <label key={file.path} className="flex items-start gap-2 break-all">
-                          <input
-                            type="checkbox"
+                          <Checkbox
+                            className="mt-0.5"
                             checked={ignored.includes(file.path)}
-                            onChange={(event) =>
+                            onCheckedChange={(checked) =>
                               setIgnored((current) =>
-                                event.target.checked
+                                checked === true
                                   ? [...current, file.path]
                                   : current.filter((path) => path !== file.path),
                               )

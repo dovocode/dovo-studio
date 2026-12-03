@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { SCRATCH_PROJECT_ID, type dashboardReadResultSchema } from '@dovo/protocol'
 import {
   studioReadingKey,
+  useConfirmation,
   useStudioDataSource,
   useStudioSourcePolicy,
   useWorkspace,
@@ -55,6 +56,7 @@ function DataSourceView({
   projectName,
 }: Props & { identity: string; projectName?: string }) {
   const uiText = useInterfaceText()
+  const confirm = useConfirmation(identity)
   const { connected, snapshot, request } = useWorkspace()
   const seconds = 'refreshSeconds' in source ? source.refreshSeconds : undefined
   // Existing HTTP tiles continue to work with runtimes that predate structured sources.
@@ -105,15 +107,24 @@ function DataSourceView({
           size="sm"
           variant="outline"
           disabled={!supported || !connected || state.busy}
-          onClick={() => {
+          onClick={async () => {
             if (
               source.kind !== 'cli' ||
-              window.confirm(`Run this command in ${project}?\n\n${detail}`)
+              (await confirm({
+                title: uiText('Run this command?'),
+                description: uiText('Run this command in {project}?', { project: project ?? '' }),
+                details: detail,
+                confirmLabel: uiText('Run command'),
+              }))
             )
               void state.refresh()
           }}
         >
-          {state.busy ? 'Reading…' : source.kind === 'cli' ? 'Run command' : 'Refresh data'}
+          {state.busy
+            ? uiText('Reading…')
+            : source.kind === 'cli'
+              ? uiText('Run command')
+              : uiText('Refresh data')}
         </Button>
         {policy.policy && (
           <Button
@@ -121,13 +132,18 @@ function DataSourceView({
             variant="outline"
             aria-pressed={autoLoad}
             disabled={policy.saving}
-            onClick={() => {
+            onClick={async () => {
               if (autoLoad) void policy.save({ access: 'off', autoLoad: false })
               else if (
                 source.kind !== 'cli' ||
-                window.confirm(
-                  `${uiText('Enable automatic loading for this command?')}\n\n${project}\n${detail}${seconds ? `\n\n${uiText('Refresh every {seconds} seconds while open', { seconds })}` : ''}`,
-                )
+                (await confirm({
+                  title: uiText('Enable automatic loading for this command?'),
+                  description: seconds
+                    ? uiText('Refresh every {seconds} seconds while open', { seconds })
+                    : uiText('This command runs automatically when you open this view.'),
+                  details: `${project}\n${detail}`,
+                  confirmLabel: uiText('Load on open'),
+                }))
               )
                 void policy.save({ access: 'persistent', autoLoad: true })
             }}
@@ -140,18 +156,26 @@ function DataSourceView({
             size="sm"
             variant="outline"
             disabled={!state.running && (!supported || !connected || state.busy)}
-            onClick={() => {
+            onClick={async () => {
               if (state.running) state.stop()
               else if (
                 source.kind === 'api' ||
-                window.confirm(
-                  `Run this command in ${project} every ${seconds} seconds while this tile is open?\n\n${detail}`,
-                )
+                (await confirm({
+                  title: uiText('Start automatic refresh?'),
+                  description: uiText(
+                    'Run this command in {project} every {seconds} seconds while this tile is open?',
+                    { project: project ?? '', seconds },
+                  ),
+                  details: detail,
+                  confirmLabel: uiText('Start auto refresh'),
+                }))
               )
                 state.start()
             }}
           >
-            {state.running ? 'Stop auto refresh' : `Start auto refresh (${seconds}s)`}
+            {state.running
+              ? uiText('Stop auto refresh')
+              : uiText('Start auto refresh ({seconds}s)', { seconds })}
           </Button>
         )}
         {state.data && (

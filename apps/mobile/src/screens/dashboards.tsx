@@ -652,7 +652,13 @@ function TileEditor({
           disabled={disabled || last}
           onPress={() => move(1)}
         />
-        <Action label={uiText('Remove tile')} secondary disabled={disabled} onPress={remove} />
+        <Action
+          label={uiText('Remove tile')}
+          secondary
+          destructive
+          disabled={disabled}
+          onPress={remove}
+        />
       </View>
       {tile.kind === 'extension' && (
         <Choice
@@ -859,6 +865,7 @@ function DisplayEditor({
             <Action
               label={uiText('Remove display')}
               secondary
+              destructive
               disabled={disabled}
               onPress={() => changePanels(panels.filter((_, position) => position !== index))}
             />

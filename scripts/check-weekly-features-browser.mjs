@@ -64,7 +64,7 @@ try {
         ? [
             {
               path: '@dovo/studio-ui',
-              contents: `export const Button=({children,onClick})=><button onClick={onClick}>{children}</button>;`,
+              contents: `export const Button=({children,onClick})=><button onClick={onClick}>{children}</button>;export * from './packages/studio-ui/src/components/ui/select';`,
             },
           ]
         : [
@@ -129,7 +129,12 @@ function App(){const[,render]=useState(0);window.refresh=()=>render(x=>x+1);retu
       await page.getByText('Rows 26–30 of 30', { exact: true }).waitFor()
     }
     await page.getByRole('button', { name: 'Reset sizes', exact: true }).click()
-    await page.getByRole('combobox', { name: 'Worksheet', exact: true }).selectOption('Second')
+    if (platform === 'desktop') {
+      await page.getByRole('combobox', { name: 'Worksheet', exact: true }).click()
+      await page.getByRole('option', { name: 'Second', exact: true }).click()
+    } else {
+      await page.getByRole('combobox', { name: 'Worksheet', exact: true }).selectOption('Second')
+    }
     await page.waitForFunction(() => window.requests.at(-1).input.sheet === 'Second')
     await page.evaluate(() => {
       window.hold = true

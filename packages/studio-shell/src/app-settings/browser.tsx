@@ -21,7 +21,7 @@ import {
   type RuntimeProfile,
 } from '@dovo/studio-core'
 import type { BrowserProfile } from '@dovo/protocol'
-import { Button, Input, ChoicePicker } from '@dovo/studio-ui'
+import { Button, Checkbox, Input, ChoicePicker } from '@dovo/studio-ui'
 import { SettingsPage, SettingsGroup, SettingRow, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
 const profileEmojis = [
@@ -342,12 +342,12 @@ function ProfileName({
         </label>
       )}
       <label className="flex basis-full items-start gap-2 text-xs text-muted-foreground">
-        <input
-          type="checkbox"
+        <Checkbox
+          className="mt-0.5"
           aria-label={`Send Do Not Track for ${profile.name}`}
           checked={doNotTrack}
           disabled={disabled}
-          onChange={(event) => setDoNotTrack(event.target.checked)}
+          onCheckedChange={(checked) => setDoNotTrack(checked === true)}
         />
         <span>
           Send Do Not Track
@@ -357,12 +357,12 @@ function ProfileName({
         </span>
       </label>
       <label className="flex basis-full items-start gap-2 text-xs text-muted-foreground">
-        <input
-          type="checkbox"
+        <Checkbox
+          className="mt-0.5"
           aria-label={`Keep signed in across restarts for ${profile.name}`}
           checked={keepSessionCookies}
           disabled={disabled}
-          onChange={(event) => setKeepSessionCookies(event.target.checked)}
+          onCheckedChange={(checked) => setKeepSessionCookies(checked === true)}
         />
         <span>
           Keep signed in across restarts

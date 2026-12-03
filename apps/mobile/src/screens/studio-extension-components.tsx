@@ -107,6 +107,7 @@ export function ExtensionComponents({
             />
             <Action
               secondary
+              destructive
               label={uiText('Discard edits')}
               disabled={state.busy}
               onPress={state.discard}

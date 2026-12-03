@@ -27,9 +27,16 @@ import {
   ComposerTextarea,
   ComposerSubmit,
   ComposerWorkspaceBar,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
   type ComposerControlSlots,
 } from '@dovo/studio-ui'
-import { ChevronDown, Folder, MessageCircle, ScanSearch } from 'lucide-react'
+import { Folder, MessageCircle, ScanSearch } from 'lucide-react'
 import {
   launcherDefaultAgent,
   type LauncherAgent,
@@ -220,8 +227,8 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
     ),
   )
   const selectedProfile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
-  const selectClass =
-    'h-7 min-w-0 max-w-48 appearance-none bg-transparent pr-5 text-[0.6875rem] outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50'
+  const triggerClass =
+    'h-7 min-w-0 max-w-48 border-transparent bg-transparent px-1.5 text-[0.6875rem] shadow-none'
   const [accessContainer, setAccessContainer] = useState<HTMLSpanElement | null>(null)
   const renderControls = ({ model, access }: ComposerControlSlots) => (
     <>
@@ -317,7 +324,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
           </ComposerSurface>
           <ComposerWorkspaceBar>
             <span ref={setAccessContainer} className="contents" />
-            <label className="relative flex min-w-0 items-center gap-1.5 px-2">
+            <div className="flex min-w-0 items-center gap-1.5 px-2">
               {autoProject ? (
                 <ScanSearch className="size-3 shrink-0" aria-hidden="true" />
               ) : selectedGroup?.entries[0]?.repository.kind === 'scratch' ? (
@@ -325,13 +332,11 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
               ) : (
                 <Folder className="size-3 shrink-0" aria-hidden="true" />
               )}
-              <select
-                aria-label="Project"
-                className={selectClass}
+              <Select
                 value={autoProject ? 'auto-project' : (selectedGroup?.key ?? '')}
                 disabled={locked || !projectGroups.length}
-                onChange={(event) => {
-                  if (event.target.value === 'auto-project') {
+                onValueChange={(value) => {
+                  if (value === 'auto-project') {
                     const scratch = snapshot?.workspace.repositories.find(
                       (repository) => repository.kind === 'scratch',
                     )
@@ -342,7 +347,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
                     return
                   }
                   setProjectMode('manual')
-                  const group = projectGroups.find((group) => group.key === event.target.value)
+                  const group = projectGroups.find((group) => group.key === value)
                   const preferred = group && preferredProjectEntry(group.entries, runtimeId)
                   if (preferred) {
                     setRuntimeId(preferred.runtimeId)
@@ -350,48 +355,48 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
                   }
                 }}
               >
-                <option value="" disabled>
-                  {loading ? 'Loading projects…' : 'Choose a project'}
-                </option>
-                {snapshot?.autoProjectSelectionEnabled &&
-                  snapshot.workspace.repositories.some(
-                    (repository) => repository.kind === 'scratch',
-                  ) && <option value="auto-project">Scope</option>}
-                {projectOrganizationSections(projectGroups).map(({ name, projects }) => {
-                  const options = projects.map((group) => (
-                    <option
-                      key={group.key}
-                      value={group.key}
-                      disabled={!preferredProjectEntry(group.entries, runtimeId)}
-                    >
-                      {group.name}
-                    </option>
-                  ))
-                  return name ? (
-                    <optgroup key={name} label={name}>
-                      {options}
-                    </optgroup>
-                  ) : (
-                    options
-                  )
-                })}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2 size-3" />
-            </label>
+                <SelectTrigger aria-label="Project" className={triggerClass}>
+                  <SelectValue placeholder={loading ? 'Loading projects…' : 'Choose a project'} />
+                </SelectTrigger>
+                <SelectContent>
+                  {snapshot?.autoProjectSelectionEnabled &&
+                    snapshot.workspace.repositories.some(
+                      (repository) => repository.kind === 'scratch',
+                    ) && <SelectItem value="auto-project">Scope</SelectItem>}
+                  {projectOrganizationSections(projectGroups).map(({ name, projects }) => {
+                    const options = projects.map((group) => (
+                      <SelectItem
+                        key={group.key}
+                        value={group.key}
+                        disabled={!preferredProjectEntry(group.entries, runtimeId)}
+                      >
+                        {group.name}
+                      </SelectItem>
+                    ))
+                    return name ? (
+                      <SelectGroup key={name}>
+                        <SelectLabel>{name}</SelectLabel>
+                        {options}
+                      </SelectGroup>
+                    ) : (
+                      options
+                    )
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
             {runtimeRegistry.profiles.length !== 1 && (
               <>
                 <span className="h-4 border-l border-border/60" aria-hidden="true" />
-                <label className="relative flex min-w-0 items-center gap-1.5 px-2">
+                <div className="flex min-w-0 items-center gap-1.5 px-2">
                   <RuntimeIcon icon={snapshot?.runtimeIcon} className="size-3 shrink-0" />
-                  <select
-                    aria-label="Server"
-                    className={selectClass}
+                  <Select
                     value={runtimeId}
                     disabled={locked}
-                    onChange={(event) => {
+                    onValueChange={(value) => {
                       const target = selectedGroup?.entries.find(
                         (entry) =>
-                          entry.runtimeId === event.target.value &&
+                          entry.runtimeId === value &&
                           entry.online &&
                           !entry.repository.gitIdentityError,
                       )
@@ -401,32 +406,33 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
                       }
                     }}
                   >
-                    {!runtimeRegistry.profiles.length && (
-                      <option value="">Connect a computer</option>
-                    )}
-                    {runtimeRegistry.profiles.map((profile) => (
-                      <option
-                        key={profile.id}
-                        value={profile.id}
-                        disabled={
-                          !selectedGroup?.entries.some(
-                            (entry) =>
-                              entry.runtimeId === profile.id &&
-                              entry.online &&
-                              !entry.repository.gitIdentityError,
-                          )
-                        }
-                      >
-                        {runtimeComputerName({
-                          profile,
-                          snapshot: runtimes.find((entry) => entry.profile.id === profile.id)
-                            ?.snapshot,
-                        })}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-2 size-3" />
-                </label>
+                    <SelectTrigger aria-label="Server" className={triggerClass}>
+                      <SelectValue placeholder="Connect a computer" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {runtimeRegistry.profiles.map((profile) => (
+                        <SelectItem
+                          key={profile.id}
+                          value={profile.id}
+                          disabled={
+                            !selectedGroup?.entries.some(
+                              (entry) =>
+                                entry.runtimeId === profile.id &&
+                                entry.online &&
+                                !entry.repository.gitIdentityError,
+                            )
+                          }
+                        >
+                          {runtimeComputerName({
+                            profile,
+                            snapshot: runtimes.find((entry) => entry.profile.id === profile.id)
+                              ?.snapshot,
+                          })}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </>
             )}
           </ComposerWorkspaceBar>

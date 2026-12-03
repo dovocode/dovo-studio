@@ -18,11 +18,11 @@ import { ChangeTypeIndicator } from './review/change-types'
 import { cn } from './lib/utils'
 
 const icons = {
-  code: { icon: FileCode2, color: 'text-sky-500 dark:text-sky-400' },
-  image: { icon: FileImage, color: 'text-violet-500 dark:text-violet-400' },
-  data: { icon: FileJson, color: 'text-amber-600 dark:text-amber-400' },
+  code: { icon: FileCode2, color: 'text-[var(--dovo-cat-normal)]' },
+  image: { icon: FileImage, color: 'text-[var(--dovo-cat-tests)]' },
+  data: { icon: FileJson, color: 'text-[var(--dovo-cat-generated)]' },
   config: { icon: Settings2, color: 'text-muted-foreground' },
-  terminal: { icon: FileTerminal, color: 'text-emerald-600 dark:text-emerald-400' },
+  terminal: { icon: FileTerminal, color: 'text-[var(--dovo-cat-docs)]' },
   text: { icon: FileText, color: 'text-muted-foreground' },
   file: { icon: File, color: 'text-muted-foreground' },
 }

@@ -2,7 +2,14 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { useWorkspace } from '@dovo/studio-core'
 import { spreadsheetPreviewSchema, type SpreadsheetPreview } from '@dovo/protocol'
-import { Button } from '@dovo/studio-ui'
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 
 export function ProjectSpreadsheet({
   taskId,
@@ -91,23 +98,28 @@ export function ProjectSpreadsheet({
       <div className="flex flex-wrap items-center gap-3 border-b p-3 text-xs">
         <span>Read-only spreadsheet</span>
         {preview && (
-          <label>
-            Sheet{' '}
-            <select
-              aria-label="Worksheet"
-              className="rounded border bg-background px-2 py-1"
+          <div className="flex items-center gap-2">
+            <span>Sheet</span>
+            <Select
               value={preview.sheet}
-              onChange={(event) => {
-                setSheet(event.target.value)
+              onValueChange={(value) => {
+                setSheet(value)
                 setWidths({})
                 setHeights({})
               }}
             >
-              {preview.sheets.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger aria-label="Worksheet" className="w-40 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {preview.sheets.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         )}
         <Button
           size="sm"

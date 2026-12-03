@@ -3,6 +3,7 @@ export {
   semanticColors,
   colorVisionColors,
   highContrastStatusColors,
+  categoryColors,
   designTokens,
   cssVariables,
   tokenStyles,

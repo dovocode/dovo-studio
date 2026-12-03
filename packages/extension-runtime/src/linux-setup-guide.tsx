@@ -6,6 +6,11 @@ import {
   DialogDescription,
   DialogTitle,
   DialogTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@dovo/studio-ui'
 
 export function LinuxSetupGuide({ onConnect }: { onConnect: () => void }) {
@@ -54,23 +59,26 @@ export function LinuxSetupGuide({ onConnect }: { onConnect: () => void }) {
           Add another environment to your workspace. Requires Linux x64 or ARM64 with glibc, Bash,
           curl, jq, tar, sha256sum and a running systemd user manager.
         </DialogDescription>
-        <label className="text-xs font-medium">
-          Release channel
-          <select
-            className="mt-1 block h-9 w-full rounded-md border bg-background px-2 text-sm"
+        <div className="grid gap-1 text-xs font-medium">
+          <span>Release channel</span>
+          <Select
             value={channel}
-            onChange={(event) => {
-              const next = event.target.value
+            onValueChange={(next) => {
               if (next !== 'stable' && next !== 'nightly') return
               setChannel(next)
               setCopied('')
               setError('')
             }}
           >
-            <option value="stable">Stable</option>
-            <option value="nightly">Nightly</option>
-          </select>
-        </label>
+            <SelectTrigger aria-label="Release channel" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="stable">Stable</SelectItem>
+              <SelectItem value="nightly">Nightly</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <p className="text-xs text-muted-foreground">
           Stable is recommended. Nightly includes the newest changes and may be less stable.
         </p>

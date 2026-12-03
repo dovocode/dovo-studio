@@ -48,26 +48,26 @@ export function imageEditorDocument(source: string, theme: 'dark' | 'light' = 'd
   return `<!doctype html><html data-theme="${theme === 'light' ? 'light' : 'dark'}"><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>
 @font-face{font-family:Inter;src:url("${imageEditorFont}") format("woff2");font-weight:100 900;font-display:swap}
 *{box-sizing:border-box}
-:root{color-scheme:dark;--canvas:#080808;--surface:#181818;--field:#141414;--hover:#222;--edge:#282828;--text:#e6e6e6;--muted:#a3a3a3;--selected:#142432;--focus:#7cc9ff;--action:#e6e6e6;--action-text:#080808;--error:#fca5a5;--checker-a:#272727;--checker-b:#202020}
-:root[data-theme=light]{color-scheme:light;--canvas:#fafbfc;--surface:#fff;--field:#f5f5f6;--hover:#e9e9ec;--edge:#dfe2e7;--text:#242933;--muted:#5d6674;--selected:#e8eff9;--focus:#3565a1;--action:#242933;--action-text:#fff;--error:#b42330;--checker-a:#e8e8eb;--checker-b:#f6f6f7}
+:root{color-scheme:dark;--canvas:#080808;--surface:#171719;--field:#202024;--hover:#28282d;--edge:#2b2b30;--text:#d4d7dd;--muted:#a1a7b2;--selected:#1e252e;--focus:#89bde3;--action:#89bde3;--action-text:#0c0c0e;--error:#ff7e97;--checker-a:#272727;--checker-b:#202020}
+:root[data-theme=light]{color-scheme:light;--canvas:#fafbfc;--surface:#fbfcfd;--field:#f5f6f8;--hover:#e7edf5;--edge:#dde2e8;--text:#363d48;--muted:#596371;--selected:#e7edf5;--focus:#3565a1;--action:#3565a1;--action-text:#fff;--error:#ba2549;--checker-a:#e8e8eb;--checker-b:#f6f6f7}
 html,body{margin:0;height:100%;background:var(--surface);color:var(--text);font:14px Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 body{display:flex;flex-direction:column;overflow-x:hidden;overflow-y:auto}
 body>header,body>.tools,body>details,body>p,body>footer{flex-shrink:0}
 header #close{margin-left:auto}header,footer,.tools,.brush{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:16px 20px}
 header{justify-content:space-between;border-bottom:1px solid var(--edge);padding-block:12px}
 h1{font-size:16px;font-weight:600;letter-spacing:-.02em;margin:0}
-button,input{font:inherit}button{border:1px solid transparent;background:var(--field);color:inherit;border-radius:8px;min-height:36px;padding:8px 12px;cursor:pointer}
+button,input{font:inherit}button{border:1px solid transparent;background:var(--field);color:inherit;border-radius:10px;min-height:36px;padding:8px 12px;cursor:pointer}
 button:hover:not(:disabled){background:var(--hover)}button[aria-pressed=true]{background:var(--selected);border-color:var(--focus);color:var(--text)}
 button:disabled{opacity:.4;cursor:default}button:focus-visible,input:focus-visible,summary:focus-visible,canvas:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .tools{gap:4px;padding-block:8px}.icon-button{background:transparent;width:36px;height:36px;min-height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}.icon-button svg{width:18px;height:18px;pointer-events:none}
 .tool-divider{width:1px;height:20px;background:var(--edge);margin:0 8px}
 body:has([data-tool=crop][aria-pressed=true],#pan[aria-pressed=true]) .brush{display:none}
-.brush{padding:0;margin-left:auto;gap:16px;color:var(--muted)}.brush input{width:84px;accent-color:var(--focus)}.brush input[type=color]{width:32px;height:28px;border:1px solid var(--edge);border-radius:6px;background:var(--field);padding:3px}
+.brush{padding:0;margin-left:auto;gap:16px;color:var(--muted)}.brush input{width:84px;accent-color:var(--focus)}.brush input[type=color]{width:32px;height:28px;border:1px solid var(--edge);border-radius:8px;background:var(--field);padding:3px}
 #stage{flex:1 1 80px;min-width:0;min-height:80px;display:flex;align-items:safe center;justify-content:safe center;overflow:auto;padding:10px;background:var(--canvas);border-block:1px solid var(--edge)}
 canvas{flex-shrink:0;touch-action:none;background:repeating-conic-gradient(var(--checker-a) 0% 25%,var(--checker-b) 0% 50%) 50%/16px 16px;cursor:crosshair}
 #shortcuts{padding:0 20px;font-size:12px;color:var(--muted)}#shortcuts summary{cursor:pointer;min-height:28px;display:flex;align-items:center;gap:6px}#shortcuts summary::before{content:'›';font-size:16px;transform:rotate(0deg)}#shortcuts[open] summary::before{transform:rotate(90deg)}#shortcuts p{margin:4px 0 8px;line-height:1.6}
 #hint{margin:0;padding:4px 20px 8px;color:var(--muted);font-size:12px;line-height:1.5}
-.viewport-controls{display:flex;align-items:center;gap:4px;margin-right:auto}.viewport-controls output{min-width:44px;text-align:center;font-size:13px;color:var(--text)}.viewport-controls button:not([aria-pressed=true]){background:transparent}footer{justify-content:flex-end;border-top:1px solid var(--edge)}#cancel{background:transparent}#original{background:transparent;border-color:var(--edge)}#attach{background:var(--action);color:var(--action-text);border-color:var(--action)}#attach:hover:not(:disabled){filter:brightness(.94);background:var(--action)}
+.viewport-controls{display:flex;align-items:center;gap:4px;margin-right:auto}.viewport-controls output{min-width:44px;text-align:center;font-size:13px;color:var(--text)}.viewport-controls button:not([aria-pressed=true]){background:transparent}footer{justify-content:flex-end;border-top:1px solid var(--edge)}#cancel,#original,#attach{border-radius:999px;padding-inline:16px}#cancel{background:transparent}#original{background:transparent;border-color:var(--edge)}#attach{background:var(--action);color:var(--action-text);border-color:var(--action)}#attach:hover:not(:disabled){filter:brightness(.94);background:var(--action)}
 #error{color:var(--error);margin:0;padding:0 20px}#error:empty{display:none}label{display:flex;align-items:center;gap:8px}
 @media(pointer:coarse){button,.icon-button{min-height:44px}.icon-button{width:44px;height:44px}}
 @media(max-width:600px){header,footer,.tools{padding:10px 12px}.brush{margin-left:0;width:100%;padding-top:8px}#hint,#shortcuts{padding-inline:12px}button{padding:7px 10px}.tool-divider{margin-inline:4px}}

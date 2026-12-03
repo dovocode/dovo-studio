@@ -1359,7 +1359,8 @@ async function checkThreadBrowserProfiles() {
     }
     await page.addScriptTag({ content: built.outputFiles[0].text })
     const profiles = page.getByRole('combobox', { name: 'Switch browser profile', exact: true })
-    await profiles.selectOption('local-work')
+    await profiles.click()
+    await page.getByRole('option', { name: /Local Work/ }).click()
     await page
       .getByLabel('Preview URL', { exact: true })
       .fill('http://localhost:3000/thread-profile')
@@ -1411,7 +1412,7 @@ async function checkThreadBrowserProfiles() {
       (key) => window.calls.some((call) => call.action === 'close' && call.key === key),
       privateShow.key,
     )
-    assert.equal(await profiles.inputValue(), 'local-work')
+    assert.match((await profiles.getAttribute('title')) ?? '', /Local Work/)
     await page.getByRole('button', { name: 'Extensions', exact: true }).waitFor()
     assert.deepEqual(errors, [])
     console.log(
@@ -2328,7 +2329,8 @@ try {
     opensBeforeReselect,
     'Reselecting the current tab does not reopen its session',
   )
-  await page.getByRole('combobox', { name: 'Switch browser profile' }).selectOption('remote-work')
+  await page.getByRole('combobox', { name: 'Switch browser profile' }).click()
+  await page.getByRole('option', { name: /Remote Work/ }).click()
   await page.waitForFunction(() =>
     window.calls.some(
       (call) =>
@@ -2499,9 +2501,9 @@ try {
     window.renderBrowser()
   })
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
-  assert.equal(
-    await page.getByRole('combobox', { name: 'Profile for this tab' }).inputValue(),
-    'remote-work',
+  assert.match(
+    await page.getByRole('combobox', { name: 'Profile for this tab' }).innerText(),
+    /Remote Work/,
   )
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
   assert.deepEqual(
@@ -2521,7 +2523,8 @@ try {
   })
   const switchCallIndex = await page.evaluate(() => window.calls.length)
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Profile for this tab' }).selectOption('remote-personal')
+  await page.getByRole('combobox', { name: 'Profile for this tab' }).click()
+  await page.getByRole('option', { name: /Remote Personal/ }).click()
   await page.waitForFunction(
     (index) =>
       window.calls
@@ -2534,7 +2537,8 @@ try {
         ),
     switchCallIndex,
   )
-  await page.getByRole('combobox', { name: 'Profile for this tab' }).selectOption('remote-work')
+  await page.getByRole('combobox', { name: 'Profile for this tab' }).click()
+  await page.getByRole('option', { name: /Remote Work/ }).click()
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
   await page.waitForFunction(
     (index) =>
@@ -2772,7 +2776,8 @@ try {
     await window.pollBrowser()
   })
   // Simulate the native status queue consumed by production BrowserPane.
-  await page.getByRole('combobox', { name: 'Switch browser profile' }).selectOption('local-work')
+  await page.getByRole('combobox', { name: 'Switch browser profile' }).click()
+  await page.getByRole('option', { name: /Local Work/ }).click()
   await page.waitForFunction(() =>
     window.calls.some((call) => call.action === 'show' && call.profileId === 'local-work'),
   )
@@ -3574,7 +3579,8 @@ try {
     .locator('button[aria-current="page"]')
     .getAttribute('aria-label')
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Open links in', exact: true }).selectOption('tab')
+  await page.getByRole('combobox', { name: 'Open links in', exact: true }).click()
+  await page.getByRole('option', { name: 'New tab', exact: true }).click()
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
   await page.evaluate(async () => {
     window.createdTabs.push({
@@ -3592,7 +3598,8 @@ try {
   await page.keyboard.press('Control+w')
   await recent.getByRole('button', { name: directOpenerLabel, exact: true }).click()
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Open links in', exact: true }).selectOption('preview')
+  await page.getByRole('combobox', { name: 'Open links in', exact: true }).click()
+  await page.getByRole('option', { name: 'Link preview', exact: true }).click()
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
   // Exercise the real BrowserView gate in a fresh browser context, with reactive preferences.
   const gatePage = await browser.newPage({ viewport: { width: 1200, height: 800 } })
@@ -4315,8 +4322,7 @@ try {
   })
   await ownership.getByRole('button', { name: 'Change thread', exact: true }).click()
   const project = ownership.getByLabel('Project for tab thread')
-  assert.equal(await project.inputValue(), 'mac-scratch')
-  assert.equal(await project.locator('option:checked').textContent(), 'No Project')
+  assert.equal((await project.innerText()).trim(), 'No Project')
   await ownership.screenshot({ path: root + 'work/browser-no-project-picker.png' })
   await ownership.getByRole('button', { name: 'Create thread for tab', exact: true }).click()
   await ownership.waitForFunction(() => {
@@ -4857,9 +4863,8 @@ try {
   assert.equal(await chain.getByText('SHA-256 fingerprint').count(), 0)
   await permissionList.getByRole('button', { name: 'Hide certificate' }).click()
   await permissionList.locator('[aria-busy="false"]').waitFor()
-  await controlsPage
-    .getByRole('combobox', { name: 'Notifications permission' })
-    .selectOption('block')
+  await controlsPage.getByRole('combobox', { name: 'Notifications permission' }).click()
+  await controlsPage.getByRole('option', { name: 'Block', exact: true }).click()
   await controlsPage.waitForFunction(() =>
     window.calls.some(
       (command) =>
@@ -4869,7 +4874,8 @@ try {
         command.setting === 'block',
     ),
   )
-  await controlsPage.getByRole('combobox', { name: 'Notifications permission' }).selectOption('ask')
+  await controlsPage.getByRole('combobox', { name: 'Notifications permission' }).click()
+  await controlsPage.getByRole('option', { name: 'Ask every time', exact: true }).click()
   await permissionList.locator('[aria-busy="false"]').waitFor()
   await permissionList.getByRole('heading').click()
   await controlsPage.mouse.move(1150, 700)
@@ -4901,7 +4907,8 @@ try {
     path: root + 'work/shared-browser/site-permissions-requested.png',
   })
   await permissionCaptureStyle.evaluate((node) => node.remove())
-  await controlsPage.getByRole('combobox', { name: 'Microphone permission' }).selectOption('allow')
+  await controlsPage.getByRole('combobox', { name: 'Microphone permission' }).click()
+  await controlsPage.getByRole('option', { name: 'Allow', exact: true }).click()
   await controlsPage.waitForFunction(() =>
     window.calls.some(
       (command) =>
@@ -4911,10 +4918,10 @@ try {
         command.setting === 'allow',
     ),
   )
-  await controlsPage.getByRole('combobox', { name: 'Camera permission' }).selectOption('block')
-  await controlsPage
-    .getByRole('combobox', { name: 'Device presence permission' })
-    .selectOption('allow')
+  await controlsPage.getByRole('combobox', { name: 'Camera permission' }).click()
+  await controlsPage.getByRole('option', { name: 'Block', exact: true }).click()
+  await controlsPage.getByRole('combobox', { name: 'Device presence permission' }).click()
+  await controlsPage.getByRole('option', { name: 'Allow', exact: true }).click()
   await controlsPage.waitForFunction(() =>
     window.calls.some(
       (command) =>
@@ -4923,12 +4930,10 @@ try {
         command.setting === 'allow',
     ),
   )
-  await controlsPage
-    .getByRole('combobox', { name: 'Automatic PiP permission' })
-    .selectOption('allow')
-  await controlsPage
-    .getByRole('combobox', { name: 'Read clipboard permission' })
-    .selectOption('block')
+  await controlsPage.getByRole('combobox', { name: 'Automatic PiP permission' }).click()
+  await controlsPage.getByRole('option', { name: 'Allow', exact: true }).click()
+  await controlsPage.getByRole('combobox', { name: 'Read clipboard permission' }).click()
+  await controlsPage.getByRole('option', { name: 'Block', exact: true }).click()
   await controlsPage.getByRole('button', { name: 'Request notifications permission' }).click()
   await controlsPage.waitForFunction(() =>
     window.calls.some(
@@ -4938,20 +4943,26 @@ try {
   )
   await controlsPage.getByRole('button', { name: 'Website permissions and site data' }).click()
   assert.equal(
-    await controlsPage.getByRole('combobox', { name: 'Device presence permission' }).inputValue(),
-    'allow',
+    (
+      await controlsPage.getByRole('combobox', { name: 'Device presence permission' }).innerText()
+    ).trim(),
+    'Allow',
   )
   assert.equal(
-    await controlsPage.getByRole('combobox', { name: 'Camera permission' }).inputValue(),
-    'block',
+    (await controlsPage.getByRole('combobox', { name: 'Camera permission' }).innerText()).trim(),
+    'Block',
   )
   assert.equal(
-    await controlsPage.getByRole('combobox', { name: 'Automatic PiP permission' }).inputValue(),
-    'allow',
+    (
+      await controlsPage.getByRole('combobox', { name: 'Automatic PiP permission' }).innerText()
+    ).trim(),
+    'Allow',
   )
   assert.equal(
-    await controlsPage.getByRole('combobox', { name: 'Read clipboard permission' }).inputValue(),
-    'block',
+    (
+      await controlsPage.getByRole('combobox', { name: 'Read clipboard permission' }).innerText()
+    ).trim(),
+    'Block',
   )
   await controlsPage.getByRole('button', { name: 'Cookies and site data…' }).click()
   assert.equal(
@@ -5508,7 +5519,8 @@ try {
   )
   const beforeViewport = await orderPage.evaluate(() => window.calls.length)
   await orderPage.getByRole('button', { name: 'Browser options', exact: true }).click()
-  await orderPage.getByRole('combobox', { name: 'Viewport', exact: true }).selectOption('phone')
+  await orderPage.getByRole('combobox', { name: 'Viewport', exact: true }).click()
+  await orderPage.getByRole('option', { name: /Phone/ }).click()
   await orderPage
     .getByRole('combobox', { name: 'Viewport', exact: true })
     .waitFor({ state: 'hidden' })
@@ -5536,7 +5548,8 @@ try {
     return last?.viewport?.width === height && last?.viewport?.height === width
   }, portrait)
   await orderPage.getByRole('button', { name: 'Browser options', exact: true }).click()
-  await orderPage.getByRole('combobox', { name: 'Viewport', exact: true }).selectOption('fill')
+  await orderPage.getByRole('combobox', { name: 'Viewport', exact: true }).click()
+  await orderPage.getByRole('option', { name: 'Fit window', exact: true }).click()
   await orderPage.keyboard.press('Escape')
   await orderPage.waitForFunction(() => {
     const last = window.calls.findLast((call) => ['show', 'hide'].includes(call.action))
@@ -5667,7 +5680,7 @@ try {
         const profile = toolbar.getByRole('combobox', { name: 'Switch browser profile' })
         if (await profile.isVisible()) {
           const insets = await profile.evaluate((select) => {
-            const badge = select.parentElement.getBoundingClientRect()
+            const badge = select.getBoundingClientRect()
             const address = select.closest('.studio-browser-address').getBoundingClientRect()
             return [
               badge.top - address.top,
@@ -5677,7 +5690,7 @@ try {
           })
           assert.ok(
             insets.every((inset) => Math.abs(inset - 3) < 1),
-            'Profile fits the pill corner',
+            'Profile fits the pill corner: ' + JSON.stringify(insets),
           )
         }
       }

@@ -106,6 +106,7 @@ export function PluginActivations({
           </Text>
           <Action
             secondary
+            destructive
             label={uiText('Remove choice for {value0}', { value0: name.split('@')[0] })}
             disabled={disabled}
             onPress={() => choose(name, 'inherit')}

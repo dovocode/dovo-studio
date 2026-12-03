@@ -10,7 +10,17 @@ import {
 } from '@dovo/protocol'
 import { clientTaskScope, startPolling } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { Button, Input, FormField } from '@dovo/studio-ui'
+import {
+  Button,
+  Input,
+  FormField,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
+const CUSTOM_ADDRESS = '__custom__'
 export function PairingGuide({
   code,
   fallbackAddress,
@@ -111,20 +121,23 @@ export function PairingGuide({
       </p>
       {!code.peer && !!addresses.length && (
         <FormField label="Network address">
-          <select
-            aria-label="Network address"
-            className="h-9 w-full rounded-md border bg-background px-2 text-xs"
-            value={selectedAddress}
-            onChange={(event) => setAddress(event.target.value)}
+          <Select
+            value={selectedAddress || CUSTOM_ADDRESS}
+            onValueChange={(next) => setAddress(next === CUSTOM_ADDRESS ? '' : next)}
           >
-            {addresses.map((item) => (
-              <option key={item.address} value={item.address}>
-                {/^(utun|tun|tap|tailscale|netbird)/i.test(item.name) ? 'VPN' : 'Local network'} (
-                {item.name}) · {item.address}
-              </option>
-            ))}
-            <option value="">Enter another address…</option>
-          </select>
+            <SelectTrigger aria-label="Network address" className="w-full text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {addresses.map((item) => (
+                <SelectItem key={item.address} value={item.address}>
+                  {/^(utun|tun|tap|tailscale|netbird)/i.test(item.name) ? 'VPN' : 'Local network'} (
+                  {item.name}) · {item.address}
+                </SelectItem>
+              ))}
+              <SelectItem value={CUSTOM_ADDRESS}>Enter another address…</SelectItem>
+            </SelectContent>
+          </Select>
         </FormField>
       )}
       {!code.peer && (!selectedAddress || !addresses.length) && (

@@ -20,7 +20,7 @@ import { ChoicePicker, HarnessFields, LinkedCheckoutEditor } from '@dovo/studio-
 import type { AutomationData, AutomationNode, Workspace } from '@dovo/studio-core'
 import { useWorkspace } from '@dovo/studio-core'
 import { automationInputSources, type Automation } from '@dovo/protocol'
-import { Button, FormField, Input, Textarea } from '@dovo/studio-ui'
+import { Button, Checkbox, FormField, Input, Textarea } from '@dovo/studio-ui'
 export function NodeInspector({
   node,
   flow,
@@ -268,10 +268,11 @@ export function NodeInspector({
                         />
                       </FormField>
                       <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={github.requireWriteAccess}
-                          onChange={(event) => update({ requireWriteAccess: event.target.checked })}
+                          onCheckedChange={(checked) =>
+                            update({ requireWriteAccess: checked === true })
+                          }
                         />
                         Require actor write access
                       </label>
@@ -454,14 +455,14 @@ export function NodeInspector({
             )}
             {automationInputSources(flow, node.id).map((source) => (
               <label key={source.id} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={data.inputFrom?.includes(source.id) ?? false}
-                  onChange={(event) =>
+                  onCheckedChange={(checked) =>
                     field({
-                      inputFrom: event.target.checked
-                        ? [...(data.inputFrom ?? []), source.id]
-                        : data.inputFrom?.filter((id) => id !== source.id),
+                      inputFrom:
+                        checked === true
+                          ? [...(data.inputFrom ?? []), source.id]
+                          : data.inputFrom?.filter((id) => id !== source.id),
                     })
                   }
                 />
@@ -469,10 +470,9 @@ export function NodeInspector({
               </label>
             ))}
             <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={data.inputFiles ?? false}
-                onChange={(event) => field({ inputFiles: event.target.checked })}
+                onCheckedChange={(checked) => field({ inputFiles: checked === true })}
               />
               Include result files
             </label>
@@ -504,12 +504,11 @@ export function NodeInspector({
               />
             </FormField>
             <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={data.reviewPrompt?.requireReason ?? false}
-                onChange={(event) =>
+                onCheckedChange={(checked) =>
                   field({
-                    reviewPrompt: { ...data.reviewPrompt, requireReason: event.target.checked },
+                    reviewPrompt: { ...data.reviewPrompt, requireReason: checked === true },
                   })
                 }
               />

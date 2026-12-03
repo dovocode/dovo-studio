@@ -352,7 +352,7 @@ function preparationStyles(colors: MobileColors) {
       borderRadius: 9,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(138, 213, 176, 0.15)',
+      backgroundColor: `${colors.success}26`,
     },
     pending: {
       width: 8,
@@ -369,14 +369,14 @@ function preparationStyles(colors: MobileColors) {
     detail: { color: colors.muted, fontSize: 12, fontFamily: monospace },
     track: { height: 3, backgroundColor: colors.elevated, overflow: 'hidden' },
     hidden: { display: 'none' },
-    failedCard: { borderColor: 'rgba(255, 152, 152, 0.4)' },
+    failedCard: { borderColor: `${colors.error}66` },
     failedMarker: {
       width: 18,
       height: 18,
       borderRadius: 9,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255, 152, 152, 0.15)',
+      backgroundColor: `${colors.error}26`,
     },
     failedLabel: { color: colors.error, fontWeight: '600' },
     failure: {

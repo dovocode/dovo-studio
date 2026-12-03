@@ -11,7 +11,18 @@ import {
   useStudioHost,
   useWorkspace,
 } from '@dovo/studio-core'
-import { Button, IconButton, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  IconButton,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
+
+const EMPTY_THREAD_PROJECT = '__empty__'
 import { ArrowUpRight, X } from 'lucide-react'
 import { collectTasks, taskSources } from '../list/task-collection'
 import type { BrowserTab } from './shared-browser-tabs'
@@ -200,23 +211,29 @@ function OwnedBrowserThreadPanel({
               Choose or create a thread to review the website customization request before sending.
             </p>
           )}
-          <label className="block text-xs">
-            Project for new thread
-            <select
-              aria-label={terminal ? 'Project for side thread' : 'Project for tab thread'}
-              className="mt-1 w-full rounded border bg-background p-2"
-              value={projectId}
+          <div className="grid gap-1 text-xs">
+            <span>Project for new thread</span>
+            <Select
+              value={projectId || EMPTY_THREAD_PROJECT}
               disabled={busy}
-              onChange={(event) => setProjectId(event.target.value)}
+              onValueChange={(value) => setProjectId(value === EMPTY_THREAD_PROJECT ? '' : value)}
             >
-              <option value="">Choose project…</option>
-              {store.workspace.repositories.map((repo) => (
-                <option key={repo.id} value={repo.id}>
-                  {repo.kind === 'scratch' ? 'No Project' : repo.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                aria-label={terminal ? 'Project for side thread' : 'Project for tab thread'}
+                className="text-xs"
+              >
+                <SelectValue placeholder="Choose project…" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={EMPTY_THREAD_PROJECT}>Choose project…</SelectItem>
+                {store.workspace.repositories.map((repo) => (
+                  <SelectItem key={repo.id} value={repo.id}>
+                    {repo.kind === 'scratch' ? 'No Project' : repo.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <Button
             size="sm"
             disabled={!projectId || !store.connected || busy}

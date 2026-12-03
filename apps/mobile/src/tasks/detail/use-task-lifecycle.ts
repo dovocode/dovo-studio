@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { taskSnoozeMenuChoices } from '@dovo/protocol'
 import { readMobilePreferences } from '../../runtime/preferences/app-preferences'
 import { mobileWorkflow } from '../../runtime/state/native-effect'
@@ -72,6 +73,7 @@ const lifecycleRuntime =
     }
   }
 export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () => void) {
+  const uiText = useInterfaceText()
   const select = useMemo(() => lifecycleRuntime(runtimeId), [runtimeId])
   const {
     previewTaskEffect,
@@ -132,7 +134,7 @@ export function useTaskLifecycle(task: Task, runtimeId?: string, onDeleted?: () 
         Effect.sync(() => {
           // Settling or snoozing can unmount the row that owns useAction's inline error.
           if (changes.archived?.after || changes.snoozedUntil?.after)
-            Alert.alert('Could not update thread', error.message)
+            Alert.alert(uiText('Could not update thread'), error.message)
         }),
       ),
     )

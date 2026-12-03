@@ -151,6 +151,8 @@ const mocks = {
   '@dovo/studio-ui': `
 import React from 'react';import {Button} from '${uiRoot}components/ui/button.tsx';
 export {Button};export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as Popover from '@radix-ui/react-popover';export {cn} from '${uiRoot}lib/utils.ts';
+export {Checkbox} from '${uiRoot}components/ui/checkbox.tsx';
+export * from '${uiRoot}components/ui/select.tsx';
 export {Input} from '${uiRoot}components/ui/input.tsx';
 export {Textarea} from '${uiRoot}components/ui/textarea.tsx';
 export {PageHeader} from '${uiRoot}page-header.tsx';
@@ -657,8 +659,10 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
       if (screenshotDirectory)
         await view.screenshot({ path: `${screenshotDirectory}/mobile-thread-narrow.png` })
     }
-    if (ui.platform === 'desktop') await view.getByLabel('Artifact version').selectOption('1')
-    else {
+    if (ui.platform === 'desktop') {
+      await view.getByLabel('Artifact version').click()
+      await view.getByRole('option', { name: /^Version 1\b/ }).click()
+    } else {
       await view
         .getByRole('button', { name: 'Choose version · latest version', exact: true })
         .click()
@@ -760,10 +764,16 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
       assert.equal(retry.suggestedFilename(), 'Notes.pdf')
     }
     // Non-default PDF settings, numeric validation and PNG dimensions use the selected saved revision.
-    if (ui.platform === 'mobile')
+    if (ui.platform === 'mobile') {
       await view.getByRole('button', { name: 'Export artifact', exact: true }).click()
-    await view.getByLabel('Paper size', { exact: true }).selectOption('Letter')
-    await view.getByLabel('Orientation', { exact: true }).selectOption('landscape')
+      await view.getByLabel('Paper size', { exact: true }).selectOption('Letter')
+      await view.getByLabel('Orientation', { exact: true }).selectOption('landscape')
+    } else {
+      await view.getByLabel('Paper size', { exact: true }).click()
+      await view.getByRole('option', { name: 'US Letter', exact: true }).click()
+      await view.getByLabel('Orientation', { exact: true }).click()
+      await view.getByRole('option', { name: 'Landscape', exact: true }).click()
+    }
     await view.getByLabel('Margins (mm)', { exact: true }).fill('8.5')
     await view.getByLabel('Scale (%)', { exact: true }).fill('75')
     await view.getByLabel('Include backgrounds', { exact: true }).uncheck()
@@ -961,15 +971,16 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
       await view.getByText('Earlier notes', { exact: true }).last().waitFor()
       await view.getByRole('button', { name: 'Close', exact: true }).click()
       await view.getByRole('region', { name: 'Thread artifacts' }).waitFor()
-      assert.equal(
-        await view.getByLabel('Artifact version').inputValue(),
-        '1',
+      assert.match(
+        await view.getByLabel('Artifact version').innerText(),
+        /^Version 1\b/,
         'Expanding must preserve the selected version',
       )
     }
-    if (ui.platform === 'desktop')
-      await view.getByLabel('Artifact', { exact: true }).selectOption('interactive')
-    else {
+    if (ui.platform === 'desktop') {
+      await view.getByLabel('Artifact', { exact: true }).click()
+      await view.getByRole('option', { name: 'Counter', exact: true }).click()
+    } else {
       await view.getByRole('button', { name: 'Choose artifact', exact: true }).click()
       await view.getByText('Counter', { exact: true }).click()
     }
@@ -1026,9 +1037,10 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
       'Viewing source preserves artifact interaction',
     )
 
-    if (ui.platform === 'desktop')
-      await view.getByLabel('Artifact', { exact: true }).selectOption('folder')
-    else {
+    if (ui.platform === 'desktop') {
+      await view.getByLabel('Artifact', { exact: true }).click()
+      await view.getByRole('option', { name: 'Folder demo', exact: true }).click()
+    } else {
       await view.getByRole('button', { name: 'Choose artifact', exact: true }).click()
       await view.getByText('Folder demo', { exact: true }).click()
     }
@@ -1038,9 +1050,10 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
       .frameLocator('iframe')
     await folderFrame.locator('#folder').click()
     assert.equal(await folderFrame.locator('#folder').textContent(), '1')
-    if (ui.platform === 'desktop')
-      await view.getByLabel('Artifact file', { exact: true }).selectOption('scripts/main.js')
-    else {
+    if (ui.platform === 'desktop') {
+      await view.getByLabel('Artifact file', { exact: true }).click()
+      await view.getByRole('option', { name: 'scripts/main.js', exact: true }).click()
+    } else {
       await view.getByRole('button', { name: 'Browse files · 3', exact: true }).click()
       await view.getByRole('button', { name: 'scripts/main.js', exact: true }).click()
     }
@@ -1059,8 +1072,10 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
       '1',
       'Browsing a folder preserves live preview state',
     )
-    if (ui.platform === 'desktop') await view.getByLabel('Artifact version').selectOption('1')
-    else {
+    if (ui.platform === 'desktop') {
+      await view.getByLabel('Artifact version').click()
+      await view.getByRole('option', { name: /^Version 1\b/ }).click()
+    } else {
       await view
         .getByRole('button', { name: 'Choose version · latest version', exact: true })
         .click()
@@ -1219,10 +1234,11 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
     if (screenshotDirectory)
       await view.screenshot({ path: `${screenshotDirectory}/${ui.platform}-folder.png` })
 
-    const chooseLink = async (title, url) => {
-      if (ui.platform === 'desktop')
-        await view.getByLabel('Artifact', { exact: true }).selectOption(url)
-      else {
+    const chooseLink = async (title, _url) => {
+      if (ui.platform === 'desktop') {
+        await view.getByLabel('Artifact', { exact: true }).click()
+        await view.getByRole('option', { name: new RegExp(`^${title} ·`) }).click()
+      } else {
         await view.getByRole('button', { name: 'Choose artifact', exact: true }).click()
         await view.getByText(title, { exact: true }).click()
       }
@@ -1291,8 +1307,8 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
           (call) => call.input.taskId === 'other-thread',
         ),
       )
-      assert.equal(await view.getByLabel('Artifact', { exact: true }).inputValue(), 'notes')
-      assert.equal(await view.getByLabel('Artifact version').inputValue(), '')
+      assert.equal((await view.getByLabel('Artifact', { exact: true }).innerText()).trim(), 'Notes')
+      assert.equal((await view.getByLabel('Artifact version').innerText()).trim(), 'Latest version')
       assert.equal(
         await view.getByRole('link', { name: 'Open ChatGPT Site', exact: true }).count(),
         0,
@@ -1348,7 +1364,8 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
         view.locator('[data-inline-artifact]').frameLocator('iframe').frameLocator('iframe'),
         false,
       )
-      await view.getByLabel('Artifact', { exact: true }).selectOption('interactive')
+      await view.getByLabel('Artifact', { exact: true }).click()
+      await view.getByRole('option', { name: 'Counter', exact: true }).click()
       await checkGeneratedDownloads(
         view,
         view
@@ -1799,7 +1816,12 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
       } else await library.getByRole('menuitem', { name: label, exact: true }).click()
     }
     await chooseAction('Add to thread')
-    await library.getByLabel('Destination thread', { exact: true }).selectOption('destination')
+    if (native) {
+      await library.getByLabel('Destination thread', { exact: true }).selectOption('destination')
+    } else {
+      await library.getByLabel('Destination thread', { exact: true }).click()
+      await library.getByRole('option', { name: /Destination/ }).click()
+    }
     await library
       .getByRole('dialog')
       .getByRole('button', { name: 'Add to thread', exact: true })

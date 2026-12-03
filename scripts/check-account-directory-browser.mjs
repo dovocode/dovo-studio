@@ -55,7 +55,7 @@ const app=createRoot(document.getElementById('app'));window.renderApp=()=>app.re
     },
     {
       path: '@dovo/studio-core',
-      contents: `export {useAccount} from '${root}/packages/studio-core/src/use-account';export const useAppPreferences=()=>({connectOrigin:'',artifactsOrigin:''});export const useStudioHost=()=>window.host;export const useRuntimeSources=()=>window.sources;export {responses,runtimeRequest,runtimeRequestEffect} from '@dovo/protocol';export {startPolling} from '@dovo/client-runtime';export const useWorkspace=()=>({runtimes:window.sources,mutationStatus:()=>({pending:0}),snapshot:{owner:true,internet:window.internetStatus},connected:true,request:window.runtimeRequest,activeRuntimeId:'local',runtimeRegistry:{profiles:window.sources.map(s=>s.profile)},refreshRuntime:async()=>{}});`,
+      contents: `export {useAccount} from '${root}/packages/studio-core/src/use-account';export const useConfirmation=()=>async()=>true;export const useAppPreferences=()=>({connectOrigin:'',artifactsOrigin:''});export const useStudioHost=()=>window.host;export const useRuntimeSources=()=>window.sources;export {responses,runtimeRequest,runtimeRequestEffect} from '@dovo/protocol';export {startPolling} from '@dovo/client-runtime';export const useWorkspace=()=>({runtimes:window.sources,mutationStatus:()=>({pending:0}),snapshot:{owner:true,internet:window.internetStatus},connected:true,request:window.runtimeRequest,activeRuntimeId:'local',runtimeRegistry:{profiles:window.sources.map(s=>s.profile)},refreshRuntime:async()=>{}});`,
     },
     {
       path: '@dovo/studio-core/state',
@@ -63,7 +63,7 @@ const app=createRoot(document.getElementById('app'));window.renderApp=()=>app.re
     },
     {
       path: '@dovo/studio-ui',
-      contents: `export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {Disclosure} from '${root}/packages/studio-ui/src/disclosure.tsx';export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';export * from '${root}/packages/studio-ui/src/components/ui/input.tsx';export * from '${root}/packages/studio-ui/src/components/form-field.tsx';export {cn} from '${root}/packages/studio-ui/src/lib/utils.ts';export const MessageResponse=({children})=>children;export const ChoicePicker=({children,value,onValueChange,...props})=><select {...props} value={value} onChange={e=>onValueChange(e.target.value)}>{children}</select>;export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;`,
+      contents: `export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {Disclosure} from '${root}/packages/studio-ui/src/disclosure.tsx';export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';export * from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';export * from '${root}/packages/studio-ui/src/components/ui/input.tsx';export * from '${root}/packages/studio-ui/src/components/form-field.tsx';export {cn} from '${root}/packages/studio-ui/src/lib/utils.ts';export const MessageResponse=({children})=>children;export const ChoicePicker=({children,value,onValueChange,...props})=><select {...props} value={value} onChange={e=>onValueChange(e.target.value)}>{children}</select>;export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;`,
     },
     {
       path: 'react-native',

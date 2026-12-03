@@ -112,6 +112,23 @@ export const highContrastStatusColors = {
   },
 } as const
 
+export const categoryColors = {
+  dark: {
+    normal: '#38bdf8',
+    tests: '#c084fc',
+    mocks: '#fb923c',
+    docs: '#34d399',
+    generated: '#c5a052',
+  },
+  light: {
+    normal: '#0369a1',
+    tests: '#7e22ce',
+    mocks: '#c2410c',
+    docs: '#047857',
+    generated: '#946200',
+  },
+} as const
+
 export const designTokens = {
   font: {
     sans: "Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
@@ -137,6 +154,9 @@ export function cssVariables(mode: keyof typeof dovoColors) {
       .join('') +
     Object.entries(semanticColors[mode])
       .map(([name, value]) => '--dovo-status-' + name + ':' + value + ';')
+      .join('') +
+    Object.entries(categoryColors[mode])
+      .map(([name, value]) => '--dovo-cat-' + name + ':' + value + ';')
       .join('') +
     '--dovo-font-sans:' +
     designTokens.font.sans +

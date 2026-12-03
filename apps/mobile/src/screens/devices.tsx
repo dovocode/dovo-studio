@@ -225,7 +225,7 @@ export default function DevicesScreen() {
               Platform.OS === 'ios' ? uiText('Shortcuts & quick launch') : uiText('Quick launch')
             }
             icon="jobs"
-            tint="#bb9aff"
+            tint={colors.done}
             onPress={() => setShortcuts(true)}
             last
           />

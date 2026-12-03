@@ -1,3 +1,4 @@
+import { categoryColors } from '@dovo/design'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { changeTypeDistribution, type ChangeTypeFile, type FileKind } from '@dovo/protocol'
 import { Pressable, View } from 'react-native'
@@ -5,11 +6,31 @@ import { useTheme } from '../theme'
 import { Text } from './text'
 
 export const changeCategories: { kind: FileKind; label: string; light: string; dark: string }[] = [
-  { kind: 'normal', label: 'Code', light: '#0369a1', dark: '#38bdf8' },
-  { kind: 'tests', label: 'Tests', light: '#7e22ce', dark: '#c084fc' },
-  { kind: 'mocks', label: 'Mocks', light: '#c2410c', dark: '#fb923c' },
-  { kind: 'docs', label: 'Docs', light: '#047857', dark: '#34d399' },
-  { kind: 'generated', label: 'Generated', light: '#946200', dark: '#c5a052' },
+  {
+    kind: 'normal',
+    label: 'Code',
+    light: categoryColors.light.normal,
+    dark: categoryColors.dark.normal,
+  },
+  {
+    kind: 'tests',
+    label: 'Tests',
+    light: categoryColors.light.tests,
+    dark: categoryColors.dark.tests,
+  },
+  {
+    kind: 'mocks',
+    label: 'Mocks',
+    light: categoryColors.light.mocks,
+    dark: categoryColors.dark.mocks,
+  },
+  { kind: 'docs', label: 'Docs', light: categoryColors.light.docs, dark: categoryColors.dark.docs },
+  {
+    kind: 'generated',
+    label: 'Generated',
+    light: categoryColors.light.generated,
+    dark: categoryColors.dark.generated,
+  },
 ]
 
 export function ChangeTypeIndicator({ kind }: { kind: FileKind }) {

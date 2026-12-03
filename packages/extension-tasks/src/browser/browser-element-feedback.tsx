@@ -10,6 +10,7 @@ import {
 import { updateTask, useWorkspace } from '@dovo/studio-core'
 import {
   Button,
+  Checkbox,
   IconButton,
   Dialog,
   DialogContent,
@@ -316,10 +317,9 @@ export function BrowserElementFeedback({
                     />
                   </label>
                   <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={includeImage}
-                      onChange={(event) => setIncludeImage(event.target.checked)}
+                      onCheckedChange={(checked) => setIncludeImage(checked === true)}
                       disabled={busy}
                     />
                     Attach a cropped screenshot

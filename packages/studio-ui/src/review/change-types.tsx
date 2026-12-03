@@ -3,11 +3,11 @@ import { cn } from '../lib/utils'
 import { Box, Code2, FileText, FlaskConical, Settings2 } from 'lucide-react'
 
 export const changeCategories = [
-  { kind: 'normal', label: 'Code', color: 'text-sky-700 dark:text-sky-400' },
-  { kind: 'tests', label: 'Tests', color: 'text-purple-700 dark:text-purple-400' },
-  { kind: 'mocks', label: 'Mocks', color: 'text-orange-700 dark:text-orange-400' },
-  { kind: 'docs', label: 'Docs', color: 'text-emerald-800 dark:text-emerald-400' },
-  { kind: 'generated', label: 'Generated', color: 'text-amber-800 dark:text-amber-400' },
+  { kind: 'normal', label: 'Code', color: 'text-[var(--dovo-cat-normal)]' },
+  { kind: 'tests', label: 'Tests', color: 'text-[var(--dovo-cat-tests)]' },
+  { kind: 'mocks', label: 'Mocks', color: 'text-[var(--dovo-cat-mocks)]' },
+  { kind: 'docs', label: 'Docs', color: 'text-[var(--dovo-cat-docs)]' },
+  { kind: 'generated', label: 'Generated', color: 'text-[var(--dovo-cat-generated)]' },
 ] as const
 const categoryIcons = {
   normal: Code2,

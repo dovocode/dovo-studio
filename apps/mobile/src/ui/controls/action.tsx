@@ -4,8 +4,6 @@ import { Text } from '../content/text'
 import { IconButton } from './icon-button'
 import type { IconName } from './icon'
 import { useTheme } from '../theme'
-// Irreversible actions read differently from navigation-style links.
-const destructive = /^(Forget|Delete|Remove|Revoke|Discard)\b/
 type ActionProps = {
   label: string
   onPress: () => void
@@ -31,7 +29,7 @@ export function Action(props: ActionProps) {
         onPress={props.onPress}
         disabled={props.disabled}
         icon={icon}
-        color={(props.destructive ?? destructive.test(props.label)) ? colors.error : undefined}
+        color={props.destructive ? colors.error : undefined}
         variant={
           props.label === uiText('Back') || props.label === uiText('Back to PRs')
             ? 'bordered'
@@ -52,11 +50,11 @@ function TextAction({
   secondary = false,
   variant = secondary ? 'ghost' : 'default',
   wide = false,
-  destructive: dangerous,
+  destructive: dangerous = false,
 }: ActionProps) {
   const { colors } = useTheme()
 
-  const danger = dangerous ?? destructive.test(label)
+  const danger = dangerous
   const filled = variant === 'default'
   return (
     <Pressable

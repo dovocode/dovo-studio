@@ -17,6 +17,11 @@ import {
   DialogTitle,
   FormField,
   HarnessFields,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Textarea,
   permissionPolicyUIIssue,
 } from '@dovo/studio-ui'
@@ -122,25 +127,29 @@ export function ThreadActionEditor({
         >
           <fieldset className="grid min-w-0 gap-3" disabled={busy || !!draft.attempt}>
             <FormField label="Destination">
-              <select
-                aria-label="New thread project"
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+              <Select
                 value={draft.repositoryId}
-                onChange={(event) =>
-                  change({ ...draft, repositoryId: event.target.value, agentId: undefined })
+                disabled={busy || !!draft.attempt}
+                onValueChange={(value) =>
+                  change({ ...draft, repositoryId: value, agentId: undefined })
                 }
               >
-                {!repository && (
-                  <option value={draft.repositoryId} disabled>
-                    Unavailable project
-                  </option>
-                )}
-                {workspace.repositories.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.kind === 'scratch' ? 'No project' : item.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="New thread project">
+                  <SelectValue placeholder="Unavailable project" />
+                </SelectTrigger>
+                <SelectContent>
+                  {!repository && draft.repositoryId && (
+                    <SelectItem value={draft.repositoryId} disabled>
+                      Unavailable project
+                    </SelectItem>
+                  )}
+                  {workspace.repositories.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.kind === 'scratch' ? 'No project' : item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </FormField>
             <FormField label="Prompt">
               <Textarea
