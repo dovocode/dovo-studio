@@ -1147,7 +1147,7 @@ export function TaskList({
                 <div
                   key={group.id}
                   data-section={group.id}
-                  className="studio-thread-section-card mb-2 shrink-0"
+                  className="studio-thread-section-card mb-1 shrink-0"
                 >
                   {rows}
                 </div>
