@@ -874,6 +874,7 @@ export class StudioExtensions {
           storage.prepare('DELETE FROM studio_extensions WHERE id=?').run(id)
           this.policies.clear(id)
         })()
+        this.recent.clearOwner(id)
         this.generation++
         this.stop(id)
         return { ok: true }
@@ -965,6 +966,7 @@ export class StudioExtensions {
       const recent = this.recent.read(input.id, source.id, target, interval)
       if (recent) return recent
     }
+    const readingEpoch = this.recent.epoch(input.id, source.id)
     const key = JSON.stringify([input.id, dataTarget(source), !!input.automatic, target])
     let shared = this.sourceReads.get(key)
     if (shared) shared.callers.add(check)
@@ -978,7 +980,14 @@ export class StudioExtensions {
       if (!this.currentSource(input.id, source))
         throw new HttpError(409, 'The extension changed. Reload its data sources.')
       if (target && interval && this.policies.read(input.id, source.id, target).autoLoad) {
-        const reading = this.recent.remember(input.id, source.id, target, interval, result)
+        const reading = this.recent.remember(
+          input.id,
+          source.id,
+          target,
+          interval,
+          result,
+          readingEpoch,
+        )
         if (input.automatic) return reading
       }
       return result

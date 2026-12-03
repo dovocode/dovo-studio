@@ -1,0 +1,15 @@
+{"input":{"resource":"preview","joiner":"none","initiator":"keeps"},"final":{"started":true,"joiner":"absent","initiator":"opened"}}
+{"input":{"resource":"preview","joiner":"authorized","initiator":"keeps"},"final":{"started":true,"joiner":"opened","initiator":"opened"}}
+{"input":{"resource":"preview","joiner":"revoked","initiator":"keeps"},"final":{"started":true,"joiner":"denied","initiator":"opened"}}
+{"input":{"resource":"preview","joiner":"none","initiator":"cancels"},"final":{"started":false,"joiner":"absent","initiator":"denied"}}
+{"input":{"resource":"preview","joiner":"authorized","initiator":"cancels"},"final":{"started":true,"joiner":"opened","initiator":"denied"}}
+{"input":{"resource":"preview","joiner":"revoked","initiator":"cancels"},"final":{"started":false,"joiner":"denied","initiator":"denied"}}
+{"input":{"resource":"preview","joiner":"none","initiator":"revoked"},"final":{"started":false,"joiner":"absent","initiator":"denied"}}
+{"input":{"resource":"preview","joiner":"authorized","initiator":"revoked"},"final":{"started":true,"joiner":"opened","initiator":"denied"}}
+{"input":{"resource":"preview","joiner":"revoked","initiator":"revoked"},"final":{"started":false,"joiner":"denied","initiator":"denied"}}
+{"input":{"resource":"terminal","joiner":"none","initiator":"keeps"},"final":{"started":true,"joiner":"absent","initiator":"opened"}}
+{"input":{"resource":"terminal","joiner":"authorized","initiator":"keeps"},"final":{"started":true,"joiner":"opened","initiator":"opened"}}
+{"input":{"resource":"terminal","joiner":"revoked","initiator":"keeps"},"final":{"started":true,"joiner":"denied","initiator":"opened"}}
+{"input":{"resource":"terminal","joiner":"none","initiator":"revoked"},"final":{"started":false,"joiner":"absent","initiator":"denied"}}
+{"input":{"resource":"terminal","joiner":"authorized","initiator":"revoked"},"final":{"started":true,"joiner":"opened","initiator":"denied"}}
+{"input":{"resource":"terminal","joiner":"revoked","initiator":"revoked"},"final":{"started":false,"joiner":"denied","initiator":"denied"}}

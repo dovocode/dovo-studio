@@ -1,0 +1,6 @@
+{"input":{"secondPoll":false,"revokeAt":"never"},"final":{"outcome":"resolved","listed":true,"deliveries":1}}
+{"input":{"secondPoll":true,"revokeAt":"never"},"final":{"outcome":"resolved","listed":true,"deliveries":1}}
+{"input":{"secondPoll":false,"revokeAt":"before-command"},"final":{"outcome":"unavailable","listed":false,"deliveries":0}}
+{"input":{"secondPoll":true,"revokeAt":"before-command"},"final":{"outcome":"unavailable","listed":false,"deliveries":0}}
+{"input":{"secondPoll":false,"revokeAt":"after-delivery"},"final":{"outcome":"rejected","listed":false,"deliveries":0}}
+{"input":{"secondPoll":true,"revokeAt":"after-delivery"},"final":{"outcome":"rejected","listed":false,"deliveries":0}}

@@ -1,0 +1,4 @@
+{"input":{"confirmedFirst":false,"action":"cancel"},"final":{"request":"denied","device":"revoked","confirmed":false}}
+{"input":{"confirmedFirst":false,"action":"expire"},"final":{"request":"expired","device":"revoked","confirmed":false}}
+{"input":{"confirmedFirst":true,"action":"cancel"},"final":{"request":"approved","device":"confirmed","confirmed":true}}
+{"input":{"confirmedFirst":true,"action":"expire"},"final":{"request":"expired","device":"confirmed","confirmed":true}}

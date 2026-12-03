@@ -420,6 +420,11 @@ it('retains settle timers through edits, cancels on reopen and starts fresh when
       new Date(since + 27 * 86_400_000).toISOString(),
     )
     expect(f.runtime.services.artifacts.prune(since + 27 * 86_400_000)).toBe(2)
+    expect(
+      f.runtime.services.db
+        .prepare('SELECT task_id FROM artifact_states WHERE task_id=?')
+        .get(f.taskId),
+    ).toBeUndefined()
     expect(f.runtime.services.artifacts.list(f.taskId)).toEqual([])
     expect(f.runtime.services.activity.list('', 'task-activity', 0, f.taskId).events).toEqual([])
   } finally {
@@ -1046,4 +1051,35 @@ it('prepares a scoped rendered export copy for paired devices without creating a
   f.runtime.services.preferences.save({ enableArtifacts: false })
   expect((await f.post('export-preview', input)).status).toBe(403)
   render.mockRestore()
+})
+
+it('keeps retention metadata until the last artifact is explicitly deleted', async () => {
+  const f = await fixture()
+  const { artifacts, db, store } = f.runtime.services
+  const create = (title: string) =>
+    artifacts.write({ taskId: f.taskId, title, format: 'code', content: 'saved' })
+  const first = await create('First')
+  const last = await create('Last')
+  store.updateTask(f.taskId, (task) => ({ ...task, archived: true }))
+  const state = db.prepare('SELECT since FROM artifact_states WHERE task_id=?')
+  const original = state.get(f.taskId)
+  expect(original).toBeDefined()
+  artifacts.delete(f.taskId, first.id, first.revision)
+  expect(state.get(f.taskId)).toEqual(original)
+  artifacts.delete(f.taskId, last.id, last.revision)
+  expect(state.get(f.taskId)).toBeUndefined()
+})
+
+it('prunes old retention metadata for empty threads with indefinite retention', async () => {
+  const f = await fixture()
+  const { artifacts, db } = f.runtime.services
+  db.prepare('INSERT INTO artifact_states VALUES (?, ?, ?)').run(
+    f.taskId,
+    'settled',
+    new Date(0).toISOString(),
+  )
+  expect(artifacts.prune()).toBe(0)
+  expect(
+    db.prepare('SELECT task_id FROM artifact_states WHERE task_id=?').get(f.taskId),
+  ).toBeUndefined()
 })

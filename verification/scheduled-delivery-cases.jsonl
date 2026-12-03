@@ -1,0 +1,8 @@
+{"input":{"stopping":false,"outcome":"rejected","kind":"followUp"},"final":{"spendPause":false,"queuePaused":false,"disposition":"failed"}}
+{"input":{"stopping":true,"outcome":"rejected","kind":"followUp"},"final":{"spendPause":false,"queuePaused":false,"disposition":"pending"}}
+{"input":{"stopping":false,"outcome":"accepted","kind":"followUp"},"final":{"spendPause":false,"queuePaused":false,"disposition":"delivered"}}
+{"input":{"stopping":false,"outcome":"rejected","kind":"chain"},"final":{"spendPause":false,"queuePaused":true,"disposition":"failed"}}
+{"input":{"stopping":true,"outcome":"rejected","kind":"chain"},"final":{"spendPause":false,"queuePaused":false,"disposition":"pending"}}
+{"input":{"stopping":false,"outcome":"accepted","kind":"chain"},"final":{"spendPause":false,"queuePaused":false,"disposition":"delivered"}}
+{"input":{"stopping":false,"outcome":"spendHeld","kind":"chain"},"final":{"spendPause":true,"queuePaused":false,"disposition":"pending"}}
+{"input":{"stopping":true,"outcome":"spendHeld","kind":"chain"},"final":{"spendPause":true,"queuePaused":false,"disposition":"pending"}}

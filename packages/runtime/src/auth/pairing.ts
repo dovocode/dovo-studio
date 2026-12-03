@@ -114,7 +114,11 @@ export class Pairing {
     const request = this.requests.get(id)
     if (!request || !equalSecret(secret, request.secret))
       throw new HttpError(404, 'Pairing request expired')
-    if (request.deviceId) this.devices.revoke(request.deviceId)
+    if (request.confirmed) throw new HttpError(409, 'Pairing request was already confirmed')
+    if (request.deviceId) {
+      this.devices.revoke(request.deviceId)
+      request.deviceId = undefined
+    }
     request.status = 'denied'
     request.token = undefined
     return { ok: true as const }

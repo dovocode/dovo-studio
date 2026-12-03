@@ -453,6 +453,38 @@ it.each(['auto', 'smart'] as const)(
   },
 )
 
+it('allows patching modelSelectionDifficulty on an unsent draft and rejects it once locked or running', async () => {
+  const s = setup('auto')
+  try {
+    s.store.patch({
+      collection: 'tasks',
+      id: 'task',
+      changes: { modelSelectionDifficulty: { before: null, after: 'high' } },
+    })
+    expect(s.store.task('task').modelSelectionDifficulty).toBe('high')
+
+    s.store.updateTask('task', (task) => ({ ...task, status: 'running' }))
+    expect(() =>
+      s.store.patch({
+        collection: 'tasks',
+        id: 'task',
+        changes: { modelSelectionDifficulty: { before: 'high', after: null } },
+      }),
+    ).toThrow(/Stop the active turn/)
+
+    s.store.updateTask('task', (task) => ({ ...task, status: 'review', checkoutLocked: true }))
+    expect(() =>
+      s.store.patch({
+        collection: 'tasks',
+        id: 'task',
+        changes: { modelSelectionDifficulty: { before: 'high', after: 'low' } },
+      }),
+    ).toThrow(/before sending the first message/)
+  } finally {
+    await s.close()
+  }
+})
+
 function testGate() {
   let complete: () => void
   const promise = new Promise<void>((resolve) => {

@@ -28,6 +28,7 @@ export function createLauncherTask(
     repositoryId: repository.id,
     modelSelection: agent.modelSelection,
     modelSelectionDifficulty: agent.modelSelectionDifficulty,
+    harnessCustomized: agent.harnessCustomized,
     agentId: agent.agentId ?? '',
     agentOverrides:
       agent.agentId && agent.harness

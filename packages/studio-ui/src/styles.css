@@ -1358,26 +1358,28 @@ textarea {
   border-bottom: 1px solid var(--browser-edge);
 }
 .studio-browser-pins {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 .studio-browser-pin-card {
-  padding: 3px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
-  background: color-mix(in srgb, var(--card) 52%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .studio-browser-section-card {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 3px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
-  background: color-mix(in srgb, var(--card) 52%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .studio-browser-section-card > .studio-browser-tab:not([data-pinned]) {
   margin-bottom: 0;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 .studio-browser-pin-grid {
   display: grid;
@@ -1386,29 +1388,23 @@ textarea {
 }
 .studio-browser-group-heading {
   display: flex;
-  min-height: 28px;
+  min-height: 24px;
   align-items: center;
   gap: 6px;
-  padding: 0 5px 4px;
+  padding: 0 6px 4px;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 .studio-browser-group-count {
   display: inline-flex;
-  min-width: 18px;
-  height: 18px;
-  margin-left: auto;
   align-items: center;
-  justify-content: center;
-  padding-inline: 4px;
-  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--foreground) 3%, transparent);
   color: var(--muted-foreground);
-  font-size: 10px;
+  opacity: 0.65;
+  font-size: 10.5px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 /* Browser and Unified rows use the same quiet idle surface as Threads. */
@@ -1576,15 +1572,18 @@ textarea {
 }
 .studio-browser-pin-status {
   position: absolute;
-  top: 5px;
-  left: 5px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--muted-foreground);
+  bottom: 4px;
+  left: 50%;
+  width: 10px;
+  height: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--status-success);
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 .studio-browser-pin-status[data-awake] {
-  background: var(--status-success);
+  opacity: 0.85;
 }
 .studio-browser-tab[data-pinned] .studio-browser-tab-activity {
   position: absolute;
@@ -2601,13 +2600,14 @@ select:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
-  background: color-mix(in srgb, var(--card) 52%, transparent);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .studio-task-sidebar [data-section='needs-input'] > .studio-thread-section-card {
-  border-color: color-mix(in srgb, var(--status-warning) 32%, transparent);
+  padding-left: 4px;
+  border-left: 2px solid color-mix(in srgb, var(--status-warning) 45%, transparent);
 }
 .studio-task-sidebar .studio-thread-section-card .studio-thread-card,
 .studio-task-sidebar

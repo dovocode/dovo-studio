@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { Server } from 'node:http'
 import { withCatalogRpc } from '../agents/catalogs/rpc.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -12,6 +13,7 @@ import {
   mcpOAuthStatusListSchema,
   threadMcpOAuthWarningsSchema,
   mcpServerSchema,
+  type McpOAuthFlowState,
   type McpServer,
 } from '@dovo/protocol'
 import { startRuntime } from '../index.js'
@@ -19,6 +21,8 @@ import { fixture } from '../testing/fixture.js'
 import { runtimeIntegration } from '../testing/integration.js'
 import { simulatedOAuthProvider } from '../testing/oauth-provider.js'
 import { codexMcpServers, claudeMcpServers } from '../agents/configuration/mcp-settings.js'
+import { openDatabase } from '../storage/database.js'
+import { McpOAuth } from './oauth.js'
 
 vi.setConfig(runtimeIntegration)
 const cleanups: Array<() => unknown> = []
@@ -435,3 +439,102 @@ it.skipIf(!codexAvailable)(
     expect(t.provider.bearerSeen.length).toBeGreaterThan(0)
   },
 )
+
+const FLOW_MS = 10 * 60_000
+
+it('matches the Lean McpOAuthFlow conformance cases', async () => {
+  type LeanCase = {
+    input: {
+      expiryAt: 'never' | 'before-claim' | 'during-exchange'
+      exchange: 'succeeds' | 'fails'
+    }
+    final: { state: McpOAuthFlowState['state']; signedIn: boolean }
+  }
+  const fixture = new URL('../../../../verification/mcp-oauth-flow-cases.jsonl', import.meta.url)
+  const cases = readFileSync(fixture, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as LeanCase)
+  expect(cases.length).toBe(6)
+  for (const { input, final } of cases) {
+    const provider = await simulatedOAuthProvider()
+    const db = openDatabase(':memory:')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const oauth = new McpOAuth(db)
+    let release = () => {}
+    try {
+      const server = { name: 'tracker', url: provider.url }
+      const exchanging = new Promise<void>((started) => {
+        const held = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        provider.beforeExchange(async () => {
+          started()
+          await held
+          if (input.exchange === 'fails') throw new Error('Provider unavailable')
+        })
+      })
+      const flow = await oauth.connect(server)
+      const callbackUrl = await provider.consent(flow.authorizationUrl)
+      if (input.expiryAt === 'before-claim') await vi.advanceTimersByTimeAsync(FLOW_MS)
+      const completion = oauth.complete(flow.flowId, callbackUrl)
+      if (input.expiryAt !== 'before-claim') {
+        await exchanging
+        if (input.expiryAt === 'during-exchange') await vi.advanceTimersByTimeAsync(FLOW_MS)
+        release()
+      }
+      const { state } = await completion
+      const signedIn = oauth.status([server])[0]?.state === 'connected'
+      expect({ input, final: { state, signedIn } }).toEqual({ input, final })
+    } finally {
+      release()
+      oauth.close()
+      db.close()
+      vi.useRealTimers()
+      await provider.close()
+    }
+  }
+})
+
+it('keeps finished sign-ins intact and arms no cleanup timers when the runtime closes', async () => {
+  const provider = await simulatedOAuthProvider()
+  const db = openDatabase(':memory:')
+  const oauth = new McpOAuth(db)
+  try {
+    const connected = { name: 'tracker', url: provider.url }
+    const first = await oauth.connect(connected)
+    expect(
+      await oauth.complete(first.flowId, await provider.consent(first.authorizationUrl)),
+    ).toEqual({ flowId: first.flowId, state: 'connected' })
+    const waiting = await oauth.connect({ name: 'other', url: provider.url })
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    oauth.close()
+    expect(timers).not.toHaveBeenCalled()
+    timers.mockRestore()
+    expect(oauth.status([connected])[0]?.state).toBe('connected')
+    await expect(fetch(waiting.redirectUri)).rejects.toThrow('fetch failed')
+    expect(oauth.flow(waiting.flowId)).toEqual({ flowId: waiting.flowId, state: 'expired' })
+  } finally {
+    oauth.close()
+    db.close()
+    await provider.close()
+  }
+})
+
+it('closes the loopback listener when it has no port', async () => {
+  const db = openDatabase(':memory:')
+  const oauth = new McpOAuth(db)
+  const address = vi.spyOn(Server.prototype, 'address').mockReturnValueOnce(null)
+  const close = vi.spyOn(Server.prototype, 'close')
+  try {
+    await expect(oauth.connect({ name: 'tracker', url: 'http://127.0.0.1:9/mcp' })).rejects.toThrow(
+      'No loopback port',
+    )
+    expect(close).toHaveBeenCalledOnce()
+  } finally {
+    address.mockRestore()
+    close.mockRestore()
+    oauth.close()
+    db.close()
+  }
+})

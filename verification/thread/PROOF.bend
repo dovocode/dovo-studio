@@ -11,6 +11,16 @@ import ./BrowserPreview.bend as B
 import ./ThreadStart.bend as U
 import ./ModelAndMobile.bend as N
 import ./RemoteConnection.bend as R
+import ./DraftModelSelection.bend as DMS
+import ./Pairing.bend as Pair
+import ./SecureInput.bend as SI
+import ./SharedThreads.bend as ST
+import ./SourceReadings.bend as SR
+import ./McpEvents.bend as ME
+import ./StudioUiSession.bend as SUS
+import ./McpOAuthFlow.bend as MOF
+import ./SharedResourceOpen.bend as SRO
+import ./ScheduledDelivery.bend as SD
 
 def Laws.saved_reply_starts_next(reply, next, retry):
   {==}
@@ -274,4 +284,155 @@ def R.stale_setup_cannot_publish(available):
     case True{}: {==}
 
 def R.background_connection_cannot_publish():
+  {==}
+
+def DMS.explicit_survives_scope_resolve(scope, customized, mode, scope_default):
+  {==}
+
+def DMS.explicit_survives_scope_toggle_and_resolve(scope, customized, mode, scope_default):
+  {==}
+
+def DMS.explicit_survives_machine_move(scope, customized, mode, target_default):
+  {==}
+
+def DMS.untouched_scope_uses_scope_default(mode, scope_default):
+  {==}
+
+def Pair.cancel_after_confirm_keeps_device():
+  {==}
+
+def Pair.expire_after_confirm_keeps_device():
+  {==}
+
+def Pair.cancel_unconfirmed_provisional_revokes_device():
+  {==}
+
+def Pair.expire_unconfirmed_provisional_revokes_device():
+  {==}
+
+def SI.prompt_expiry_is_inert_while_running():
+  {==}
+
+def SI.duplicate_submit_delivers_once():
+  {==}
+
+def SI.pending_expiry_blocks_later_submit():
+  {==}
+
+def ST.stopped_epoch_blocks_late_enable(next_gen):
+  {==}
+
+def ST.deleted_task_blocks_late_enable(epoch_matches, next_gen):
+  {==}
+
+def ST.disposed_runtime_blocks_late_enable(deleted, epoch_matches, current, next_gen):
+  {==}
+
+def ST.superseded_generation_never_overwrites_newer(newer, older):
+  {==}
+
+def ST.aborted_tick_cannot_write_hash(active_controller):
+  match active_controller:
+    case False{}: {==}
+    case True{}: {==}
+
+def SR.authorized_joiner_keeps_shared_read_alive():
+  {==}
+
+def SR.no_authorized_caller_stops_shared_read(c2_joined):
+  match c2_joined:
+    case False{}: {==}
+    case True{}: {==}
+
+def SR.stale_epoch_never_populates_cache(auto_load):
+  {==}
+
+def SR.matching_epoch_and_autoload_populates_cache():
+  {==}
+
+def ME.deleted_row_creates_fresh_subscription():
+  {==}
+
+def ME.terminated_row_never_starts_stream():
+  {==}
+
+def ME.absent_row_never_starts_stream():
+  {==}
+
+def ME.active_row_may_start_stream():
+  {==}
+
+def SUS.delivered_job_is_not_dispatched_again():
+  {==}
+
+def SUS.queued_job_is_dispatched_once():
+  {==}
+
+def SUS.revoked_session_is_not_listed(job):
+  match job:
+    case SUS.NoJob{}: {==}
+    case SUS.Queued{}: {==}
+    case SUS.Delivered{}: {==}
+
+def SUS.revoked_session_refuses_command():
+  {==}
+
+def SUS.failed_poll_rejects_delivered_command():
+  {==}
+
+def MOF.claim_clears_expiry_timer():
+  {==}
+
+def MOF.expiry_during_exchange_is_inert():
+  {==}
+
+def MOF.exchange_after_expiry_window_connects():
+  {==}
+
+def MOF.expiry_before_claim_ends_sign_in():
+  {==}
+
+def MOF.close_keeps_connected_flow():
+  {==}
+
+def MOF.close_cancels_pending_flow():
+  {==}
+
+def SRO.authorized_joiner_survives_cancelled_initiator():
+  {==}
+
+def SRO.authorized_joiner_survives_revoked_initiator():
+  {==}
+
+def SRO.no_authorized_caller_stops_startup():
+  {==}
+
+def SRO.cancelled_initiator_alone_stops_startup():
+  {==}
+
+def SRO.watched_preview_keeps_no_idle_timer():
+  {==}
+
+def SRO.unwatched_preview_arms_idle_timer(armed):
+  {==}
+
+def SD.shutdown_preserves_scheduled_follow_up():
+  {==}
+
+def SD.shutdown_preserves_chain():
+  {==}
+
+def SD.spend_pause_preserves_chain():
+  {==}
+
+def SD.accepted_follow_up_is_delivered():
+  {==}
+
+def SD.accepted_chain_is_delivered():
+  {==}
+
+def SD.failed_chain_pauses_queue():
+  {==}
+
+def SD.failed_follow_up_keeps_queue_state():
   {==}

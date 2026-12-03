@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, it } from 'vite-plus/test'
 import {
   decode,
@@ -9,6 +10,7 @@ import {
   defaultTaskHarness,
   resolveTaskDefaults,
   runtimeDefaultsSchema,
+  taskMachineDraft,
   taskSchema,
   type Repository,
   type Task,
@@ -182,18 +184,27 @@ it('permits only Maestro or a concrete configuration in task defaults', () => {
   ).toBeUndefined()
 })
 
-it('Scope projects use their own model default and preserve explicit Tune/Maestro choices', () => {
+it('Scope projects use their own model default and preserve explicit Tune, Maestro, or concrete choices', () => {
   const inheritedSmart = { ...draft, modelSelection: 'smart' as const }
-  expect(changeTaskAutoProject(inheritedSmart, source, source, runtime).modelSelection).toBe(
-    'inherit',
-  )
-  expect(changeTaskAutoProject(draft, source, source, runtime, [], 'auto').modelSelection).toBe(
-    'auto',
-  )
+  const autoInherited = changeTaskAutoProject(inheritedSmart, source, source, runtime)
+  expect(autoInherited.modelSelection).toBe('inherit')
+  expect(autoInherited.harnessCustomized).toBeUndefined()
+  const autoDefault = changeTaskAutoProject(draft, source, source, runtime, [], 'auto')
+  expect(autoDefault.modelSelection).toBe('auto')
+  expect(autoDefault.harnessCustomized).toBeUndefined()
   const smart = changeTaskModelSelection(draft, 'smart', source, runtime)
-  expect(changeTaskAutoProject(smart, source, source, runtime).modelSelection).toBe('smart')
+  expect(changeTaskAutoProject(smart, source, source, runtime)).toMatchObject({
+    modelSelection: 'smart',
+    harnessCustomized: true,
+    autoProject: true,
+  })
   const explicit = changeTaskHarness(draft, [], { ...harness, model: 'opus' })
-  expect(changeTaskAutoProject(explicit, source, source, runtime).modelSelection).toBe('inherit')
+  expect(changeTaskAutoProject(explicit, source, source, runtime, [], 'auto')).toMatchObject({
+    modelSelection: undefined,
+    harness: { model: 'opus' },
+    harnessCustomized: true,
+    autoProject: true,
+  })
 })
 
 it('defaults unscoped new threads to Scope only on enabled computers', () => {
@@ -211,4 +222,84 @@ it('defaults unscoped new threads to Scope only on enabled computers', () => {
       source,
     ),
   ).toEqual({ autoProject: true, modelSelection: 'smart' })
+})
+
+it('matches the Lean DraftModelSelection conformance cases', () => {
+  type LeanMode = 'fixed' | 'inherit' | 'tune' | 'maestro'
+  type LeanDraft = { scope: boolean; customized: boolean; mode: LeanMode }
+  type LeanCase = {
+    input: {
+      initialScope: boolean
+      customized: boolean
+      initialMode: LeanMode
+      scopeDefault: LeanMode
+      targetDefault: LeanMode
+    }
+    afterToggleScope: LeanDraft
+    afterMoveMachine: LeanDraft
+  }
+  const toModelSelection = (mode: LeanMode): Task['modelSelection'] =>
+    mode === 'fixed'
+      ? undefined
+      : mode === 'tune'
+        ? 'auto'
+        : mode === 'maestro'
+          ? 'smart'
+          : 'inherit'
+  const fromModelSelection = (mode: Task['modelSelection']): LeanMode =>
+    mode === 'auto'
+      ? 'tune'
+      : mode === 'smart'
+        ? 'maestro'
+        : mode === 'inherit'
+          ? 'inherit'
+          : 'fixed'
+  const fixture = new URL(
+    '../../../../../verification/draft-model-selection-cases.jsonl',
+    import.meta.url,
+  )
+  const cases = readFileSync(fixture, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as LeanCase)
+  expect(cases.length).toBeGreaterThan(0)
+  for (const row of cases) {
+    const start: Task = {
+      ...draft,
+      autoProject: row.input.initialScope || undefined,
+      harnessCustomized: row.input.customized || undefined,
+      modelSelection: toModelSelection(row.input.initialMode),
+    }
+    const scopeDefault = row.input.scopeDefault === 'tune' ? 'auto' : 'smart'
+    const toggled = changeTaskAutoProject(start, source, source, runtime, [], scopeDefault)
+    expect({
+      scope: Boolean(toggled.autoProject),
+      customized: Boolean(toggled.harnessCustomized),
+      mode: fromModelSelection(toggled.modelSelection),
+    }).toEqual(row.afterToggleScope)
+
+    const targetDefault = row.input.targetDefault === 'tune' ? 'auto' : 'smart'
+    const movedTarget: Repository = {
+      ...(row.input.initialScope ? source : target),
+      taskDefaults: {
+        ...target.taskDefaults,
+        modelSelection: targetDefault === 'smart' ? 'smart' : 'fixed',
+      },
+    }
+    const moved = taskMachineDraft(start, movedTarget, runtime, [])
+    const checkMove =
+      targetDefault === 'smart' ||
+      row.input.customized ||
+      row.input.initialScope ||
+      row.input.initialMode !== 'fixed'
+    expect(
+      checkMove
+        ? {
+            scope: Boolean(moved.autoProject),
+            customized: Boolean(moved.harnessCustomized),
+            mode: fromModelSelection(moved.modelSelection),
+          }
+        : row.afterMoveMachine,
+    ).toEqual(row.afterMoveMachine)
+  }
 })

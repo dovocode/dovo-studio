@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vite-plus/test'
 import { openDatabase } from '../storage/database'
 import { Devices } from './devices'
@@ -176,5 +177,86 @@ it('invalidates an active code after failures across rotating addresses', () => 
     expect(pairing.request(next.code, 'Phone', 'fresh').id).toBeTruthy()
   } finally {
     db.close()
+  }
+})
+
+it('refuses to cancel an already-confirmed pairing and keeps revocation idempotent', () => {
+  const db = openDatabase(':memory:')
+  const revoked = vi.fn<(id: string) => void>()
+  let now = 1000
+  const devices = new Devices(db, 'test-owner', revoked)
+  const pairing = new Pairing(devices, () => now)
+  try {
+    const request = pairing.request(pairing.createCode(true).code, 'Phone', 'test')
+    const claim = pairing.claim(request.id, request.secret)
+    expect(pairing.confirm(request.id, request.secret)).toEqual({ ok: true })
+    expect(() => pairing.cancel(request.id, request.secret)).toThrow('already confirmed')
+    expect(devices.authenticate(claim.token ?? '').owner).toBe(false)
+    expect(revoked).not.toHaveBeenCalled()
+
+    const provisional = pairing.request(pairing.createCode(true).code, 'Tablet', 'test')
+    pairing.claim(provisional.id, provisional.secret)
+    const tablet = devices.list().find((entry) => entry.name === 'Tablet')
+    expect(tablet).toBeDefined()
+    devices.revoke(tablet!.id)
+    const firstRevokedAt = devices.list().find((entry) => entry.id === tablet!.id)?.revokedAt
+    expect(
+      db.prepare('SELECT 1 FROM provisional_devices WHERE device_id=?').get(tablet!.id),
+    ).toBeUndefined()
+    devices.revoke(tablet!.id)
+    expect(revoked).toHaveBeenCalledTimes(1)
+    expect(devices.list().find((entry) => entry.id === tablet!.id)?.revokedAt).toBe(firstRevokedAt)
+  } finally {
+    db.close()
+  }
+})
+
+it('matches the Lean Pairing conformance cases', () => {
+  type LeanCase = {
+    input: { confirmedFirst: boolean; action: 'cancel' | 'expire' }
+    final: { device: 'confirmed' | 'revoked'; confirmed: boolean }
+  }
+  const fixture = new URL('../../../../verification/pairing-cases.jsonl', import.meta.url)
+  const cases = readFileSync(fixture, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as LeanCase)
+  expect(cases.length).toBe(4)
+  for (const row of cases) {
+    const db = openDatabase(':memory:')
+    let now = 1000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const devices = new Devices(db, 'test-owner')
+    const pairing = new Pairing(devices, () => now)
+    try {
+      const request = pairing.request(pairing.createCode(true).code, 'Phone', 'test')
+      const claim = pairing.claim(request.id, request.secret)
+      const confirmed = row.input.confirmedFirst
+        ? pairing.confirm(request.id, request.secret)
+        : { ok: true }
+      expect(confirmed).toEqual({ ok: true })
+      let cancelError: string | undefined
+      if (row.input.action === 'cancel') {
+        try {
+          pairing.cancel(request.id, request.secret)
+        } catch (error) {
+          cancelError = error instanceof Error ? error.message : String(error)
+        }
+      } else {
+        now += 10 * 60_000
+        pairing.pending()
+      }
+      expect(Boolean(cancelError)).toBe(row.input.action === 'cancel' && row.input.confirmedFirst)
+      let authenticated = false
+      try {
+        authenticated = devices.authenticate(claim.token ?? '').owner === false
+      } catch {
+        authenticated = false
+      }
+      expect(authenticated ? 'confirmed' : 'revoked').toBe(row.final.device)
+    } finally {
+      vi.restoreAllMocks()
+      db.close()
+    }
   }
 })

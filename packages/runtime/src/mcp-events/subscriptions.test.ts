@@ -680,3 +680,66 @@ it('starts an idle Bot automation from native HTTP polling and stops at its huma
     replayAvailable: true,
   })
 })
+
+it('reloads subscription state after acquiring the client if reconcile removed it concurrently', async () => {
+  const url = await endpoint((input, _request, response) => {
+    const result =
+      input.method === 'server/discover'
+        ? discover
+        : input.method === 'events/list'
+          ? { resultType: 'complete', events: [{ ...descriptor, delivery: ['poll'] }] }
+          : { resultType: 'complete', cursor: 'c1', events: [], nextPollMs: 1000 }
+    response
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ jsonrpc: '2.0', id: input.id, result }))
+  })
+  const db = new Database(':memory:')
+  cleanup.push(() => {
+    db.close()
+  })
+  const events = new McpEventSubscriptions(db)
+  cleanup.push(() => events.dispose())
+  const controller = new AbortController()
+  cleanup.push(() => controller.abort())
+  const server = decode(mcpServerSchema, {
+    name: 'fixture',
+    enabled: true,
+    transport: 'http',
+    url,
+    acpTransport: true,
+  })
+  const scope = {
+    taskId: 'thread',
+    servers: ['fixture'],
+    source: () => ({ server, fingerprint: 'fp-1', cwd: process.cwd() }),
+    signal: controller.signal,
+    streamSignal: controller.signal,
+    authorize: () => {},
+  }
+  const initial = await events.command(scope, {
+    action: 'subscribe',
+    server: 'fixture',
+    name,
+    arguments: args,
+  })
+  // Start a duplicate subscribe and concurrently drop the thread's subscriptions via reconcile
+  // before the microtask after `await this.client(...)` resumes.
+  const resubscribing = events.command(scope, {
+    action: 'subscribe',
+    server: 'fixture',
+    name,
+    arguments: args,
+  })
+  await events.reconcile(new Set())
+  const result = await resubscribing
+  expect(result).toMatchObject({
+    subscriptionId: (initial as { subscriptionId: string }).subscriptionId,
+    status: 'poll-on-read',
+  })
+  // Because subscribe reloaded after client acquisition, it persisted the fresh subscription
+  // rather than returning a ghost status for a deleted row.
+  const listed = (await events.command(scope, { action: 'subscriptions' })) as {
+    subscriptions: Array<{ subscriptionId: string }>
+  }
+  expect(listed.subscriptions).toHaveLength(1)
+})

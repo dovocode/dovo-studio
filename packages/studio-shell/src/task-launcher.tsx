@@ -150,7 +150,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
       (repository) => repository.id === repositoryId && repository.kind === 'scratch',
     )
   useEffect(() => {
-    if (attempt.current) return
+    if (!open || attempt.current) return
     if (loadedRuntimeId !== runtimeId) manualSelection.current = false
     if (!snapshot || loadedRuntimeId !== runtimeId) return
     const repository = snapshot?.workspace.repositories.find((entry) => entry.id === repositoryId)
@@ -161,7 +161,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
           : launcherDefaultAgent(snapshot, repository, autoProject)
         : null,
     )
-  }, [snapshot, repositoryId, loadedRuntimeId, runtimeId, autoProject])
+  }, [open, snapshot, repositoryId, loadedRuntimeId, runtimeId, autoProject])
   const selectionIssue = selection?.harness
     ? permissionPolicyUIIssue(selection.harness, snapshot?.permissionPolicySupported === true)
     : undefined
@@ -194,6 +194,7 @@ export function TaskLauncherForm({ bridge }: { bridge: TaskLauncherBridge }) {
       if (!current) return
       await dispatchLauncherTask(current, readRuntime)
       attempt.current = null
+      manualSelection.current = false
       setText('')
       close()
     } catch (cause) {

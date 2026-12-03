@@ -1247,30 +1247,38 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           yield* serviceResult(body(request)),
         )
         const target = s.store.task(input.id)
-        if (target.status !== 'draft' || target.turns?.length || target.archivedAt)
-          throw new HttpError(409, 'Only an unsent draft can be chained')
         if (!input.sourceId) {
           s.store.updateTask(input.id, (current) => ({ ...current, startAfter: undefined }))
           return { ok: true }
         }
+        if (
+          target.status !== 'draft' ||
+          target.turns?.length ||
+          target.archived ||
+          target.archivedAt ||
+          target.bot ||
+          target.example ||
+          target.machineHandoff
+        )
+          throw new HttpError(409, 'Only an unsent draft can be chained')
         if (input.sourceId === input.id)
           throw new HttpError(400, 'A task cannot start after itself')
         const source = s.store.taskSummary(input.sourceId)
-        let cursor = source
+        const tasks = s.store.get().tasks
+        let cursor: typeof source | undefined = source
         const seen = new Set([input.id])
-        while (cursor.startAfter) {
+        while (cursor) {
           if (seen.has(cursor.id)) throw new HttpError(400, 'Task chain would form a cycle')
           seen.add(cursor.id)
-          cursor = s.store.taskSummary(cursor.startAfter.taskId)
+          const ancestorId: string | undefined = cursor.startAfter?.taskId
+          if (!ancestorId) break
+          cursor = tasks.find((task) => task.id === ancestorId)
         }
-        if (
-          !target.messages.some((message) => message.role === 'user' && message.text.trim()) &&
-          !target.draft.trim()
+        const requested = target.messages.some(
+          (message) => message.role === 'user' && message.text.trim(),
         )
+        if (!requested && !target.draft.trim())
           throw new HttpError(400, 'Write the next task’s request before chaining it')
-        const requested = s.store
-          .task(input.id)
-          .messages.some((message) => message.role === 'user' && message.text.trim())
         s.store.updateTask(input.id, (current) => ({
           ...current,
           startAfter: {

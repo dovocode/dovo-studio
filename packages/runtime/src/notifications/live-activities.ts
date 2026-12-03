@@ -12,7 +12,7 @@ import type Database from 'better-sqlite3'
 import { createHash } from 'node:crypto'
 import { notificationRelay, managedNotification } from './push.js'
 import { hostname } from 'node:os'
-import { Effect, Fiber, Layer, ManagedRuntime, Schema } from 'effect'
+import { Effect, Exit, Fiber, Layer, ManagedRuntime, Schema } from 'effect'
 import { startPolling, runClientEffect } from '@dovo/client-runtime'
 import { liveActivityRegistrationSchema, liveTaskProps } from '@dovo/protocol'
 import type { WorkspaceStore } from '../storage/workspace.js'
@@ -27,8 +27,17 @@ const rowSchema = mutableStruct({
     fingerprint: Schema.String,
     sentAt: Schema.Number.pipe(Schema.check(Schema.isFinite())),
     status: Schema.optional(liveTaskPropsSchema.fields.status),
+    nextAttempt: Schema.optional(Schema.Number.pipe(Schema.check(Schema.isFinite()))),
   },
 })
+const storedRow = mutableStruct({
+  deviceId: Schema.String,
+  activityId: Schema.String,
+  value: Schema.String,
+})
+const deliveryError =
+  'Live Activity delivery failed. Check push delivery configuration and connectivity.'
+
 export { activityPayload } from '@dovo/protocol'
 export class LiveActivities {
   private scheduler?: ReturnType<typeof startPolling>
@@ -36,7 +45,6 @@ export class LiveActivities {
   private executor = ManagedRuntime.make(Layer.empty)
   private stopped = false
   private error: string | null = null
-  private nextAttempt = 0
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
@@ -59,7 +67,7 @@ export class LiveActivities {
       deviceId &&
       this.db
         .prepare(
-          "SELECT activity_id FROM live_activities WHERE device_id=? AND json_extract(value,'$.managedToken') IS NOT NULL LIMIT 1",
+          "SELECT activity_id FROM live_activities WHERE device_id=? AND json_extract(CASE WHEN json_valid(value) THEN value END,'$.managedToken') IS NOT NULL LIMIT 1",
         )
         .get(deviceId)
     return {
@@ -75,6 +83,12 @@ export class LiveActivities {
     const task = this.store.task(input.taskId)
     if (task.status !== 'running' || task.turns?.at(-1)?.id !== input.turnId)
       throw new HttpError(409, 'This task turn is no longer running')
+    const now = Date.now()
+    this.db
+      .prepare(
+        "DELETE FROM live_activities WHERE device_id=? AND json_extract(CASE WHEN json_valid(value) THEN value END,'$.expires')<=?",
+      )
+      .run(deviceId, now)
     const count = decode(
       mutableStruct({
         count: Schema.Number.pipe(Schema.check(Schema.isFinite())),
@@ -91,7 +105,7 @@ export class LiveActivities {
     const row = {
       ...input,
       deviceId,
-      expires: Date.now() + 8 * 60 * 60_000,
+      expires: now + 8 * 60 * 60_000,
       fingerprint: '',
       sentAt: 0,
     }
@@ -111,8 +125,7 @@ export class LiveActivities {
       interval: 3000,
       immediate: false,
       onError: () => {
-        this.error =
-          'Live Activity delivery failed. Check push delivery configuration and connectivity.'
+        this.error = deliveryError
       },
     })
   }
@@ -125,9 +138,7 @@ export class LiveActivities {
           Effect.andThen(this.deliverEffect()),
           Effect.catchCause(() =>
             Effect.sync(() => {
-              this.error =
-                'Live Activity delivery failed. Check push delivery configuration and connectivity.'
-              this.nextAttempt = Date.now() + 60_000
+              this.error = deliveryError
             }),
           ),
           Effect.ensuring(
@@ -154,15 +165,39 @@ export class LiveActivities {
           .filter((d) => !d.revokedAt)
           .map((d) => d.id),
       ])
-      for (const raw of this.db.prepare('SELECT value FROM live_activities').all()) {
-        const stored = decode(mutableStruct({ value: Schema.String }), raw).value
-        const row = decode(rowSchema, JSON.parse(stored))
-        if (!trusted.has(row.deviceId) || row.expires <= now) {
-          this.remove(row.deviceId, row.activityId)
+      const update = this.db.prepare(
+        'UPDATE live_activities SET value=? WHERE device_id=? AND activity_id=? AND value=?',
+      )
+      let failed = false
+      for (const raw of this.db
+        .prepare(
+          'SELECT device_id AS deviceId, activity_id AS activityId, value FROM live_activities',
+        )
+        .all()) {
+        if (this.stopped) break
+        const { deviceId, activityId, value: stored } = decode(storedRow, raw)
+        if (!trusted.has(deviceId)) {
+          this.remove(deviceId, activityId)
           continue
         }
-        if ((!this.apns && !this.relay.send && !row.managedToken) || now < this.nextAttempt)
+        let row: typeof rowSchema.Type
+        try {
+          row = decode(rowSchema, JSON.parse(stored))
+          if (row.deviceId !== deviceId || row.activityId !== activityId)
+            throw new Error('Live Activity does not match its stored registration')
+        } catch {
+          failed = true
           continue
+        }
+        if (row.expires <= now) {
+          this.remove(deviceId, activityId)
+          continue
+        }
+        if ((row.nextAttempt ?? 0) > Date.now()) {
+          failed = true
+          continue
+        }
+        if (!this.apns && !this.relay.send && !row.managedToken) continue
         const workspace = this.store.get()
         const task = workspace.tasks.find((t) => t.id === row.taskId)
         const sameTurn = task?.history.latestTurn?.id === row.turnId
@@ -219,50 +254,51 @@ export class LiveActivities {
                 props,
               }
             : undefined
-        const result = yield* runtimeOperation(async () => {
-          if (row.managedToken && message)
-            return row.managedOrigin
-              ? this.managedSend(message, row.managedToken, row.managedOrigin)
-              : this.managedSend(message, row.managedToken)
-          if (this.relay.send && message) return this.relay.send(message)
-          if (!this.apns) throw new Error('Live Activity push delivery is not configured')
-          const status = await this.apns.send(row.pushToken, activityPayload(props, ended, now), {
-            priority: liveActivityPriority(props, ended),
-          })
-          if (status !== 200 && status !== 400 && status !== 410)
-            throw new Error(`APNs returned ${status}`)
-          return { delivered: status === 200, invalidToken: status === 410 || status === 400 }
-        })
-        if (result.invalidToken) {
-          this.db
-            .prepare('DELETE FROM live_activities WHERE device_id=? AND activity_id=? AND value=?')
-            .run(row.deviceId, row.activityId, stored)
-          this.error = null
+        const sent = yield* Effect.exit(
+          runtimeOperation(async () => {
+            if (row.managedToken && message)
+              return row.managedOrigin
+                ? this.managedSend(message, row.managedToken, row.managedOrigin)
+                : this.managedSend(message, row.managedToken)
+            if (this.relay.send && message) return this.relay.send(message)
+            if (!this.apns) throw new Error('Live Activity push delivery is not configured')
+            const status = await this.apns.send(row.pushToken, activityPayload(props, ended, now), {
+              priority: liveActivityPriority(props, ended),
+            })
+            if (status !== 200 && status !== 400 && status !== 410)
+              throw new Error(`APNs returned ${status}`)
+            return { delivered: status === 200, invalidToken: status === 410 || status === 400 }
+          }),
+        )
+        if (Exit.isFailure(sent) || (!sent.value.delivered && !sent.value.invalidToken)) {
+          failed = true
+          update.run(
+            JSON.stringify({ ...row, nextAttempt: Date.now() + 60_000 }),
+            deviceId,
+            activityId,
+            stored,
+          )
           continue
         }
-        if (!result.delivered) throw new Error('Live Activity was not delivered')
-        this.error = null
-        if (ended)
+        if (ended || sent.value.invalidToken)
           this.db
             .prepare('DELETE FROM live_activities WHERE device_id=? AND activity_id=? AND value=?')
-            .run(row.deviceId, row.activityId, stored)
+            .run(deviceId, activityId, stored)
         else
-          this.db
-            .prepare(
-              'UPDATE live_activities SET value=? WHERE device_id=? AND activity_id=? AND value=?',
-            )
-            .run(
-              JSON.stringify({
-                ...row,
-                fingerprint,
-                sentAt: now,
-                status: props.status,
-              }),
-              row.deviceId,
-              row.activityId,
-              stored,
-            )
+          update.run(
+            JSON.stringify({
+              ...row,
+              fingerprint,
+              sentAt: now,
+              status: props.status,
+              nextAttempt: undefined,
+            }),
+            deviceId,
+            activityId,
+            stored,
+          )
       }
+      this.error = failed ? deliveryError : (this.relay.error ?? null)
     })
   }
   disposeEffect() {

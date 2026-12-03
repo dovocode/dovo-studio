@@ -181,11 +181,16 @@ export function TaskLauncherControls({
         ]}
         onChange={(mode) => {
           if (!disabled && mode === 'fixed') {
-            onChange({ ...selection, modelSelection: undefined })
+            onChange({ ...selection, modelSelection: undefined, harnessCustomized: true })
             return
           }
           if (!disabled && (mode === 'inherit' || mode === 'auto' || mode === 'smart'))
-            onChange({ ...selection, modelSelection: mode, agentId: undefined })
+            onChange({
+              ...selection,
+              modelSelection: mode,
+              agentId: undefined,
+              harnessCustomized: true,
+            })
         }}
       />
       {!advanced && selection.modelSelection !== 'auto' && selection.modelSelection !== 'smart' && (
@@ -243,6 +248,8 @@ export function TaskLauncherControls({
                   model: next.model,
                   acpInstallationId: next.acpInstallationId,
                   harness: decode(taskHarnessSchema, next),
+                  modelSelection: undefined,
+                  harnessCustomized: true,
                 })
             }}
           />
@@ -293,6 +300,7 @@ export function TaskLauncherControls({
                   onChange({
                     ...selection,
                     modelSelection: undefined,
+                    harnessCustomized: true,
                     model: next.model,
                     harness: decode(taskHarnessSchema, next),
                   })

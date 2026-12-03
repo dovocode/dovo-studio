@@ -98,6 +98,19 @@ it('moves only unsent text into destination defaults without execution state', (
   expect(
     taskMachineDraft({ ...task, autoProject: true, autoProjectExecution: 'main' }, repository),
   ).toMatchObject({ autoProject: undefined, autoProjectExecution: undefined })
+  const smartTarget = {
+    ...repository,
+    taskDefaults: { ...repository.taskDefaults, modelSelection: 'smart' as const },
+  }
+  expect(
+    taskMachineDraft({ ...task, harnessCustomized: true, modelSelection: undefined }, smartTarget),
+  ).toMatchObject({ modelSelection: undefined, harnessCustomized: true })
+  expect(
+    taskMachineDraft(
+      { ...task, autoProject: true, harnessCustomized: true, modelSelection: undefined },
+      scratch,
+    ),
+  ).toMatchObject({ autoProject: true, modelSelection: undefined, harnessCustomized: true })
   expect(() =>
     taskMachineDraft({ ...task, messages: [{ id: 'sent', role: 'user', text: 'go' }] }, repository),
   ).toThrow('first prompt')

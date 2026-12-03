@@ -61,6 +61,8 @@ function TaskRowView({
   workspaceType,
   titleIcon,
   density = 'compact',
+  hideProject = false,
+  showComputer = true,
 }: {
   task: Task
   selected: boolean
@@ -78,6 +80,8 @@ function TaskRowView({
   workspaceType?: boolean
   titleIcon?: ReactNode
   density?: 'minimal' | 'compact' | 'comfortable'
+  hideProject?: boolean
+  showComputer?: boolean
 }) {
   const uiText = useInterfaceText()
   const layout = useWorkspaceRowLayout('thread')
@@ -338,11 +342,13 @@ function TaskRowView({
       {provider && (
         <AgentAvatar provider={provider} customIcon={customIcon} className="size-3 shrink-0" />
       )}
-      <RuntimeIcon
-        icon={owner.runtimeIcon}
-        className="size-3 shrink-0"
-        aria-label={host ?? 'Unknown host'}
-      />
+      {showComputer && (
+        <RuntimeIcon
+          icon={owner.runtimeIcon}
+          className="size-3 shrink-0"
+          aria-label={host ?? 'Unknown host'}
+        />
+      )}
     </span>
   )
   const highlighted = selected || multiSelected || !!selectedChildId
@@ -351,6 +357,7 @@ function TaskRowView({
   const subagentsLabel = runningSubagents
     ? uiText('Running subagents, {value0}', { value0: runningSubagents })
     : undefined
+  const branchDisplay = branch ? branch.replace(/^dovo\//, '') : 'Local checkout'
   const layoutValues: WorkspaceRowValues | undefined = layout && {
     icon: {
       content: (
@@ -365,10 +372,15 @@ function TaskRowView({
       icon: titleIcon || (task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />),
     },
     status: { content: statusBadge },
-    project: { text: task.bot ? task.bot.role : projectName },
+    project:
+      !hideProject || task.bot ? { text: task.bot ? task.bot.role : projectName } : undefined,
     branch:
       !task.bot && !general
-        ? { text: branch || 'Local checkout', icon: <GitBranch className="size-3 shrink-0" /> }
+        ? {
+            text: branchDisplay,
+            label: branch || 'Local checkout',
+            icon: <GitBranch className="size-3 shrink-0" />,
+          }
         : undefined,
     provider: provider
       ? {
@@ -382,10 +394,12 @@ function TaskRowView({
           ),
         }
       : undefined,
-    computer: {
-      text: host ?? 'Unknown host',
-      icon: <RuntimeIcon icon={owner.runtimeIcon} className="size-3.5 shrink-0" />,
-    },
+    computer: showComputer
+      ? {
+          text: host ?? 'Unknown host',
+          icon: <RuntimeIcon icon={owner.runtimeIcon} className="size-3.5 shrink-0" />,
+        }
+      : undefined,
     model: { text: modelName || model },
     pulls: linkedPulls.length
       ? {
@@ -517,23 +531,27 @@ function TaskRowView({
                     {singleLine && statusBadge}
                     {!singleLine && (
                       <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
-                        <span
-                          className={cn(
-                            'truncate',
-                            !task.bot && !general && 'studio-thread-checkout-project',
-                          )}
-                          data-thread-copy=""
-                          title={task.bot ? task.bot.role : projectName}
-                        >
-                          {task.bot ? task.bot.role : projectName}
-                        </span>
+                        {(!hideProject || task.bot) && (
+                          <span
+                            className={cn(
+                              'truncate',
+                              !task.bot && !general && 'studio-thread-checkout-project',
+                            )}
+                            data-thread-copy=""
+                            title={task.bot ? task.bot.role : projectName}
+                          >
+                            {task.bot ? task.bot.role : projectName}
+                          </span>
+                        )}
                         {!task.bot && !general && (
                           <>
-                            <span className="studio-thread-checkout-project" aria-hidden="true">
-                              ·
-                            </span>
+                            {!hideProject && (
+                              <span className="studio-thread-checkout-project" aria-hidden="true">
+                                ·
+                              </span>
+                            )}
                             <MiddleTruncate
-                              value={branch || 'Local checkout'}
+                              value={branchDisplay}
                               className="min-w-0 flex-1 text-left"
                               aria-label={branch || 'Local checkout'}
                               data-thread-branch

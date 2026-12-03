@@ -428,3 +428,32 @@ it('rejects the general preference route for memory changes so project validatio
     projectRepositoryIds: [],
   })
 })
+
+it('makes a recreated Bot note eligible for reviews without unforgetting other notes', async () => {
+  const { s, create } = await setup()
+  const bot = create()
+  const now = new Date().toISOString()
+  s.store.updateTask(bot.id, (task) => ({
+    ...task,
+    bot: {
+      role: 'Reviewer',
+      responsibilities: '',
+      state: 'active',
+      revision: crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    },
+  }))
+  const scope = { scope: 'bot' as const, botId: bot.id }
+  const forget = (key: string) => {
+    const note = s.memory.write({ ...scope, key, content: 'Old note' })
+    s.memory.remove({ ...scope, key, expectedRevision: note.revision })
+  }
+  forget('preference')
+  forget('other')
+  expect(s.memory.forgotten(bot.id, 'preference')).toBeTruthy()
+  s.memory.write({ ...scope, key: ' preference ', content: 'Restored note' })
+  expect(s.memory.forgotten(bot.id, 'preference')).toBeFalsy()
+  expect(s.memory.forgotten(bot.id, 'other')).toBeTruthy()
+  expect(s.memory.read({ ...scope, key: 'preference' }).content).toBe('Restored note')
+})

@@ -1,4 +1,4 @@
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { WorkerCapacity } from './worker-capacity.js'
 
 it('admits workers in order and reserves a slot before resolving', async () => {
@@ -58,4 +58,35 @@ it('removes cancelled requests without consuming capacity', async () => {
       () => {},
     ),
   ).toThrow('Stopped')
+})
+
+it('rejects a throwing grant and still retries the remaining queue', async () => {
+  vi.useFakeTimers()
+  try {
+    let available = false
+    const queue = new WorkerCapacity(() => available)
+    const error = new Error('Thread was deleted while waiting')
+    const first = queue.acquire(
+      new AbortController().signal,
+      () => {
+        available = false
+        throw error
+      },
+      () => {},
+    )
+    const position = vi.fn<(position: number) => void>()
+    const granted = vi.fn<() => void>()
+    const second = queue.acquire(new AbortController().signal, granted, position)
+    available = true
+    queue.drain()
+    await expect(first).rejects.toBe(error)
+    expect(granted).not.toHaveBeenCalled()
+    expect(position).toHaveBeenLastCalledWith(1)
+    available = true
+    await vi.advanceTimersByTimeAsync(1000)
+    await second
+    expect(granted).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
 })

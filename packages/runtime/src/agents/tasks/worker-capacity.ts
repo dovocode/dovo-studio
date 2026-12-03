@@ -38,15 +38,22 @@ export class WorkerCapacity {
   drain() {
     clearTimeout(this.timer)
     this.timer = undefined
-    while (this.waiting.length && this.available()) {
-      const entry = this.waiting.shift()!
-      entry.signal.removeEventListener('abort', entry.abort)
-      entry.ready()
-    }
-    this.waiting.forEach((entry, index) => entry.position(index + 1))
-    if (this.waiting.length) {
-      this.timer = setTimeout(() => this.drain(), 1000)
-      this.timer.unref()
+    try {
+      while (this.waiting.length && this.available()) {
+        const entry = this.waiting.shift()!
+        entry.signal.removeEventListener('abort', entry.abort)
+        try {
+          entry.ready()
+        } catch (error) {
+          entry.reject(error)
+        }
+      }
+      this.waiting.forEach((entry, index) => entry.position(index + 1))
+    } finally {
+      if (this.waiting.length && !this.timer) {
+        this.timer = setTimeout(() => this.drain(), 1000)
+        this.timer.unref()
+      }
     }
   }
 }

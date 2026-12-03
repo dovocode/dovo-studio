@@ -1,0 +1,8 @@
+{"input":{"expireWhileRunning":false,"expireBeforeSubmit":false,"duplicateSubmit":false},"final":{"zeroed":true,"status":"completed","deliveries":1}}
+{"input":{"expireWhileRunning":false,"expireBeforeSubmit":false,"duplicateSubmit":true},"final":{"zeroed":true,"status":"completed","deliveries":1}}
+{"input":{"expireWhileRunning":true,"expireBeforeSubmit":false,"duplicateSubmit":false},"final":{"zeroed":true,"status":"completed","deliveries":1}}
+{"input":{"expireWhileRunning":true,"expireBeforeSubmit":false,"duplicateSubmit":true},"final":{"zeroed":true,"status":"completed","deliveries":1}}
+{"input":{"expireWhileRunning":false,"expireBeforeSubmit":true,"duplicateSubmit":false},"final":{"zeroed":true,"status":"expired","deliveries":0}}
+{"input":{"expireWhileRunning":false,"expireBeforeSubmit":true,"duplicateSubmit":true},"final":{"zeroed":true,"status":"expired","deliveries":0}}
+{"input":{"expireWhileRunning":true,"expireBeforeSubmit":true,"duplicateSubmit":false},"final":{"zeroed":true,"status":"expired","deliveries":0}}
+{"input":{"expireWhileRunning":true,"expireBeforeSubmit":true,"duplicateSubmit":true},"final":{"zeroed":true,"status":"expired","deliveries":0}}

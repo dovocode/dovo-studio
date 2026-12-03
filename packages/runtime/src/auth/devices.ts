@@ -132,7 +132,15 @@ export class Devices {
       .map((row) => decode(deviceSchema, row))
   }
   revoke(id: string) {
-    this.db.prepare('UPDATE devices SET revoked_at=? WHERE id=?').run(new Date().toISOString(), id)
+    const changed = this.db.transaction(() => {
+      this.db.prepare('DELETE FROM provisional_devices WHERE device_id=?').run(id)
+      return (
+        this.db
+          .prepare('UPDATE devices SET revoked_at=? WHERE id=? AND revoked_at IS NULL')
+          .run(new Date().toISOString(), id).changes > 0
+      )
+    })()
+    if (!changed) return
     this.invalidate()
     this.onRevoked(id)
   }

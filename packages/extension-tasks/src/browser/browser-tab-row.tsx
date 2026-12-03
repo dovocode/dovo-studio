@@ -13,7 +13,6 @@ import {
   Copy,
   Check,
   CircleUser,
-  Globe,
   Link,
   MessagesSquare,
 } from 'lucide-react'
@@ -113,17 +112,32 @@ export function BrowserTabRow({
   const badge = state?.badge ?? browserTabBadge(title)
   const category = browserTabCategory(tab)
   const keepsAwake = category === 'active' && tab.kind === 'web' && browserTabKeepsAwake(tab)
-  const lifecycle =
-    [
-      tab.kind === 'remote' && !owner?.connected && 'Offline',
-      category === 'settled' && 'Settled',
-      category === 'snoozed' && 'Snoozed',
-      badge === 'unread' ? 'Unread' : badge ? `${badge} unread` : '',
-      tab.detached && 'Detached',
-      keepsAwake && 'Kept awake',
-    ]
-      .filter(Boolean)
-      .join(' · ') || (active ? 'Active' : 'Open')
+  const lifecycle = [
+    tab.kind === 'remote' && !owner?.connected && 'Offline',
+    category === 'settled' && 'Settled',
+    category === 'snoozed' && 'Snoozed',
+    badge === 'unread' ? 'Unread' : badge ? `${badge} unread` : '',
+    tab.detached && 'Detached',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const statusValue =
+    lifecycle || keepsAwake
+      ? {
+          text: lifecycle || undefined,
+          label: [lifecycle, keepsAwake && 'Kept awake'].filter(Boolean).join(' · '),
+          content: keepsAwake ? (
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              {lifecycle && <span className="truncate">{lifecycle}</span>}
+              <span
+                aria-label="Kept awake"
+                title="Keep awake is on"
+                className="inline-block size-1.5 shrink-0 rounded-full bg-status-success"
+              />
+            </span>
+          ) : undefined,
+        }
+      : undefined
   const menuItem =
     'flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:opacity-50'
   const site = URL.parse(tab.url)?.host.replace(/^www\./, '') || tab.url
@@ -192,7 +206,7 @@ export function BrowserTabRow({
             )}
           </span>
         )}
-        {keepsAwake && !pinnedTile && (
+        {keepsAwake && !pinnedTile && !layout && (
           <span
             aria-label="Kept awake"
             title="Keep awake is on"
@@ -305,29 +319,34 @@ export function BrowserTabRow({
                 values={{
                   icon: { content: source },
                   title: { text: title, icon: tab.pinned && <Pin size={12} aria-label="Pinned" /> },
-                  status: { text: lifecycle },
-                  site: { text: site, icon: site && <Globe size={12} className="shrink-0" /> },
+                  status: statusValue,
+                  site: site ? { text: site } : undefined,
                   url: { text: tab.url, icon: tab.url && <Link size={12} className="shrink-0" /> },
                   project: { text: projectName },
-                  profile: {
-                    text: profile,
-                    icon: emoji ? (
-                      <span className="shrink-0 leading-none" aria-hidden="true">
-                        {emoji}
-                      </span>
-                    ) : (
-                      <CircleUser size={12} className="shrink-0" aria-hidden="true" />
-                    ),
-                  },
-                  computer: {
-                    text: computer,
-                    icon: (
-                      <RuntimeIcon
-                        icon={owner?.snapshot?.runtimeIcon}
-                        className="size-3 shrink-0"
-                      />
-                    ),
-                  },
+                  profile: showProfile
+                    ? {
+                        text: profile,
+                        icon: emoji ? (
+                          <span className="shrink-0 leading-none" aria-hidden="true">
+                            {emoji}
+                          </span>
+                        ) : (
+                          <CircleUser size={12} className="shrink-0" aria-hidden="true" />
+                        ),
+                      }
+                    : undefined,
+                  computer:
+                    tab.kind === 'remote'
+                      ? {
+                          text: computer,
+                          icon: (
+                            <RuntimeIcon
+                              icon={owner?.snapshot?.runtimeIcon}
+                              className="size-3 shrink-0"
+                            />
+                          ),
+                        }
+                      : undefined,
                   thread: linkedThread
                     ? {
                         text: linkedThread.title,

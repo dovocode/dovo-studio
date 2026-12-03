@@ -251,3 +251,58 @@ it('hashes once after a restart, publishing only offline changes, and republishe
     await s.runtime.close()
   }
 })
+
+it('does not resurrect a stopped writer or overwrite a newer generation when an older enable resolves late', async () => {
+  const s = await setup()
+  const threads = s.writer()
+  const gen1 = s.config.generation
+  const gen2 = randomUUID()
+  let releaseFirst!: () => void
+  let releaseStopped!: () => void
+  let getCount = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method === 'GET') {
+        getCount++
+        if (getCount === 1) {
+          await new Promise<void>((resolve) => {
+            releaseStopped = resolve
+          })
+          return Response.json({ generation: gen1, version: 0 })
+        }
+        if (getCount === 2) {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve
+          })
+          return Response.json({ generation: gen1, version: 0 })
+        }
+        return Response.json({ generation: gen2, version: 0 })
+      }
+      if (init?.method === 'PUT' && typeof init.body === 'string')
+        s.packets.push(decode(putSchema, JSON.parse(init.body)).packet)
+      return Response.json({ generation: gen2, version: s.packets.length })
+    }),
+  )
+  try {
+    // Stop while enable() is awaiting remote GET: enable must fail and stay disabled.
+    const enablingStopped = threads.enable(s.config, 'owner')
+    await vi.waitFor(() => expect(getCount).toBe(1))
+    threads.stop('task', s.config.id)
+    releaseStopped()
+    await expect(enablingStopped).rejects.toThrow('Sharing state changed')
+    expect(threads.status('task', s.config.id).enabled).toBe(false)
+
+    // Older generation enable resolving after a newer generation enable must not overwrite it.
+    const slowOld = threads.enable({ ...s.config, generation: gen1 }, 'owner')
+    await vi.waitFor(() => expect(getCount).toBe(2))
+    await threads.enable({ ...s.config, generation: gen2 }, 'owner')
+    await s.settled(1)
+    releaseFirst()
+    await expect(slowOld).rejects.toThrow('Sharing state changed')
+    expect(s.packets.at(-1)?.generation).toBe(gen2)
+  } finally {
+    await threads.dispose()
+    await s.runtime.close()
+  }
+})

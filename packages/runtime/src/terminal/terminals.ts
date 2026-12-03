@@ -69,6 +69,19 @@ function notifyObservers(session: Session, event: 'change' | 'close') {
       console.error('Terminal status observer failed', session.info.id, error)
     }
 }
+/** Passes when at least one caller keeps access; otherwise throws the last caller's error. */
+function authorizeAnyCaller(callers: Set<() => void>) {
+  let denied: unknown = new HttpError(401, 'No paired client is waiting for this terminal.')
+  for (const caller of callers) {
+    try {
+      caller()
+      return
+    } catch (error) {
+      denied = error
+    }
+  }
+  throw denied
+}
 const holderErrorPrefix = 'Waiting for the terminal holder: '
 const integrationNames = {
   codex: 'Codex',
@@ -193,7 +206,11 @@ function childNoticeState(
   if (state === 'idle' && info.turn) return 'done'
 }
 export class Terminals {
-  private pendingEnsure = new Map<string, Promise<TerminalInfo>>()
+  /** Openings in flight. Each keeps the callers that still wait for its shell. */
+  private pendingEnsure = new Map<
+    string,
+    { result: Promise<TerminalInfo>; callers: Set<() => void> }
+  >()
   private exits = new Set<Promise<void>>()
   private shutdowns = new Set<Promise<void>>()
   private sleeping = new Map<string, Promise<void>>()
@@ -306,25 +323,40 @@ export class Terminals {
         session.taskId === taskId && session.checkoutId === checkoutId && !session.exited,
     )
     if (open) return Promise.resolve(open)
-    const pending = this.pendingEnsure.get(`${taskId}:${checkoutId ?? ''}`)
-    if (pending)
-      return pending.then((terminal) => {
+    const key = `${taskId}:${checkoutId ?? ''}`
+    let pending = this.pendingEnsure.get(key)
+    if (pending) pending.callers.add(authorize)
+    else {
+      const callers = new Set([authorize])
+      const result = directory()
+        .then((cwd) => {
+          // The shell opens while at least one waiting caller keeps access.
+          authorizeAnyCaller(callers)
+          return (
+            this.list().find(
+              (session) =>
+                session.taskId === taskId && session.checkoutId === checkoutId && !session.exited,
+            ) ?? this.create(taskId, cwd, checkoutId)
+          )
+        })
+        .finally(() => this.pendingEnsure.delete(key))
+      pending = { result, callers }
+      this.pendingEnsure.set(key, pending)
+    }
+    const { result, callers } = pending
+    return result.then(
+      (terminal) => {
+        callers.delete(authorize)
         authorize()
         return terminal
-      })
-    const result = directory()
-      .then((cwd) => {
+      },
+      (error: unknown) => {
+        callers.delete(authorize)
+        // A caller without access gets its own access error, not the shared one.
         authorize()
-        return (
-          this.list().find(
-            (session) =>
-              session.taskId === taskId && session.checkoutId === checkoutId && !session.exited,
-          ) ?? this.create(taskId, cwd, checkoutId)
-        )
-      })
-      .finally(() => this.pendingEnsure.delete(`${taskId}:${checkoutId ?? ''}`))
-    this.pendingEnsure.set(`${taskId}:${checkoutId ?? ''}`, result)
-    return result
+        throw error
+      },
+    )
   }
   create(taskId: string, cwd: string, checkoutId?: string, repositoryId?: string) {
     const settings = this.settings()

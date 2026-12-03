@@ -96,9 +96,9 @@ export function taskMachineDraft(
       repository.kind === 'scratch' && task.autoProject ? task.autoProjectExecution : undefined,
     modelSelection:
       task.modelSelection ??
-      (task.autoProject ? 'inherit' : resolveTaskDefaults(defaults, repository).modelSelection),
+      (task.harnessCustomized ? undefined : task.autoProject ? 'inherit' : target.modelSelection),
     modelSelectionDifficulty: task.modelSelectionDifficulty,
-    harnessCustomized: task.modelSelection ? task.harnessCustomized : undefined,
+    harnessCustomized: task.harnessCustomized,
     containerSandbox: task.containerSandbox,
     agentId: '',
     status: 'draft',

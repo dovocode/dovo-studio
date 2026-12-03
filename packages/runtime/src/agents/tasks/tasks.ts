@@ -78,7 +78,7 @@ import { pendingReviewComments, taskFeedbackSchema } from '@dovo/protocol'
 import type { Commands } from '../../storage/commands.js'
 import type { TaskCheckout } from '../../scm/tasks/task-checkout.js'
 import { randomUUID, createHash } from 'node:crypto'
-import type { Task, TaskMetadata, QuestionPrompt } from '@dovo/protocol'
+import type { Task, TaskMetadata, TaskSummary, QuestionPrompt } from '@dovo/protocol'
 import { WorkspaceStore, type QuestionResponseReceipt } from '../../storage/workspace.js'
 import { GitService } from '../../scm/git/git.js'
 import { listBranches } from '../../scm/git/branches.js'
@@ -580,9 +580,11 @@ export class Tasks {
       this.deliverCompletions()
       this.reviewSpendHolds()
       const now = Date.now()
+      const errors: unknown[] = []
       for (const task of this.store.get().tasks) {
+        if (this.stopping) break
         if (
-          this.stopping ||
+          (!task.quotaContinuation && !task.scheduledMessages?.length && !task.startAfter) ||
           task.archived ||
           task.archivedAt ||
           task.example ||
@@ -591,67 +593,99 @@ export class Tasks {
           botPaused(task)
         )
           continue
-        const continuation = task.quotaContinuation
-        if (continuation && Date.parse(continuation.at) <= now)
-          await this.continueQuota(task.id, continuation)
-        for (const message of task.scheduledMessages ?? []) {
-          if (this.stopping) break
-          if (message.failed || Date.parse(message.at) > now) continue
-          try {
-            await this.send(task.id, message.id, message.text)
-            this.store.updateTask(task.id, (current) => ({
-              ...current,
-              scheduledMessages: current.scheduledMessages?.filter(
-                (item) => item.id !== message.id,
-              ),
-            }))
-            this.activity?.add('task', task.id, 'Scheduled follow-up sent', {
-              messageId: message.id,
-            })
-          } catch (error) {
-            this.store.updateTask(task.id, (current) => ({
-              ...current,
-              scheduledMessages: current.scheduledMessages?.map((item) =>
-                item.id === message.id
-                  ? { ...item, failed: error instanceof Error ? error.message : String(error) }
-                  : item,
-              ),
-            }))
-          }
-        }
-        if (this.stopping || !task.startAfter || task.status !== 'draft') continue
-        const source = this.store.get().tasks.find((item) => item.id === task.startAfter?.taskId)
-        if (
-          !source ||
-          !['review', 'done'].includes(source.status) ||
-          this.hasWorkingFamily(source.id) ||
-          source.queue?.length ||
-          source.history.latestTurn?.status !== 'completed'
-        )
-          continue
-        const next = task.startAfter
         try {
-          if (next.text) await this.send(task.id, next.messageId, next.text)
-          else await this.start(task.id)
-          const current = this.store.taskSummary(task.id)
-          if (current.startAfter && current.status !== 'running')
-            this.store.updateTask(task.id, (item) => ({
-              ...item,
-              startAfter: undefined,
-              queuePaused: true,
-              error: 'The chained task could not start. Resume it when ready.',
-            }))
+          await this.deliverScheduledTask(task, now)
         } catch (error) {
-          this.store.updateTask(task.id, (item) => ({
-            ...item,
-            startAfter: undefined,
-            queuePaused: true,
-            error: `The chained task could not start. ${error instanceof Error ? error.message : String(error)}`,
-          }))
+          if (!(error instanceof HttpError && error.status === 404)) errors.push(error)
         }
       }
+      if (errors.length) throw new AggregateError(errors, errors.map(errorMessage).join('; '))
     } finally {
       this.checkingSchedule = false
+    }
+  }
+  private async deliverScheduledTask(task: TaskSummary, now: number) {
+    const continuation = task.quotaContinuation
+    if (continuation && Date.parse(continuation.at) <= now)
+      await this.continueQuota(task.id, continuation)
+    for (const message of task.scheduledMessages ?? []) {
+      if (this.stopping) return
+      if (message.failed || Date.parse(message.at) > now) continue
+      let failure: string | undefined
+      try {
+        await this.send(task.id, message.id, message.text)
+      } catch (error) {
+        if (this.stopping) return
+        if (!this.acceptedScheduledSubmission(task.id, message.id, message.text))
+          failure = errorMessage(error)
+      }
+      this.store.updateTask(task.id, (current) => ({
+        ...current,
+        scheduledMessages:
+          failure === undefined
+            ? current.scheduledMessages?.filter((item) => item.id !== message.id)
+            : current.scheduledMessages?.map((item) =>
+                item.id === message.id ? { ...item, failed: failure } : item,
+              ),
+      }))
+      if (failure === undefined)
+        this.activity?.add('task', task.id, 'Scheduled follow-up sent', { messageId: message.id })
+    }
+    if (this.stopping || !task.startAfter) return
+    const target = this.store.taskSummary(task.id)
+    const next = target.startAfter
+    if (
+      !next ||
+      target.status !== 'draft' ||
+      target.bot ||
+      target.archived ||
+      target.archivedAt ||
+      target.example ||
+      target.machineHandoff ||
+      target.spendPause
+    )
+      return
+    const source = this.store.get().tasks.find((item) => item.id === next.taskId)
+    if (
+      !source ||
+      !['review', 'done'].includes(source.status) ||
+      this.hasWorkingFamily(source.id) ||
+      source.queue?.length ||
+      source.history.latestTurn?.status !== 'completed'
+    )
+      return
+    let failure = 'Resume it when ready.'
+    try {
+      if (next.text) await this.send(task.id, next.messageId, next.text)
+      else await this.start(task.id)
+    } catch (error) {
+      failure = errorMessage(error)
+    }
+    if (this.stopping) return
+    const current = this.store.taskSummary(task.id)
+    if (
+      current.startAfter?.messageId !== next.messageId ||
+      current.status === 'running' ||
+      current.spendPause
+    )
+      return
+    const accepted =
+      !!next.text && this.acceptedScheduledSubmission(task.id, next.messageId, next.text)
+    this.store.updateTask(task.id, (item) => ({
+      ...item,
+      startAfter: undefined,
+      ...(!accepted && {
+        queuePaused: true,
+        error: `The chained task could not start. ${failure}`,
+      }),
+    }))
+  }
+  private acceptedScheduledSubmission(id: string, messageId: string, text: string) {
+    try {
+      return this.queue.accepted(id, messageId, text)
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 409) return false
+      throw error
     }
   }
   feedback(value: unknown) {
@@ -1880,15 +1914,21 @@ export class Tasks {
                   // Admission can fail before a worker exists, for example during a restart lease.
                   // Keep the accepted input visible and explicitly resumable in that case.
                   if (this.running.has(id)) return
-                  this.store.updateTask(id, (task) =>
-                    task.queue?.some((message) => message.id === messageId)
-                      ? {
-                          ...task,
-                          queuePaused: true,
-                          error: `Message saved in the queue. Could not start: ${errorMessage(error)}`,
-                        }
-                      : task,
-                  )
+                  this.store.updateTask(id, (task) => {
+                    const scheduled =
+                      task.startAfter?.messageId === messageId ||
+                      task.scheduledMessages?.some((message) => message.id === messageId)
+                    if (
+                      (this.stopping && scheduled) ||
+                      !task.queue?.some((message) => message.id === messageId)
+                    )
+                      return task
+                    return {
+                      ...task,
+                      queuePaused: true,
+                      error: `Message saved in the queue. Could not start: ${errorMessage(error)}`,
+                    }
+                  })
                 }),
               ),
               Effect.asVoid,

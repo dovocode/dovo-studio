@@ -1925,6 +1925,7 @@ export class WorkspaceStore {
             'harness',
             'harnessCustomized',
             'modelSelection',
+            'modelSelectionDifficulty',
             'execution',
             'existingWorktreePath',
             'worktreeBaseBranch',
@@ -1972,6 +1973,7 @@ export class WorkspaceStore {
           key === 'autoProject' ||
           key === 'autoProjectExecution' ||
           (key === 'modelSelection' && merged.value != null) ||
+          (key === 'modelSelectionDifficulty' && merged.value != null) ||
           key === 'worktreeBaseBranch' ||
           key === 'worktreeFromOrigin' ||
           key === 'worktreeIncludeChanges' ||
@@ -1999,6 +2001,8 @@ export class WorkspaceStore {
           'agentOverrides',
           'harness',
           'harnessCustomized',
+          'modelSelection',
+          'modelSelectionDifficulty',
           'repositoryId',
           'archived',
         ].includes(key)

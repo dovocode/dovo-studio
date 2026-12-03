@@ -36,6 +36,23 @@ type Entry = {
   deviceId: string
   pending: Promise<Session>
   closing?: Promise<void>
+  /** Open calls waiting for this preview. Startup continues while one of them keeps access. */
+  callers: Set<() => void>
+  /** Cancels startup when no waiting caller keeps access. */
+  abandon: (reason: unknown) => void
+}
+/** Passes when at least one caller keeps access; otherwise throws the last caller's error. */
+function authorizeAnyCaller(callers: Set<() => void>) {
+  let denied: unknown = new HttpError(401, 'No paired client is waiting for this preview.')
+  for (const caller of callers) {
+    try {
+      caller()
+      return
+    } catch (error) {
+      denied = error
+    }
+  }
+  throw denied
 }
 export type SimulatorProvider = {
   authorize?: () => void
@@ -83,9 +100,13 @@ export class SimulatorPreviews {
     authorize?: () => void,
     signal?: AbortSignal,
   ): Promise<{ id: string; device: PreviewDevice }> {
-    authorize?.()
-    signal?.throwIfAborted()
-    this.provider?.authorize?.()
+    /** This caller's own access: its device, its request and the device host. */
+    const access = () => {
+      authorize?.()
+      signal?.throwIfAborted()
+      this.provider?.authorize?.()
+    }
+    access()
     if (this.disposed) throw new HttpError(503, 'Runtime is shutting down')
     const epoch = this.epoch
     const taskKey = JSON.stringify([taskId, foreignOwner ?? null])
@@ -94,10 +115,8 @@ export class SimulatorPreviews {
     const deviceEpoch = this.deviceEpochs.get(deviceKey)
     const hostId = /^remote:([^:]+):/.exec(deviceId)?.[1]
     const hostEpoch = hostId ? this.hostEpochs.get(hostId) : undefined
-    const assertCurrent = () => {
-      authorize?.()
-      signal?.throwIfAborted()
-      this.provider?.authorize?.()
+    /** Cleanup since this call started cancels the opening for every caller. */
+    const assertUncleaned = () => {
       if (
         this.disposed ||
         this.epoch !== epoch ||
@@ -106,6 +125,10 @@ export class SimulatorPreviews {
         (hostId && this.hostEpochs.get(hostId) !== hostEpoch)
       )
         throw new HttpError(409, 'Simulator preview opening was cancelled by cleanup')
+    }
+    const assertCurrent = () => {
+      access()
+      assertUncleaned()
     }
     const existing = [...this.sessions].find(
       ([, value]) =>
@@ -119,7 +142,7 @@ export class SimulatorPreviews {
       return this.open(taskId, deviceId, foreignOwner, authorize, signal)
     }
     if (existing) {
-      const session = await existing[1].pending
+      const session = await this.join(existing[1], access, signal)
       assertCurrent()
       if (!session.listeners.size) this.expire(existing[0], session)
       return { id: existing[0], device: session.device }
@@ -161,7 +184,7 @@ export class SimulatorPreviews {
       return this.open(taskId, deviceId, foreignOwner, authorize, signal)
     }
     if (concurrent) {
-      const session = await concurrent[1].pending
+      const session = await this.join(concurrent[1], access, signal)
       assertCurrent()
       if (!session.listeners.size) this.expire(concurrent[0], session)
       return { id: concurrent[0], device: session.device }
@@ -169,42 +192,90 @@ export class SimulatorPreviews {
     if (this.sessions.size >= 4)
       throw new HttpError(409, 'Close an unused simulator preview first (maximum 4)')
     const id = randomUUID()
+    // The opener is the first caller; later openers of the same preview join this startup.
+    const callers = new Set([access])
+    const startup = new AbortController()
+    let starting = true
+    const shared = () => {
+      authorizeAnyCaller(callers)
+      assertUncleaned()
+    }
     const pending = (async (): Promise<Session> => {
-      let driver = await this.provider?.driver(taskId, device, assertCurrent, signal)
-      if (!driver) {
-        assertCurrent()
-        driver = await (device.kind === 'physical'
-          ? device.platform === 'ios'
-            ? physicalDevice(device, assertCurrent, signal)
-            : physicalAndroid(device, assertCurrent, signal)
-          : device.platform === 'ios'
-            ? iosSimulator(device, assertCurrent, signal)
-            : androidSimulator(device, assertCurrent, signal))
-        driver = controlNativeDevice(driver, device)
-      }
-      return {
-        device,
-        driver,
-        listeners: new Set(),
-        closed: false,
-        queue: Promise.resolve(),
-        queued: 0,
+      try {
+        let driver = await this.provider?.driver(taskId, device, shared, startup.signal)
+        if (!driver) {
+          shared()
+          driver = await (device.kind === 'physical'
+            ? device.platform === 'ios'
+              ? physicalDevice(device, shared, startup.signal)
+              : physicalAndroid(device, shared, startup.signal)
+            : device.platform === 'ios'
+              ? iosSimulator(device, shared, startup.signal)
+              : androidSimulator(device, shared, startup.signal))
+          driver = controlNativeDevice(driver, device)
+        }
+        try {
+          shared()
+        } catch (error) {
+          await driver.close()
+          throw error
+        }
+        return {
+          device,
+          driver,
+          listeners: new Set(),
+          closed: false,
+          queue: Promise.resolve(),
+          queued: 0,
+        }
+      } finally {
+        starting = false
       }
     })()
-    this.sessions.set(id, { taskId, deviceId, foreignOwner, pending })
+    const entry: Entry = {
+      taskId,
+      deviceId,
+      foreignOwner,
+      pending,
+      callers,
+      abandon: (reason) => {
+        if (!starting) return
+        try {
+          shared()
+        } catch {
+          startup.abort(reason)
+        }
+      },
+    }
+    this.sessions.set(id, entry)
+    let session: Session
     try {
-      const session = await pending
-      try {
-        assertCurrent()
-      } catch (error) {
-        await this.close(id)
-        throw error
-      }
-      this.expire(id, session)
-      return { id, device }
+      session = await this.join(entry, access, signal)
     } catch (error) {
       this.sessions.delete(id)
       throw error
+    }
+    try {
+      assertCurrent()
+    } finally {
+      // Another caller kept startup alive; an unused preview is still reclaimed.
+      if (!session.listeners.size) this.expire(id, session)
+    }
+    return { id, device }
+  }
+  /** Waits for a preview as one of its callers. A caller without access gets its own error. */
+  private async join(entry: Entry, access: () => void, signal?: AbortSignal) {
+    entry.callers.add(access)
+    const abandon = () => entry.abandon(signal?.reason)
+    signal?.addEventListener('abort', abandon, { once: true })
+    try {
+      return await entry.pending
+    } catch (error) {
+      access()
+      throw error
+    } finally {
+      signal?.removeEventListener('abort', abandon)
+      entry.callers.delete(access)
     }
   }
   private expire(id: string, session: Session) {

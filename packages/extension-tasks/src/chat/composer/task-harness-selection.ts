@@ -33,7 +33,13 @@ export function chooseTaskAgent(task: Task, agents: readonly Agent[], agentId: s
   const agent = agents.find((entry) => entry.id === agentId)
   if (!agent) throw new Error('This custom agent is no longer available. Choose another agent.')
   checkSelection(task, agents, agent.provider, agent.acpInstallationId)
-  if (task.agentId === agent.id && !task.modelSelection) return task
+  if (
+    task.agentId === agent.id &&
+    task.harnessCustomized &&
+    !task.modelSelection &&
+    !Object.keys(task.agentOverrides ?? {}).length
+  )
+    return task
   return {
     ...task,
     agentId: agent.id,

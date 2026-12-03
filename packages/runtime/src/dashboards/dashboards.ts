@@ -82,7 +82,10 @@ function mcpArguments(tile: Extract<DashboardTile, { kind: 'mcp' }>) {
 /** Dashboard definitions belong to this runtime. They do not depend on threads. */
 export class Dashboards {
   private readonly shutdown = new AbortController()
-  private readonly reads = new Map<string, Promise<DashboardTileRead>>()
+  private readonly reads = new Map<
+    string,
+    { read: Promise<DashboardTileRead>; callers: Set<() => void> }
+  >()
   private readonly policies: SourcePolicies
   private readonly recent = new RecentSourceReadings()
   constructor(
@@ -209,6 +212,7 @@ export class Dashboards {
       this.db.prepare('DELETE FROM dashboard_sessions WHERE dashboard=?').run(id)
       this.policies.clear(id)
     })()
+    this.recent.clearOwner(id)
   }
 
   private async policyTarget(tile: DataTile, authorize: () => void) {
@@ -283,25 +287,60 @@ export class Dashboards {
       const recent = this.recent.read(id, tileId, configured.target, interval)
       if (recent) return recent
     }
+    const readingEpoch = this.recent.epoch(id, tileId)
     const key = JSON.stringify([id, tileId, dashboard.revision, automatic, configured?.target])
-    let read = this.reads.get(key)
-    if (!read) {
+    let shared = this.reads.get(key)
+    if (shared) shared.callers.add(check)
+    else {
       if (this.reads.size >= MAX_READS)
         throw new HttpError(429, 'Too many dashboard reads are running. Try again soon.')
-      read = this.perform(dashboard, tile, check, configured?.cwd).finally(() =>
+      const callers = new Set([check])
+      // The shared read continues while at least one waiting caller keeps access.
+      const sharedCheck = () => {
+        let denied: unknown = new HttpError(401, 'No paired client is waiting for this data.')
+        if (
+          ![...callers].some((caller) => {
+            try {
+              caller()
+              return true
+            } catch (error) {
+              denied = error
+              return false
+            }
+          })
+        )
+          throw denied
+      }
+      const read = this.perform(dashboard, tile, sharedCheck, configured?.cwd).finally(() =>
         this.reads.delete(key),
       )
-      this.reads.set(key, read)
+      shared = { read, callers }
+      this.reads.set(key, shared)
     }
-    const result = await read
-    // Every caller, including one that joined a shared read, is checked again before it receives
-    // the result: its device, the revision it shows, and the MCP thread.
-    check()
-    if (configured && interval && this.policies.read(id, tileId, configured.target).autoLoad) {
-      const reading = this.recent.remember(id, tileId, configured.target, interval, result)
-      if (automatic) return reading
+    try {
+      const result = await shared.read
+      // Every caller, including one that joined a shared read, is checked again before it receives
+      // the result: its device, the revision it shows, and the MCP thread.
+      check()
+      if (configured && interval && this.policies.read(id, tileId, configured.target).autoLoad) {
+        const reading = this.recent.remember(
+          id,
+          tileId,
+          configured.target,
+          interval,
+          result,
+          readingEpoch,
+        )
+        if (automatic) return reading
+      }
+      return result
+    } catch (error) {
+      // A caller without access gets its own access error, not the shared result.
+      authorize()
+      throw error
+    } finally {
+      shared.callers.delete(check)
     }
-    return result
   }
   private access(dashboard: Dashboard, tile: DataTile, authorize: () => void) {
     authorize()
@@ -381,6 +420,6 @@ export class Dashboards {
   }
   async dispose() {
     this.shutdown.abort(new HttpError(503, 'The runtime is stopping'))
-    await Promise.allSettled(this.reads.values())
+    await Promise.allSettled([...this.reads.values()].map(({ read }) => read))
   }
 }

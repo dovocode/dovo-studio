@@ -436,24 +436,30 @@ export class TitleGeneration {
         if (!isDeepStrictEqual(current, before))
           throw new HttpError(409, 'The thread changed during Scope selection. Try again.')
         return this.store.transaction(() => {
-          this.store.updateTask(id, (task) => ({
-            ...changeTaskProject(
+          this.store.updateTask(id, (task) => {
+            const next = changeTaskProject(
               task,
               this.store.get().repositories.find((repo) => repo.id === task.repositoryId),
               repository,
               defaults,
               this.store.get().agents,
-            ),
-            ...(task.autoProjectExecution && !repository.kind
-              ? { execution: task.autoProjectExecution }
-              : {}),
-            linkedCheckouts: links,
-            autoProjectFallback: selection.repositoryId === null || undefined,
-            modelSelection:
-              task.harnessCustomized && task.modelSelection
+            )
+            // Explicit concrete models (harnessCustomized with no mode) and explicit
+            // automatic modes survive Scope resolution; untouched drafts use Scope's default.
+            const modelSelection =
+              task.harnessCustomized || (!task.modelSelection && next.harnessCustomized)
                 ? task.modelSelection
-                : new RuntimePreferences(this.db).get().autoProjectModelSelection,
-          }))
+                : new RuntimePreferences(this.db).get().autoProjectModelSelection
+            return {
+              ...next,
+              ...(task.autoProjectExecution && !repository.kind
+                ? { execution: task.autoProjectExecution }
+                : {}),
+              linkedCheckouts: links,
+              autoProjectFallback: selection.repositoryId === null || undefined,
+              modelSelection,
+            }
+          })
           const selected = this.store.task(id)
           this.db
             .prepare(

@@ -183,7 +183,7 @@ it('discards old model overrides when another saved custom agent is selected', (
   expect(changed.agentOverrides).toBeUndefined()
   expect(resolveTaskAgent(changed, agents)).toEqual(claude)
 })
-it('preserves per-task settings when reselecting the current custom agent', () => {
+it('restores the saved preset when reselecting the current custom agent', () => {
   const selected = {
     ...chooseTaskAgent(draft, agents, custom.id),
     agentOverrides: {
@@ -191,7 +191,18 @@ it('preserves per-task settings when reselecting the current custom agent', () =
       reasoning: 'low',
     },
   }
-  expect(chooseTaskAgent(selected, agents, custom.id)).toBe(selected)
+  const restored = chooseTaskAgent(selected, agents, custom.id)
+  expect(restored.agentOverrides).toBeUndefined()
+  expect(resolveTaskAgent(restored, agents)).toEqual(custom)
+  expect(chooseTaskAgent(restored, agents, custom.id)).toBe(restored)
+})
+
+it('makes an inherited agent explicit when the user selects it', () => {
+  const inherited = { ...draft, agentId: custom.id, harnessCustomized: false }
+  expect(chooseTaskAgent(inherited, agents, custom.id)).toMatchObject({
+    harnessCustomized: true,
+    harness: decode(taskHarnessSchema, custom),
+  })
 })
 it('allows custom agents and model settings within the provider after the first input', () => {
   const submitted = {

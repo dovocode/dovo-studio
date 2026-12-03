@@ -53,6 +53,7 @@ export function WorkspaceRowContent({
               className={cn(
                 'inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground',
                 item === 'title' && 'min-w-8 flex-1 text-sm font-medium text-foreground',
+                item === 'project' && !iconOnly && 'max-w-[44%] shrink-0',
                 (iconOnly || item === 'icon' || item === 'pulls') && 'shrink-0',
                 !iconOnly && item !== 'icon' && 'overflow-hidden',
                 reserveLabelSpace &&

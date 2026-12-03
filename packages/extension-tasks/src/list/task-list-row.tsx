@@ -86,6 +86,8 @@ function TaskListRowView({
   rowWindow,
   thread,
   density = 'compact',
+  hideProject = false,
+  showComputer = true,
 }: {
   entryKey: string
   task: Task
@@ -106,6 +108,8 @@ function TaskListRowView({
   rowWindow: TaskListWindow | null
   thread?: NestedThread
   density?: 'minimal' | 'compact' | 'comfortable'
+  hideProject?: boolean
+  showComputer?: boolean
 }) {
   const element = useRef<HTMLDivElement>(null)
   const estimate =
@@ -232,6 +236,8 @@ function TaskListRowView({
             onSelect={open}
             thread={thread}
             density={density}
+            hideProject={hideProject}
+            showComputer={showComputer}
           />
         </TaskContextMenu>
       )}

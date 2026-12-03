@@ -87,6 +87,8 @@ interface Flow {
   discoveryState?: OAuthDiscoveryState
   listener: Server
   timer: NodeJS.Timeout
+  /** Forgets the final state after the client had time to read it. */
+  forget?: NodeJS.Timeout
 }
 
 class StoredProvider implements OAuthClientProvider {
@@ -319,7 +321,10 @@ export class McpOAuth {
       listener.listen(0, '127.0.0.1', resolve)
     })
     const address = listener.address()
-    if (!address || typeof address === 'string') throw new Error('No loopback port')
+    if (!address || typeof address === 'string') {
+      listener.close()
+      throw new Error('No loopback port')
+    }
     // Register the new listener and replace the previous flow in one synchronous step.
     for (const flow of this.flows.values())
       if (flow.key === key && flow.status === 'pending') this.finish(flow, 'cancelled')
@@ -332,7 +337,10 @@ export class McpOAuth {
       expiresAt: this.now() + FLOW_MS,
       status: 'pending',
       listener,
-      timer: setTimeout(() => this.finish(flow, 'expired', 'Sign-in expired'), FLOW_MS),
+      // A claimed code is being exchanged; the exchange decides the outcome, not the clock.
+      timer: setTimeout(() => {
+        if (!flow.claimed) this.finish(flow, 'expired', 'Sign-in expired')
+      }, FLOW_MS),
     }
     flow.timer.unref?.()
     this.flows.set(flow.id, flow)
@@ -419,6 +427,7 @@ export class McpOAuth {
     if (!code) throw new HttpError(400, 'The address has no authorization code')
     // Claim the code once, so a pasted address and the loopback request cannot both exchange it.
     flow.claimed = true
+    clearTimeout(flow.timer)
     try {
       const result = await auth(new FlowProvider(this, flow, () => {}), {
         serverUrl: flow.server.url,
@@ -470,11 +479,23 @@ export class McpOAuth {
     return { revoked }
   }
 
+  /** Shutdown cancels sign-ins still waiting for consent and keeps finished results intact. */
   close() {
-    for (const flow of this.flows.values()) this.finish(flow, 'cancelled')
+    for (const flow of this.flows.values()) {
+      if (flow.status === 'pending') this.end(flow, 'cancelled')
+      clearTimeout(flow.forget)
+    }
+    this.flows.clear()
   }
 
   private finish(flow: Flow, status: Exclude<FlowStatus, 'pending'>, error?: string) {
+    this.end(flow, status, error)
+    // Keep the final state briefly so the client can read it, then forget the flow.
+    flow.forget = setTimeout(() => this.flows.delete(flow.id), FLOW_MS)
+    flow.forget.unref?.()
+  }
+
+  private end(flow: Flow, status: Exclude<FlowStatus, 'pending'>, error?: string) {
     flow.status = status
     flow.error = error
     flow.verifier = undefined
@@ -482,9 +503,6 @@ export class McpOAuth {
     // Stop new connections; an in-flight callback still receives its page.
     flow.listener.close()
     flow.listener.closeIdleConnections?.()
-    // Keep the final state briefly so the client can read it, then forget the flow.
-    const forget = setTimeout(() => this.flows.delete(flow.id), FLOW_MS)
-    forget.unref?.()
   }
 }
 

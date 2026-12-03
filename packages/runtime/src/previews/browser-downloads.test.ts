@@ -7,6 +7,11 @@ import { afterEach, expect, it, vi } from 'vite-plus/test'
 import type { RemoteBrowserDownload } from '@dovo/protocol'
 import { BrowserDownloads } from './browser-downloads.js'
 
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, open: vi.fn<typeof fs.open>(fs.open) }
+})
+
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
@@ -292,4 +297,25 @@ it('keeps downloads from other tabs in the same context out of the selected tab'
   expect(f.manager.messages().map((entry) => entry.id)).toEqual([guid(2)])
   await expect(f.manager.read(guid(1))).rejects.toMatchObject({ status: 404 })
   expect(f.send.mock.calls.some(([method]) => method === 'Browser.cancelDownload')).toBe(false)
+})
+
+it('finalizes a completed download once when duplicate events arrive at the timeout', async () => {
+  const f = await fixture()
+  vi.useFakeTimers()
+  f.begin(1)
+  await writeFile(join(f.directory, guid(1)), 'report')
+  await vi.advanceTimersByTimeAsync(10 * 60_000 - 1)
+  vi.mocked(open).mockClear()
+  f.progress(1, 'completed', 6)
+  f.progress(1, 'completed', 6)
+  // Run the due transfer timeout before yielding to the outstanding file open.
+  vi.advanceTimersByTime(1)
+  await vi.waitFor(() => expect(f.manager.messages()[0]?.status).toBe('ready'))
+  f.progress(1, 'completed', 6)
+  expect(vi.mocked(open)).toHaveBeenCalledOnce()
+  const ready = f.publish.mock.calls.filter(
+    ([event]) => 'status' in event && event.status === 'ready',
+  )
+  expect(ready).toHaveLength(1)
+  expect(f.failure).not.toHaveBeenCalled()
 })

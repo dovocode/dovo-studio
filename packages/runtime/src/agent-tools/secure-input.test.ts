@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { sealSecureInput, type SecureInputStatus, type SecureInputRequest } from '@dovo/protocol'
 import { SecureInputs } from './secure-input.js'
@@ -190,4 +191,92 @@ it('supports escaped values at the UTF-8 size limit and rejects oversized input 
   const value = '\u0000'.repeat(8192)
   expect((await store.submit(sealSecureInput(info, value), 'phone')).status).toBe('completed')
   expect(consume.mock.calls[0][0]).toBe(value)
+})
+
+it('does not let the 10-minute prompt expiry abort an active credential delivery', async () => {
+  vi.useFakeTimers()
+  const { store, controller, reports } = setup()
+  let finish!: () => void
+  let aborted = false
+  const consume = vi.fn<(value: string, signal: AbortSignal) => Promise<void>>(
+    (_value, signal) =>
+      new Promise<void>((resolve, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            aborted = true
+            reject(new Error('aborted'))
+          },
+          { once: true },
+        )
+        finish = resolve
+      }),
+  )
+  const created = store.request('thread', 'run', request, '/fixture', controller.signal, consume)
+  const envelope = sealSecureInput(store.list()[0], 'synthetic-secret')
+  await vi.advanceTimersByTimeAsync(10 * 60_000 - 5_000)
+  const submitting = store.submit(envelope, 'phone')
+  await Promise.resolve()
+  // Passing the 10-minute prompt deadline while delivery is running stays within the 60s command window.
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(aborted).toBe(false)
+  expect(store.status('thread', created.id).status).toBe('running')
+  finish()
+  expect(await submitting).toEqual({ id: created.id, status: 'completed' })
+  expect(reports).toHaveBeenCalledExactlyOnceWith('thread', 'run', created.id, 'completed')
+})
+
+it('matches the Lean SecureInput conformance cases', async () => {
+  type LeanCase = {
+    input: { expireBeforeSubmit: boolean; expireWhileRunning: boolean; duplicateSubmit: boolean }
+    final: { status: SecureInputStatus; deliveries: number }
+  }
+  const fixture = new URL('../../../../verification/secure-input-cases.jsonl', import.meta.url)
+  const cases = readFileSync(fixture, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as LeanCase)
+  expect(cases.length).toBe(8)
+  for (const row of cases) {
+    vi.useFakeTimers()
+    const { store, controller } = setup()
+    let finish: (() => void) | undefined
+    let deliveries = 0
+    const consume = vi.fn<(value: string, signal: AbortSignal) => Promise<void>>(
+      (_value, signal) =>
+        new Promise<void>((resolve, reject) => {
+          deliveries += 1
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+          finish = resolve
+        }),
+    )
+    const created = store.request('thread', 'run', request, '/fixture', controller.signal, consume)
+    const envelope = sealSecureInput(store.list()[0], 'synthetic-secret')
+    let finalStatus: SecureInputStatus
+    let duplicateStatus: SecureInputStatus | undefined
+    if (row.input.expireBeforeSubmit) {
+      await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000)
+      finalStatus = (await store.submit(envelope, 'phone')).status
+    } else {
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 5_000)
+      const first = store.submit(envelope, 'phone')
+      await Promise.resolve()
+      if (row.input.duplicateSubmit) {
+        duplicateStatus = (await store.submit(envelope, 'phone')).status
+      }
+      if (row.input.expireWhileRunning) {
+        await vi.advanceTimersByTimeAsync(10_000)
+      }
+      finish?.()
+      finalStatus = (await first).status
+    }
+    expect(duplicateStatus).toBe(
+      !row.input.expireBeforeSubmit && row.input.duplicateSubmit ? 'running' : undefined,
+    )
+    expect(finalStatus).toBe(row.final.status)
+    expect(store.status('thread', created.id).status).toBe(row.final.status)
+    expect(deliveries).toBe(row.final.deliveries)
+    await store.close()
+    vi.useRealTimers()
+  }
 })

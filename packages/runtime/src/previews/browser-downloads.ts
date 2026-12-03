@@ -13,6 +13,7 @@ const guidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 type Download = {
   message: RemoteBrowserDownload
   timer: ReturnType<typeof setTimeout>
+  completing?: boolean
   removed?: boolean
   published: number
 }
@@ -149,6 +150,7 @@ export class BrowserDownloads {
       if (event.state === 'completed') this.track(this.erase(event.guid))
       return
     }
+    if (entry.completing) return
     const otherBytes = [...this.entries.values()].reduce(
       (sum, other) => sum + (other === entry ? 0 : other.message.size),
       0,
@@ -167,6 +169,8 @@ export class BrowserDownloads {
     }
     entry.message = { ...entry.message, size: event.receivedBytes }
     if (event.state === 'completed') {
+      entry.completing = true
+      clearTimeout(entry.timer)
       this.track(
         this.complete(event.guid, entry).catch(async (error: unknown) => {
           this.drop(event.guid, entry)
@@ -200,7 +204,6 @@ export class BrowserDownloads {
       await this.erase(id)
       return
     }
-    clearTimeout(entry.timer)
     entry.message = { ...entry.message, status: 'ready' }
     entry.timer = setTimeout(() => this.track(this.remove(id)), retention)
     entry.timer.unref()

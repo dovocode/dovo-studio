@@ -26,3 +26,13 @@ check_cases SendReceipts.lean send-receipt-cases.jsonl
 check_cases RemoteMcp.lean remote-mcp-cases.jsonl
 check_cases BotInvocation.lean bot-invocation-cases.jsonl
 check_cases BotWorkflows.lean bot-workflows-cases.jsonl
+check_cases DraftModelSelection.lean draft-model-selection-cases.jsonl
+check_cases Pairing.lean pairing-cases.jsonl
+check_cases SecureInput.lean secure-input-cases.jsonl
+check_cases SharedThreads.lean shared-threads-cases.jsonl
+check_cases SourceReadings.lean source-readings-cases.jsonl
+check_cases McpEvents.lean mcp-events-cases.jsonl
+check_cases StudioUiSession.lean studio-ui-session-cases.jsonl
+check_cases McpOAuthFlow.lean mcp-oauth-flow-cases.jsonl
+check_cases SharedResourceOpen.lean shared-resource-open-cases.jsonl
+check_cases ScheduledDelivery.lean scheduled-delivery-cases.jsonl

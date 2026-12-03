@@ -177,6 +177,7 @@ export class SecureInputs {
     cancelledBy?: SecureInputCancellation,
   ) {
     if (!['pending', 'running'].includes(entry.info.status)) return
+    if (status === 'expired' && entry.info.status !== 'pending') return
     entry.info = { ...entry.info, status }
     entry.cancelledBy = cancelledBy
     entry.secret.fill(0)
@@ -226,6 +227,7 @@ export class SecureInputs {
     entry.fingerprint = fingerprint
     entry.deviceId = deviceId
     entry.secret.fill(0)
+    clearTimeout(entry.timer)
     entry.info = { ...entry.info, status: 'running' }
     this.publish()
     const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(60_000)])

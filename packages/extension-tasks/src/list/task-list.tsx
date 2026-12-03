@@ -1032,7 +1032,7 @@ export function TaskList({
               <div
                 role="group"
                 aria-label={uiText('Quick thread filters')}
-                className="mb-2 flex shrink-0 items-center gap-0.5 overflow-x-auto rounded-[9px] bg-foreground/[0.035] p-[3px]"
+                className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
               >
                 {(
                   [
@@ -1080,9 +1080,9 @@ export function TaskList({
                             updateAppPreferences({ collapsedThreadSections: [...collapsed] })
                         }
                       }}
-                      className={`inline-flex h-6 flex-1 shrink-0 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                      className={`relative inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1 px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                         active
-                          ? 'bg-background/90 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.16)] ring-1 ring-foreground/[0.06]'
+                          ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary'
                           : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
@@ -1139,6 +1139,8 @@ export function TaskList({
                     rowWindow={rowCount > windowedRowCount ? rowWindow : null}
                     thread={threadTree.nodes.get(entry.key)}
                     density={density}
+                    hideProject={!!projectId}
+                    showComputer={sources.length > 1}
                   />
                 )
               })

@@ -1,11 +1,12 @@
 import { decode, mutableStruct, liveTaskPropsSchema } from '@dovo/protocol'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { activityPayload, LiveActivities } from './live-activities'
 import { Apns } from './apns'
 import { openDatabase } from '../storage/database'
 import { WorkspaceStore } from '../storage/workspace'
 import { Devices } from '../auth/devices'
+import { deferred } from '../testing/integration'
 import { taskSchema, liveTaskProps } from '@dovo/protocol'
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -382,4 +383,92 @@ it('preserves a rotated registration when an older in-flight delivery is rejecte
   await f.service.flush()
   expect(managed).toHaveBeenCalledTimes(2)
   expect(managed.mock.calls[1]?.[1]).toBe('n'.repeat(43))
+})
+
+it('skips an unreadable registration and still delivers the next activity', async () => {
+  const f = setup()
+  const other = f.devices.add('Other Phone', 'other-phone-secret')
+  const goodToken = 'b'.repeat(64)
+  f.service.register(f.device, f.registration)
+  f.service.register(other, { ...f.registration, pushToken: goodToken })
+  f.db.prepare('UPDATE live_activities SET value=? WHERE device_id=?').run('{', f.device)
+  await f.service.flush()
+  expect(f.send.mock.calls.map(([token]) => token)).toEqual([goodToken])
+  expect(f.service.status(f.device).error).toContain('push delivery')
+})
+
+it('backs off only the failed activity and retries it at its own deadline', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+  try {
+    const f = setup()
+    const other = f.devices.add('Other Phone', 'other-phone-secret')
+    const badToken = f.registration.pushToken
+    const goodToken = 'b'.repeat(64)
+    f.service.register(f.device, f.registration)
+    f.service.register(other, { ...f.registration, pushToken: goodToken })
+    f.send.mockImplementation(async (token) => {
+      if (token === badToken) throw new Error('Connection reset')
+      return 200
+    })
+    await f.service.flush()
+    expect(f.send.mock.calls.map(([token]) => token)).toEqual([badToken, goodToken])
+    f.input()
+    clock.mockReturnValue(1_003_000)
+    await f.service.flush()
+    expect(f.send.mock.calls.map(([token]) => token)).toEqual([badToken, goodToken, goodToken])
+    expect(f.service.status(f.device).error).toContain('push delivery')
+    f.send.mockResolvedValue(200)
+    clock.mockReturnValue(1_060_000)
+    await f.service.flush()
+    expect(f.send.mock.calls.map(([token]) => token)).toEqual([
+      badToken,
+      goodToken,
+      goodToken,
+      badToken,
+    ])
+    expect(f.service.status(f.device).error).toBeNull()
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('counts only unexpired registrations for the device registering a new activity', () => {
+  const now = 1_000_000
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    const f = setup()
+    for (let i = 0; i < 8; i++)
+      f.service.register(f.device, { ...f.registration, activityId: `activity-${i}` })
+    f.service.register('owner', f.registration)
+    expect(() => f.service.register(f.device, f.registration)).toThrow('Too many')
+    clock.mockReturnValue(now + 8 * 60 * 60_000)
+    expect(f.service.register(f.device, f.registration).configured).toBe(true)
+    expect(
+      f.db.prepare('SELECT activity_id FROM live_activities WHERE device_id=?').all(f.device),
+    ).toEqual([{ activity_id: f.registration.activityId }])
+    expect(
+      f.db.prepare('SELECT activity_id FROM live_activities WHERE device_id=?').all('owner'),
+    ).toEqual([{ activity_id: f.registration.activityId }])
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('disposes after the active send without starting the remaining deliveries', async () => {
+  const f = setup()
+  f.service.register(f.device, f.registration)
+  f.service.register(f.device, { ...f.registration, activityId: 'second' })
+  const send = deferred<number>()
+  f.send.mockReturnValueOnce(send.promise)
+  const flush = f.service.flush()
+  await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce())
+  const disposed = f.service.dispose()
+  try {
+    await Effect.runPromise(Effect.yieldNow)
+    expect(f.send).toHaveBeenCalledOnce()
+  } finally {
+    send.resolve(200)
+  }
+  await Promise.all([flush, disposed])
+  expect(f.send).toHaveBeenCalledOnce()
 })

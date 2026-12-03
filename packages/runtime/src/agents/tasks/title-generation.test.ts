@@ -10,7 +10,7 @@ import { AgentRegistry } from '../configuration/registry'
 import type { TaskCheckout } from '../../scm/tasks/task-checkout'
 import { TitleGeneration } from './title-generation'
 import { WorkspaceRouter } from './workspace-router'
-import { decode, taskSchema } from '@dovo/protocol'
+import { decode, defaultTaskHarness, taskSchema } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import type { AgentAdapter, AgentRun } from '../execution/types'
 function setup(checkouts?: ConstructorParameters<typeof TitleGeneration>[3]) {
@@ -979,6 +979,47 @@ it.each(['inherit', 'auto', 'smart'] as const)(
       )
       expect(selected.modelSelection).toBe(mode)
       expect(selected.linkedCheckouts).toMatchObject([{ repositoryId: 'api', access: 'edit' }])
+    } finally {
+      await s.titles.dispose()
+      await s.registry.dispose()
+      s.db.close()
+    }
+  },
+)
+
+it.each(['auto', 'smart'] as const)(
+  'Scope keeps an explicitly chosen concrete model instead of triggering %s',
+  async (mode) => {
+    const s = autoFixture()
+    const preferences = new RuntimePreferences(s.db)
+    preferences.save({ ...preferences.get(), autoProjectModelSelection: mode })
+    s.store.updateTask('auto', (task) => ({
+      ...task,
+      harness: { ...defaultTaskHarness('claude'), model: 'opus' },
+      harnessCustomized: true,
+      modelSelection: undefined,
+    }))
+    vi.spyOn(s.registry, 'get').mockResolvedValue({
+      probe: vi.fn<AgentAdapter['probe']>(),
+      run: async (run) => {
+        run.onText(
+          JSON.stringify({
+            status: 'selected',
+            repositoryId: 'web',
+            links: [],
+            reason: '',
+          }),
+        )
+      },
+    })
+    try {
+      const selected = await runClientEffect(
+        s.titles.selectProjectsEffect({ id: 'auto', text: 'Update dashboard' }),
+      )
+      expect(selected.repositoryId).toBe('web')
+      expect(selected.modelSelection).toBeUndefined()
+      expect(selected.harness).toMatchObject({ provider: 'claude', model: 'opus' })
+      expect(selected.harnessCustomized).toBe(true)
     } finally {
       await s.titles.dispose()
       await s.registry.dispose()

@@ -321,7 +321,7 @@ export function HarnessSettings({
                   yield* previewTaskEffect(
                     profile,
                     task.id,
-                    { modelSelection: undefined },
+                    { modelSelection: undefined, harnessCustomized: true },
                     callEffect(
                       '/api/workspace',
                       {
@@ -329,6 +329,10 @@ export function HarnessSettings({
                         id: task.id,
                         changes: {
                           modelSelection: { before: task.modelSelection ?? null, after: null },
+                          harnessCustomized: {
+                            before: task.harnessCustomized ?? null,
+                            after: true,
+                          },
                         },
                       },
                       workspacePatchResultSchema,

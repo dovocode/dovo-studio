@@ -76,12 +76,12 @@ export class Artifacts {
           .get(`workspace-deleted:tasks:${id}`, id)
       ) {
         this.remove(id)
-        db.prepare('DELETE FROM artifact_states WHERE task_id=?').run(id)
       }
     }
   }
   private remove(taskId: string) {
     const changes = this.db.prepare('DELETE FROM artifacts WHERE task_id=?').run(taskId).changes
+    this.db.prepare('DELETE FROM artifact_states WHERE task_id=?').run(taskId)
     this.activity.removeArtifacts(taskId)
     for (const key of this.snapshots.keys())
       if (key.startsWith(`${taskId}:`)) this.snapshots.delete(key)
@@ -122,11 +122,7 @@ export class Artifacts {
     )
       return
     const remaining = new Set(after.tasks.map((task) => task.id))
-    for (const task of before.tasks)
-      if (!remaining.has(task.id)) {
-        this.remove(task.id)
-        this.db.prepare('DELETE FROM artifact_states WHERE task_id=?').run(task.id)
-      }
+    for (const task of before.tasks) if (!remaining.has(task.id)) this.remove(task.id)
     const previous = new Map(before.tasks.map((task) => [task.id, task]))
     for (const task of after.tasks) {
       const old = previous.get(task.id)
@@ -139,6 +135,11 @@ export class Artifacts {
     this.prune()
   }
   prune(now = Date.now()) {
+    this.db
+      .prepare(
+        'DELETE FROM artifact_states WHERE NOT EXISTS (SELECT 1 FROM artifacts WHERE task_id=artifact_states.task_id)',
+      )
+      .run()
     const settings = this.preferences()
     if (
       settings.settledArtifactRetention === 'forever' &&
@@ -258,6 +259,11 @@ export class Artifacts {
       if (artifact.revision !== expectedRevision)
         throw new HttpError(409, 'Artifact changed. Refresh before deleting it.')
       this.db.prepare('DELETE FROM artifacts WHERE task_id=? AND id=?').run(taskId, id)
+      this.db
+        .prepare(
+          'DELETE FROM artifact_states WHERE task_id=? AND NOT EXISTS (SELECT 1 FROM artifacts WHERE task_id=artifact_states.task_id)',
+        )
+        .run(taskId)
       this.activity.removeArtifacts(taskId, id)
       for (const key of this.snapshots.keys())
         if (key.startsWith(`${taskId}:${id}:`)) this.snapshots.delete(key)

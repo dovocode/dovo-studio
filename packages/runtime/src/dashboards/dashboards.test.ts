@@ -450,3 +450,80 @@ it('reuses an agent result and its generated IDs after a restart', async () => {
   ).not.toEqual(original)
   expect(reopened.list()).toHaveLength(2)
 })
+
+it('completes a shared dashboard read for an authorized joiner even if the initiating device is revoked', async () => {
+  let release: (() => void) | undefined
+  const origin = await server((_request, response) => {
+    release = () => response.end('{"value":42}')
+  })
+  const dashboards = setup()
+  dashboards.save(dashboard([apiTile(origin, '/value')]), 0)
+  let initiatorRevoked = false
+  const initiator = dashboards.read(id, tileId, 1, () => {
+    if (initiatorRevoked) throw new HttpError(401, 'Initiator revoked')
+  })
+  const joiner = dashboards.read(id, tileId, 1, () => undefined)
+  await vi.waitFor(() => expect(release).toBeDefined())
+  initiatorRevoked = true
+  release?.()
+  await expect(initiator).rejects.toThrow('Initiator revoked')
+  await expect(joiner).resolves.toMatchObject({ data: 42 })
+})
+
+it('does not populate recent readings from a read that started before a source policy reset', async () => {
+  let calls = 0
+  let releaseFirst: (() => void) | undefined
+  const origin = await server((_request, response) => {
+    calls++
+    if (calls === 1) {
+      releaseFirst = () => response.end('{"value":"stale"}')
+      return
+    }
+    response.end('{"value":"fresh"}')
+  })
+  const dashboards = setup()
+  const baseTile = apiTile(origin, '/value')
+  if (baseTile.kind !== 'api') throw new Error('Expected an api tile')
+  const timedTile: DashboardTile = { ...baseTile, refreshSeconds: 600 }
+  dashboards.save(dashboard([timedTile]), 0)
+  await dashboards.sourcePolicy(
+    {
+      owner: 'dashboard',
+      id,
+      sourceId: tileId,
+      expectedRevision: 1,
+      policy: { access: 'session', autoLoad: true },
+    },
+    () => undefined,
+  )
+  const first = dashboards.read(id, tileId, 1, () => undefined, false, true)
+  await vi.waitFor(() => expect(releaseFirst).toBeDefined())
+  // Reset policy off -> on while the first read is in flight.
+  await dashboards.sourcePolicy(
+    {
+      owner: 'dashboard',
+      id,
+      sourceId: tileId,
+      expectedRevision: 1,
+      policy: { access: 'off', autoLoad: false },
+    },
+    () => undefined,
+  )
+  await dashboards.sourcePolicy(
+    {
+      owner: 'dashboard',
+      id,
+      sourceId: tileId,
+      expectedRevision: 1,
+      policy: { access: 'session', autoLoad: true },
+    },
+    () => undefined,
+  )
+  releaseFirst?.()
+  await expect(first).resolves.toMatchObject({ data: 'stale' })
+  // The next automatic read must NOT receive the pre-reset 'stale' reading from RecentSourceReadings.
+  await expect(dashboards.read(id, tileId, 1, () => undefined, false, true)).resolves.toMatchObject(
+    { data: 'fresh' },
+  )
+  expect(calls).toBe(2)
+})

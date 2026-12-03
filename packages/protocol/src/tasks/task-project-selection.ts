@@ -73,13 +73,19 @@ export function changeTaskAutoProject<T extends Task | TaskSummary>(
   agents: readonly Pick<Agent, 'id'>[] = [],
   defaultMode: NonNullable<Task['modelSelection']> = 'inherit',
 ): T {
-  const mode =
-    task.harnessCustomized && (task.modelSelection === 'auto' || task.modelSelection === 'smart')
-      ? task.modelSelection
-      : defaultMode
   const next = changeTaskProject(task, source, scratch, runtime, agents)
+  if (!task.modelSelection && next.harnessCustomized) {
+    return {
+      ...next,
+      autoProject: true,
+      autoProjectExecution: task.autoProjectExecution,
+    }
+  }
+  const explicitMode = Boolean(task.harnessCustomized && task.modelSelection)
+  const mode = explicitMode && task.modelSelection ? task.modelSelection : defaultMode
   return {
     ...changeTaskModelSelection(next, mode, scratch, runtime),
+    harnessCustomized: explicitMode ? true : undefined,
     autoProject: true,
     autoProjectExecution: task.autoProjectExecution,
   }

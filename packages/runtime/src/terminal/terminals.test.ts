@@ -317,6 +317,73 @@ it('reuses a live shell across simultaneous terminal openings', async () => {
   }
 })
 
+it('matches the Lean SharedResourceOpen conformance cases for terminal openings', async () => {
+  type SharedOpenCase = {
+    input: {
+      resource: 'preview' | 'terminal'
+      initiator: 'keeps' | 'revoked'
+      joiner: 'none' | 'authorized' | 'revoked'
+    }
+    final: {
+      initiator: 'opened' | 'denied'
+      joiner: 'opened' | 'denied' | 'absent'
+      started: boolean
+    }
+  }
+  const fixturePath = new URL(
+    '../../../../verification/shared-resource-open-cases.jsonl',
+    import.meta.url,
+  )
+  const cases = (await readFile(fixturePath, 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as SharedOpenCase)
+    .filter(({ input }) => input.resource === 'terminal')
+  expect(cases.length).toBe(6)
+  const f = await fixture()
+  try {
+    for (const { input, final } of cases) {
+      const terminals = new Terminals()
+      try {
+        let release = () => {}
+        const directory = () =>
+          new Promise<string>((resolve) => {
+            release = () => resolve(f.directory)
+          })
+        const access = { initiator: true, joiner: true }
+        const caller = (name: keyof typeof access) => () => {
+          if (!access[name]) throw new Error(`${name} was revoked`)
+        }
+        const outcome = (open: Promise<unknown>) =>
+          open.then(
+            () => 'opened' as const,
+            () => 'denied' as const,
+          )
+        const initiator = outcome(
+          terminals.ensure('task', directory, undefined, caller('initiator')),
+        )
+        const joiner =
+          input.joiner === 'none'
+            ? Promise.resolve('absent' as const)
+            : outcome(terminals.ensure('task', directory, undefined, caller('joiner')))
+        if (input.initiator === 'revoked') access.initiator = false
+        if (input.joiner === 'revoked') access.joiner = false
+        release()
+        const result = {
+          initiator: await initiator,
+          joiner: await joiner,
+          started: terminals.list().length > 0,
+        }
+        expect({ input, final: result }).toEqual({ input, final })
+      } finally {
+        await terminals.dispose()
+      }
+    }
+  } finally {
+    await f.cleanup()
+  }
+})
+
 it('reclaims exited unattended sessions while preserving observed output and the live limit', async () => {
   const f = await fixture()
   const terminals = new Terminals()

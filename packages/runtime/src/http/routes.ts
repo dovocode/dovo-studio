@@ -1042,11 +1042,25 @@ export function route(
       if (method === 'POST' && path === '/api/studio/session') {
         requireLocalStudioUI(remoteAddress)
         const input = decode(studioUIPollSchema, yield* serviceResult(body(request, 256 * 1024)))
-        return yield* serviceResult(
-          studioSessions(s).poll(device.id, input, () => {
-            s.devices.authenticate(token)
-          }),
-        )
+        return yield* runtimeOperation(async () => {
+          const controller = new AbortController()
+          const abort = () => controller.abort()
+          request.once('aborted', abort)
+          request.socket.once('close', abort)
+          try {
+            return await studioSessions(s).poll(
+              device.id,
+              input,
+              () => {
+                s.devices.authenticate(token)
+              },
+              controller.signal,
+            )
+          } finally {
+            request.off('aborted', abort)
+            request.socket.off('close', abort)
+          }
+        })
       }
       if (method === 'GET' && path === '/api/mutations/status')
         return {

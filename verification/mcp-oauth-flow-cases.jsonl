@@ -1,0 +1,6 @@
+{"input":{"expiryAt":"never","exchange":"succeeds"},"final":{"state":"connected","signedIn":true}}
+{"input":{"expiryAt":"never","exchange":"fails"},"final":{"state":"failed","signedIn":false}}
+{"input":{"expiryAt":"before-claim","exchange":"succeeds"},"final":{"state":"expired","signedIn":false}}
+{"input":{"expiryAt":"before-claim","exchange":"fails"},"final":{"state":"expired","signedIn":false}}
+{"input":{"expiryAt":"during-exchange","exchange":"succeeds"},"final":{"state":"connected","signedIn":true}}
+{"input":{"expiryAt":"during-exchange","exchange":"fails"},"final":{"state":"failed","signedIn":false}}

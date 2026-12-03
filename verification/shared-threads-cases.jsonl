@@ -1,0 +1,16 @@
+{"writesHash":true,"writer":"stopped","input":{"epochMatches":false,"deleted":false,"closed":false,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":"stopped","input":{"epochMatches":false,"deleted":false,"closed":false,"activeController":true,"aborted":true}}
+{"writesHash":true,"writer":{"active":{"gen":2}},"input":{"epochMatches":true,"deleted":false,"closed":false,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":{"active":{"gen":2}},"input":{"epochMatches":true,"deleted":false,"closed":false,"activeController":true,"aborted":true}}
+{"writesHash":true,"writer":"stopped","input":{"epochMatches":false,"deleted":true,"closed":false,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":"stopped","input":{"epochMatches":false,"deleted":true,"closed":false,"activeController":true,"aborted":true}}
+{"writesHash":true,"writer":"stopped","input":{"epochMatches":true,"deleted":true,"closed":false,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":"stopped","input":{"epochMatches":true,"deleted":true,"closed":false,"activeController":true,"aborted":true}}
+{"writesHash":true,"writer":"stopped","input":{"epochMatches":false,"deleted":false,"closed":true,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":"stopped","input":{"epochMatches":false,"deleted":false,"closed":true,"activeController":true,"aborted":true}}
+{"writesHash":true,"writer":"stopped","input":{"epochMatches":true,"deleted":false,"closed":true,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":"stopped","input":{"epochMatches":true,"deleted":false,"closed":true,"activeController":true,"aborted":true}}
+{"writesHash":true,"writer":"stopped","input":{"epochMatches":false,"deleted":true,"closed":true,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":"stopped","input":{"epochMatches":false,"deleted":true,"closed":true,"activeController":true,"aborted":true}}
+{"writesHash":true,"writer":"stopped","input":{"epochMatches":true,"deleted":true,"closed":true,"activeController":true,"aborted":false}}
+{"writesHash":false,"writer":"stopped","input":{"epochMatches":true,"deleted":true,"closed":true,"activeController":true,"aborted":true}}

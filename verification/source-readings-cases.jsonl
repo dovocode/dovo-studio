@@ -1,0 +1,5 @@
+{"sharedAllowed":true,"input":{"currentEpoch":1,"capturedEpoch":1,"c2Joined":false,"c2Auth":false,"c1Auth":true,"autoLoad":true},"cacheAccepts":true}
+{"sharedAllowed":true,"input":{"currentEpoch":1,"capturedEpoch":1,"c2Joined":true,"c2Auth":true,"c1Auth":false,"autoLoad":true},"cacheAccepts":true}
+{"sharedAllowed":false,"input":{"currentEpoch":1,"capturedEpoch":1,"c2Joined":true,"c2Auth":false,"c1Auth":false,"autoLoad":true},"cacheAccepts":true}
+{"sharedAllowed":true,"input":{"currentEpoch":2,"capturedEpoch":1,"c2Joined":true,"c2Auth":true,"c1Auth":true,"autoLoad":true},"cacheAccepts":false}
+{"sharedAllowed":true,"input":{"currentEpoch":2,"capturedEpoch":2,"c2Joined":false,"c2Auth":false,"c1Auth":true,"autoLoad":false},"cacheAccepts":false}

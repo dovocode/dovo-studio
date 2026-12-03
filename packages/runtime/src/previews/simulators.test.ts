@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { readFileSync } from 'node:fs'
+import { HttpError } from '../errors'
 import { SimulatorPreviews } from './simulators'
 import * as native from './simulator-native'
 import * as discovery from './devices'
@@ -270,6 +272,129 @@ it('refreshes idle reservations when reopening a foreign preview near expiry', a
     await vi.advanceTimersByTimeAsync(2000)
     expect(close).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(28000)
+    expect(close).toHaveBeenCalledOnce()
+  } finally {
+    await previews.dispose()
+    vi.useRealTimers()
+  }
+})
+
+type SharedOpenCase = {
+  input: {
+    resource: 'preview' | 'terminal'
+    initiator: 'keeps' | 'cancels' | 'revoked'
+    joiner: 'none' | 'authorized' | 'revoked'
+  }
+  final: {
+    initiator: 'opened' | 'denied'
+    joiner: 'opened' | 'denied' | 'absent'
+    started: boolean
+  }
+}
+
+it('matches the Lean SharedResourceOpen conformance cases for simulator previews', async () => {
+  const fixture = new URL(
+    '../../../../verification/shared-resource-open-cases.jsonl',
+    import.meta.url,
+  )
+  const cases = readFileSync(fixture, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line) as SharedOpenCase)
+    .filter(({ input }) => input.resource === 'preview')
+  expect(cases.length).toBe(9)
+  const device = {
+    id: 'ios:shared',
+    name: 'Shared iPhone',
+    platform: 'ios' as const,
+    state: 'booted' as const,
+    runtime: 'iOS',
+  }
+  for (const { input, final } of cases) {
+    const close = vi.fn<native.NativeSimulator['close']>().mockResolvedValue()
+    let created = false
+    let release = () => {}
+    const startupGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let driverCalled = () => {}
+    const driverStarted = new Promise<void>((resolve) => {
+      driverCalled = resolve
+    })
+    const previews = new SimulatorPreviews({
+      devices: async () => ({ devices: [device] }),
+      driver: async (_taskId, _device, authorize, signal) => {
+        driverCalled()
+        await startupGate
+        authorize?.()
+        signal?.throwIfAborted()
+        created = true
+        return { input: async () => {}, start: () => () => {}, release: async () => {}, close }
+      },
+    })
+    const access = { initiator: true, joiner: true }
+    const caller = (name: keyof typeof access) => () => {
+      if (!access[name]) throw new HttpError(401, `${name} was revoked`)
+    }
+    const initiatorRequest = new AbortController()
+    const outcome = (open: Promise<unknown>) =>
+      open.then(
+        () => 'opened' as const,
+        () => 'denied' as const,
+      )
+    try {
+      const initiator = outcome(
+        previews.open('task', device.id, undefined, caller('initiator'), initiatorRequest.signal),
+      )
+      await driverStarted
+      const joiner =
+        input.joiner === 'none'
+          ? Promise.resolve('absent' as const)
+          : outcome(previews.open('task', device.id, undefined, caller('joiner')))
+      if (input.initiator === 'cancels') initiatorRequest.abort()
+      if (input.initiator === 'revoked') access.initiator = false
+      if (input.joiner === 'revoked') access.joiner = false
+      release()
+      const result = {
+        initiator: await initiator,
+        joiner: await joiner,
+        started: created && !close.mock.calls.length,
+      }
+      expect({ input, final: result }).toEqual({ input, final })
+    } finally {
+      release()
+      await previews.dispose()
+    }
+  }
+})
+
+it('never arms the idle timer while a client watches a reopened preview', async () => {
+  vi.useFakeTimers()
+  const close = vi.fn<native.NativeSimulator['close']>().mockResolvedValue()
+  const device = {
+    id: 'ios:watched',
+    name: 'Simulator',
+    platform: 'ios' as const,
+    state: 'booted' as const,
+    runtime: 'iOS',
+  }
+  const previews = new SimulatorPreviews({
+    devices: async () => ({ devices: [device] }),
+    driver: async () => ({
+      input: async () => {},
+      release: async () => {},
+      close,
+      start: () => () => {},
+    }),
+  })
+  try {
+    const opened = await previews.open('task', device.id)
+    const detach = await previews.attach(opened.id, () => {})
+    expect((await previews.open('task', device.id)).id).toBe(opened.id)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(close).not.toHaveBeenCalled()
+    detach()
+    await vi.advanceTimersByTimeAsync(30000)
     expect(close).toHaveBeenCalledOnce()
   } finally {
     await previews.dispose()

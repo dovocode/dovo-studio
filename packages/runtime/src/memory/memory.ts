@@ -237,6 +237,9 @@ export class Memory {
         this.db
           .prepare('DELETE FROM bot_memory_evidence WHERE bot_id=? AND key=?')
           .run(repositoryId, key)
+        this.db
+          .prepare('DELETE FROM bot_memory_forgotten WHERE bot_id=? AND key=?')
+          .run(repositoryId, key)
       }
       if (expiresAt)
         this.db

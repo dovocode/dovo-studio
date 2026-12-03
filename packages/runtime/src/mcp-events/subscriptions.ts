@@ -206,7 +206,8 @@ export class McpEventSubscriptions {
       this.stdio.delete(oldest[0])
       closing = oldest[1].connection.close()
     }
-    const entry = this.stdio.get(key) ?? {
+    const existing = this.stdio.get(key)
+    const entry = existing ?? {
       taskId: scope.taskId,
       connection: new McpEventsStdio(source.server, source.cwd),
       usedAt: Date.now(),
@@ -219,7 +220,15 @@ export class McpEventSubscriptions {
     } finally {
       entry.closing = undefined
     }
-    scope.authorize()
+    try {
+      scope.authorize()
+    } catch (error) {
+      if (!existing && this.stdio.get(key) === entry) {
+        this.stdio.delete(key)
+        void entry.connection.close()
+      }
+      throw error
+    }
     return new McpEventsClient(source.server, entry.connection)
   }
 
@@ -456,9 +465,12 @@ export class McpEventSubscriptions {
       throw new HttpError(409, 'Another operation is in progress for this subscription')
     this.busy.add(key)
     try {
-      const previous = this.load(scope.taskId, id)
       const client = await this.client(scope, source)
       scope.authorize()
+      if (scope.source(command.server).fingerprint !== source.fingerprint)
+        throw new HttpError(409, 'The MCP event source changed during subscription')
+      // Reload after awaiting transport acquisition; reconcile or a live stream may have updated it.
+      const previous = this.load(scope.taskId, id)
       if (previous) {
         if (
           (command.delivery && command.delivery !== previous.mode) ||

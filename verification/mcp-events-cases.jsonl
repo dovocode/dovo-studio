@@ -1,0 +1,4 @@
+{"subscribeAction":"createNew","nextCursor":{"offset":0,"offered":0,"ack":0},"mayStartStream":false,"input":{"requestedAck":0,"reloaded":"absent","offset":0,"offered":0,"ack":0}}
+{"subscribeAction":"reuseActive","nextCursor":{"offset":3,"offered":3,"ack":2},"mayStartStream":true,"input":{"requestedAck":2,"reloaded":"active","offset":3,"offered":2,"ack":1}}
+{"subscribeAction":"reuseActive","nextCursor":{"offset":3,"offered":3,"ack":2},"mayStartStream":true,"input":{"requestedAck":5,"reloaded":"active","offset":3,"offered":2,"ack":1}}
+{"subscribeAction":"reuseTerminated","nextCursor":{"offset":3,"offered":3,"ack":3},"mayStartStream":false,"input":{"requestedAck":3,"reloaded":"terminated","offset":3,"offered":3,"ack":2}}

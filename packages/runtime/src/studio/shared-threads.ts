@@ -35,6 +35,8 @@ const configSchema = mutableStruct({
 export class SharedThreads {
   private timer?: ReturnType<typeof setInterval>
   private running = new Map<string, AbortController>()
+  private enabling = new Map<string, { taskId: string; controller: AbortController }>()
+  private epochs = new Map<string, number>()
   private pending = new Set<Promise<void>>()
   private closed = false
   /** What each thread writer last hashed. The store replaces a summary's `history` facts on every
@@ -73,10 +75,12 @@ export class SharedThreads {
       throw new HttpError(409, 'Restore this thread before enabling updates')
     return task
   }
-  async enable(input: SharingWriterConfig, device: string, feed?: typeof feedSchema.Type) {
-    const config = decode(configSchema, { ...input, feed })
-    config.origin = artifactServiceOrigin(config.origin)
-    this.authorize(config.taskId, device)
+  private bumpEpoch(id: string) {
+    const next = (this.epochs.get(id) ?? 0) + 1
+    this.epochs.set(id, next)
+    return next
+  }
+  private requireCapacity(id: string) {
     if (
       decode(
         mutableStruct({ n: Schema.Number }),
@@ -84,11 +88,33 @@ export class SharedThreads {
           .prepare(
             'SELECT count(*) AS n FROM shared_thread_writers WHERE config IS NOT NULL AND id<>?',
           )
-          .get(config.id),
+          .get(id),
       ).n >= 16
     )
       throw new HttpError(429, 'At most 16 threads can be shared live per computer')
-    const result = await this.host(config, 'GET', AbortSignal.timeout(15000))
+  }
+  async enable(input: SharingWriterConfig, device: string, feed?: typeof feedSchema.Type) {
+    if (this.closed) throw new HttpError(503, 'The runtime is stopping')
+    const config = decode(configSchema, { ...input, feed })
+    config.origin = artifactServiceOrigin(config.origin)
+    this.authorize(config.taskId, device)
+    this.requireCapacity(config.id)
+    const epoch = this.bumpEpoch(config.id)
+    this.enabling.get(config.id)?.controller.abort()
+    const controller = new AbortController()
+    this.enabling.set(config.id, { taskId: config.taskId, controller })
+    let result: unknown
+    try {
+      result = await this.host(
+        config,
+        'GET',
+        AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      )
+    } finally {
+      if (this.enabling.get(config.id)?.controller === controller) this.enabling.delete(config.id)
+    }
+    if (this.closed || this.epochs.get(config.id) !== epoch)
+      throw new HttpError(409, 'Sharing state changed while enabling updates')
     const head = decode(
       mutableStruct({ generation: Schema.String, version: Schema.Number }),
       result,
@@ -96,6 +122,7 @@ export class SharedThreads {
     if (head.generation !== config.generation)
       throw new HttpError(409, 'Sharing keys changed. Refresh and resume again')
     this.authorize(config.taskId, device)
+    this.requireCapacity(config.id)
     this.running.get(config.id)?.abort()
     this.hashed.delete(config.id)
     this.db
@@ -134,10 +161,17 @@ export class SharedThreads {
   }
   stop(taskId: string, id: string) {
     this.store.taskSummary(taskId)
+    const pendingEnable = this.enabling.get(id)
+    if (pendingEnable?.taskId === taskId) {
+      this.bumpEpoch(id)
+      pendingEnable.controller.abort()
+      this.enabling.delete(id)
+    }
     const row = this.db
       .prepare('SELECT id FROM shared_thread_writers WHERE id=? AND task=?')
       .get(id, taskId)
     if (row) {
+      this.bumpEpoch(id)
       this.running.get(id)?.abort()
       this.hashed.delete(id)
       this.db
@@ -273,9 +307,10 @@ export class SharedThreads {
         this.db
           .prepare('UPDATE shared_thread_writers SET fingerprint=?,error=? WHERE id=? AND config=?')
           .run(fingerprint, '', row.id, row.config)
-        if (!config.feed) this.hashed.set(row.id, { ...hashed, fingerprint })
+        if (!config.feed && this.running.get(row.id) === controller && !controller.signal.aborted)
+          this.hashed.set(row.id, { ...hashed, fingerprint })
       } catch (error) {
-        this.hashed.delete(row.id)
+        if (this.running.get(row.id) === controller) this.hashed.delete(row.id)
         if (!controller.signal.aborted) {
           const permanent =
             error instanceof HttpError && [400, 401, 403, 404, 413].includes(error.status)
@@ -291,7 +326,7 @@ export class SharedThreads {
             )
         }
       } finally {
-        this.running.delete(row.id)
+        if (this.running.get(row.id) === controller) this.running.delete(row.id)
       }
     })
     for (const promise of work) this.pending.add(promise)
@@ -302,10 +337,18 @@ export class SharedThreads {
     }
   }
   async stopTasks(ids: readonly string[]) {
+    const targets = new Set(ids)
+    for (const [writer, pending] of this.enabling) {
+      if (!targets.has(pending.taskId)) continue
+      this.bumpEpoch(writer)
+      pending.controller.abort()
+      this.enabling.delete(writer)
+    }
     for (const id of ids) {
       const rows = this.db.prepare('SELECT id FROM shared_thread_writers WHERE task=?').all(id)
       for (const row of rows) {
         const writer = decode(mutableStruct({ id: Schema.String }), row).id
+        this.bumpEpoch(writer)
         this.running.get(writer)?.abort()
         this.hashed.delete(writer)
       }
@@ -316,6 +359,11 @@ export class SharedThreads {
   async dispose() {
     this.closed = true
     clearInterval(this.timer)
+    for (const [writer, pending] of this.enabling) {
+      this.bumpEpoch(writer)
+      pending.controller.abort()
+    }
+    this.enabling.clear()
     for (const controller of this.running.values()) controller.abort()
     await Promise.allSettled([...this.pending])
   }
