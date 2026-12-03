@@ -59,6 +59,7 @@ export function BrowserTabRow({
   disabled = false,
   pinnedTile = !!tab.pinned,
   workspaceType,
+  density = 'compact',
 }: {
   tab: BrowserTab
   active: boolean
@@ -85,6 +86,7 @@ export function BrowserTabRow({
   /** Pinned tabs use normal rows in a mixed overview and tiles in the pinned grid. */
   pinnedTile?: boolean
   workspaceType?: boolean
+  density?: 'minimal' | 'compact' | 'comfortable'
   reorder?: {
     dragging: boolean
     edge?: 'before' | 'after'
@@ -213,6 +215,7 @@ export function BrowserTabRow({
           data-active={active || undefined}
           data-pinned={pinnedTile || undefined}
           data-detached={!!tab.detached || undefined}
+          data-density={pinnedTile ? undefined : density}
           draggable={!!reorder}
           onDragStart={reorder?.onDragStart}
           onDragOver={reorder?.onDragOver}
@@ -338,8 +341,15 @@ export function BrowserTabRow({
             )}
             {!pinnedTile && !layout && (
               <>
-                <span className="studio-browser-tab-title min-w-0 truncate">{title}</span>
-                {identity}
+                <span
+                  className={cn(
+                    'studio-browser-tab-title min-w-0',
+                    density === 'comfortable' ? 'line-clamp-2' : 'truncate',
+                  )}
+                >
+                  {title}
+                </span>
+                {density !== 'minimal' && identity}
               </>
             )}
           </button>

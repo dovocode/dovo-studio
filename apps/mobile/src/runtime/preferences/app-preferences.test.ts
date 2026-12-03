@@ -291,20 +291,20 @@ it('merges shared scope edits with offline cached scopes that arrive during pref
   ])
 })
 
-it('keeps Working optional and restores the saved choice', async () => {
+it('keeps Working separated by default and restores saved changes', async () => {
   storage.getItem = async () => JSON.stringify({ taskSort: 'title' })
   storage.setItem = async () => {}
   let preferences = await loadPreferences()
   await preferences.preferencesReady
-  expect(preferences.readMobilePreferences().workingSection).toBe(false)
-  preferences.updateMobilePreferences({ workingSection: true })
   expect(preferences.readMobilePreferences().workingSection).toBe(true)
+  preferences.updateMobilePreferences({ workingSection: false })
+  expect(preferences.readMobilePreferences().workingSection).toBe(false)
 
-  storage.getItem = async () => JSON.stringify({ workingSection: true, taskSort: 'title' })
+  storage.getItem = async () => JSON.stringify({ workingSection: false, taskSort: 'title' })
   preferences = await loadPreferences()
   await preferences.preferencesReady
   expect(preferences.readMobilePreferences()).toMatchObject({
-    workingSection: true,
+    workingSection: false,
     taskSort: 'title',
   })
 })
@@ -497,7 +497,7 @@ it('restores section collapse choices across phone restarts independently of lis
 })
 
 it.each([undefined, 'obsolete'])(
-  'defaults thread density safely for saved value %s and persists both layouts',
+  'defaults thread density safely for saved value %s and persists all three layouts',
   async (threadDensity) => {
     let saved = JSON.stringify({ threadDensity, taskSort: 'title' })
     storage.getItem = async () => saved
@@ -510,7 +510,7 @@ it.each([undefined, 'obsolete'])(
       threadDensity: 'compact',
       taskSort: 'title',
     })
-    for (const density of ['comfortable', 'compact'] as const) {
+    for (const density of ['minimal', 'comfortable', 'compact'] as const) {
       preferences.updateMobilePreferences({ threadDensity: density })
       await vi.waitFor(() => expect(JSON.parse(saved).threadDensity).toBe(density))
       preferences = await loadPreferences()

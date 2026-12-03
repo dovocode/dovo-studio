@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
 import { CreateBot } from '../bots/bot-create'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, View } from 'react-native'
+import { FlatList, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import {
   orderThreadSections,
@@ -15,6 +15,7 @@ import { useForegroundInterval } from '../runtime/state/app-active'
 import {
   useMobilePreferences,
   setMobileThreadSectionCollapsed,
+  updateMobilePreferences,
 } from '../runtime/preferences/app-preferences'
 import { useNavigation } from '../shell/navigation'
 import { useMoreActions } from '../shell/more-actions'
@@ -63,6 +64,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const query = useDeferredValue(view.search.trim().toLowerCase())
   const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
   const [filtering, setFiltering] = useState(false)
+  const [sectionFilter, setSectionFilter] = useState<'all' | WorkspaceSection>('all')
   const listScroll = useListScroll<Row>(savedScroll, focused)
   const previousThreads = useRef<ReturnType<typeof taskListProjection>>(new Map())
   const [now, setNow] = useState(Date.now())
@@ -219,24 +221,46 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     }),
     [],
   )
-  const rows: Row[] = []
-  for (const section of orderThreadSections(
+  const orderedSections = orderThreadSections(
     workspaceSections,
     (section) => section.id,
     preferences.threadSectionOrder,
-  )) {
-    const members = items.filter((item) => item.section === section.id)
-    if (!members.length) continue
-    rows.push({ kind: 'section', ...section, count: members.length })
+  )
+    .map((section) => ({
+      ...section,
+      members: items.filter((item) => item.section === section.id),
+    }))
+    .filter((section) => section.members.length > 0)
+  const filterPills = orderedSections.filter(
+    (section) =>
+      section.id === 'active' ||
+      section.id === 'working' ||
+      section.id === 'waiting' ||
+      section.id === 'snoozed' ||
+      section.id === 'settled',
+  )
+  const displayedSections =
+    query.trim() || sectionFilter === 'all'
+      ? orderedSections
+      : orderedSections.filter((section) => section.id === sectionFilter)
+  const sectionsToRender = displayedSections.length ? displayedSections : orderedSections
+  const rows: Row[] = []
+  for (const section of sectionsToRender) {
+    rows.push({
+      kind: 'section',
+      id: section.id,
+      title: section.title,
+      count: section.members.length,
+    })
     if (preferences.collapsedThreadSections.includes(section.id) && !query.trim()) continue
     const pages =
       section.id === 'pinned'
-        ? members.filter(
+        ? section.members.filter(
             (item): item is Extract<WorkspaceItem, { kind: 'browser' }> => item.kind === 'browser',
           )
         : []
     if (pages.length) rows.push({ kind: 'pages', items: pages })
-    for (const item of members)
+    for (const item of section.members)
       if (!(section.id === 'pinned' && item.kind === 'browser')) rows.push({ kind: 'item', item })
   }
   const open = (item: WorkspaceItem) => {
@@ -248,11 +272,12 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       navigate('browser')
     }
   }
-  const renderRow = (item: WorkspaceItem) => {
+  const renderRow = (item: WorkspaceItem, cardPosition: 'single' | 'first' | 'middle' | 'last') => {
     if (item.kind !== 'thread')
       return (
         <StandaloneRow
           item={item}
+          cardPosition={cardPosition}
           profile={item.kind === 'browser' ? tabProfile(item.tab) : undefined}
           workspaceType={unified}
           onOpen={() => open(item)}
@@ -271,6 +296,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         testID={`Workspace thread ${item.title}`}
         disabled={false}
         density={preferences.threadDensity}
+        cardPosition={cardPosition}
         showDevice={runtime.profiles.length > 1}
         showTypeIndicator={unified}
       />
@@ -348,21 +374,90 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           keyboardShouldPersistTaps="handled"
           refreshing={refreshing}
           ListHeaderComponent={
-            showBotStrip ? (
-              <BotStrip
-                entries={bots}
-                onOpen={(id, runtimeId) => {
-                  listScroll.retainPosition()
-                  navigate('tasks', id, runtimeId)
-                }}
-                onCreate={() => setCreatingBot(true)}
-                createDisabled={
-                  !runtime.overviews.some(
-                    (owner) => owner.connected && owner.snapshot?.botsSupported,
-                  )
-                }
-              />
-            ) : undefined
+            <View>
+              {showBotStrip && (
+                <BotStrip
+                  entries={bots}
+                  onOpen={(id, runtimeId) => {
+                    listScroll.retainPosition()
+                    navigate('tasks', id, runtimeId)
+                  }}
+                  onCreate={() => setCreatingBot(true)}
+                  createDisabled={
+                    !runtime.overviews.some(
+                      (owner) => owner.connected && owner.snapshot?.botsSupported,
+                    )
+                  }
+                />
+              )}
+              {!query.trim() && filterPills.length > 1 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingBottom: 8, paddingHorizontal: 2 }}
+                >
+                  {(
+                    [
+                      { id: 'all' as const, label: uiText('All'), count: items.length },
+                      ...filterPills.map((section) => ({
+                        id: section.id,
+                        label: section.title,
+                        count: section.members.length,
+                      })),
+                    ] satisfies { id: 'all' | WorkspaceSection; label: string; count: number }[]
+                  ).map((pill) => {
+                    const active = sectionFilter === pill.id
+                    return (
+                      <Pressable
+                        key={pill.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => {
+                          const next =
+                            sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
+                          setSectionFilter(next)
+                          if (next !== 'all' && preferences.collapsedThreadSections.includes(next))
+                            setMobileThreadSectionCollapsed(next, false)
+                        }}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          height: 30,
+                          paddingHorizontal: 11,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: active ? colors.text : colors.border,
+                          backgroundColor: active ? colors.text : colors.surface,
+                          opacity: pressed ? 0.75 : 1,
+                        })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: active ? '600' : '500',
+                            color: active ? colors.background : colors.muted,
+                          }}
+                        >
+                          {pill.label}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '600',
+                            fontVariant: ['tabular-nums'],
+                            color: active ? colors.background : colors.muted,
+                            opacity: 0.75,
+                          }}
+                        >
+                          {pill.count}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </ScrollView>
+              )}
+            </View>
           }
           onRefresh={() => {
             setRefreshing(true)
@@ -400,7 +495,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
               </View>
             )
           }
-          renderItem={({ item: row }) =>
+          renderItem={({ item: row, index }) =>
             row.kind === 'section' ? (
               <Pressable
                 accessibilityRole="button"
@@ -418,26 +513,75 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                   )
                 }
                 style={{
-                  minHeight: 44,
+                  minHeight: 40,
                   flexDirection: 'row',
-                  gap: 6,
+                  gap: 7,
                   alignItems: 'center',
-                  paddingVertical: 8,
-                  paddingHorizontal: 12,
+                  paddingTop: 10,
+                  paddingBottom: 6,
+                  paddingHorizontal: 6,
                 }}
               >
                 <Icon
                   name={preferences.collapsedThreadSections.includes(row.id) ? 'next' : 'down'}
-                  size={12}
+                  size={11}
                   color={colors.muted}
                 />
-                <Text style={{ fontWeight: '500', color: colors.muted, fontSize: 12 }}>
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor:
+                      row.id === 'needs-input' || row.id === 'waiting'
+                        ? colors.warning
+                        : row.id === 'working' || row.id === 'pinned'
+                          ? colors.accent
+                          : row.id === 'settled'
+                            ? colors.success
+                            : colors.muted,
+                  }}
+                />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontWeight: '600',
+                    color:
+                      row.id === 'needs-input'
+                        ? colors.warning
+                        : row.id === 'working'
+                          ? colors.accent
+                          : colors.muted,
+                    fontSize: 11.5,
+                    letterSpacing: 0.4,
+                    textTransform: 'uppercase',
+                  }}
+                >
                   {row.title}
                 </Text>
-                <Text style={[styles.muted, { fontSize: 11 }]}>{row.count}</Text>
+                <Text
+                  style={[
+                    styles.muted,
+                    { fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
+                  ]}
+                >
+                  {row.count}
+                </Text>
               </Pressable>
             ) : row.kind === 'pages' ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 8 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  padding: 8,
+                  marginBottom: 8,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                }}
+              >
                 {row.items.map((item) => (
                   <StandaloneRow
                     key={item.key}
@@ -450,7 +594,22 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                 ))}
               </View>
             ) : (
-              renderRow(row.item)
+              (() => {
+                const previous = rows[index - 1]
+                const next = rows[index + 1]
+                const samePrev =
+                  previous?.kind === 'item' && previous.item.section === row.item.section
+                const sameNext = next?.kind === 'item' && next.item.section === row.item.section
+                const cardPosition =
+                  !samePrev && !sameNext
+                    ? 'single'
+                    : !samePrev
+                      ? 'first'
+                      : !sameNext
+                        ? 'last'
+                        : 'middle'
+                return renderRow(row.item, cardPosition)
+              })()
             )
           }
         />
@@ -501,6 +660,19 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
             onChange={(computer) => {
               savedScroll.current = 0
               setView((current) => ({ ...current, computer }))
+            }}
+          />
+          <Choice
+            label={uiText('Row density')}
+            value={preferences.threadDensity}
+            items={[
+              { id: 'minimal', name: uiText('Minimal') },
+              { id: 'compact', name: uiText('Compact') },
+              { id: 'comfortable', name: uiText('Comfortable') },
+            ]}
+            onChange={(value) => {
+              if (value === 'minimal' || value === 'compact' || value === 'comfortable')
+                updateMobilePreferences({ threadDensity: value })
             }}
           />
           <Action

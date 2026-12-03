@@ -29,7 +29,6 @@ import {
   FilePenLine,
   Hourglass,
   MessageCircleQuestion,
-  MessageCircleDashed,
   Network,
   Pin,
   Pause,
@@ -111,12 +110,14 @@ function TaskListRowView({
   current = false,
   showDevice = true,
   density,
+  cardPosition,
   showTypeIndicator = false,
 }: {
   /** Which computer ran a task is noise when only one computer is saved. */
   showDevice?: boolean
   showTypeIndicator?: boolean
   density: MobilePreferences['threadDensity']
+  cardPosition?: 'single' | 'first' | 'middle' | 'last'
   row: RuntimeTask
   /** Includes attention from spawned work without replacing the stable row projection. */
   needsInput?: boolean
@@ -224,6 +225,7 @@ function TaskListRowView({
   const holdActions = car || disabled ? undefined : () => setMenuOpen(true)
   const savedLayout = useWorkspaceRowLayout('thread')
   const layout = car ? undefined : savedLayout
+  const minimal = !car && density === 'minimal'
   const dense = !car && density === 'compact'
   const {
     state,
@@ -286,33 +288,57 @@ function TaskListRowView({
   const draft = task.status === 'draft' && !settled
   const unread = hasUnreadTaskActivity(task)
 
-  const titleHeight = Math.ceil((dense ? 18 : 20) * fontScale)
+  const titleHeight = Math.ceil((minimal ? 18 : dense ? 18 : 20) * fontScale)
   const metadataHeight = Math.max(16, Math.ceil(16 * fontScale))
-  const rowGap = dense ? 3 : 4
+  const rowGap = dense ? 3 : 6
   const contentHeight = metadataHeight + titleHeight + rowGap
-  const openRowHeight = (dense ? 16 : 20) + contentHeight
-  const badgeSize = settled ? 16 : 24
-  const contextSize = dense ? 11 : 12
-  const contextText = { fontSize: contextSize, lineHeight: dense ? 14 : 16 }
+  const openRowHeight = minimal ? Math.max(44, titleHeight + 18) : (dense ? 18 : 26) + contentHeight
+  const badgeSize = settled ? 16 : minimal ? 20 : dense ? 24 : 28
+  const badgeRadius = settled ? 4 : minimal ? 5 : dense ? 7 : 8
+  const comfortable = !car && !minimal && !dense && !settled
+  const contextSize = dense || minimal ? 11 : 12
+  const contextText = { fontSize: contextSize, lineHeight: dense || minimal ? 14 : 16 }
   const metadataText = { ...contextText, opacity: highContrast ? 1 : 0.94 }
+  const generalDotColor = needsInput
+    ? colors.warning
+    : failed
+      ? colors.error
+      : working
+        ? colors.accent
+        : done
+          ? colors.success
+          : settled
+            ? colors.done
+            : colors.muted
   const projectImage =
     displayProject?.kind === 'scratch' ? (
       <View
         style={{
           width: badgeSize,
           height: badgeSize,
+          borderRadius: badgeRadius,
+          backgroundColor: colors.elevated,
+          borderWidth: 1,
+          borderColor: colors.border,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <MessageCircleDashed size={dense ? 12 : 14} color={colors.muted} />
+        <View
+          style={{
+            width: settled || minimal ? 6 : 7,
+            height: settled || minimal ? 6 : 7,
+            borderRadius: 4,
+            backgroundColor: generalDotColor,
+          }}
+        />
       </View>
     ) : (
       <View
         style={{
           width: badgeSize,
           height: badgeSize,
-          borderRadius: 4,
+          borderRadius: badgeRadius,
           overflow: 'hidden',
           backgroundColor: icon ? 'transparent' : projectIconColor(displayProject),
           alignItems: 'center',
@@ -322,7 +348,13 @@ function TaskListRowView({
         {icon ? (
           <Image source={{ uri: icon }} style={{ width: badgeSize, height: badgeSize }} />
         ) : (
-          <Text style={{ color: '#fff', fontSize: settled ? 8 : 11, fontWeight: '700' }}>
+          <Text
+            style={{
+              color: '#fff',
+              fontSize: settled ? 8 : minimal ? 9 : 11,
+              fontWeight: '700',
+            }}
+          >
             {projectIconInitials(displayProject, row.projectName || 'P')}
           </Text>
         )}
@@ -342,10 +374,28 @@ function TaskListRowView({
   const pullIndicators = (
     <>
       {pulls.length > 0 && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-          <PullRequestIcon state={pullStatus?.state} draft={pullStatus?.draft} size={12} />
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 3,
+            paddingHorizontal: 6,
+            paddingVertical: 1,
+            borderRadius: 999,
+            backgroundColor: colors.elevated,
+          }}
+        >
+          <PullRequestIcon state={pullStatus?.state} draft={pullStatus?.draft} size={11} />
           {!layout?.iconOnly.includes('pulls') && (
-            <Text numberOfLines={1} style={{ color: pullColor, ...contextText }}>
+            <Text
+              numberOfLines={1}
+              style={{
+                color: pullColor,
+                fontWeight: '600',
+                fontVariant: ['tabular-nums'],
+                ...contextText,
+              }}
+            >
               {pulls.length > 1
                 ? uiText('{value0} PRs', { value0: pulls.length })
                 : `#${pulls[0].number}`}
@@ -439,9 +489,10 @@ function TaskListRowView({
       style={{
         flex: 1,
         color: selected || current || unread ? colors.text : colors.muted,
-        fontSize: dense ? 15 : 16,
-        lineHeight: dense ? 18 : 20,
-        fontWeight: unread ? '600' : '500',
+        fontSize: minimal ? 14 : dense ? 15 : 16,
+        lineHeight: minimal ? 18 : dense ? 18 : 20,
+        letterSpacing: comfortable ? -0.2 : 0,
+        fontWeight: unread ? '600' : settled ? '400' : '500',
       }}
     >
       {task.title}
@@ -459,6 +510,14 @@ function TaskListRowView({
         gap: 4,
         flexShrink: 0,
         maxWidth: '45%',
+        ...(comfortable && (working || needsInput || done || failed)
+          ? {
+              paddingHorizontal: 7,
+              paddingVertical: 1.5,
+              borderRadius: 999,
+              backgroundColor: colors.elevated,
+            }
+          : {}),
       }}
     >
       {!!age && (
@@ -467,6 +526,8 @@ function TaskListRowView({
           style={{
             color: stateColor,
             flexShrink: 1,
+            fontVariant: ['tabular-nums'],
+            fontWeight: working || needsInput ? '600' : '400',
             ...contextText,
             opacity: stateColor === colors.muted ? metadataText.opacity : 1,
           }}
@@ -563,19 +624,44 @@ function TaskListRowView({
           }
         : undefined,
   }
+  const groupedCard = !!cardPosition
+  const isCardFirst = !cardPosition || cardPosition === 'single' || cardPosition === 'first'
+  const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
+  const cardTopRadius = groupedCard ? (isCardFirst ? 16 : 0) : 14
+  const cardBottomRadius = groupedCard ? (isCardLast ? 16 : 0) : 14
   const content = (
     <View
       style={{
-        marginVertical: dense ? 2 : 3,
-        borderRadius: 12,
-        backgroundColor: selected || current ? 'transparent' : colors.background,
+        marginTop: groupedCard ? 0 : dense || minimal ? 2 : 3,
+        marginBottom: groupedCard ? (isCardLast ? 10 : 0) : dense || minimal ? 2 : 3,
+        borderTopLeftRadius: cardTopRadius,
+        borderTopRightRadius: cardTopRadius,
+        borderBottomLeftRadius: cardBottomRadius,
+        borderBottomRightRadius: cardBottomRadius,
+        borderLeftWidth: 1,
+        borderRightWidth: 1,
+        borderTopWidth: isCardFirst ? 1 : 0,
+        borderBottomWidth: 1,
+        borderColor: needsInput && !settled ? colors.warning : colors.border,
+        backgroundColor: selected || current ? 'transparent' : colors.surface,
+        overflow: 'hidden',
       }}
     >
       {(selected || current) && (
         <Surface
           pointerEvents="none"
           tinted
-          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 12 }}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            borderTopLeftRadius: cardTopRadius,
+            borderTopRightRadius: cardTopRadius,
+            borderBottomLeftRadius: cardBottomRadius,
+            borderBottomRightRadius: cardBottomRadius,
+          }}
         >
           {null}
         </Surface>
@@ -589,7 +675,10 @@ function TaskListRowView({
             right: 0,
             bottom: 0,
             left: 0,
-            borderRadius: 12,
+            borderTopLeftRadius: cardTopRadius,
+            borderTopRightRadius: cardTopRadius,
+            borderBottomLeftRadius: cardBottomRadius,
+            borderBottomRightRadius: cardBottomRadius,
             borderWidth: highContrast ? 2 : 1,
             borderColor: colors.accent,
           }}
@@ -605,7 +694,10 @@ function TaskListRowView({
             right: 0,
             bottom: 0,
             left: 0,
-            borderRadius: 12,
+            borderTopLeftRadius: cardTopRadius,
+            borderTopRightRadius: cardTopRadius,
+            borderBottomLeftRadius: cardBottomRadius,
+            borderBottomRightRadius: cardBottomRadius,
             backgroundColor: colors.warning,
             opacity: 0.06,
           }}
@@ -683,10 +775,10 @@ function TaskListRowView({
             minHeight: settled || layout ? 44 : undefined,
             height: layout ? undefined : settled ? Math.max(44, titleHeight + 12) : openRowHeight,
             alignItems: 'center',
-            paddingVertical: 6,
-            paddingLeft: settled ? 0 : 12,
+            paddingVertical: comfortable ? 10 : 6,
+            paddingLeft: settled ? 0 : comfortable ? 13 : 12,
             paddingRight: 12,
-            gap: settled ? 0 : 8,
+            gap: settled ? 0 : comfortable ? 11 : 9,
             opacity: pressed ? 0.55 : 1,
           })}
         >
@@ -730,6 +822,45 @@ function TaskListRowView({
               </View>
               {statusIndicator}
             </View>
+          ) : minimal ? (
+            <>
+              <View testID={task.bot ? 'Bot identity icon' : 'Thread project icon'}>
+                {leadingBadge}
+              </View>
+              <View
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                {title}
+                {task.pinned && <Pin size={11} color={colors.muted} />}
+                {!car && pulls.length > 0 ? (
+                  <View
+                    ref={pullAnchorElement}
+                    collapsable={false}
+                    onLayout={positionPullShortcut}
+                    style={{
+                      minWidth: 44,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 3,
+                      opacity: pullPosition ? 0 : 1,
+                    }}
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    {pullIndicators}
+                  </View>
+                ) : (
+                  pullIndicators
+                )}
+                {statusIndicator}
+              </View>
+            </>
           ) : (
             <>
               <View testID={task.bot ? 'Bot identity icon' : 'Thread project icon'}>

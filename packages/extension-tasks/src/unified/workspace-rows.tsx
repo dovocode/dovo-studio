@@ -281,6 +281,7 @@ export function WorkspaceTerminalRow({
   onSelect,
   actions,
   menu,
+  density = 'compact',
 }: RowShell & {
   menu: TerminalContextActions
   project: string
@@ -297,8 +298,11 @@ export function WorkspaceTerminalRow({
   runtimeIcon?: RuntimeSnapshot['runtimeIcon']
   pinned: boolean
   offline: boolean
+  density?: 'minimal' | 'compact' | 'comfortable'
 }) {
   const layout = useWorkspaceRowLayout('terminal')
+  const minimal = density === 'minimal'
+  const comfortable = density === 'comfortable'
   const toneClass = {
     muted: 'text-muted-foreground',
     working: 'text-primary',
@@ -333,10 +337,16 @@ export function WorkspaceTerminalRow({
           disabled={disabled}
           aria-label={layout ? title : undefined}
           data-custom-terminal-row={!!layout || undefined}
+          data-density={density}
           aria-current={selected ? 'true' : undefined}
           onClick={onSelect}
           className={cn(
-            'studio-thread-card studio-thread-row-two-line mb-[3px] flex w-full min-w-0 items-center rounded-xl border border-transparent px-2.5 text-left',
+            'studio-thread-card mb-0 flex w-full min-w-0 rounded-xl border border-transparent text-left',
+            minimal
+              ? 'min-h-[34px] items-center gap-2 px-2.5 py-1'
+              : comfortable
+                ? 'studio-thread-row-two-line studio-thread-row-comfortable items-start gap-3 px-3 py-2.5'
+                : 'studio-thread-row-two-line items-center gap-2.5 px-2.5',
             selected ? 'bg-accent/70 hover:bg-accent/80' : 'hover:bg-accent/40',
           )}
         >
@@ -401,69 +411,129 @@ export function WorkspaceTerminalRow({
           ) : (
             <>
               <span
-                className="studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center"
+                className={cn(
+                  'studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center',
+                  comfortable && 'mt-0.5',
+                )}
                 title={project}
               >
                 {repository ? (
                   <ProjectIcon
                     repository={repository}
-                    className="size-6 shrink-0 rounded-[7px] text-xs"
+                    className={cn(
+                      minimal
+                        ? 'size-4 rounded-[5px] text-[9px]'
+                        : comfortable
+                          ? 'size-7 rounded-[8px] text-xs'
+                          : 'size-6 rounded-[7px] text-xs',
+                      'shrink-0',
+                    )}
                   />
                 ) : (
-                  <SquareTerminal
-                    className="size-5 shrink-0 text-muted-foreground"
+                  <span
+                    className={cn(
+                      'inline-flex shrink-0 items-center justify-center border border-border/70 bg-secondary/75 text-muted-foreground',
+                      minimal
+                        ? 'size-4 rounded-[5px]'
+                        : comfortable
+                          ? 'size-7 rounded-[8px]'
+                          : 'size-6 rounded-[7px]',
+                    )}
                     aria-hidden="true"
-                  />
+                  >
+                    <SquareTerminal className={minimal ? 'size-2.5' : 'size-3.5'} />
+                  </span>
                 )}
                 {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
               </span>
-              <span className="studio-thread-card-body flex min-w-0 flex-1 flex-col items-stretch">
-                <span className="studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
-                  <span className="min-w-0 flex-1 truncate" title={title}>
+              <span
+                className={cn(
+                  'studio-thread-card-body flex min-w-0 flex-1',
+                  minimal ? 'items-center gap-2' : 'flex-col items-stretch',
+                  comfortable && 'gap-1',
+                )}
+              >
+                <span
+                  className={cn(
+                    'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground',
+                    minimal ? 'flex-1' : 'w-full',
+                    comfortable && 'items-start tracking-[-0.01em]',
+                  )}
+                >
+                  <span
+                    className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
+                    title={title}
+                  >
                     {title}
                   </span>
                   <LifecycleMark status={status} />
                   <span
                     title={stateDetail}
                     className={cn(
-                      'min-w-0 max-w-[56%] shrink-0 truncate text-xs font-normal',
+                      'min-w-0 max-w-[56%] shrink-0 truncate font-normal',
+                      comfortable
+                        ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-[11px] font-medium leading-tight'
+                        : 'text-xs',
                       toneClass,
                     )}
                   >
                     {offline ? 'Offline' : state}
                   </span>
+                  {minimal && (
+                    <RuntimeIcon
+                      icon={runtimeIcon}
+                      className="size-3 shrink-0 text-muted-foreground"
+                      aria-label={computer}
+                    />
+                  )}
                 </span>
-                {childAttention && (
-                  <span className="truncate text-xs text-status-warning" title={childAttention}>
+                {!minimal && childAttention && (
+                  <span
+                    className={cn(
+                      'truncate text-xs text-status-warning',
+                      comfortable && 'rounded-md bg-status-warning/10 px-2 py-0.5 text-[11px]',
+                    )}
+                    title={childAttention}
+                  >
                     {childAttention}
                   </span>
                 )}
-                <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
-                  {project !== checkout && (
-                    <>
-                      <span className="studio-thread-checkout-project truncate" title={project}>
-                        {project}
-                      </span>
-                      <span className="studio-thread-checkout-project" aria-hidden="true">
-                        ·
-                      </span>
-                    </>
-                  )}
-                  {checkoutIsBranch ? (
-                    <GitBranch className="size-3 shrink-0" />
-                  ) : (
-                    <FolderOpen className="size-3 shrink-0" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate" title={checkout}>
-                    {checkout}
+                {!minimal && (
+                  <span
+                    className={cn(
+                      'studio-thread-card-context flex min-w-0 items-center text-xs',
+                      comfortable ? 'gap-1.5' : 'gap-1',
+                    )}
+                  >
+                    {project !== checkout && (
+                      <>
+                        <span className="studio-thread-checkout-project truncate" title={project}>
+                          {project}
+                        </span>
+                        <span
+                          className="studio-thread-checkout-project opacity-50"
+                          aria-hidden="true"
+                        >
+                          ·
+                        </span>
+                      </>
+                    )}
+                    {checkoutIsBranch ? (
+                      <GitBranch className="size-3 shrink-0" />
+                    ) : (
+                      <FolderOpen className="size-3 shrink-0" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate" title={checkout}>
+                      {checkout}
+                    </span>
+                    {pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
+                    <RuntimeIcon
+                      icon={runtimeIcon}
+                      className="size-3 shrink-0"
+                      aria-label={computer}
+                    />
                   </span>
-                  {pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
-                  <RuntimeIcon
-                    icon={runtimeIcon}
-                    className="size-3 shrink-0"
-                    aria-label={computer}
-                  />
-                </span>
+                )}
               </span>
             </>
           )}

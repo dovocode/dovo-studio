@@ -1360,10 +1360,29 @@ textarea {
 .studio-browser-pins {
   margin-bottom: 12px;
 }
+.studio-browser-pin-card {
+  padding: 3px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+}
+.studio-browser-section-card {
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  overflow: hidden;
+}
+.studio-browser-section-card > .studio-browser-tab + .studio-browser-tab {
+  border-top: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.studio-browser-section-card > .studio-browser-tab:not([data-pinned]) {
+  margin-bottom: 0;
+  border-radius: 0;
+}
 .studio-browser-pin-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
-  gap: 4px;
+  gap: 3px;
 }
 .studio-browser-group-heading {
   display: flex;
@@ -1373,7 +1392,9 @@ textarea {
   padding: 0 5px 4px;
   color: var(--muted-foreground);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .studio-browser-group-count {
   display: inline-flex;
@@ -1422,6 +1443,43 @@ textarea {
   margin-bottom: 3px;
   padding: 0.3125rem 0.625rem;
   align-content: center;
+}
+.studio-browser-tab[data-density='minimal']:not([data-pinned]) {
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, max-content);
+  min-height: 2.125rem;
+  padding: 0.25rem 0.625rem;
+}
+.studio-browser-tab[data-density='minimal']:not([data-pinned]) .studio-browser-tab-source {
+  grid-row: 1;
+}
+.studio-browser-tab[data-density='minimal']:not([data-pinned]) .studio-browser-tab-select {
+  grid-row: 1;
+  align-items: center;
+}
+.studio-browser-tab[data-density='minimal']:not([data-pinned]) .studio-browser-tab-favicon,
+.studio-browser-tab[data-density='minimal']:not([data-pinned])
+  .studio-browser-tab-favicon
+  > :is(img, svg) {
+  width: 18px;
+  height: 18px;
+}
+.studio-browser-tab[data-density='comfortable']:not([data-pinned]) {
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, max-content);
+  column-gap: 10px;
+  min-height: 3.625rem;
+  padding: 0.625rem 0.75rem;
+  row-gap: 3px;
+}
+.studio-browser-tab[data-density='comfortable']:not([data-pinned]) .studio-browser-tab-title {
+  letter-spacing: -0.01em;
+  line-height: 1.1875rem;
+}
+.studio-browser-tab[data-density='comfortable']:not([data-pinned]) .studio-browser-tab-favicon,
+.studio-browser-tab[data-density='comfortable']:not([data-pinned])
+  .studio-browser-tab-favicon
+  > :is(img, svg) {
+  width: 26px;
+  height: 26px;
 }
 .studio-browser-tab:not([data-pinned]) .studio-browser-tab-select {
   grid-column: 1 / -1;
@@ -2539,11 +2597,50 @@ select:focus-visible,
     border-color: ButtonText;
   }
 }
+.studio-task-sidebar .studio-thread-section-card {
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  overflow: hidden;
+}
+.studio-task-sidebar [data-section='needs-input'] > .studio-thread-section-card {
+  border-color: color-mix(in srgb, var(--status-warning) 36%, transparent);
+}
+.studio-task-sidebar .studio-thread-section-card > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.studio-task-sidebar .studio-thread-section-card .studio-thread-card {
+  border-radius: 0;
+}
 .studio-task-sidebar .studio-thread-card {
   border-color: transparent;
   border-radius: var(--dovo-radius-control);
   background: transparent;
   box-shadow: none;
+}
+.studio-task-sidebar[data-thread-density='minimal'] .studio-thread-card,
+.studio-task-sidebar [data-thread-density='minimal'] .studio-thread-card {
+  min-height: 34px;
+  padding-block: 5px;
+}
+.studio-task-sidebar[data-thread-density='comfortable'] .studio-thread-row-comfortable,
+.studio-task-sidebar [data-thread-density='comfortable'] .studio-thread-row-comfortable {
+  min-height: 58px;
+  padding: 10px 12px;
+}
+.studio-task-sidebar[data-thread-density='comfortable'] .studio-thread-card-title {
+  letter-spacing: -0.01em;
+}
+.studio-task-sidebar[data-thread-density='comfortable']
+  .studio-thread-status:is(
+    [data-tone='active'],
+    [data-tone='attention'],
+    [data-tone='success'],
+    [data-tone='danger']
+  ) {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--secondary) 85%, transparent);
 }
 .studio-thread-card[data-read] {
   --thread-icon-grayscale: 0.5;

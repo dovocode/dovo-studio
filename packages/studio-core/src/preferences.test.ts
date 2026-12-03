@@ -389,6 +389,29 @@ it('restores section ordering across sessions and rejects incomplete saved order
   })
 })
 
+it('defaults thread density safely and persists minimal, compact, and comfortable modes', async () => {
+  const saved = storage()
+  vi.stubGlobal('localStorage', saved)
+  saved.setItem(
+    'dovo.app-preferences.v1',
+    JSON.stringify({ threadDensity: 'obsolete', taskSort: 'title' }),
+  )
+  let preferences = await import('./preferences')
+  expect(preferences.readAppPreferences()).toMatchObject({
+    threadDensity: 'compact',
+    taskSort: 'title',
+  })
+  for (const threadDensity of ['minimal', 'comfortable', 'compact'] as const) {
+    preferences.updateAppPreferences({ threadDensity })
+    vi.resetModules()
+    preferences = await import('./preferences')
+    expect(preferences.readAppPreferences()).toMatchObject({
+      threadDensity,
+      taskSort: 'title',
+    })
+  }
+})
+
 it('restores section collapse choices across restarts without depending on list items', async () => {
   vi.stubGlobal('localStorage', storage())
   const first = await import('./preferences')

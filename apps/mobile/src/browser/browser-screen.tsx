@@ -1991,93 +1991,273 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                     setTabCategory(value)
                 }}
               />
-              <View style={{ gap: 4 }}>
-                {recentTabs(state.tabs)
+              <Choice
+                label={uiText('Tab density')}
+                value={preferences.threadDensity}
+                items={[
+                  { id: 'minimal', name: uiText('Minimal') },
+                  { id: 'compact', name: uiText('Compact') },
+                  { id: 'comfortable', name: uiText('Comfortable') },
+                ]}
+                onChange={(value) => {
+                  if (value === 'minimal' || value === 'compact' || value === 'comfortable')
+                    updateMobilePreferences({ threadDensity: value })
+                }}
+              />
+              {(() => {
+                const density = preferences.threadDensity ?? 'compact'
+                const minimal = density === 'minimal'
+                const comfortable = density === 'comfortable'
+                const filteredTabs = recentTabs(state.tabs)
                   .filter((tab) => browserTabCategory(tab, clock) === visibleTabCategory)
                   .filter(matches)
-                  .map((tab) => (
-                    <View
-                      key={tab.id}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: tab.id === active.id ? colors.accent : colors.border,
-                        backgroundColor: colors.surface,
-                      }}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={uiText('Open {value0}', {
-                          value0: tab.title || tab.url || 'New tab',
-                        })}
-                        accessibilityHint={[describe(tab), tab.url].filter(Boolean).join(' · ')}
-                        accessibilityState={{ selected: tab.id === active.id }}
-                        onPress={() => open(tab)}
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          minHeight: 44,
-                          flexDirection: 'row',
-                          gap: 8,
-                          alignItems: 'center',
-                          paddingHorizontal: 10,
-                          paddingVertical: 5,
-                        }}
-                      >
-                        {rowLayout ? (
-                          customTabRow(tab)
-                        ) : (
-                          <>
-                            <View
-                              style={{
-                                width: 24,
-                                height: 24,
-                                borderRadius: 7,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                backgroundColor: colors.background,
-                              }}
-                            >
-                              <Icon
-                                name={tab.pinned ? 'pin' : 'web'}
-                                size={15}
-                                color={tab.pinned ? colors.accent : colors.muted}
-                              />
-                            </View>
-                            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                              <Text numberOfLines={1} style={styles.text}>
-                                {tab.title || uiText('New tab')}
-                              </Text>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                <Text
-                                  numberOfLines={1}
-                                  style={[styles.muted, { fontSize: 11, flex: 1 }]}
+                const pinnedList =
+                  visibleTabCategory === 'active' ? filteredTabs.filter((tab) => tab.pinned) : []
+                const regularList =
+                  visibleTabCategory === 'active'
+                    ? filteredTabs.filter((tab) => !tab.pinned)
+                    : filteredTabs
+                const groups = [
+                  ...(pinnedList.length
+                    ? [
+                        {
+                          key: 'pinned',
+                          label: uiText('Pinned'),
+                          dot: colors.accent,
+                          items: pinnedList,
+                        },
+                      ]
+                    : []),
+                  ...(regularList.length
+                    ? [
+                        {
+                          key: visibleTabCategory,
+                          label:
+                            visibleTabCategory === 'active'
+                              ? uiText('Open tabs')
+                              : visibleTabCategory === 'snoozed'
+                                ? uiText('Snoozed')
+                                : uiText('Settled'),
+                          dot:
+                            visibleTabCategory === 'snoozed'
+                              ? colors.warning
+                              : visibleTabCategory === 'settled'
+                                ? colors.success
+                                : colors.muted,
+                          items: regularList,
+                        },
+                      ]
+                    : []),
+                ]
+                const badgeSize = minimal ? 20 : comfortable ? 28 : 26
+                const badgeRadius = minimal ? 5 : comfortable ? 8 : 7
+                return (
+                  <View style={{ gap: 12 }}>
+                    {groups.map((group) => (
+                      <View key={group.key} style={{ gap: 6 }}>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            paddingHorizontal: 4,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 3,
+                              backgroundColor: group.dot,
+                            }}
+                          />
+                          <Text
+                            style={[
+                              styles.muted,
+                              {
+                                flex: 1,
+                                fontSize: 11.5,
+                                fontWeight: '600',
+                                letterSpacing: 0.4,
+                                textTransform: 'uppercase',
+                              },
+                            ]}
+                          >
+                            {group.label}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.muted,
+                              { fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
+                            ]}
+                          >
+                            {group.items.length}
+                          </Text>
+                        </View>
+                        <View
+                          style={{
+                            borderRadius: 16,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                            backgroundColor: colors.surface,
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {group.items.map((tab, index) => {
+                            const selected = tab.id === active.id
+                            const meta = tabMetadata(tab) || uiText('Search or enter address')
+                            return (
+                              <View
+                                key={tab.id}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  borderTopWidth: index > 0 ? 1 : 0,
+                                  borderTopColor: colors.border,
+                                  backgroundColor: selected ? colors.selection : colors.surface,
+                                }}
+                              >
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={uiText('Open {value0}', {
+                                    value0: tab.title || tab.url || 'New tab',
+                                  })}
+                                  accessibilityHint={[describe(tab), tab.url]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                  accessibilityState={{ selected }}
+                                  onPress={() => open(tab)}
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    minHeight: minimal ? 44 : comfortable ? 62 : 52,
+                                    flexDirection: 'row',
+                                    gap: minimal ? 9 : comfortable ? 11 : 10,
+                                    alignItems: comfortable ? 'flex-start' : 'center',
+                                    paddingLeft: comfortable ? 13 : 12,
+                                    paddingRight: 12,
+                                    paddingVertical: minimal ? 7 : comfortable ? 10 : 8,
+                                  }}
                                 >
-                                  {tabMetadata(tab) || uiText('Search or enter address')}
-                                </Text>
-                                {tab.kind === 'remote' && (
-                                  <Icon name="device" size={12} color={colors.muted} />
-                                )}
+                                  {rowLayout ? (
+                                    customTabRow(tab)
+                                  ) : (
+                                    <>
+                                      <View
+                                        style={{
+                                          width: badgeSize,
+                                          height: badgeSize,
+                                          borderRadius: badgeRadius,
+                                          borderWidth: 1,
+                                          borderColor: selected ? colors.accent : colors.border,
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          backgroundColor: colors.elevated,
+                                          marginTop: comfortable ? 1 : 0,
+                                        }}
+                                      >
+                                        <Icon
+                                          name={tab.pinned ? 'pin' : 'web'}
+                                          size={minimal ? 12 : comfortable ? 15 : 14}
+                                          color={
+                                            tab.pinned || selected ? colors.accent : colors.muted
+                                          }
+                                        />
+                                      </View>
+                                      {minimal ? (
+                                        <View
+                                          style={{
+                                            flex: 1,
+                                            minWidth: 0,
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            gap: 6,
+                                          }}
+                                        >
+                                          <Text
+                                            numberOfLines={1}
+                                            style={{
+                                              flex: 1,
+                                              fontSize: 14,
+                                              lineHeight: 18,
+                                              fontWeight: selected ? '600' : '500',
+                                              color: selected ? colors.text : colors.text,
+                                            }}
+                                          >
+                                            {tab.title || uiText('New tab')}
+                                          </Text>
+                                          {tab.kind === 'remote' && (
+                                            <Icon name="device" size={12} color={colors.muted} />
+                                          )}
+                                        </View>
+                                      ) : (
+                                        <View
+                                          style={{
+                                            flex: 1,
+                                            minWidth: 0,
+                                            gap: comfortable ? 4 : 2,
+                                          }}
+                                        >
+                                          <Text
+                                            numberOfLines={comfortable ? 2 : 1}
+                                            style={{
+                                              fontSize: comfortable ? 16 : 15,
+                                              lineHeight: comfortable ? 20 : 18,
+                                              letterSpacing: comfortable ? -0.2 : 0,
+                                              fontWeight: selected ? '600' : '500',
+                                              color: colors.text,
+                                            }}
+                                          >
+                                            {tab.title || uiText('New tab')}
+                                          </Text>
+                                          <View
+                                            style={{
+                                              flexDirection: 'row',
+                                              alignItems: 'center',
+                                              gap: 5,
+                                            }}
+                                          >
+                                            <Text
+                                              numberOfLines={1}
+                                              style={[
+                                                styles.muted,
+                                                {
+                                                  fontSize: comfortable ? 12 : 11,
+                                                  lineHeight: comfortable ? 16 : 14,
+                                                  flex: 1,
+                                                },
+                                              ]}
+                                            >
+                                              {meta}
+                                            </Text>
+                                            {tab.kind === 'remote' && (
+                                              <Icon name="device" size={12} color={colors.muted} />
+                                            )}
+                                          </View>
+                                        </View>
+                                      )}
+                                    </>
+                                  )}
+                                </Pressable>
+                                <IconButton
+                                  label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
+                                  icon={tab.pinned ? 'unpin' : 'close'}
+                                  disabled={busy}
+                                  onPress={() =>
+                                    tab.pinned
+                                      ? change((state) => togglePinnedTab(state, tab.id))
+                                      : void act(() => close(tab))
+                                  }
+                                />
                               </View>
-                            </View>
-                          </>
-                        )}
-                      </Pressable>
-                      <IconButton
-                        label={`${tab.pinned ? uiText('Unpin') : uiText('Close')} ${tab.title || uiText('tab')}`}
-                        icon={tab.pinned ? 'unpin' : 'close'}
-                        disabled={busy}
-                        onPress={() =>
-                          tab.pinned
-                            ? change((state) => togglePinnedTab(state, tab.id))
-                            : void act(() => close(tab))
-                        }
-                      />
-                    </View>
-                  ))}
-              </View>
+                            )
+                          })}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )
+              })()}
             </>
           ) : library === 'bookmarks' ? (
             <>

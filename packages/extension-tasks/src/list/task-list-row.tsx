@@ -85,6 +85,7 @@ function TaskListRowView({
   actions,
   rowWindow,
   thread,
+  density = 'compact',
 }: {
   entryKey: string
   task: Task
@@ -104,9 +105,17 @@ function TaskListRowView({
   actions: TaskListRowActions
   rowWindow: TaskListWindow | null
   thread?: NestedThread
+  density?: 'minimal' | 'compact' | 'comfortable'
 }) {
   const element = useRef<HTMLDivElement>(null)
-  const estimate = task.archived || task.archivedAt ? 38 : 45
+  const estimate =
+    task.archived || task.archivedAt
+      ? 36
+      : density === 'minimal'
+        ? 36
+        : density === 'comfortable'
+          ? 62
+          : 46
   const [visible, setVisible] = useState(!rowWindow)
   // Focus, an open menu or dialog, and a pending action keep their row mounted off-screen.
   const [focused, setFocused] = useState(false)
@@ -222,6 +231,7 @@ function TaskListRowView({
             disabled={disabled}
             onSelect={open}
             thread={thread}
+            density={density}
           />
         </TaskContextMenu>
       )}

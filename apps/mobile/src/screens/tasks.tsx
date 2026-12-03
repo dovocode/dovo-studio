@@ -135,6 +135,9 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   const [rowLayoutOpen, setRowLayoutOpen] = useApplicationState(false)
   const [organizing, setOrganizing] = useApplicationState(false)
   const [filtering, setFiltering] = useApplicationState(false)
+  const [sectionFilter, setSectionFilter] = useApplicationState<
+    'all' | 'active' | 'working' | 'waiting'
+  >('all')
   const filterSheet = useRef<SheetHandle>(null)
   const filtersActive = !!(search.trim() || project || (!archived && source !== 'all'))
   const [showAllSettled, setShowAllSettled] = useApplicationState(false)
@@ -562,63 +565,143 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     preferences.threadSectionOrder,
     uiText,
   ])
+  const sectionCounts = useMemo(() => {
+    let open = 0
+    let working = 0
+    let waiting = 0
+    for (const { task, needsInput } of tasks) {
+      if (task.archived || task.archivedAt || isSnoozed(task, now)) continue
+      if (preferences.workingSection && !task.pinned && !needsInput && taskIsWorking(task)) {
+        working++
+      } else if (!task.pinned && !needsInput && task.waitingForFeedback && !taskIsWorking(task)) {
+        waiting++
+      } else {
+        open++
+      }
+    }
+    return { total: open + working + waiting, open, working, waiting }
+  }, [tasks, now, preferences.workingSection])
+  const visibleListItems = useMemo(() => {
+    if (archived || car || query || sectionFilter === 'all') return listItems
+    const filtered: TaskListItem[] = []
+    let activeGroup: string | null = null
+    for (const item of listItems) {
+      if (item.kind === 'group') {
+        activeGroup = item.key
+        if (item.key === sectionFilter) filtered.push(item)
+      } else if (item.kind === 'task') {
+        const section = item.section ?? activeGroup
+        if (section === sectionFilter) filtered.push(item)
+      }
+    }
+    return filtered.length ? filtered : listItems
+  }, [listItems, archived, car, query, sectionFilter])
   const sectionKey = (key: string) =>
     ['settled', 'snoozed', 'working', 'waiting', 'needs-input', 'active'].includes(key)
       ? key
       : `${grouping}:${key}`
   // Only trailing collapsed sections can move to the bottom without changing their order.
-  let footerStart = listItems.length
+  let footerStart = visibleListItems.length
   while (footerStart > 0) {
-    const item = listItems[footerStart - 1]
+    const item = visibleListItems[footerStart - 1]
     if (item.kind !== 'group' || !collapsed.has(sectionKey(item.key))) break
     footerStart--
   }
-  const expandedItems = listItems.slice(0, footerStart)
-  const collapsedHeaders = listItems
+  const expandedItems = visibleListItems.slice(0, footerStart)
+  const collapsedHeaders = visibleListItems
     .slice(footerStart)
     .filter((item): item is Extract<TaskListItem, { kind: 'group' }> => item.kind === 'group')
-  const renderSectionHeader = (item: Extract<TaskListItem, { kind: 'group' }>) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={uiText('{value0}, {value1} tasks', {
-        value0: item.name,
-        value1: item.count,
-      })}
-      accessibilityState={{
-        expanded: !collapsed.has(sectionKey(item.key)),
-      }}
-      onPress={() => {
-        const key = sectionKey(item.key)
-        const closing = !collapsed.has(key)
-        setMobileThreadSectionCollapsed(key, closing)
-        if (closing && key === 'settled') {
-          setShowAllSettled(false)
-          setSettledLimit(settledSummaryPageSize)
-        }
-      }}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        minHeight: 44,
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-      }}
-    >
-      <Icon
-        name={collapsed.has(sectionKey(item.key)) ? 'next' : 'down'}
-        size={12}
-        color={colors.muted}
-      />
-      <Text
-        numberOfLines={1}
-        style={[styles.muted, { flexShrink: 1, fontSize: 12, fontWeight: '500' }]}
+  const sectionDotColor = (key: string) =>
+    key === 'needs-input' || key === 'waiting'
+      ? colors.warning
+      : key === 'working'
+        ? colors.accent
+        : key === 'settled'
+          ? colors.success
+          : colors.muted
+  const renderSectionHeader = (item: Extract<TaskListItem, { kind: 'group' }>) => {
+    const dotColor = sectionDotColor(item.key)
+    const accentLabel =
+      item.key === 'needs-input'
+        ? colors.warning
+        : item.key === 'working'
+          ? colors.accent
+          : colors.muted
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={uiText('{value0}, {value1} tasks', {
+          value0: item.name,
+          value1: item.count,
+        })}
+        accessibilityState={{
+          expanded: !collapsed.has(sectionKey(item.key)),
+        }}
+        onPress={() => {
+          const key = sectionKey(item.key)
+          const closing = !collapsed.has(key)
+          setMobileThreadSectionCollapsed(key, closing)
+          if (closing && key === 'settled') {
+            setShowAllSettled(false)
+            setSettledLimit(settledSummaryPageSize)
+          }
+        }}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 7,
+          minHeight: 40,
+          paddingTop: 10,
+          paddingBottom: 6,
+          paddingHorizontal: 6,
+        }}
       >
-        {item.name}
-      </Text>
-      <Text style={[styles.muted, { fontSize: 11 }]}>{item.count}</Text>
-    </Pressable>
-  )
+        <Icon
+          name={collapsed.has(sectionKey(item.key)) ? 'next' : 'down'}
+          size={11}
+          color={colors.muted}
+        />
+        {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(item.key) && (
+          <View
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: dotColor,
+            }}
+          />
+        )}
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.muted,
+            {
+              flex: 1,
+              fontSize: 11.5,
+              fontWeight: '600',
+              letterSpacing: 0.4,
+              textTransform: 'uppercase',
+              color: accentLabel,
+            },
+          ]}
+        >
+          {item.name}
+        </Text>
+        <Text
+          style={[
+            styles.muted,
+            {
+              fontSize: 11,
+              fontWeight: '600',
+              fontVariant: ['tabular-nums'],
+            },
+          ]}
+        >
+          {item.count}
+        </Text>
+      </Pressable>
+    )
+  }
   const bulk = async (
     action: 'archive' | 'restore' | 'snooze' | 'pin' | 'delete',
     until?: string,
@@ -966,6 +1049,19 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                   updateMobilePreferences({ taskGrouping: option.id })
                 }}
               />
+              <Choice
+                label={uiText('Thread density')}
+                value={preferences.threadDensity}
+                items={[
+                  { id: 'minimal', name: uiText('Minimal') },
+                  { id: 'compact', name: uiText('Compact') },
+                  { id: 'comfortable', name: uiText('Comfortable') },
+                ]}
+                onChange={(value) => {
+                  if (value === 'minimal' || value === 'compact' || value === 'comfortable')
+                    updateMobilePreferences({ threadDensity: value })
+                }}
+              />
               <Action
                 secondary
                 label={uiText('Organize sections')}
@@ -1051,6 +1147,104 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 onOpen={(id, runtimeId) => navigate('tasks', id, runtimeId)}
               />
             )}
+            {!archived &&
+              !car &&
+              !query &&
+              [sectionCounts.open > 0, sectionCounts.working > 0, sectionCounts.waiting > 0].filter(
+                Boolean,
+              ).length > 1 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingBottom: 8, paddingHorizontal: 2 }}
+                >
+                  {(
+                    [
+                      { id: 'all', label: uiText('All'), count: sectionCounts.total },
+                      ...(sectionCounts.open > 0
+                        ? [
+                            {
+                              id: 'active' as const,
+                              label: uiText('Open'),
+                              count: sectionCounts.open,
+                            },
+                          ]
+                        : []),
+                      ...(sectionCounts.working > 0
+                        ? [
+                            {
+                              id: 'working' as const,
+                              label: uiText('Working'),
+                              count: sectionCounts.working,
+                            },
+                          ]
+                        : []),
+                      ...(sectionCounts.waiting > 0
+                        ? [
+                            {
+                              id: 'waiting' as const,
+                              label: uiText('Waiting'),
+                              count: sectionCounts.waiting,
+                            },
+                          ]
+                        : []),
+                    ] satisfies {
+                      id: 'all' | 'active' | 'working' | 'waiting'
+                      label: string
+                      count: number
+                    }[]
+                  ).map((pill) => {
+                    const active = sectionFilter === pill.id
+                    return (
+                      <Pressable
+                        key={pill.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => {
+                          const next =
+                            sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
+                          setSectionFilter(next)
+                          if (next !== 'all' && collapsed.has(next))
+                            setMobileThreadSectionCollapsed(next, false)
+                        }}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          height: 30,
+                          paddingHorizontal: 11,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: active ? colors.text : colors.border,
+                          backgroundColor: active ? colors.text : colors.surface,
+                          opacity: pressed ? 0.75 : 1,
+                        })}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: active ? '600' : '500',
+                            color: active ? colors.background : colors.muted,
+                          }}
+                        >
+                          {pill.label}
+                        </Text>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '600',
+                            fontVariant: ['tabular-nums'],
+                            color: active ? colors.background : colors.muted,
+                            opacity: 0.75,
+                          }}
+                        >
+                          {pill.count}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </ScrollView>
+              )}
             {!!refreshError && (
               <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 10 }]}>
                 {refreshError}
@@ -1165,49 +1359,71 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           ) : item.kind === 'group' ? (
             renderSectionHeader(item)
           ) : (
-            <View
-              style={[
-                !archived &&
-                  (index === 0 || expandedItems[index - 1]?.kind === 'group') && { paddingTop: 4 },
-                archived
-                  ? {
-                      backgroundColor:
-                        selecting && selected.has(item.entry.key)
-                          ? colors.elevated
-                          : colors.background,
-                      borderRadius: 12,
-                      overflow: 'hidden',
-                      marginBottom: 12,
-                      padding: 4,
+            (() => {
+              const previous = expandedItems[index - 1]
+              const next = expandedItems[index + 1]
+              const samePrev = previous?.kind === 'task' && previous.section === item.section
+              const sameNext = next?.kind === 'task' && next.section === item.section
+              const cardPosition = archived
+                ? undefined
+                : !samePrev && !sameNext
+                  ? 'single'
+                  : !samePrev
+                    ? 'first'
+                    : !sameNext
+                      ? 'last'
+                      : 'middle'
+              return (
+                <View
+                  style={[
+                    !archived &&
+                      (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
+                        paddingTop: 2,
+                      },
+                    archived
+                      ? {
+                          backgroundColor:
+                            selecting && selected.has(item.entry.key)
+                              ? colors.elevated
+                              : colors.background,
+                          borderRadius: 12,
+                          overflow: 'hidden',
+                          marginBottom: 12,
+                          padding: 4,
+                        }
+                      : selecting && selected.has(item.entry.key)
+                        ? { backgroundColor: colors.elevated, borderRadius: 10 }
+                        : undefined,
+                  ]}
+                >
+                  <TaskListRow
+                    density={preferences.threadDensity ?? 'compact'}
+                    cardPosition={cardPosition}
+                    row={rowData.get(item.entry.key)!.row}
+                    needsInput={item.entry.needsInput}
+                    thread={tree.nodes.get(item.entry.key)}
+                    owner={rowData.get(item.entry.key)!.owner}
+                    commands={rowCommands}
+                    now={now}
+                    testID={
+                      profiles.length === 1
+                        ? `Task ${item.entry.task.id}`
+                        : `Task ${item.entry.key}`
                     }
-                  : selecting && selected.has(item.entry.key)
-                    ? { backgroundColor: colors.elevated, borderRadius: 10 }
-                    : undefined,
-              ]}
-            >
-              <TaskListRow
-                density={preferences.threadDensity ?? 'compact'}
-                row={rowData.get(item.entry.key)!.row}
-                needsInput={item.entry.needsInput}
-                thread={tree.nodes.get(item.entry.key)}
-                owner={rowData.get(item.entry.key)!.owner}
-                commands={rowCommands}
-                now={now}
-                testID={
-                  profiles.length === 1 ? `Task ${item.entry.task.id}` : `Task ${item.entry.key}`
-                }
-                disabled={bulkBusy}
-                showDevice={profiles.length > 1}
-                selectionActive={selecting}
-                selected={selected.has(item.entry.key)}
-                current={
-                  !selecting &&
-                  panes.expanded &&
-                  panes.selected?.runtimeId === item.entry.runtimeId &&
-                  panes.selected.taskId === item.entry.task.id
-                }
-              />
-            </View>
+                    disabled={bulkBusy}
+                    showDevice={profiles.length > 1}
+                    selectionActive={selecting}
+                    selected={selected.has(item.entry.key)}
+                    current={
+                      !selecting &&
+                      panes.expanded &&
+                      panes.selected?.runtimeId === item.entry.runtimeId &&
+                      panes.selected.taskId === item.entry.task.id
+                    }
+                  />
+                </View>
+              )
+            })()
           )
         }
         ListFooterComponentStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}

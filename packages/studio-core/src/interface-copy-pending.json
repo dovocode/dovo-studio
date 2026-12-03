@@ -720,5 +720,10 @@
   "Icon + label + time",
   "Open conversation. Touch and hold for actions.",
   "Could not save dictation",
-  "Draft limit reached"
+  "Draft limit reached",
+  "Minimal",
+  "Minimal uses single-line rows. Compact uses uniform two-line rows. Comfortable adds extra room for titles and context.",
+  "Open tabs",
+  "Row density",
+  "Tab density"
 ]

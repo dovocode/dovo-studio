@@ -26,6 +26,7 @@ export default function AppearanceSettings() {
     botLayout,
     botsInThreads,
     botsOverviewEnabled,
+    threadDensity,
     theme,
     themePalette,
     themeGlow,
@@ -87,6 +88,21 @@ export default function AppearanceSettings() {
             value={botLayout}
             options={botLayouts.map(({ id, name }) => [id, name] as const)}
             onChange={(botLayout) => updateAppPreferences({ botLayout })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Thread density"
+          description="Minimal uses single-line rows. Compact uses balanced two-line rows. Comfortable adds breathing room and extra context."
+        >
+          <SettingsSelect
+            label="Thread density"
+            value={threadDensity}
+            options={[
+              ['minimal', 'Minimal'],
+              ['compact', 'Compact'],
+              ['comfortable', 'Comfortable'],
+            ]}
+            onChange={(threadDensity) => updateAppPreferences({ threadDensity })}
           />
         </SettingRow>
       </SettingsGroup>

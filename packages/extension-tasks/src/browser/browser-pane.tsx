@@ -2462,6 +2462,8 @@ function BrowserContent({
   }
   const sidebarTabs = recentBrowserTabs(tabs, sortByActivity)
   const pinnedTabs = sidebarTabs.filter((tab) => tab.pinned)
+  const tabDensity = preferences.threadDensity ?? 'compact'
+  const [tabCategoryFilter, setTabCategoryFilter] = useState<'all' | BrowserTabCategory>('all')
   const tabSections = (['active', 'snoozed', 'settled'] as const)
     .map((category) => ({
       category,
@@ -2469,8 +2471,13 @@ function BrowserContent({
       open: category === 'active' || openTabSections[category],
     }))
     .filter((section) => section.category === 'active' || section.tabs.length)
+  const visibleTabSections =
+    tabCategoryFilter === 'all'
+      ? tabSections
+      : tabSections.filter((section) => section.category === tabCategoryFilter)
+  const displayedTabSections = visibleTabSections.length ? visibleTabSections : tabSections
   let bottomTabSectionIndex = 0
-  tabSections.forEach((section, index) => {
+  displayedTabSections.forEach((section, index) => {
     if (section.open) bottomTabSectionIndex = index + 1
   })
   const renderTab = (tab: BrowserTab, target?: BrowserTabTarget) => (
@@ -2478,6 +2485,7 @@ function BrowserContent({
       key={tab.id}
       onError={setError}
       tab={tab}
+      density={tabDensity}
       state={
         tab.kind === 'web' ? tabStates.find((state) => state.key === nativeKey(tab.id)) : undefined
       }
@@ -3999,9 +4007,12 @@ function BrowserContent({
             className="studio-navigation-sidebar flex min-h-0 shrink-0 flex-col bg-background"
           >
             <SidebarHeader enabled={!browserWindowId} />
-            <div className="studio-browser-sidebar studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
+            <div
+              className="studio-browser-sidebar studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar"
+              data-tab-density={tabDensity}
+            >
               <div className="studio-browser-sidebar-library studio-sidebar-controls shrink-0 p-2">
-                <div className="studio-browser-library flex items-center gap-2">
+                <div className="studio-browser-library flex items-center gap-1.5">
                   <Button
                     size="sm"
                     variant="ghost"
@@ -4012,6 +4023,19 @@ function BrowserContent({
                     <span className="min-w-0 truncate">Bookmarks</span>
                   </Button>
                   {newTabMenu}
+                  <ChoicePicker
+                    aria-label={uiText('Tab density')}
+                    className="h-7 shrink-0 rounded-md border-transparent bg-transparent px-1.5 text-[11px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
+                    value={tabDensity}
+                    onValueChange={(value) => {
+                      if (value === 'minimal' || value === 'compact' || value === 'comfortable')
+                        updateAppPreferences({ threadDensity: value })
+                    }}
+                  >
+                    <option value="minimal">{uiText('Minimal')}</option>
+                    <option value="compact">{uiText('Compact')}</option>
+                    <option value="comfortable">{uiText('Comfortable')}</option>
+                  </ChoicePicker>
                   <WorkspaceRowLayoutSettings
                     initialKind="website"
                     compact
@@ -4021,7 +4045,67 @@ function BrowserContent({
                 </div>
               </div>
               <div className="studio-sidebar-list flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5">
-                {tabSections.map(({ category, tabs: groupTabs, open }, index) => {
+                {tabSections.length > 1 && (
+                  <div
+                    role="group"
+                    aria-label={uiText('Quick tab filters')}
+                    className="mb-1 mt-1.5 flex shrink-0 items-center gap-1 overflow-x-auto px-1 pb-0.5"
+                  >
+                    {(
+                      [
+                        {
+                          id: 'all' as const,
+                          label: uiText('All'),
+                          count:
+                            pinnedTabs.length +
+                            tabSections.reduce((sum, section) => sum + section.tabs.length, 0),
+                        },
+                        ...tabSections.map((section) => ({
+                          id: section.category,
+                          label:
+                            section.category === 'active'
+                              ? uiText('Open')
+                              : section.category === 'snoozed'
+                                ? uiText('Snoozed')
+                                : uiText('Settled'),
+                          count:
+                            section.category === 'active'
+                              ? pinnedTabs.length + section.tabs.length
+                              : section.tabs.length,
+                        })),
+                      ] satisfies {
+                        id: 'all' | BrowserTabCategory
+                        label: string
+                        count: number
+                      }[]
+                    ).map((pill) => {
+                      const active = tabCategoryFilter === pill.id
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            const next =
+                              tabCategoryFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
+                            setTabCategoryFilter(next)
+                            if (next === 'snoozed' || next === 'settled')
+                              setOpenTabSections((previous) => ({ ...previous, [next]: true }))
+                          }}
+                          className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                            active
+                              ? 'border-foreground bg-foreground text-background'
+                              : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:text-foreground'
+                          }`}
+                        >
+                          <span>{pill.label}</span>
+                          <span className="tabular-nums opacity-75">{pill.count}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                {displayedTabSections.map(({ category, tabs: groupTabs, open }, index) => {
                   return (
                     <BrowserTabGroup
                       key={category}
@@ -4037,7 +4121,7 @@ function BrowserContent({
                         }))
                       }}
                     >
-                      {category === 'active' && (
+                      {category === 'active' ? (
                         <>
                           {!!pinnedTabs.length && (
                             <section
@@ -4051,20 +4135,32 @@ function BrowserContent({
                                   {pinnedTabs.length}
                                 </span>
                               </div>
-                              <div className="studio-browser-pin-grid">
-                                {pinnedTabs.map((tab) => renderTab(tab))}
+                              <div className="studio-browser-pin-card">
+                                <div className="studio-browser-pin-grid">
+                                  {pinnedTabs.map((tab) => renderTab(tab))}
+                                </div>
                               </div>
                             </section>
                           )}
                           {!!groupTabs.length && (
-                            <div className="studio-browser-group-heading">
-                              <span>Tabs</span>
-                              <span className="studio-browser-group-count">{groupTabs.length}</span>
-                            </div>
+                            <>
+                              <div className="studio-browser-group-heading">
+                                <span>Tabs</span>
+                                <span className="studio-browser-group-count">
+                                  {groupTabs.length}
+                                </span>
+                              </div>
+                              <div className="studio-browser-section-card">
+                                {groupTabs.map((tab) => renderTab(tab))}
+                              </div>
+                            </>
                           )}
                         </>
+                      ) : (
+                        <div className="studio-browser-section-card">
+                          {groupTabs.map((tab) => renderTab(tab))}
+                        </div>
                       )}
-                      {groupTabs.map((tab) => renderTab(tab))}
                     </BrowserTabGroup>
                   )
                 })}

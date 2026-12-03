@@ -26,8 +26,8 @@ export function BotStrip({
   const { botLayout, botsInThreads } = useMobilePreferences()
   const rows = botLayout === 'rows'
   const horizontal = botLayout === 'horizontal'
-  const width: DimensionValue = horizontal
-    ? 80
+  const width: DimensionValue | undefined = horizontal
+    ? undefined
     : botLayout === 'grid-2'
       ? '50%'
       : botLayout === 'grid-3'
@@ -44,7 +44,14 @@ export function BotStrip({
             compareBotActivity(a.row.task, b.row.task) || a.row.key.localeCompare(b.row.key),
         )
         .map((entry) => (
-          <BotTile key={entry.row.key} entry={entry} onOpen={onOpen} width={width} rows={rows} />
+          <BotTile
+            key={entry.row.key}
+            entry={entry}
+            onOpen={onOpen}
+            width={width}
+            rows={rows}
+            capsule={horizontal}
+          />
         ))}
       {onCreate && (
         <Pressable
@@ -53,36 +60,65 @@ export function BotStrip({
           accessibilityHint={uiText('Choose a computer and create a Bot.')}
           disabled={createDisabled}
           onPress={onCreate}
-          style={({ pressed }) => ({
-            width,
-            flexDirection: rows ? 'row' : 'column',
-            paddingHorizontal: rows ? 8 : 2,
-            gap: 9,
-            paddingVertical: 6,
-            borderRadius: 12,
-            alignItems: 'center',
-            opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
-          })}
+          style={({ pressed }) =>
+            horizontal
+              ? {
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  height: 36,
+                  paddingHorizontal: 11,
+                  gap: 6,
+                  borderRadius: 999,
+                  borderStyle: 'dashed',
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.background,
+                  opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
+                }
+              : {
+                  width,
+                  flexDirection: rows ? 'row' : 'column',
+                  paddingHorizontal: rows ? 8 : 2,
+                  gap: 9,
+                  paddingVertical: 6,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
+                }
+          }
         >
-          <View
-            style={{
-              width: rows ? 42 : 62,
-              height: rows ? 42 : 62,
-              borderRadius: rows ? 21 : 31,
-              borderStyle: 'dashed',
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.background,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Icon name="add" size={22} color={colors.muted} />
-          </View>
-          {!!entries.length && (
-            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, textAlign: 'center' }]}>
-              {uiText('New Bot')}
-            </Text>
+          {horizontal ? (
+            <>
+              <Icon name="add" size={14} color={colors.muted} />
+              {!!entries.length && (
+                <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, fontWeight: '500' }]}>
+                  {uiText('New Bot')}
+                </Text>
+              )}
+            </>
+          ) : (
+            <>
+              <View
+                style={{
+                  width: rows ? 42 : 62,
+                  height: rows ? 42 : 62,
+                  borderRadius: rows ? 21 : 31,
+                  borderStyle: 'dashed',
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.background,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Icon name="add" size={22} color={colors.muted} />
+              </View>
+              {!!entries.length && (
+                <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, textAlign: 'center' }]}>
+                  {uiText('New Bot')}
+                </Text>
+              )}
+            </>
           )}
         </Pressable>
       )}
@@ -92,13 +128,13 @@ export function BotStrip({
     <View
       testID={`Bot layout ${botLayout}`}
       accessibilityLabel={uiText('Bots')}
-      style={{ gap: 6, paddingTop: 2, paddingBottom: 10 }}
+      style={{ gap: 6, paddingTop: 2, paddingBottom: horizontal ? 6 : 10 }}
     >
       {horizontal ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 4, paddingBottom: 5, paddingHorizontal: 2 }}
+          contentContainerStyle={{ gap: 7, paddingBottom: 2, paddingHorizontal: 2 }}
         >
           {tiles}
         </ScrollView>
@@ -116,10 +152,12 @@ function BotTile({
   onOpen,
   width,
   rows,
+  capsule,
 }: {
   entry: TaskListRowData
-  width: DimensionValue
+  width: DimensionValue | undefined
   rows: boolean
+  capsule: boolean
   onOpen: (id: string, runtimeId: string) => void
 }) {
   const uiText = useInterfaceText()
@@ -134,7 +172,7 @@ function BotTile({
       : undefined
   const attentionColor = row.needsInput ? colors.warning : colors.error
   return (
-    <View style={{ width, paddingHorizontal: 2 }}>
+    <View style={capsule ? undefined : { width, paddingHorizontal: 2 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${uiText('Open Bot {value0} on {value1}{value2}{value3}{value4}', {
@@ -158,42 +196,64 @@ function BotTile({
             { text: uiText('Cancel'), style: 'cancel' },
           ])
         }
-        style={({ pressed }) => ({
-          gap: 9,
-          flexDirection: rows ? 'row' : 'column',
-          paddingHorizontal: rows ? 8 : 0,
-          paddingVertical: 6,
-          borderRadius: 12,
-          alignItems: 'center',
-          backgroundColor: pressed || attention ? colors.surface : undefined,
-        })}
+        style={({ pressed }) =>
+          capsule
+            ? {
+                flexDirection: 'row',
+                alignItems: 'center',
+                height: 36,
+                paddingLeft: 4,
+                paddingRight: 11,
+                gap: 7,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: attention ? attentionColor : unread ? colors.accent : colors.border,
+                backgroundColor: pressed ? colors.selection : colors.surface,
+              }
+            : {
+                gap: 9,
+                flexDirection: rows ? 'row' : 'column',
+                paddingHorizontal: rows ? 8 : 0,
+                paddingVertical: 6,
+                borderRadius: 12,
+                alignItems: 'center',
+                backgroundColor: pressed || attention ? colors.surface : undefined,
+              }
+        }
       >
         <View
-          style={{
-            borderRadius: rows ? 21 : 31,
-            borderWidth: attention ? 2 : 1,
-            borderColor: attention ? attentionColor : colors.border,
-            padding: 2,
-          }}
+          style={
+            capsule
+              ? {
+                  borderRadius: 14,
+                  position: 'relative',
+                }
+              : {
+                  borderRadius: rows ? 21 : 31,
+                  borderWidth: attention ? 2 : 1,
+                  borderColor: attention ? attentionColor : colors.border,
+                  padding: 2,
+                }
+          }
         >
           <BotAvatar
             avatar={row.task.bot?.avatar}
             name={row.task.title}
             round
-            size={rows ? 36 : 56}
+            size={capsule ? 26 : rows ? 36 : 56}
           />
           {attention && (
             <View
               style={{
                 position: 'absolute',
-                top: -4,
-                right: -4,
+                top: capsule ? -3 : -4,
+                right: capsule ? -3 : -4,
                 borderRadius: 10,
                 padding: 1,
-                backgroundColor: colors.background,
+                backgroundColor: capsule ? colors.surface : colors.background,
               }}
             >
-              <Icon name="error" size={17} color={attentionColor} />
+              <Icon name="error" size={capsule ? 12 : 17} color={attentionColor} />
             </View>
           )}
           {unread && (
@@ -201,14 +261,14 @@ function BotTile({
               testID={`Unread Bot ${row.key}`}
               style={{
                 position: 'absolute',
-                top: attention ? undefined : -2,
-                bottom: attention ? -2 : undefined,
-                right: -2,
-                width: 13,
-                height: 13,
+                top: attention ? undefined : capsule ? -1 : -2,
+                bottom: attention ? (capsule ? -1 : -2) : undefined,
+                right: capsule ? -1 : -2,
+                width: capsule ? 9 : 13,
+                height: capsule ? 9 : 13,
                 borderRadius: 7,
-                borderWidth: 2,
-                borderColor: colors.background,
+                borderWidth: 1.5,
+                borderColor: capsule ? colors.surface : colors.background,
                 backgroundColor: colors.accent,
               }}
             />
@@ -219,12 +279,12 @@ function BotTile({
                 position: 'absolute',
                 bottom: -2,
                 left: -2,
-                backgroundColor: colors.background,
+                backgroundColor: capsule ? colors.surface : colors.background,
                 borderRadius: 8,
-                padding: 2,
+                padding: capsule ? 1 : 2,
               }}
             >
-              <Icon name="pin" size={12} color={colors.muted} />
+              <Icon name="pin" size={capsule ? 9 : 12} color={colors.muted} />
             </View>
           )}
         </View>
@@ -232,8 +292,9 @@ function BotTile({
           style={{
             flex: rows ? 1 : undefined,
             minWidth: 0,
-            width: rows ? undefined : '100%',
-            gap: 2,
+            maxWidth: capsule ? 132 : undefined,
+            width: rows || capsule ? undefined : '100%',
+            gap: capsule ? 0 : 2,
           }}
         >
           <Text
@@ -243,9 +304,9 @@ function BotTile({
               {
                 fontSize: 12,
                 lineHeight: 16,
-                textAlign: rows ? 'left' : 'center',
+                textAlign: rows || capsule ? 'left' : 'center',
                 color: attention || unread ? colors.text : colors.muted,
-                fontWeight: attention || unread ? '600' : '400',
+                fontWeight: attention || unread ? '600' : '500',
               },
             ]}
           >
@@ -255,11 +316,11 @@ function BotTile({
             <Text
               testID={`Bot attention ${row.key}`}
               style={{
-                fontSize: 11,
-                lineHeight: 16,
+                fontSize: capsule ? 10 : 11,
+                lineHeight: capsule ? 12 : 16,
                 fontWeight: '600',
                 color: attentionColor,
-                textAlign: rows ? 'left' : 'center',
+                textAlign: rows || capsule ? 'left' : 'center',
               }}
             >
               {uiText(attention)}

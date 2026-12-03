@@ -14,6 +14,8 @@ import {
 } from '@dovo/protocol'
 import {
   responses,
+  updateAppPreferences,
+  useAppPreferences,
   useStudioHost,
   useWorkspace,
   WorkspaceScope,
@@ -21,6 +23,7 @@ import {
 } from '@dovo/studio-core'
 import {
   Button,
+  ChoicePicker,
   HeaderContent,
   IconButton,
   Input,
@@ -448,6 +451,11 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
     Settled: false,
   })
   const [lifecycleError, setLifecycleError] = useState('')
+  const preferences = useAppPreferences()
+  const density = preferences.threadDensity ?? 'compact'
+  const [sectionFilter, setSectionFilter] = useState<
+    'all' | 'Active' | 'Working' | 'Snoozed' | 'Settled'
+  >('all')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000)
@@ -464,6 +472,45 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
       .toLowerCase()
       .includes(search.toLowerCase()),
   )
+  const terminalGroups = (
+    ['Pinned', 'Needs input', 'Working', 'Active', 'Snoozed', 'Settled'] as const
+  )
+    .map((group) => ({
+      group,
+      entries: matches.filter(({ owner, session }) => {
+        const activity = terminalStatus(session, owner.connected, owner.snapshot?.terminals)
+        const status = session.pinned
+          ? 'Pinned'
+          : session.settledAt
+            ? 'Settled'
+            : session.snoozedUntil && Date.parse(session.snoozedUntil) > now
+              ? 'Snoozed'
+              : activity.section === 'working'
+                ? 'Working'
+                : activity.section === 'needs-input'
+                  ? 'Needs input'
+                  : 'Active'
+        return status === group
+      }),
+    }))
+    .filter((section) => section.entries.length > 0)
+  const filterableGroups = terminalGroups.filter(
+    (
+      section,
+    ): section is {
+      group: 'Active' | 'Working' | 'Snoozed' | 'Settled'
+      entries: typeof section.entries
+    } =>
+      section.group === 'Active' ||
+      section.group === 'Working' ||
+      section.group === 'Snoozed' ||
+      section.group === 'Settled',
+  )
+  const visibleGroups =
+    search.trim() || sectionFilter === 'all'
+      ? terminalGroups
+      : terminalGroups.filter((section) => section.group === sectionFilter)
+  const displayedGroups = visibleGroups.length ? visibleGroups : terminalGroups
   useEffect(() => {
     const next = readTerminalTarget(entityId)
     if (next) openTerminal(next)
@@ -480,7 +527,10 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
           className="studio-task-sidebar flex min-h-0 flex-col"
         >
           <SidebarHeader />
-          <div className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
+          <div
+            className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar"
+            data-thread-density={density}
+          >
             <div className="studio-thread-sidebar-controls studio-sidebar-controls space-y-2 border-b px-3 pb-2 pt-3">
               <div className="flex items-center gap-2">
                 <div className="studio-thread-search relative min-w-0 flex-1">
@@ -503,66 +553,104 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                 </IconButton>
               </div>
               <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
-                <span>Terminals</span>
+                <span className="font-medium">Terminals</span>
                 <div className="flex items-center gap-1">
-                  <span className="tabular-nums">{sessions.length}</span>
+                  <ChoicePicker
+                    aria-label="Terminal density"
+                    className="h-7 rounded-md border-transparent bg-transparent px-1.5 text-[11px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
+                    value={density}
+                    onValueChange={(value) => {
+                      if (value === 'minimal' || value === 'compact' || value === 'comfortable')
+                        updateAppPreferences({ threadDensity: value })
+                    }}
+                  >
+                    <option value="minimal">Minimal</option>
+                    <option value="compact">Compact</option>
+                    <option value="comfortable">Comfortable</option>
+                  </ChoicePicker>
                   <WorkspaceRowLayoutSettings initialKind="terminal" compact />
                 </div>
               </div>
             </div>
-            <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto p-2">
-              {(['Pinned', 'Needs input', 'Working', 'Active', 'Snoozed', 'Settled'] as const).map(
-                (group) => {
-                  const entries = matches.filter(({ owner, session }) => {
-                    const activity = terminalStatus(
-                      session,
-                      owner.connected,
-                      owner.snapshot?.terminals,
-                    )
-                    const status = session.pinned
-                      ? 'Pinned'
-                      : session.settledAt
-                        ? 'Settled'
-                        : session.snoozedUntil && Date.parse(session.snoozedUntil) > now
-                          ? 'Snoozed'
-                          : activity.section === 'working'
-                            ? 'Working'
-                            : activity.section === 'needs-input'
-                              ? 'Needs input'
-                              : 'Active'
-                    return status === group
-                  })
-                  if (!entries.length) return null
-                  return (
-                    <details
-                      key={group}
-                      data-section={group.toLowerCase().replaceAll(' ', '-')}
-                      open={openSections[group]}
-                      className="group studio-list-section mb-1 shrink-0"
-                    >
-                      <summary
-                        className="studio-list-section-header"
-                        onClick={(event) => {
-                          event.preventDefault()
-                          setOpenSections((previous) => ({
-                            ...previous,
-                            [group]: !previous[group],
-                          }))
+            <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto px-1.5 py-2">
+              {!search.trim() && filterableGroups.length > 1 && (
+                <div
+                  role="group"
+                  aria-label="Quick terminal filters"
+                  className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto px-1 pb-0.5"
+                >
+                  {(
+                    [
+                      { id: 'all' as const, label: 'All', count: matches.length },
+                      ...filterableGroups.map((section) => ({
+                        id: section.group,
+                        label: section.group,
+                        count: section.entries.length,
+                      })),
+                    ] satisfies {
+                      id: 'all' | 'Active' | 'Working' | 'Snoozed' | 'Settled'
+                      label: string
+                      count: number
+                    }[]
+                  ).map((pill) => {
+                    const active = sectionFilter === pill.id
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          const next =
+                            sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
+                          setSectionFilter(next)
+                          if (next !== 'all')
+                            setOpenSections((previous) => ({ ...previous, [next]: true }))
                         }}
+                        className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                          active
+                            ? 'border-foreground bg-foreground text-background'
+                            : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:text-foreground'
+                        }`}
                       >
-                        <ChevronDown
-                          size={11}
-                          className="studio-list-section-chevron"
-                          aria-hidden="true"
-                        />
-                        {group !== 'Pinned' && (
-                          <span className="studio-thread-section-dot" aria-hidden="true" />
-                        )}
-                        <span className="min-w-0 flex-1 truncate">{group}</span>
-                        <span>{entries.length}</span>
-                      </summary>
-                      {openSections[group] &&
-                        entries.map(({ owner, session }) => {
+                        <span>{pill.label}</span>
+                        <span className="tabular-nums opacity-75">{pill.count}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              {displayedGroups.map(({ group, entries }) => {
+                return (
+                  <details
+                    key={group}
+                    data-section={group.toLowerCase().replaceAll(' ', '-')}
+                    open={openSections[group]}
+                    className="group studio-list-section mb-1.5 shrink-0"
+                  >
+                    <summary
+                      className="studio-list-section-header"
+                      onClick={(event) => {
+                        event.preventDefault()
+                        setOpenSections((previous) => ({
+                          ...previous,
+                          [group]: !previous[group],
+                        }))
+                      }}
+                    >
+                      <ChevronDown
+                        size={11}
+                        className="studio-list-section-chevron"
+                        aria-hidden="true"
+                      />
+                      {group !== 'Pinned' && (
+                        <span className="studio-thread-section-dot" aria-hidden="true" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{group}</span>
+                      <span className="tabular-nums">{entries.length}</span>
+                    </summary>
+                    {openSections[group] && (
+                      <div className="studio-thread-section-card mt-0.5">
+                        {entries.map(({ owner, session }) => {
                           const activity = terminalStatus(
                             session,
                             owner.connected,
@@ -588,6 +676,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                                   title={session.title}
                                   selected={active}
                                   disabled={false}
+                                  density={density}
                                   status={
                                     session.settledAt
                                       ? 'settled'
@@ -635,10 +724,11 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                             </TerminalResourceActions>
                           )
                         })}
-                    </details>
-                  )
-                },
-              )}
+                      </div>
+                    )}
+                  </details>
+                )
+              })}
               {!matches.length && (
                 <p className="px-3 py-6 text-center text-xs text-muted-foreground">
                   {search ? 'No matching terminals.' : 'Your terminal sessions will appear here.'}

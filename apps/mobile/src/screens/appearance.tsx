@@ -105,7 +105,7 @@ export default function AppearanceScreen() {
         <SettingsGroup
           title={uiText('Layout')}
           footer={uiText(
-            'Compact uses uniform rows with smaller text and single-line details. Comfortable keeps the original layout with more room for context.',
+            'Minimal uses single-line rows. Compact uses uniform two-line rows. Comfortable adds extra room for titles and context.',
           )}
         >
           <WorkspaceRowLayoutSettings />
@@ -133,11 +133,12 @@ export default function AppearanceScreen() {
             label={uiText('Thread density')}
             value={threadDensity}
             items={[
+              { id: 'minimal', name: uiText('Minimal') },
               { id: 'compact', name: uiText('Compact') },
               { id: 'comfortable', name: uiText('Comfortable') },
             ]}
             onChange={(value) => {
-              if (value === 'compact' || value === 'comfortable')
+              if (value === 'minimal' || value === 'compact' || value === 'comfortable')
                 updateMobilePreferences({ threadDensity: value })
             }}
           />

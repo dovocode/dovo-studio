@@ -54,9 +54,26 @@ edge highlights, frosted menus and dialogs, rounded actions and restrained depth
 Studio palette. Shared tokens use 10px field corners, 16px cards and a 4px spacing scale. Text
 actions use capsule shapes.
 
-Non-settled thread rows have two lines and a leading project icon. Put the title and status on the
-first line. Put the project, branch, linked PR shortcut, harness icon and computer icon on the
-second line. Keep the title and project visible in the tooltip and accessible details when space is
+Thread lists on desktop, web, and mobile group lifecycle sections (`Open` for ready and completed
+threads, `Working`, `Waiting`, `Snoozed`, and `Settled`) inside rounded Opaline cards while honoring
+the user's saved sort order, section order, and collapse state. `Needs input` stays at the top when
+an agent needs action; `Working` stays separate and calm rather than louder than ready or completed
+threads. Horizontal Bot strips render compact status capsules so Bots stay visible without crowding
+the thread list.
+
+Thread rows support three density modes across desktop, web, and mobile (`Minimal`, `Compact`, and
+`Comfortable`), with `Compact` as the default:
+
+- **Minimal:** Single-line rows (`44pt` touch height on mobile) showing the aligned leading icon,
+  title, tinted PR shortcut pill, and status/age.
+- **Compact:** Two-line rows with the title and status on the first line and the project, branch,
+  tinted PR shortcut pill, harness icon, and computer icon on the second line.
+- **Comfortable:** Breathable rows with `28px` leading badges, crisp two-line titles with subtle
+  negative tracking, tinted status capsule pills, and balanced vertical rhythm.
+
+General (`No Project`) rows use a neutral rounded-square tile with a semantic status dot instead of
+a dashed bubble so the leading rail aligns cleanly with project badges and avoids duplicate dashed
+circles. Keep the title and project visible in the tooltip and accessible details when space is
 limited. A single PR shortcut opens that PR on its owning computer. A count opens the linked PR
 list. Keep native mobile controls at least 44 points high and use the compact settled row for
 settled threads. The selected thread exposes the full machine and harness names in the header or
@@ -84,11 +101,18 @@ DOVO_SIDEBAR_PREVIEWS=/tmp/dovo-sidebar-t3-previews node scripts/check-sidebar-r
 node scripts/check-desktop-audit-layout-browser.mjs
 ```
 
-Pinned browser tabs use 40px tiles and a centered 24px favicon on desktop and web. Status and
-activity stay in the corners. Regular tabs show the title above the site and linked project or
-profile. Computer and session details stay available in the accessible name and tab details. Reserve
-a fixed slot for tab actions so the text does not move on hover or focus. Touch devices keep those
-actions visible. The desktop activity bar has a 6px left inset.
+Pinned browser tabs use 40px tiles and a centered 24px favicon on desktop and web, framed inside a
+compact Opaline pin tray. Status and activity stay in the corners. Regular browser tab sections
+(`Open`, `Snoozed`, and `Settled`) and Terminal / Unified workspace sections (`Open`, `Working`,
+`Snoozed`, and `Settled`) use grouped Opaline cards with quick lifecycle filter pills and follow the
+same `Minimal`, `Compact`, and `Comfortable` density modes as Threads on desktop, web, and mobile.
+Regular tabs show the title above the site and linked project or profile in `Compact` and
+`Comfortable` modes, and a single-line title in `Minimal` mode. Terminals show a neutral
+rounded-square terminal badge, single-line summary in `Minimal` mode, two-line summary in `Compact`
+mode, and a two-line title with tinted status capsules in `Comfortable` mode. Computer and session
+details stay available in the accessible name and item details. Reserve a fixed slot for tab actions
+so the text does not move on hover or focus. Touch devices keep those actions visible. The desktop
+activity bar has a 6px left inset.
 
 Work areas use the palette's solid background. Give titles, body text and metadata distinct weights.
 Use spacing between groups and inset dividers within related rows. Keep icons compact and provide a

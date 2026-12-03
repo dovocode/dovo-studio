@@ -25,6 +25,7 @@ export function StandaloneRow({
   profile,
   tile = false,
   workspaceType = false,
+  cardPosition,
   onOpen,
   onActions,
 }: {
@@ -32,6 +33,7 @@ export function StandaloneRow({
   profile?: BrowserProfile
   tile?: boolean
   workspaceType?: boolean
+  cardPosition?: 'single' | 'first' | 'middle' | 'last'
   onOpen: () => void
   onActions: () => void
 }) {
@@ -41,7 +43,9 @@ export function StandaloneRow({
   const { threadDensity } = useMobilePreferences()
   const layout = useWorkspaceRowLayout(item.kind === 'browser' ? 'website' : 'terminal')
   const actions = useStandaloneActions(item)
-  const dense = threadDensity === 'compact'
+  const minimal = !tile && threadDensity === 'minimal'
+  const dense = !tile && threadDensity === 'compact'
+  const comfortable = !tile && threadDensity === 'comfortable'
   const settled = item.section === 'settled'
   const repository = item.kind === 'terminal' ? item.repository : undefined
   const icon =
@@ -64,30 +68,34 @@ export function StandaloneRow({
         ]
           .filter(Boolean)
           .join(' · ')
+  const badgeSize = tile ? 34 : minimal ? 20 : comfortable ? 28 : 24
+  const badgeRadius = tile ? 10 : minimal ? 5 : comfortable ? 8 : 7
   const badge = (
-    <View style={{ position: 'relative', width: tile ? 34 : 24, height: tile ? 34 : 24 }}>
+    <View style={{ position: 'relative', width: badgeSize, height: badgeSize }}>
       <View
         style={{
           flex: 1,
-          borderRadius: tile ? 10 : 7,
+          borderRadius: badgeRadius,
           overflow: 'hidden',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: repository ? projectIconColor(repository) : colors.surface,
+          borderWidth: repository ? 0 : 1,
+          borderColor: colors.border,
+          backgroundColor: repository ? projectIconColor(repository) : colors.elevated,
         }}
       >
         {icon ? (
           <Image source={{ uri: icon }} style={{ width: '100%', height: '100%' }} />
         ) : item.kind === 'browser' ? (
-          <Text style={{ fontSize: tile ? 13 : 11, fontWeight: '700' }}>
+          <Text style={{ fontSize: tile ? 13 : minimal ? 9 : 11, fontWeight: '700' }}>
             {site.slice(0, 2).toUpperCase()}
           </Text>
         ) : repository ? (
-          <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
+          <Text style={{ color: '#fff', fontSize: minimal ? 9 : 11, fontWeight: '700' }}>
             {projectIconInitials(repository)}
           </Text>
         ) : (
-          <Icon name="terminal" size={tile ? 22 : 14} color={colors.muted} />
+          <Icon name="terminal" size={tile ? 22 : minimal ? 11 : 14} color={colors.muted} />
         )}
       </View>
       {workspaceType && <WorkspaceTypeBadge kind={item.kind} />}
@@ -160,12 +168,29 @@ export function StandaloneRow({
             },
           }
       : undefined
+  const groupedCard = !tile && !!cardPosition
+  const isCardFirst = !cardPosition || cardPosition === 'single' || cardPosition === 'first'
+  const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
+  const cardTopRadius = groupedCard ? (isCardFirst ? 16 : 0) : 14
+  const cardBottomRadius = groupedCard ? (isCardLast ? 16 : 0) : 14
+  const showStatus =
+    item.kind === 'terminal' || item.offline || settled || item.section === 'snoozed'
   const content = (
     <View
       style={{
-        marginVertical: dense ? 2 : 3,
-        borderRadius: 12,
-        backgroundColor: tile ? colors.surface : colors.background,
+        marginTop: tile ? 0 : groupedCard ? 0 : dense || minimal ? 2 : 3,
+        marginBottom: tile ? 0 : groupedCard ? (isCardLast ? 10 : 0) : dense || minimal ? 2 : 3,
+        borderTopLeftRadius: tile ? 12 : cardTopRadius,
+        borderTopRightRadius: tile ? 12 : cardTopRadius,
+        borderBottomLeftRadius: tile ? 12 : cardBottomRadius,
+        borderBottomRightRadius: tile ? 12 : cardBottomRadius,
+        borderLeftWidth: tile ? 0 : 1,
+        borderRightWidth: tile ? 0 : 1,
+        borderTopWidth: tile ? 0 : isCardFirst ? 1 : 0,
+        borderBottomWidth: tile ? 0 : 1,
+        borderColor: item.section === 'needs-input' ? colors.warning : colors.border,
+        backgroundColor: tile ? colors.elevated : colors.surface,
+        overflow: 'hidden',
       }}
     >
       <Pressable
@@ -183,13 +208,14 @@ export function StandaloneRow({
           nativeEvent.actionName === 'longpress' ? onActions() : onOpen()
         }
         style={({ pressed }) => ({
-          padding: tile ? 12 : dense ? 6 : 8,
-          paddingHorizontal: 12,
-          gap: dense ? 3 : 4,
-          minHeight: 44,
+          paddingVertical: tile ? 12 : minimal ? 7 : comfortable ? 11 : 8,
+          paddingLeft: tile ? 12 : comfortable ? 13 : 12,
+          paddingRight: 12,
+          gap: tile ? 4 : minimal ? 9 : comfortable ? 11 : 10,
+          minHeight: tile ? 44 : minimal ? 44 : comfortable ? 62 : 52,
           opacity: pressed ? 0.55 : 1,
           width: tile ? 88 : undefined,
-          alignItems: 'center',
+          alignItems: tile ? 'center' : comfortable ? 'flex-start' : 'center',
           flexDirection: tile ? 'column' : 'row',
         })}
       >
@@ -202,38 +228,102 @@ export function StandaloneRow({
           </>
         ) : layout && layoutValues ? (
           <WorkspaceRowContent layout={layout} values={layoutValues} reserveActions={!settled} />
-        ) : (
+        ) : minimal ? (
           <>
             {badge}
-            <View style={{ flex: 1, minWidth: 0, gap: 2, paddingRight: settled ? 0 : 32 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingRight: settled ? 0 : 32,
+              }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: colors.text,
+                  fontSize: 14,
+                  lineHeight: 18,
+                  fontWeight: '500',
+                  flex: 1,
+                }}
+              >
+                {item.title}
+              </Text>
+              {showStatus && (
                 <Text
                   numberOfLines={1}
+                  style={{ color: statusColor, fontSize: 11, fontWeight: '500', maxWidth: '40%' }}
+                >
+                  {status}
+                </Text>
+              )}
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={{ marginTop: comfortable ? 1 : 0 }}>{badge}</View>
+            <View
+              style={{
+                flex: 1,
+                minWidth: 0,
+                gap: comfortable ? 4 : 2,
+                paddingRight: settled ? 0 : 32,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text
+                  numberOfLines={comfortable ? 2 : 1}
                   style={{
                     color: colors.text,
                     fontSize: dense ? 15 : 16,
+                    lineHeight: dense ? 18 : 20,
+                    letterSpacing: comfortable ? -0.2 : 0,
                     fontWeight: '500',
                     flex: 1,
                   }}
                 >
                   {item.title}
                 </Text>
-                {(item.kind === 'terminal' ||
-                  item.offline ||
-                  settled ||
-                  item.section === 'snoozed') && (
-                  <Text
-                    numberOfLines={1}
-                    style={{ color: statusColor, fontSize: 11, maxWidth: '45%' }}
+                {showStatus && (
+                  <View
+                    style={
+                      comfortable
+                        ? {
+                            paddingHorizontal: 7,
+                            paddingVertical: 1.5,
+                            borderRadius: 999,
+                            backgroundColor: colors.elevated,
+                            maxWidth: '45%',
+                          }
+                        : { maxWidth: '45%' }
+                    }
                   >
-                    {status}
-                  </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: statusColor,
+                        fontSize: 11,
+                        fontWeight: comfortable ? '600' : '400',
+                      }}
+                    >
+                      {status}
+                    </Text>
+                  </View>
                 )}
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                 <Text
                   numberOfLines={1}
-                  style={{ color: colors.muted, fontSize: dense ? 11 : 12, flex: 1 }}
+                  style={{
+                    color: colors.muted,
+                    fontSize: dense ? 11 : 12,
+                    lineHeight: dense ? 14 : 16,
+                    flex: 1,
+                  }}
                 >
                   {detail}
                 </Text>
@@ -253,7 +343,7 @@ export function StandaloneRow({
           onPress={onActions}
           style={{
             position: 'absolute',
-            top: 0,
+            top: comfortable ? 8 : 4,
             right: 0,
             width: 44,
             height: 44,
@@ -261,7 +351,7 @@ export function StandaloneRow({
             justifyContent: 'center',
           }}
         >
-          <Icon name="more" size={20} color={colors.muted} />
+          <Icon name="more" size={18} color={colors.muted} />
         </Pressable>
       )}
     </View>

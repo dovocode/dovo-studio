@@ -60,6 +60,7 @@ function TaskRowView({
   thread,
   workspaceType,
   titleIcon,
+  density = 'compact',
 }: {
   task: Task
   selected: boolean
@@ -76,6 +77,7 @@ function TaskRowView({
   thread?: NestedThread
   workspaceType?: boolean
   titleIcon?: ReactNode
+  density?: 'minimal' | 'compact' | 'comfortable'
 }) {
   const uiText = useInterfaceText()
   const layout = useWorkspaceRowLayout('thread')
@@ -107,23 +109,54 @@ function TaskRowView({
   const projectName =
     displayProject?.kind === 'scratch' ? 'No Project' : (displayProject?.name ?? 'No Project')
   const compact = task.archived || !!task.archivedAt
+  const minimal = !compact && density === 'minimal'
+  const comfortable = !compact && density === 'comfortable'
+  const singleLine = compact || minimal
   const draft = task.status === 'draft' && !compact
   const offline = !owner.online && !!owner.runtimeId
   const now = useTaskNow(task, needsInput, !offline)
   const agent = resolveTaskAgent(task, owner.agents)
   const customIcon = task.agentId && agent ? (agent.icon ?? 'bot') : undefined
+  const presentation = taskPresentation(task, needsInput, now, !offline)
+  const scratchDotClass = needsInput
+    ? 'bg-status-warning'
+    : presentation.tone === 'danger'
+      ? 'bg-status-error'
+      : presentation.tone === 'active'
+        ? 'bg-primary'
+        : presentation.tone === 'success'
+          ? 'bg-status-success'
+          : compact
+            ? 'bg-status-done/75'
+            : 'bg-muted-foreground/70'
   const projectIcon = task.bot ? (
-    <Bot className={cn(compact ? 'size-4' : 'size-5', 'shrink-0')} aria-hidden="true" />
+    <Bot className={cn(singleLine ? 'size-4' : 'size-5', 'shrink-0')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' ? (
-    <MessageCircleDashed
-      className={cn(compact ? 'size-4' : 'size-5', 'shrink-0 text-muted-foreground')}
+    <span
+      data-general-badge="true"
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center border border-border/70 bg-secondary/75',
+        singleLine
+          ? 'size-4 rounded-[5px]'
+          : comfortable
+            ? 'size-7 rounded-[8px]'
+            : 'size-6 rounded-[7px]',
+      )}
       aria-hidden="true"
-    />
+    >
+      <span
+        className={cn('rounded-full', singleLine ? 'size-1.5' : 'size-[7px]', scratchDotClass)}
+      />
+    </span>
   ) : (
     <ProjectIcon
       repository={displayProject}
       className={cn(
-        compact ? 'size-4 rounded-sm text-[10px]' : 'size-6 rounded-[7px] text-xs',
+        singleLine
+          ? 'size-4 rounded-[5px] text-[9px]'
+          : comfortable
+            ? 'size-7 rounded-[8px] text-xs'
+            : 'size-6 rounded-[7px] text-xs',
         'shrink-0',
       )}
     />
@@ -157,7 +190,6 @@ function TaskRowView({
   const stack = linkedPulls[0]?.url === task.pullStatus?.url ? task.pullStatus?.stack : undefined
   const queue = task.queue?.length ?? 0
   const finished = latest?.finishedAt ? Date.parse(latest.finishedAt) : NaN
-  const presentation = taskPresentation(task, needsInput, now, !offline)
   const unread = hasUnreadTaskActivity(task)
   const inputLabel =
     owner.online && !compact
@@ -208,7 +240,7 @@ function TaskRowView({
   const pullIndicators = !!linkedPulls.length && (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-0.5 font-mono tabular-nums',
+        'inline-flex shrink-0 items-center gap-0.5 rounded-full bg-secondary/75 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums',
         failedChecks
           ? 'text-destructive'
           : pullRequestIconTone(badgeStatus?.state, badgeStatus?.draft),
@@ -408,13 +440,16 @@ function TaskRowView({
               data-read={(!highlighted && !unread) || undefined}
               data-draft={draft || undefined}
               data-compact={compact || undefined}
+              data-density={density}
               data-custom-thread-row={!!layout || undefined}
               aria-label={layout ? task.title : undefined}
               className={cn(
-                'studio-thread-card mb-[3px] h-auto w-full min-w-0 flex-row gap-2.5 whitespace-normal rounded-xl border border-transparent px-2.5 text-left font-normal',
-                compact
+                'studio-thread-card mb-0 h-auto w-full min-w-0 flex-row gap-2.5 whitespace-normal rounded-xl border border-transparent px-2.5 text-left font-normal',
+                singleLine
                   ? 'min-h-9 items-center gap-2 py-1.5'
-                  : 'studio-thread-row-two-line items-center',
+                  : comfortable
+                    ? 'studio-thread-row-two-line studio-thread-row-comfortable items-start gap-3 py-2.5'
+                    : 'studio-thread-row-two-line items-center',
                 highlighted
                   ? 'border-transparent bg-accent/70 hover:bg-accent/80 group-hover/task:bg-accent/80'
                   : 'hover:bg-accent/40 group-hover/task:bg-accent/40',
@@ -427,7 +462,10 @@ function TaskRowView({
               ) : (
                 <>
                   <span
-                    className="studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center"
+                    className={cn(
+                      'studio-thread-project-icon relative inline-flex shrink-0 items-center justify-center',
+                      comfortable && 'mt-0.5',
+                    )}
                     title={projectName}
                   >
                     {projectIcon}
@@ -436,8 +474,9 @@ function TaskRowView({
                   <span
                     className={cn(
                       'studio-thread-card-body flex min-w-0 flex-1',
-                      compact ? 'items-center gap-1.5' : 'flex-col items-stretch',
-                      compact &&
+                      singleLine ? 'items-center gap-1.5' : 'flex-col items-stretch',
+                      comfortable && 'gap-1',
+                      singleLine &&
                         !task.archived &&
                         editable &&
                         !task.bot &&
@@ -447,27 +486,33 @@ function TaskRowView({
                     <span
                       className={cn(
                         'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium leading-5 text-foreground',
-                        compact ? 'flex-1' : 'w-full',
+                        singleLine ? 'flex-1' : 'w-full',
+                        comfortable && 'items-start',
                         editable &&
-                          !compact &&
+                          !singleLine &&
                           'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',
                       )}
                     >
                       {titleIcon}
                       <span
-                        className="min-w-0 flex-1 truncate"
+                        className={cn('min-w-0 flex-1', comfortable ? 'line-clamp-2' : 'truncate')}
                         data-thread-title
                         data-thread-copy=""
                         title={task.title}
                       >
                         {task.title}
                       </span>
-                      {compact && subthreadIndicator}
-                      {compact && terminalIndicator}
-                      {!compact && statusBadge}
+                      {singleLine && subthreadIndicator}
+                      {singleLine && terminalIndicator}
+                      {minimal && pullIndicators && (
+                        <span className="studio-thread-pr-anchor inline-flex shrink-0">
+                          {pullIndicators}
+                        </span>
+                      )}
+                      {!singleLine && statusBadge}
                     </span>
-                    {compact && statusBadge}
-                    {!compact && (
+                    {singleLine && statusBadge}
+                    {!singleLine && (
                       <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
                         <span
                           className={cn(

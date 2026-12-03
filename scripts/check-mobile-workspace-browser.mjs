@@ -24,7 +24,7 @@ const stubs = [
   {
     path: '../runtime/preferences/app-preferences',
     importer: workspace,
-    contents: `export const useWorkspaceRowLayout=()=>undefined;export const setMobileThreadSectionCollapsed=()=>{};export const useMobilePreferences=()=>({threadSectionOrder:[],collapsedThreadSections:[],threadDensity:'compact',browserProfiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]});`,
+    contents: `export const useWorkspaceRowLayout=()=>undefined;export const setMobileThreadSectionCollapsed=()=>{};export const updateMobilePreferences=()=>{};export const useMobilePreferences=()=>({threadSectionOrder:[],collapsedThreadSections:[],threadDensity:'compact',browserProfiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]});`,
   },
   {
     path: 'react-native',

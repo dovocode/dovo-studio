@@ -244,6 +244,10 @@ export function TaskList({
   const preferences = useAppPreferences()
   const sort = preferences.taskSort
   const grouping = preferences.taskGrouping
+  const density = preferences.threadDensity
+  const [sectionFilter, setSectionFilter] = useApplicationState<
+    'all' | 'active' | 'working' | 'waiting'
+  >('all')
   const scroll = useRef<HTMLDivElement>(null)
   // Rows measure against the container after it commits; a ref is attached after their effects.
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null)
@@ -867,14 +871,27 @@ export function TaskList({
     preferences.taskSnoozeMinutes,
     preferences.taskSnoozeSchedule,
   ])
+  const triageCounts = useMemo(() => {
+    const countFor = (id: string) => groups.find((group) => group.id === id)?.tasks.length ?? 0
+    const open = countFor('active')
+    const working = countFor('working')
+    const waiting = countFor('waiting')
+    return { total: open + working + waiting, open, working, waiting }
+  }, [groups])
+  const visibleGroups = useMemo(() => {
+    if (query.trim() || sectionFilter === 'all') return groups
+    const filtered = groups.filter((group) => group.id === sectionFilter)
+    return filtered.length ? filtered : groups
+  }, [groups, query, sectionFilter])
   let bottomSectionIndex = 0
-  groups.forEach((group, index) => {
+  visibleGroups.forEach((group, index) => {
     if (group.open) bottomSectionIndex = index + 1
   })
   return (
     <aside
       className="studio-task-sidebar flex h-full w-full min-w-0 flex-col bg-background"
       aria-label="Thread sidebar"
+      data-thread-density={density}
     >
       <SidebarHeader />
       <div className="studio-overview-pane studio-thread-list-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
@@ -952,6 +969,19 @@ export function TaskList({
               </span>
             )}
             <div className="studio-thread-toolbar flex shrink-0 items-center gap-1.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
+              <ChoicePicker
+                aria-label={uiText('Thread density')}
+                className="h-7 rounded-md border-transparent bg-transparent px-1.5 text-[11px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
+                value={density}
+                onValueChange={(value) => {
+                  if (value === 'minimal' || value === 'compact' || value === 'comfortable')
+                    updateAppPreferences({ threadDensity: value })
+                }}
+              >
+                <option value="minimal">{uiText('Minimal')}</option>
+                <option value="compact">{uiText('Compact')}</option>
+                <option value="comfortable">{uiText('Comfortable')}</option>
+              </ChoicePicker>
               <SectionOrderDialog />
               <WorkspaceRowLayoutSettings initialKind="thread" compact />
             </div>
@@ -1006,12 +1036,80 @@ export function TaskList({
                 })
             }}
           />
+          {!query.trim() &&
+            [triageCounts.open > 0, triageCounts.working > 0, triageCounts.waiting > 0].filter(
+              Boolean,
+            ).length > 1 && (
+              <div
+                role="group"
+                aria-label={uiText('Quick thread filters')}
+                className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto px-1 pb-0.5"
+              >
+                {(
+                  [
+                    { id: 'all' as const, label: uiText('All'), count: triageCounts.total },
+                    ...(triageCounts.open > 0
+                      ? [{ id: 'active' as const, label: uiText('Open'), count: triageCounts.open }]
+                      : []),
+                    ...(triageCounts.working > 0
+                      ? [
+                          {
+                            id: 'working' as const,
+                            label: uiText('Working'),
+                            count: triageCounts.working,
+                          },
+                        ]
+                      : []),
+                    ...(triageCounts.waiting > 0
+                      ? [
+                          {
+                            id: 'waiting' as const,
+                            label: uiText('Waiting'),
+                            count: triageCounts.waiting,
+                          },
+                        ]
+                      : []),
+                  ] satisfies {
+                    id: 'all' | 'active' | 'working' | 'waiting'
+                    label: string
+                    count: number
+                  }[]
+                ).map((pill) => {
+                  const active = sectionFilter === pill.id
+                  return (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next =
+                          sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
+                        setSectionFilter(next)
+                        if (next !== 'all') {
+                          const collapsed = new Set(readAppPreferences().collapsedThreadSections)
+                          if (collapsed.delete(next))
+                            updateAppPreferences({ collapsedThreadSections: [...collapsed] })
+                        }
+                      }}
+                      className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                        active
+                          ? 'border-foreground bg-foreground text-background'
+                          : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:text-foreground'
+                      }`}
+                    >
+                      <span>{pill.label}</span>
+                      <span className="tabular-nums opacity-75">{pill.count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           {search.loading && (
             <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
               Searching conversation history…
             </p>
           )}
-          {groups.map((group, index) => {
+          {visibleGroups.map((group, index) => {
             // Collapsed sections do not build rows; opening one renders its rows on demand.
             const rows =
               group.open &&
@@ -1051,12 +1149,17 @@ export function TaskList({
                     actions={rowActions}
                     rowWindow={rowCount > windowedRowCount ? rowWindow : null}
                     thread={threadTree.nodes.get(entry.key)}
+                    density={density}
                   />
                 )
               })
-            if (groups[0]?.id === 'active' && group.id === 'active' && group.open)
+            if (visibleGroups[0]?.id === 'active' && group.id === 'active' && group.open)
               return (
-                <div key={group.id} className="shrink-0 pt-1">
+                <div
+                  key={group.id}
+                  data-section={group.id}
+                  className="studio-thread-section-card mb-2 shrink-0"
+                >
                   {rows}
                 </div>
               )
@@ -1065,7 +1168,7 @@ export function TaskList({
                 key={group.id}
                 data-section={group.id}
                 open={group.open}
-                className={`group studio-list-section mb-1 shrink-0 ${index === bottomSectionIndex ? 'mt-auto' : ''}`}
+                className={`group studio-list-section mb-1.5 shrink-0 ${index === bottomSectionIndex ? 'mt-auto' : ''}`}
               >
                 <summary
                   onClick={(event) => {
@@ -1098,9 +1201,9 @@ export function TaskList({
                   {!group.open && group.tasks.some((entry) => entry.key === selectedMainKey) && (
                     <span className="text-[10px] font-normal text-primary">Current</span>
                   )}
-                  <span>{group.total ?? group.tasks.length}</span>
+                  <span className="tabular-nums">{group.total ?? group.tasks.length}</span>
                 </summary>
-                {rows && <div className="pt-1">{rows}</div>}
+                {rows && <div className="studio-thread-section-card mt-0.5">{rows}</div>}
                 {group.open &&
                   group.id === 'settled' &&
                   (group.total ?? 0) > settledThreadPreviewLimit &&

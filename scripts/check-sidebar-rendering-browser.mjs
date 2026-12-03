@@ -414,7 +414,7 @@ try {
   const general = page.getByRole('button', { name: /General conversation/ }).first()
   await general.waitFor()
   assert.ok((await general.textContent()).includes('No Project'))
-  assert.equal(await general.locator('svg.lucide-message-circle-dashed').count(), 1)
+  assert.equal(await general.locator('[data-general-badge="true"]').count(), 1)
   assert.equal(await general.locator('svg.lucide-git-branch, svg.lucide-git-fork').count(), 0)
   assert.ok(!/stale-branch|Local checkout/.test(await general.textContent()))
   await general.hover()
