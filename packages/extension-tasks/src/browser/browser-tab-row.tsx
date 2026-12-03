@@ -323,18 +323,16 @@ export function BrowserTabRow({
                   site: site ? { text: site } : undefined,
                   url: { text: tab.url, icon: tab.url && <Link size={12} className="shrink-0" /> },
                   project: { text: projectName },
-                  profile: showProfile
-                    ? {
-                        text: profile,
-                        icon: emoji ? (
-                          <span className="shrink-0 leading-none" aria-hidden="true">
-                            {emoji}
-                          </span>
-                        ) : (
-                          <CircleUser size={12} className="shrink-0" aria-hidden="true" />
-                        ),
-                      }
-                    : undefined,
+                  profile: {
+                    text: profile,
+                    icon: emoji ? (
+                      <span className="shrink-0 leading-none" aria-hidden="true">
+                        {emoji}
+                      </span>
+                    ) : (
+                      <CircleUser size={12} className="shrink-0" aria-hidden="true" />
+                    ),
+                  },
                   computer:
                     tab.kind === 'remote'
                       ? {

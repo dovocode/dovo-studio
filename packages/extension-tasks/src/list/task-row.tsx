@@ -373,7 +373,9 @@ function TaskRowView({
     },
     status: { content: statusBadge },
     project:
-      !hideProject || task.bot ? { text: task.bot ? task.bot.role : projectName } : undefined,
+      !hideProject || task.bot || general
+        ? { text: task.bot ? task.bot.role : projectName }
+        : undefined,
     branch:
       !task.bot && !general
         ? {
@@ -531,7 +533,7 @@ function TaskRowView({
                     {singleLine && statusBadge}
                     {!singleLine && (
                       <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
-                        {(!hideProject || task.bot) && (
+                        {(!hideProject || task.bot || general) && (
                           <span
                             className={cn(
                               'truncate',

@@ -4672,8 +4672,8 @@ try {
   const awakeIcon = await pins.first().getByLabel('Kept awake').boundingBox()
   const faviconIcon = await pins.first().locator('img').boundingBox()
   assert.ok(
-    awakeIcon.y < faviconIcon.y && awakeIcon.x < faviconIcon.x,
-    'The status dot sits above and left of the favicon',
+    awakeIcon.y > faviconIcon.y && awakeIcon.width > awakeIcon.height,
+    'The awake bar sits below the favicon',
   )
   const separator = controlsPage.getByRole('separator', { name: 'Resize Browser tabs' })
   await separator.focus()

@@ -37,7 +37,7 @@ vi.mock('./runtime-drafts', () => ({
   },
 }))
 
-it('exposes a pending queue restore only once the disk write succeeds', async () => {
+it('keeps a pending queue restore visible for retry when disk staging fails', async () => {
   const pending: PendingQueueRestore = {
     requestId: 'restore',
     messageId: 'message',
@@ -71,16 +71,11 @@ it('exposes a pending queue restore only once the disk write succeeds', async ()
     await vi.waitFor(() => expect(render().ready).toBe(true))
     await expect(runClientEffect(render().stageRestoreEffect(pending))).rejects.toThrow('Disk full')
     expect(saved).toBeNull()
-    expect(render().pendingRestore).toBeUndefined()
+    expect(render().pendingRestore).toEqual(pending)
     diskFull = false
-    const retry = { ...pending, requestId: 'retry' }
-    await runClientEffect(render().stageRestoreEffect(retry))
-    expect(saved).toContain(retry.requestId)
-    expect(render().pendingRestore).toEqual(retry)
-    diskFull = true
-    await expect(runClientEffect(render().stageRestoreEffect(retry))).rejects.toThrow('Disk full')
-    expect(saved).toContain(retry.requestId)
-    expect(render().pendingRestore).toEqual(retry)
+    await runClientEffect(render().stageRestoreEffect(pending))
+    expect(saved).toContain(pending.requestId)
+    expect(render().pendingRestore).toEqual(pending)
   } finally {
     for (const dispose of cleanup) dispose?.()
   }

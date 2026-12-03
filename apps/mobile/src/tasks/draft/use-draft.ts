@@ -191,22 +191,10 @@ export function useDraft(taskId: string, initial = '', deliveredIds: readonly st
     pendingRestore: loadedKey === key ? pendingRestore : undefined,
     stageRestoreEffect: (restore: PendingQueueRestore) =>
       drafts.stageRestoreEffect(key, restore, text).pipe(
-        Effect.tap(() =>
+        Effect.ensuring(
           Effect.sync(() => {
             if (activeKey.current === key) setPendingRestore(restore)
           }),
-        ),
-        Effect.tapError((error) =>
-          Effect.sync(() => report(error)).pipe(
-            // Failed writes stay in the storage cache. Drop the unsaved request so it can be retried.
-            Effect.andThen(
-              loadedKey === key && pendingRestore?.requestId === restore.requestId
-                ? Effect.void
-                : drafts
-                    .discardRestoreEffect(key, restore.requestId)
-                    .pipe(Effect.catch(() => Effect.void)),
-            ),
-          ),
         ),
       ),
     confirmRestoreEffect: (requestId: string) =>

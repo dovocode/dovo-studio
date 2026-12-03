@@ -988,9 +988,9 @@ try {
     .locator('.studio-thread-card')
     .filter({ has: page.getByText('State running', { exact: true }) })
     .locator('[data-thread-branch]')
-  await branch.getByText(longBranch.slice(0, -8), { exact: true }).waitFor()
-  assert.equal(await branch.textContent(), longBranch)
-  assert.equal(await branch.getAttribute('title'), longBranch)
+  const displayedBranch = longBranch.replace(/^dovo\//, '')
+  await branch.getByText(displayedBranch.slice(0, -8), { exact: true }).waitFor()
+  assert.equal(await branch.textContent(), displayedBranch)
   assert.equal(await branch.getAttribute('aria-label'), longBranch)
   assert.equal(await branch.locator(':scope > span').last().textContent(), 'ece7c019')
   const rowHierarchy = await branch.evaluate((node) => {

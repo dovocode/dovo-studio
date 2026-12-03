@@ -1140,7 +1140,6 @@ export function TaskList({
                     thread={threadTree.nodes.get(entry.key)}
                     density={density}
                     hideProject={!!projectId}
-                    showComputer={sources.length > 1}
                   />
                 )
               })
