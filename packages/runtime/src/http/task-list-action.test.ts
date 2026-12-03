@@ -108,10 +108,13 @@ it('rejects a stale undo without changing any family member', async () => {
 })
 
 it('restores snooze independently for each descendant and rejects stale initial state', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-31T12:00:00Z'))
   const { store, send } = await setup()
   const request = { ...settle, action: 'snooze', snoozedUntil: '2026-12-03T00:00:00Z' }
   const before = store.get().tasks.map((entry) => entry.snoozedUntil)
-  const result = decode(resultSchema, await (await send(request)).json())
+  const response = await send(request)
+  expect(response.status).toBe(200)
+  const result = decode(resultSchema, await response.json())
   expect(store.get().tasks.map((entry) => entry.snoozedUntil)).toEqual([
     request.snoozedUntil,
     request.snoozedUntil,
