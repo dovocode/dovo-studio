@@ -850,6 +850,7 @@ export default function TasksView({
     store.snapshot?.defaults,
     store.snapshot?.linkedCheckoutTemplatesSupported,
   ])
+  const selectAttempt = useRef(0)
   const selectTask = async (entry: TaskEntry, messageId?: string) => {
     if (
       busy ||
@@ -858,7 +859,7 @@ export default function TasksView({
         startupDraft.runtimeId === entry.source.runtimeId)
     )
       return
-    setBusy(true)
+    const attempt = ++selectAttempt.current
     setError('')
     try {
       const runtimeId = entry.source.runtimeId
@@ -875,7 +876,7 @@ export default function TasksView({
       } else if (remote) {
         await switchRuntime(runtimeId)
       }
-      if (!mounted.current) return
+      if (!mounted.current || attempt !== selectAttempt.current) return
       setSelectedId(entry.task.id)
       setDeselected(false)
       if (!openRemoteThread)
@@ -887,9 +888,8 @@ export default function TasksView({
       setListOpen(false)
       if (compact) setSidebar(false)
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
+      if (attempt === selectAttempt.current)
+        setError(error instanceof Error ? error.message : String(error))
     }
   }
   useEffect(() => {
