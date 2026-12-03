@@ -788,6 +788,9 @@ async function checkWorkspaceRowLayouts() {
     await preview.getByText('Mode switch thread', { exact: true }).waitFor()
     assert.equal((await statusFormat.innerText()).trim(), 'Icon + time')
     await done.click()
+    const workingSection = page.locator('details[data-section="working"]').first()
+    if ((await workingSection.count()) > 0 && (await workingSection.getAttribute('open')) === null)
+      await workingSection.locator('summary').click()
     const thread = page
       .getByRole('button', { name: 'Mode switch thread', exact: true })
       .and(page.locator('[data-custom-thread-row]'))

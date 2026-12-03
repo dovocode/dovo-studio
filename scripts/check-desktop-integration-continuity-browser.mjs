@@ -30,6 +30,8 @@ export const WorkspaceRuntimeScope=({runtimeId,children})=>{const global=useWork
 export const formatDateTime=v=>v;
 `
 const ui = `export {EmptyState} from '${root}packages/studio-ui/src/components/empty-state.tsx';export {StudioConfirmationProvider} from '${root}packages/studio-ui/src/confirmation-provider.tsx';
+export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${root}packages/studio-ui/src/components/ui/select.tsx';
+export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';
 export * from '${root}packages/studio-ui/src/sidebar-header.tsx';
 export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as ContextMenu from '@radix-ui/react-context-menu';
 export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;
