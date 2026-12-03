@@ -2,7 +2,13 @@ import { Schema } from 'effect'
 import { attachmentIdsSchema } from '../shared/attachments.js'
 import { maxValue, minValue, mutableStruct, uuidSchema } from '../shared/schema.js'
 import { mutableArray } from '../shared/schema.js'
-import { fileSchema, type ChatMessage, type Repository, type Task } from '../workspace.js'
+import {
+  fileSchema,
+  type ChatMessage,
+  type Repository,
+  type Task,
+  type TaskTurn,
+} from '../workspace.js'
 import type { ConversationTurn } from '../conversation/timeline.js'
 import type { TaskMetadata } from './task-summary.js'
 
@@ -17,6 +23,13 @@ export const taskForkResultSchema = mutableStruct({ id })
 export const turnForkResultSchema = mutableStruct({ id, messageId: Schema.optional(id) })
 /** `forkId` is chosen by the client, so a retried request returns the same fork. */
 export const forkMessageSchema = mutableStruct({ id, messageId: id, forkId: uuidSchema })
+
+export function turnForkSnapshotPending(
+  task: Pick<Task, 'runPhase' | 'activeRunId'>,
+  turn: Pick<TaskTurn, 'id' | 'checkpoint'>,
+) {
+  return task.activeRunId === turn.id && task.runPhase === 'finalizing' && !turn.checkpoint?.after
+}
 
 export function forkFileDescription(
   execution: Task['execution'],

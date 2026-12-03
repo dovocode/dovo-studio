@@ -143,6 +143,7 @@ try {
   const filesButton = (page) =>
     page.getByRole('button', { name: /^Fork with files from this turn/ })
   const replyButton = (page) => page.getByRole('button', { name: 'Fork from this reply' })
+  const savingButton = (page) => page.getByRole('button', { name: 'Saving the file snapshot…' })
 
   {
     const { page, errors } = await open(desktop)
@@ -227,6 +228,14 @@ try {
       }),
     )
     await forkButton(page).waitFor()
+    await page.evaluate(() =>
+      window.update({
+        task: { ...window.state.task, runPhase: 'finalizing', activeRunId: 'turn-1' },
+        turn: { id: 'turn-1' },
+      }),
+    )
+    await savingButton(page).waitFor()
+    assert.equal(await savingButton(page).isDisabled(), true)
     // A settled reply offers both forks with distinct labels. The files fork keeps its turn request.
     await page.evaluate(() => {
       window.confirmResult = false
@@ -327,6 +336,13 @@ try {
     assert.match(noSnapshot.message, /Selected reply: First answer/)
     assert.match(noSnapshot.message, /no saved file snapshot.*local checkout/)
     assert.equal(await page.evaluate(() => window.requests.length), 1)
+    await page.evaluate(() =>
+      window.update({
+        task: { ...window.state.task, runPhase: 'finalizing', activeRunId: 't1' },
+      }),
+    )
+    await savingButton(page).waitFor()
+    assert.equal(await savingButton(page).isDisabled(), true)
     await page.evaluate(() => {
       window.confirmResult = true
       window.update({

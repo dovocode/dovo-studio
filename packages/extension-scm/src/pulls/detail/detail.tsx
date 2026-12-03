@@ -144,6 +144,7 @@ function PullDetailContent({
   const [tab, setTab] = useRetainedPullState(tabCache, stateKey, initialTab ?? 'overview')
   const { detail, error, busy, readConnected, refresh, invalidate, sections, compareRevisions } =
     usePullDetail(repositoryId, number, connectionId, { tab, discussionInOverview: true })
+  const discussionScope = JSON.stringify([stateKey, detail?.pull.connectionId])
   const pipelineRuns = usePullPipelineRuns({
     repositoryId,
     sha: detail?.pull.headSha ?? '',
@@ -894,6 +895,8 @@ function PullDetailContent({
                     </div>
                     {sections.discussion.ready && (
                       <PullComments
+                        discussionScope={discussionScope}
+                        fragment={initialFragment}
                         fileBaseURL={
                           detail.fileBaseUrl ??
                           `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`
@@ -1098,6 +1101,7 @@ function PullDetailContent({
               <div hidden={comparison.visible}>
                 {changesOpened && changesDetail && (
                   <PullChanges
+                    discussionScope={discussionScope}
                     active={tab === 'changes' && changesCurrent && !comparison.visible}
                     key={`${repositoryId}:${detail.pull.connectionId ?? ''}:${detail.pull.url}`}
                     detail={changesDetail}

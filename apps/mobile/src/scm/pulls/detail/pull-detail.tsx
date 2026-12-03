@@ -139,19 +139,19 @@ export function PullDetail({
   const [bodyHeight, setBodyHeight] = useState<number>()
   const content = useRef<ComponentRef<typeof View>>(null)
   const navigateAfterSheet = useSheetNavigation()
-  const { draft: navigation, setField } = useDetailDraft(
-    pullNavigation,
-    integrationDraftKey(
-      connection,
-      snapshot,
-      repositoryId,
-      undefined,
-      'pull-navigation',
-      number,
-      account,
-    ),
-    () => ({ tab: initialTab ?? 'overview', metadataOpen: false }),
+  const navigationKey = integrationDraftKey(
+    connection,
+    snapshot,
+    repositoryId,
+    undefined,
+    'pull-navigation',
+    number,
+    account,
   )
+  const { draft: navigation, setField } = useDetailDraft(pullNavigation, navigationKey, () => ({
+    tab: initialTab ?? 'overview',
+    metadataOpen: false,
+  }))
   const { tab, metadataOpen } = navigation
   const tabOffsets = useRef<Partial<Record<PullTab, number>>>({})
   const scrollTab = useRef(tab)
@@ -168,6 +168,7 @@ export function PullDetail({
     compareRevisions,
     readConnected,
   } = usePullDetail(repositoryId, number, account, { tab })
+  const discussionScope = JSON.stringify([navigationKey, detail?.pull.connectionId])
   const [previousChanges, setPreviousChanges] = useState<typeof detail>(null)
   const revisionPending = pullChangesRevisionPending(detail, previousChanges)
   const changesCurrent = sections.changes.ready && !revisionPending
@@ -829,6 +830,7 @@ export function PullDetail({
                   <PullSectionStatus label={uiText('Activity')} section={sections.discussion} />
                   {sections.discussion.ready && (
                     <PullComments
+                      discussionScope={discussionScope}
                       comments={discussion}
                       fragment={fragment}
                       onAnchor={tab === 'discussion' ? scrollToAnchor : undefined}
@@ -944,6 +946,7 @@ export function PullDetail({
                 <View style={{ display: comparison.visible ? 'none' : 'flex' }}>
                   {changesOpened && changesDetail && (
                     <PullChanges
+                      discussionScope={discussionScope}
                       active={tab === 'changes' && changesCurrent && !comparison.visible}
                       key={`${repositoryId}:${detail.pull.number}`}
                       repositoryId={repositoryId}

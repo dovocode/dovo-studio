@@ -7,6 +7,7 @@ const mobile = root + 'apps/mobile/src/'
 const native = `
 const flat=style=>Object.assign({},...[style].flat(Infinity).filter(Boolean));
 export const Platform={OS:'web'};
+export const Alert={alert:()=>{}};
 export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={flat(style)}>{children}</div>;
 export const ScrollView=View;
 export const Text=({children,style,accessibilityRole})=><span role={accessibilityRole} style={flat(style)}>{children}</span>;
@@ -175,7 +176,7 @@ function App(){const[,render]=useState(0);window.refresh=()=>render(x=>x+1);retu
         ? [
             {
               path: '@dovo/studio-core',
-              contents: `export * from '@dovo/protocol';export const formatDateTime=value=>value;export const forgeLabels={github:'GitHub'};`,
+              contents: `export * from '@dovo/protocol';export const useWorkspace=()=>window.store;export const formatDateTime=value=>value;export const forgeLabels={github:'GitHub'};`,
             },
             {
               path: '@dovo/studio-ui',
@@ -221,7 +222,15 @@ function App(){const[,render]=useState(0);window.refresh=()=>render(x=>x+1);retu
       `${react}import{PullComments}from'./${source}';
 const comment=(id,more)=>({id,author:'Dominic',kind:'inline',body:'Body '+id,url:'https://github.com/team/project/pull/1#discussion_'+id,path:'src/a.ts',resolved:true,...more});
 const comments=[comment('a',{threadId:'thread'}),comment('b',{threadId:'thread',author:'Jane'}),comment('open',{resolved:false}),comment('general',{kind:'comment'})];
-function App(){const[fragment,setFragment]=useState('');window.target=setFragment;return <PullComments comments={comments} onOpen={()=>{}} fragment={fragment} onAction={()=>{}} actionContext={{detail:{pull:{provider:'github'}}}}/>};createRoot(document.getElementById('app')).render(<App/>);`,
+function App(){
+  const [fragment,setFragment]=useState('');
+  const [scope,setScope]=useState('computer/project/account/pull/1');
+  const [visible,setVisible]=useState(true);
+  window.target=setFragment;
+  window.switchPane=setVisible;
+  window.changePull=number=>setScope('computer/project/account/pull/'+number);
+  return visible && <PullComments discussionScope={scope} comments={comments} onOpen={()=>{}} fragment={fragment} onAction={()=>{}} actionContext={{detail:{pull:{provider:'github'}}}}/>;
+};createRoot(document.getElementById('app')).render(<App/>);`,
       stubs,
       platform === 'desktop' ? 1000 : 390,
     )
@@ -234,6 +243,14 @@ function App(){const[fragment,setFragment]=useState('');window.target=setFragmen
         : page.getByRole('button', { name: 'Resolved discussion by Dominic, Jane' })
     await toggle.click()
     await page.getByText('Body a', { exact: true }).waitFor()
+    await page.getByText('Body b', { exact: true }).waitFor()
+    await page.evaluate(() => window.switchPane(false))
+    await toggle.waitFor({ state: 'detached' })
+    await page.evaluate(() => window.switchPane(true))
+    await page.getByText('Body b', { exact: true }).waitFor()
+    await page.evaluate(() => window.changePull(2))
+    await page.getByText('Body b', { exact: true }).waitFor({ state: 'detached' })
+    await page.evaluate(() => window.changePull(1))
     await page.getByText('Body b', { exact: true }).waitFor()
     await toggle.click()
     await page.getByText('Body a', { exact: true }).waitFor({ state: 'detached' })
@@ -249,7 +266,7 @@ function App(){const[fragment,setFragment]=useState('');window.target=setFragmen
     await page.close()
     console.log(
       platform +
-        ' discussions: resolved groups collapse, open/general comments stay visible, links reveal full replies and can collapse again.',
+        ' discussions: resolved groups retain expansion across remounts, stay scoped to their PR and open from linked replies.',
     )
   }
   const { page, errors } = await mount(

@@ -5,6 +5,11 @@ state stays visible until all requests finish. A failed computer does not remove
 computers. A new query, computer scope or pairing credential cancels the old reads and rejects their
 responses. Offline computers still supply saved thread details to the normal thread filter.
 
+Put double quotes around a phrase to match whole words in order. For example, `"open café"` also
+matches if the message wraps between the words, and excludes `Open Cafeteria`. Unquoted terms can
+still match parts of words. Quoted phrases preserve combining marks and joiners that change words,
+such as the ending that distinguishes `किताब` from `किताबें`. Latin accents remain optional.
+
 On desktop and web, message hits show the project and computer. An archived thread stays archived
 when you open its result. Search names computers that could only supply saved messages. In **Go to
 thread**, use **Show matching subthreads** to open a child match directly. Hold Alt for a temporary

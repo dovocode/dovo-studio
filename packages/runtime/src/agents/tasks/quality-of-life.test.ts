@@ -690,9 +690,26 @@ it('reverts one file, forks from a turn with its files, retries, and marks revie
     repositoryId: 'repo',
     objective: 'Edit',
   })
-  await (
-    await s.tasks.start(task.id)
-  ).done
+  const snapshotStarted = deferred<string>()
+  const resumeSnapshot = deferred<void>()
+  const saveSnapshot = s.git.turnAfterSnapshot.bind(s.git)
+  vi.spyOn(s.git, 'turnAfterSnapshot').mockImplementationOnce(async (cwd, turnId) => {
+    snapshotStarted.resolve(turnId)
+    await resumeSnapshot.promise
+    return saveSnapshot(cwd, turnId)
+  })
+  const started = await s.tasks.start(task.id)
+  try {
+    const finalizing = await snapshotStarted.promise
+    const count = s.store.get().tasks.length
+    const early = await call('/api/tasks/fork', { id: task.id, turnId: finalizing })
+    expect(early.status).toBe(409)
+    expect(early.body.error).toMatch(/still saving its file snapshot/)
+    expect(s.store.get().tasks).toHaveLength(count)
+  } finally {
+    resumeSnapshot.resolve()
+    await started.done
+  }
   const turnId = s.store.task(task.id).turns?.at(-1)?.id ?? ''
 
   // One file back to before the turn; the other keeps the agent's edit.

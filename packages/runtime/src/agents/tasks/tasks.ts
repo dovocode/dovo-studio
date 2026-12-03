@@ -52,6 +52,7 @@ import {
   taskFamilyWorking,
   taskFamilyRunToken,
   taskPullLinks,
+  turnForkSnapshotPending,
   nativeAgentWorking,
   type SubagentSpawn,
   botMentionTargets,
@@ -913,6 +914,11 @@ export class Tasks {
     if (!turn) throw new HttpError(404, 'Turn not found')
     if (turn.status === 'running')
       throw new HttpError(409, 'Wait for this turn to finish before forking.')
+    if (turnForkSnapshotPending(task, turn))
+      throw new HttpError(
+        409,
+        'This turn is still saving its file snapshot. Retry when saving finishes.',
+      )
     const messageId = turn.assistantId
     const end = task.messages.findIndex(
       (message) => message.id === messageId && message.role === 'assistant',

@@ -17,7 +17,7 @@ import {
   replicatedThread,
   ThreadHistoryChangedError,
   taskSearchNeedle,
-  taskSearchTerms,
+  taskSearchQuery,
   taskSearchText,
   taskSearchHit,
   taskSearchOrder,
@@ -640,17 +640,17 @@ export class ThreadReplicationJournal {
   }
   search(query: string, id?: string, before?: string): TaskSearchResult {
     const needle = taskSearchNeedle(query)
-    const terms = taskSearchTerms(needle)
+    const { words, phrases } = taskSearchQuery(needle)
     const result: TaskSearchResult = { taskIds: [], hits: [] }
-    if (!terms.length) return result
+    if (!words.length && !phrases.length) return result
     const tasks = taskSearchOrder(
       this.replicaSummaries().filter((task) => id === undefined || task.id === id),
     )
     const originalText =
       /[\ud800-\udfff]/u.test(needle) || needle.includes('\ufffd') || needle.includes('\0')
-    const searchText = terms.some((term) => term.includes(' '))
-      ? "replace(search.search_text, char(13), ' ')"
-      : 'search.search_text'
+    const terms = [
+      ...new Set([...words, ...phrases.flatMap((phrase) => taskSearchText(phrase).split(/\s+/u))]),
+    ]
     for (const task of tasks) {
       if (!task.replica) continue
       const { ownerRuntimeId, threadId } = task.replica
@@ -672,7 +672,12 @@ export class ThreadReplicationJournal {
         WHERE json_extract(entry.value,'$.value.ownerRuntimeId')=? AND json_extract(entry.value,'$.value.threadId')=?
           AND json_extract(entry.value,'$.value.kind')='message'
           AND (json_extract(entry.value,'$.value.position'),json_extract(entry.value,'$.value.messageId')) < (?,?)
-          ${originalText ? '' : `AND NOT EXISTS (SELECT 1 FROM json_each(?) AS term WHERE instr(${searchText}, term.value)=0)`}
+          ${
+            originalText
+              ? ''
+              : `AND NOT EXISTS (SELECT 1 FROM json_each(?) AS term WHERE instr(search.search_text, term.value)=0)
+            ${phrases.length ? "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS phrase WHERE dovo_search_phrase(entry.value -> '$.value.message.text', phrase.value)=0)" : ''}`
+          }
         ORDER BY json_extract(entry.value,'$.value.position') DESC,json_extract(entry.value,'$.value.messageId') DESC
         ${originalText ? '' : 'LIMIT ?'}`)
         .iterate(
@@ -680,7 +685,9 @@ export class ThreadReplicationJournal {
           threadId,
           position,
           before ?? '',
-          ...(originalText ? [] : [JSON.stringify(terms), limit]),
+          ...(originalText
+            ? []
+            : [JSON.stringify(terms), ...(phrases.length ? [JSON.stringify(phrases)] : []), limit]),
         )
       let matched = false
       for (const row of rows) {

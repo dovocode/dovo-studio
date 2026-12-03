@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { pullDiscussionGroups } from '@dovo/protocol'
 import { PullPatch } from './patch'
 import type { PullComment } from '@dovo/studio-core'
@@ -6,13 +6,26 @@ import { MessageResponse } from '@dovo/studio-ui'
 import { ReviewBadge } from './review-badge'
 import { PullCommentActions, type PullActionContext } from '../list/actions'
 import { forgeLabels, formatDateTime } from '@dovo/studio-core'
+import { createPullStateCache } from '../retained-state'
+
+const resolvedDiscussions = createPullStateCache<boolean>(200)
+const readHash = () => window.location.hash
+function subscribeToHash(listener: () => void) {
+  window.addEventListener('hashchange', listener)
+  return () => window.removeEventListener('hashchange', listener)
+}
+
 export function PullComments({
+  discussionScope,
   comments,
   fileBaseURL,
   actionContext,
   expanded = false,
+  fragment,
 }: {
+  discussionScope: string
   expanded?: boolean
+  fragment?: string
   comments: PullComment[]
   fileBaseURL?: string
   actionContext?: PullActionContext
@@ -24,13 +37,17 @@ export function PullComments({
           group.resolved ? (
             <ResolvedDiscussion
               key={group.key}
+              discussionScope={discussionScope}
+              discussionKey={JSON.stringify([discussionScope, group.key])}
               comments={group.comments}
               fileBaseURL={fileBaseURL}
               actionContext={actionContext}
+              fragment={fragment}
             />
           ) : (
             <PullComments
               key={group.key}
+              discussionScope={discussionScope}
               expanded
               comments={group.comments}
               fileBaseURL={fileBaseURL}
@@ -128,33 +145,33 @@ export function PullComments({
   )
 }
 
-function ResolvedDiscussion(props: {
-  comments: PullComment[]
-  fileBaseURL?: string
-  actionContext?: PullActionContext
-}) {
-  const matches = () =>
-    props.comments.some((comment) => {
-      const hash = window.location.hash
-      return (
-        !!hash &&
-        (hash === `#${comment.id}` ||
-          (comment.url.includes('#') && hash === `#${comment.url.split('#')[1]}`))
-      )
-    })
-  const [open, setOpen] = useState(matches)
-  useEffect(() => {
-    const reveal = () => {
-      if (matches()) setOpen(true)
-    }
-    window.addEventListener('hashchange', reveal)
-    return () => window.removeEventListener('hashchange', reveal)
-  }, [props.comments])
+function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discussionKey: string }) {
+  const { discussionKey } = props
+  const hash = useSyncExternalStore(subscribeToHash, readHash, () => '')
+  const fragment = props.fragment || hash
+  const targeted =
+    !!fragment &&
+    props.comments.some(
+      (comment) =>
+        fragment === `#${comment.id}` ||
+        (comment.url.includes('#') && fragment === comment.url.slice(comment.url.indexOf('#'))),
+    )
+  const open = useSyncExternalStore(
+    resolvedDiscussions.subscribe,
+    () => resolvedDiscussions.read(discussionKey) ?? false,
+    () => false,
+  )
+  useLayoutEffect(() => {
+    if (targeted) resolvedDiscussions.write(discussionKey, true)
+  }, [discussionKey, fragment, targeted])
   const authors = [...new Set(props.comments.map((comment) => comment.author))]
   return (
     <details
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== open)
+          resolvedDiscussions.write(discussionKey, event.currentTarget.open)
+      }}
       className="rounded-xl border bg-muted/10"
       aria-label="Resolved discussion"
     >

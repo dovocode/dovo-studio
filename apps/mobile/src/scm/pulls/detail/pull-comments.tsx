@@ -1,5 +1,4 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useState } from 'react'
 import { pullDiscussionGroups } from '@dovo/protocol'
 import { type ComponentRef, useEffect, useRef, type ReactNode } from 'react'
 import { pullFragment } from './pull-destination'
@@ -13,6 +12,12 @@ import { Icon } from '../../../ui/controls/icon'
 import { useTheme } from '../../../ui/theme'
 import { formatShortDateTime } from '../../../ui/content/format-date'
 import { PullCommentLabel } from './pull-status'
+import { createDetailDrafts, useDetailDraft } from '../../../runtime/state/detail-drafts'
+
+const resolvedDiscussions = createDetailDrafts<{ open: boolean }>({
+  limit: 200,
+  isClean: () => true,
+})
 function CommentAnchor({
   children,
   url,
@@ -43,6 +48,7 @@ function CommentAnchor({
   )
 }
 export function PullComments({
+  discussionScope,
   comments,
   onOpen,
   fileBaseURL,
@@ -52,6 +58,7 @@ export function PullComments({
   onAnchor,
   expanded = false,
 }: {
+  discussionScope: string
   expanded?: boolean
   comments: PullComment[]
   onOpen: (url: string) => void
@@ -72,6 +79,8 @@ export function PullComments({
           group.resolved ? (
             <ResolvedDiscussion
               key={group.key}
+              discussionScope={discussionScope}
+              discussionKey={JSON.stringify([discussionScope, group.key])}
               comments={group.comments}
               onOpen={onOpen}
               fileBaseURL={fileBaseURL}
@@ -83,6 +92,7 @@ export function PullComments({
           ) : (
             <PullComments
               key={group.key}
+              discussionScope={discussionScope}
               expanded
               comments={group.comments}
               onOpen={onOpen}
@@ -182,17 +192,21 @@ export function PullComments({
   )
 }
 
-function ResolvedDiscussion(props: Parameters<typeof PullComments>[0]) {
+function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discussionKey: string }) {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
   const targeted =
     !!props.fragment &&
     props.comments.some((comment) => pullFragment(comment.url) === props.fragment)
-  const [open, setOpen] = useState(targeted)
+  const { discussionKey } = props
+  const {
+    draft: { open },
+    setField,
+  } = useDetailDraft(resolvedDiscussions, discussionKey, () => ({ open: false }))
   useEffect(() => {
-    if (targeted) setOpen(true)
-  }, [props.fragment, targeted])
+    if (targeted) resolvedDiscussions.write(discussionKey, { open: true })
+  }, [discussionKey, props.fragment, targeted])
   const authors = [...new Set(props.comments.map((comment) => comment.author))]
   return (
     <View style={[styles.card, { gap: 8 }]}>
@@ -202,7 +216,7 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0]) {
           value0: authors.join(', '),
         })}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((value) => !value)}
+        onPress={() => setField('open', !open)}
         style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}
       >
         <View style={{ flexDirection: 'row' }}>

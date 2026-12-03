@@ -1,11 +1,18 @@
 import Database from 'better-sqlite3'
-import { decode, mutableStruct } from '@dovo/protocol'
+import { decode, mutableStruct, taskSearchPhraseMatches } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { mkdirSync, chmodSync } from 'node:fs'
 import { dirname } from 'node:path'
 export function openDatabase(path: string): Database.Database {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const db = new Database(path)
+  db.function('dovo_search_phrase', { deterministic: true }, (json, phrase) => {
+    // Keep escaped NULs and lone surrogates intact across the SQLite text boundary.
+    const text: unknown = typeof json === 'string' ? JSON.parse(json) : undefined
+    return typeof text === 'string' && typeof phrase === 'string'
+      ? Number(taskSearchPhraseMatches(text, phrase))
+      : 0
+  })
   db.pragma('journal_mode = WAL')
   db.exec(`CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, revoked_at TEXT);

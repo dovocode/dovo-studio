@@ -22,6 +22,15 @@ const server = createServer((request, response) => {
     )
     return
   }
+  if (request.url === '/child') {
+    const icon = encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="green"/></svg>',
+    )
+    response.end(
+      `<title>Replacement document</title><link rel="icon" href="data:image/svg+xml,${icon}">`,
+    )
+    return
+  }
   response.end(
     `<title>${request.url}</title><input value="saved"><style>body{animation:pulse .2s infinite alternate}@keyframes pulse{from{background:red}to{background:blue}}</style>`,
   )
@@ -420,15 +429,58 @@ try {
     'Closing the private tab must discard cookies and local storage.',
   )
   dispose.push(await browsers.attach(privateResource, listener('private-parent')))
-  await parent.evaluate((origin) => {
-    window.child = window.open('', 'new')
-    setTimeout(() => (window.child.location.href = origin + '/child'), 40)
-  }, origin)
+  const popupContext = parent.context()
+  const createCDPSession = popupContext.newCDPSession
+  const sampled = Promise.withResolvers()
+  const resumeFrameTree = Promise.withResolvers()
+  popupContext.newCDPSession = async function (page) {
+    const cdp = await createCDPSession.call(this, page)
+    const send = cdp.send
+    cdp.send = async function (method, ...args) {
+      if (method !== 'Page.getFrameTree') return send.call(this, method, ...args)
+      cdp.send = send
+      const old = await send.call(this, method, ...args)
+      sampled.resolve(old.frameTree.frame.loaderId)
+      await resumeFrameTree.promise
+      return old
+    }
+    return cdp
+  }
+  const popupOpened = parent.waitForEvent('popup')
+  let replacementLoader
+  try {
+    await parent.evaluate((origin) => {
+      window.child = window.open(origin + '/before-child', 'new')
+    }, origin)
+    const popup = await popupOpened
+    const oldLoader = await sampled.promise
+    await popup.goto(origin + '/child')
+    const inspection = await createCDPSession.call(popupContext, popup)
+    try {
+      await inspection.send('Page.enable')
+      replacementLoader = (await inspection.send('Page.getFrameTree')).frameTree.frame.loaderId
+      assert.notEqual(replacementLoader, oldLoader)
+    } finally {
+      await inspection.detach()
+    }
+  } finally {
+    resumeFrameTree.resolve()
+    popupContext.newCDPSession = createCDPSession
+  }
   await wait(() => states.get('private-parent')?.createdTabs?.length === 1)
   const childTab = states.get('private-parent').createdTabs[0]
+  assert.equal(childTab.url, origin + '/child')
   const childResource = JSON.stringify([STUDIO_BROWSER_SCOPE, childTab.id, privateId])
   const child = (await browsers.sessions.get(childResource)).page
-  await child.waitForURL(origin + '/child')
+  dispose.push(await browsers.attach(childResource, listener('adopted-popup')))
+  await wait(() => typeof states.get('adopted-popup')?.favicon === 'string')
+  assert.match(states.get('adopted-popup').favicon, /^data:image\/png;base64,/)
+  assert.equal(
+    states.get('adopted-popup').certificateDocumentId,
+    replacementLoader,
+    'Adopted popup must publish the replacement document ID',
+  )
+  assert.equal(states.get('adopted-popup').title, 'Replacement document')
   assert.equal(await child.evaluate(() => !!window.opener), true)
   await child.evaluate(() => (window.opener.document.title = 'retained opener'))
   assert.equal(await parent.title(), 'retained opener')
@@ -437,6 +489,7 @@ try {
   }, origin)
   assert.equal(await parent.evaluate(() => window.sameChild), true)
   await child.waitForURL(origin + '/child2')
+  await wait(() => states.get('private-parent')?.createdTabs[0]?.url === origin + '/child2')
   let closedMessage
   dispose.push(
     await browsers.attach(childResource, (message) => {

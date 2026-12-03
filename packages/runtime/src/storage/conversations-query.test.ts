@@ -24,6 +24,42 @@ function setup(tasks: Task[]) {
   return { db, conversations }
 }
 
+it('filters quoted phrases before limiting hits in one thread and across threads', () => {
+  const { db, conversations } = setup([
+    task('match', ['Open\n  Cafe\u0301 now', ...Array(55).fill('Open Cafeteria')]),
+    task('other', ['Open Cafeteria']),
+  ])
+  try {
+    for (const scope of [['match'], ['other', 'match']]) {
+      const result = conversations.search(scope, '"open café"', 1)
+      expect(result.taskIds).toEqual(['match'])
+      expect(result.hits.map((hit) => hit.messageId)).toEqual(['match-0'])
+    }
+    expect(conversations.search(['other'], 'open cafe').hits).toHaveLength(1)
+  } finally {
+    db.close()
+  }
+})
+
+it('uses original script marks before limiting results in an indexed quoted search', () => {
+  const tasks = [
+    task('match', ['Open किताब', ...Array(55).fill('Open किताबें')]),
+    task('other', ['Open किताबें']),
+  ]
+  const { db, conversations } = setup(tasks)
+  try {
+    const query = '"open किताब"'
+    for (const scope of [['match'], ['other', 'match']]) {
+      const result = conversations.search(scope, query, 1)
+      expect(result.taskIds).toEqual(['match'])
+      expect(result.hits.map((hit) => hit.messageId)).toEqual(['match-0'])
+    }
+    expect(conversations.search(['other'], 'open किताब').hits).toHaveLength(1)
+  } finally {
+    db.close()
+  }
+})
+
 it('preserves substring search through trigram narrowing, quotes, wildcards and Unicode', () => {
   const tasks = [
     task('one', [

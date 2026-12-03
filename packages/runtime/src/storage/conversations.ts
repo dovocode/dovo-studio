@@ -9,7 +9,7 @@ import {
   mutableArray,
   mutableStruct,
   taskSearchHit,
-  taskSearchTerms,
+  taskSearchQuery,
   taskSearchText,
   type ConversationPage,
   type Task,
@@ -474,8 +474,9 @@ export class Conversations {
     /** Threads that may supply hits. `taskIds` still lists every matching thread. */
     hitTaskIds?: ReadonlySet<string>,
   ): TaskSearchResult {
-    const terms = taskSearchTerms(needle)
-    if (!terms.length || !orderedTaskIds.length) return { taskIds: [], hits: [] }
+    const { words, phrases } = taskSearchQuery(needle)
+    if ((!words.length && !phrases.length) || !orderedTaskIds.length)
+      return { taskIds: [], hits: [] }
     let end = Number.MAX_SAFE_INTEGER
     if (before !== undefined) {
       if (orderedTaskIds.length !== 1) throw new Error('Choose one thread for paged search')
@@ -495,12 +496,11 @@ export class Conversations {
     if (/[\ud800-\udfff]/u.test(needle) || needle.includes('\ufffd') || needle.includes('\0'))
       return this.searchOriginalText(orderedTaskIds, needle, limit, end, hitTaskIds)
     this.boundSearchOverlay(orderedTaskIds)
-    // Indexed text preserves source line endings. Narrow a phrase by its words so a
-    // carriage return in an existing index does not eliminate a valid phrase match.
-    const phrase = terms.some((term) => term.includes(' '))
-    const candidates = this.searchCandidates(
-      phrase ? terms.flatMap((term) => term.split(' ').filter(Boolean)) : terms,
-    )
+    // The existing index narrows candidates. Exact phrase checks use the source text.
+    const terms = [
+      ...new Set([...words, ...phrases.flatMap((phrase) => taskSearchText(phrase).split(/\s+/u))]),
+    ]
+    const candidates = this.searchCandidates(terms)
     const candidateJson = candidates === undefined ? undefined : JSON.stringify(candidates)
     const live = this.pendingSearch(orderedTaskIds).map((row) => ({
       row: row.row,
@@ -530,10 +530,10 @@ export class Conversations {
       candidateJson === undefined || live.length
         ? ''
         : 'entry.rowid IN (SELECT value FROM json_each(?)) AND'
-    const searchText = phrase ? "replace(entry.search_text, char(13), ' ')" : 'entry.search_text'
     const matches = `NOT EXISTS (SELECT 1 FROM json_each(?) AS term
-      WHERE coalesce(instr(${searchText}, term.value), 0) = 0)`
-    const query = JSON.stringify(terms)
+      WHERE coalesce(instr(entry.search_text, term.value), 0) = 0)
+      ${phrases.length ? "AND NOT EXISTS (SELECT 1 FROM json_each(?) AS phrase WHERE dovo_search_phrase(item.value -> '$.text', phrase.value) = 0)" : ''}`
+    const query = [JSON.stringify(terms), ...(phrases.length ? [JSON.stringify(phrases)] : [])]
     if (orderedTaskIds.length === 1) {
       const taskId = orderedTaskIds[0]
       const hitLimit = hitTaskIds && !hitTaskIds.has(taskId) ? 0 : Math.max(0, limit)
@@ -545,7 +545,7 @@ export class Conversations {
         WHERE ${narrowed}
           entry.task_id = ? AND entry.kind = 'message' AND ${matches} AND entry.ordinal < ?
         ORDER BY entry.ordinal DESC LIMIT ?`)
-          .all(...parameters, taskId, query, end, Math.max(1, hitLimit)),
+          .all(...parameters, taskId, ...query, end, Math.max(1, hitLimit)),
       )
       const hits = rows.flatMap((row) => {
         const hit = taskSearchHit(taskId, decode(messageSchema, JSON.parse(row.value)), needle)
@@ -561,9 +561,10 @@ export class Conversations {
         mutableArray(mutableStruct({ task_id: Schema.String })),
         this.db
           .prepare(`${prefix}SELECT DISTINCT task_id FROM ${source} AS entry
-            WHERE ${narrowed} task_id IN (SELECT value FROM json_each(?))
-              AND kind = 'message' AND ${matches}`)
-          .all(...parameters, scope, query),
+            ${phrases.length ? 'JOIN conversation_items AS item USING (task_id, kind, item_id)' : ''}
+            WHERE ${narrowed} entry.task_id IN (SELECT value FROM json_each(?))
+              AND entry.kind = 'message' AND ${matches}`)
+          .all(...parameters, scope, ...query),
       ).map((row) => row.task_id),
     )
     const read = this.db.prepare(`${prefix}SELECT item.value FROM ${source} AS entry
@@ -578,7 +579,7 @@ export class Conversations {
       if (result.hits.length >= limit || (hitTaskIds && !hitTaskIds.has(taskId))) continue
       for (const row of decode(
         valuesSchema,
-        read.all(...parameters, taskId, query, limit - result.hits.length),
+        read.all(...parameters, taskId, ...query, limit - result.hits.length),
       )) {
         const hit = taskSearchHit(taskId, decode(messageSchema, JSON.parse(row.value)), needle)
         if (hit) result.hits.push(hit)

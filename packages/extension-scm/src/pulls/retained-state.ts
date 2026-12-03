@@ -5,7 +5,14 @@ import { useCallback, type Dispatch, type SetStateAction } from 'react'
 /** Small navigation fields and drafts only; never retain mounted views or request closures. */
 export function createPullStateCache<T>(limit: number) {
   const entries = new Map<string, T>()
+  const listeners = new Set<() => void>()
   return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     read(key: string) {
       const value = entries.get(key)
       if (value !== undefined) {
@@ -22,6 +29,7 @@ export function createPullStateCache<T>(limit: number) {
         if (oldest === undefined) break
         entries.delete(oldest)
       }
+      for (const listener of listeners) listener()
     },
   }
 }

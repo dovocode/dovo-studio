@@ -5,6 +5,7 @@ import {
   forkFileDescription,
   forkMessagePreview,
   taskIsWorking,
+  turnForkSnapshotPending,
   turnForkResultSchema,
   type ChatMessage,
   type TaskTurn,
@@ -83,6 +84,7 @@ export function ForkTurn({
       </span>
     )
   const snapshotTree = turn.checkpoint?.after
+  const saving = turnForkSnapshotPending(task, turn)
   const project = workspace.repositories.find((repo) => repo.id === task.repositoryId)
   const label = snapshotTree ? 'Fork with files from this turn' : 'Fork from this reply'
   const fork = async () => {
@@ -116,9 +118,9 @@ export function ForkTurn({
   return (
     <>
       <MessageAction
-        label={label}
+        label={saving ? 'Saving the file snapshot…' : label}
         className="size-6 text-muted-foreground"
-        disabled={!connected || busy}
+        disabled={!connected || busy || saving}
         onClick={() => void fork()}
       >
         <GitBranchPlus size={12} />

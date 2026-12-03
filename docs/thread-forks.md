@@ -22,6 +22,9 @@ saved file snapshot. Otherwise, choose **Fork from this reply**. Both actions co
 up to and including the selected reply. The confirmation shows the reply and the files the fork will
 use.
 
+The turn fork waits while Dovo saves the selected turn's file snapshot. Once saving finishes, open
+the confirmation to see which files the fork will use. Earlier saved turns can still be forked.
+
 You can fork user messages and assistant replies. The action is not available while the turn of that
 message runs. Earlier settled messages stay available. Review comments cannot start a fork.
 

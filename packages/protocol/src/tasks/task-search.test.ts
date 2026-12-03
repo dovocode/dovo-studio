@@ -68,6 +68,26 @@ it('matches separated words and accents without typos, with explicit literal phr
   expect(taskSearchMatch('text', '""')).toBeUndefined()
 })
 
+it('matches quoted whole phrases across wrapped lines and returns source offsets', () => {
+  const text = 'Open\r\n  Cafe\u0301 today'
+  expect(taskSearchMatch(text, '"open café"')).toEqual({ start: 0, end: 13 })
+  expect(taskSearchMatch('Open Cafe\u0301teria', '"open café"')).toBeUndefined()
+  expect(taskSearchMatch('reopen cafe', '"open café"')).toBeUndefined()
+  expect(taskSearchMatch('Open Cafeteria', 'open cafe')).toEqual({ start: 0, end: 4 })
+  expect(taskSearchMatch('Open (Cafe\u0301)', '"(café)"')).toEqual({ start: 5, end: 12 })
+})
+
+it('keeps script marks and joiners significant in quoted phrases', () => {
+  expect(taskSearchMatch('Open किताबें', '"open किताब"')).toBeUndefined()
+  expect(taskSearchMatch('Open शक्\u200Dति', '"open शक्"')).toBeUndefined()
+  expect(taskSearchMatch('Open शक्\u200Cति', '"open शक्"')).toBeUndefined()
+  expect(taskSearchMatch('Read café and किताब too', '"cafe and किताब" café')).toEqual({
+    start: 5,
+    end: 19,
+  })
+  expect(taskSearchMatch('Open किताबें', 'open किताब')).toEqual({ start: 0, end: 4 })
+})
+
 it.each([
   ['İ 🐱 Café\ropen then other text', '"cafe open"', 'Café\ropen'],
   ['İ 🐱 Café needle', 'needle', 'needle'],

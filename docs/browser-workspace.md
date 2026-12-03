@@ -558,7 +558,9 @@ address. Open **Technical details** to see the browser error. You can dismiss th
 
 Selecting a tab preserves its position; navigating moves it to the top of the recent list. Desktop
 tabs, bookmarks and history show favicons when available, with a globe fallback. Remote localhost
-icons are never fetched from the local computer.
+icons are never fetched from the local computer. When a popup navigates while a paired runtime opens
+its preview, the preview shows the latest address, title and favicon. Certificate information
+belongs to the current document.
 
 Desktop and paired-runtime pages use declared regular icons, Apple touch icons and precomposed Apple
 touch icons. Larger declared sizes take priority; SVG and `sizes="any"` icons take first priority.

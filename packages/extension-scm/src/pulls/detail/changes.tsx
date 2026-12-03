@@ -33,6 +33,7 @@ import { PullComments } from './comments'
 import { createPullStateCache, useRetainedPullState, usePullStateKey } from '../retained-state'
 const selectedFileCache = createPullStateCache<string>(30)
 export function PullChanges({
+  discussionScope,
   detail,
   active = true,
   repositoryId,
@@ -43,6 +44,7 @@ export function PullChanges({
   embedded = false,
   initialFragment = '',
 }: {
+  discussionScope: string
   /** The explicitly linked thread that receives agent feedback instead of a new task. */
   thread?: { title: string; onAsk: (objective: string) => void }
   /** Opens the explicit conversation chooser for agent feedback. */
@@ -527,7 +529,9 @@ export function PullChanges({
                         Feedback on this file ({comments.length})
                       </h4>
                       <PullComments
+                        discussionScope={discussionScope}
                         comments={comments}
+                        fragment={initialFragment}
                         fileBaseURL={
                           detail.fileBaseUrl ??
                           `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`

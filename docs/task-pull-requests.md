@@ -122,6 +122,9 @@ own runtimes.
 
 ## Reviewing changed files
 
+Studio remembers which resolved discussions you open within each pull request when you switch panes.
+A link to a comment opens its discussion so you can read the reply in context.
+
 The Files/Changes view shows compact Code, Tests, Mocks, Docs and Generated counts, hiding
 categories with zero files. Counts use the PR's returned file list, independently of hidden
 whitespace changes or review ordering. Common path and filename conventions separate mocks, fixtures

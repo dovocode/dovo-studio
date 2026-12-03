@@ -584,48 +584,65 @@ it('checks the durable attachment journal after restart and propagates read fail
   vi.spyOn(f.storage, 'read').mockRejectedValueOnce(new Error('storage unavailable'))
   expect((await run(f.queue.attachmentPendingEffect(connection, upload.id)))._tag).toBe('Failure')
 })
-it('journals uploads before dispatch and reads a committed receipt instead of replaying on review', async () => {
-  const f = fixture()
-  const upload = {
-    id: '3e222e4e-63dc-40d0-b0cb-6d1bc3b9ead4',
-    taskId: 'task',
-    name: 'file.txt',
-    data: 'aGVsbG8=',
-  }
-  const receipt = {
-    attachment: { id: upload.id, name: upload.name, mime: 'text/plain', size: 5 },
-    revision: 3,
-  }
-  let sends = 0
-  let payloadAtDispatch: unknown
-  let errorAtDispatch: string | null | undefined
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (url) => {
-      const path = urlPath(url)
-      if (path.endsWith('/status')) return Response.json({ version: 1, attachmentUploads: 2 })
-      if (path.endsWith('/upload-receipt')) return Response.json({ receipt, available: true })
-      if (path.endsWith('/recoverable-upload')) {
-        sends++
-        payloadAtDispatch = f.stored()[0]?.input
-        errorAtDispatch = f.queue.status(connection).error
-        throw new TypeError('lost response')
-      }
-      throw new Error(`Unexpected request: ${path}`)
-    }),
-  )
-  expect((await run(f.queue.requestAttachmentEffect(connection, upload, false)))._tag).toBe(
-    'Failure',
-  )
-  const reopened = f.restart()
-  const result = await run(reopened.retryAttachmentAfterReviewEffect(connection, upload.id))
-  expect(result).toMatchObject({ _tag: 'Success', success: receipt })
-  expect(payloadAtDispatch).toEqual(upload)
-  expect(errorAtDispatch).toBeNull()
-  expect(f.queue.status(connection).error).toBe('Saved attachments need review.')
-  expect(sends).toBe(1)
-  expect(f.stored()[0]?.input).toEqual(upload)
-})
+it.each([true, false])(
+  'journals uploads and recovers a lost reply when a receipt is available: %s',
+  async (available) => {
+    const f = fixture()
+    const upload = {
+      id: '3e222e4e-63dc-40d0-b0cb-6d1bc3b9ead4',
+      taskId: 'task',
+      name: 'file.txt',
+      data: 'aGVsbG8=',
+    }
+    const receipt = {
+      attachment: { id: upload.id, name: upload.name, mime: 'text/plain', size: 5 },
+      revision: 3,
+    }
+    let sends = 0
+    let payloadAtDispatch: unknown
+    let errorAtDispatch: string | null | undefined
+    let receiptChecks = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        const path = urlPath(url)
+        if (path.endsWith('/status')) return Response.json({ version: 1, attachmentUploads: 2 })
+        if (path.endsWith('/upload-receipt')) {
+          receiptChecks++
+          return Response.json({
+            receipt: available || receiptChecks > 1 ? receipt : null,
+            available: available || receiptChecks > 1,
+          })
+        }
+        if (path.endsWith('/recoverable-upload')) {
+          sends++
+          payloadAtDispatch = f.stored()[0]?.input
+          errorAtDispatch = f.queue.status(connection).error
+          throw new TypeError('lost response')
+        }
+        throw new Error(`Unexpected request: ${path}`)
+      }),
+    )
+    const result = await run(f.queue.requestAttachmentEffect(connection, upload, false))
+    expect(receiptChecks).toBe(1)
+    expect(result).toMatchObject(
+      available
+        ? { _tag: 'Success', success: receipt }
+        : { _tag: 'Failure', failure: { kind: 'connection' } },
+    )
+    const recovered = available
+      ? result
+      : await run(f.restart().retryAttachmentAfterReviewEffect(connection, upload.id))
+    expect(recovered).toMatchObject({ _tag: 'Success', success: receipt })
+    expect(payloadAtDispatch).toEqual(upload)
+    expect(errorAtDispatch).toBeNull()
+    expect(f.queue.status(connection).error).toBe(
+      available ? null : 'Saved attachments need review.',
+    )
+    expect(sends).toBe(1)
+    expect(f.stored()[0]).toMatchObject({ input: upload, receiptToken: connection.token })
+  },
+)
 it('does not show review for an upload while it is still in flight', async () => {
   const f = fixture()
   const upload = {
@@ -663,6 +680,28 @@ it('does not show review for an upload while it is still in flight', async () =>
   expect(f.queue.attachmentUploads(connection)).toEqual([])
   release?.()
   expect((await pending)._tag).toBe('Success')
+})
+
+it('preserves a saved upload when the selected route uses a different receipt credential', async () => {
+  const id = '3e222e4e-63dc-40d0-b0cb-6d1bc3b9ead4'
+  const saved = [
+    {
+      id,
+      method: 'POST' as const,
+      path: '/api/attachments/recoverable-upload',
+      receiptToken: 'original-transport-credential',
+      input: { id, taskId: 'task', name: 'file.txt', data: 'aGVsbG8=', detached: true },
+    },
+  ]
+  const f = fixture(saved)
+  const fetcher = vi.fn<typeof fetch>()
+  vi.stubGlobal('fetch', fetcher)
+  expect(await run(f.queue.retryAttachmentAfterReviewEffect(connection, id))).toMatchObject({
+    _tag: 'Failure',
+    failure: { kind: 'request', message: expect.stringContaining('original computer credential') },
+  })
+  expect(fetcher).not.toHaveBeenCalled()
+  expect(f.stored()).toEqual(saved)
 })
 it('does not acknowledge when local journal removal fails', async () => {
   const f = fixture()

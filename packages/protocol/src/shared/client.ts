@@ -1,6 +1,7 @@
 import {
   failRuntimeStreamingRoute,
   invalidateRuntimeRoute,
+  refreshTimedOutRuntimeRoute,
   resolveRuntimeEndpoint,
   runtimeNetworkSignal,
   runtimeTransportAddress,
@@ -70,6 +71,7 @@ const idempotentPaths = new Set(['/api/tasks/message', '/api/tasks/steer'])
 // These POST endpoints only read state. Keep the list explicit: adding an action,
 // task creation or provider write here could replay a side effect after a lost response.
 const postReadPaths = new Set([
+  '/api/attachments/upload-receipt',
   '/api/tasks/commits/read',
   '/api/tasks/queue-templates/list',
   '/api/tasks/message-observations',
@@ -123,6 +125,8 @@ export type RuntimeRequestOptions = {
   route?: 'http' | 'stream'
   /** Persist receipt ownership before a mutation can reach the transport. */
   beforeMutation?: (token: string | undefined) => Effect.Effect<void, RuntimeRequestError>
+  /** Receipts belong to the device credential that dispatched the original write. */
+  receiptToken?: string
 }
 
 // A ticket's socket must use the transport that issued it, even if a background
@@ -224,6 +228,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
     // A receipt belongs to the device credential used for its first send. Retrying the
     // same action through a fallback credential would create a second receipt namespace.
     let mutationEndpoint: { address: string; token: string | undefined } | undefined
+    let outstandingOrigin: string | undefined
     const network = connection ? runtimeNetworkSignal() : undefined
     const currentNetwork = () => !network?.aborted
     const read =
@@ -274,7 +279,14 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
               : target.origin)
         const resolved = typeof endpoint === 'string' ? endpoint : endpoint.address
         const token = typeof endpoint === 'string' ? connection?.token : endpoint.token
-        if (options?.mutationId && !mutationEndpoint) {
+        if (options?.receiptToken !== undefined && options.receiptToken !== token)
+          return yield* Effect.fail(
+            new RuntimeRequestError({
+              kind: 'request',
+              message: 'Reconnect with the original computer credential to check this receipt.',
+            }),
+          )
+        if ((options?.mutationId || options?.beforeMutation) && !mutationEndpoint) {
           if (options.beforeMutation) yield* options.beforeMutation(token)
           mutationEndpoint = { address: resolved, token }
         }
@@ -292,28 +304,33 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           if (!currentNetwork()) return new RuntimeNetworkChangedError()
           // Cancellation is local to this operation. A late failure must not evict
           // a healthier route selected by another request in the meantime.
-          if (connection && !controller.signal.aborted)
-            invalidateRuntimeRoute(connection, options?.route, transportTarget.origin)
+          if (!controller.signal.aborted) {
+            outstandingOrigin = undefined
+            if (connection)
+              invalidateRuntimeRoute(connection, options?.route, transportTarget.origin)
+          }
           return new RuntimeRequestError({ kind: 'connection', cause, message })
         }
         const send = (tag?: string) =>
           Effect.tryPromise({
-            try: () =>
-              currentNetwork()
-                ? fetch(transportTarget, {
-                    redirect: 'error',
-                    method,
-                    headers: {
-                      'Content-Type': 'application/json',
-                      ...(options?.mutationId ? { 'X-Dovo-Mutation-Id': options.mutationId } : {}),
-                      ...(connection ? { Authorization: `Bearer ${token}` } : {}),
-                      ...(tag ? { 'If-None-Match': tag } : {}),
-                    },
-                    ...(conditional ? { cache: 'no-store' as const } : {}),
-                    ...(body === undefined ? {} : { body }),
-                    signal,
-                  })
-                : Promise.reject(new RuntimeNetworkChangedError()),
+            try: () => {
+              if (!currentNetwork()) return Promise.reject(new RuntimeNetworkChangedError())
+              if (typeof endpoint !== 'string' || mutationEndpoint)
+                outstandingOrigin = transportTarget.origin
+              return fetch(transportTarget, {
+                redirect: 'error',
+                method,
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(options?.mutationId ? { 'X-Dovo-Mutation-Id': options.mutationId } : {}),
+                  ...(connection ? { Authorization: `Bearer ${token}` } : {}),
+                  ...(tag ? { 'If-None-Match': tag } : {}),
+                },
+                ...(conditional ? { cache: 'no-store' as const } : {}),
+                ...(body === undefined ? {} : { body }),
+                signal,
+              })
+            },
             catch: (cause) =>
               connectionError(
                 cause,
@@ -326,6 +343,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
         if (needsCurrentResponse && !currentNetwork())
           return yield* Effect.fail(new RuntimeNetworkChangedError())
         if (response.status === 304) {
+          outstandingOrigin = undefined
           if (!conditional)
             return yield* Effect.fail(
               new RuntimeRequestError({
@@ -344,7 +362,8 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           }
           // Recover an evicted cache with one unconditional read; mutations are never retried.
           response = yield* send()
-          if (response.status === 304)
+          if (response.status === 304) {
+            outstandingOrigin = undefined
             return yield* Effect.fail(
               new RuntimeRequestError({
                 kind: 'response',
@@ -352,6 +371,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
                   'Runtime returned an unchanged snapshot without a cached response. Reconnect and retry.',
               }),
             )
+          }
         }
         if (
           response.status === 502 &&
@@ -370,6 +390,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           catch: (cause) =>
             connectionError(cause, 'Connection lost while reading runtime response.'),
         })
+        outstandingOrigin = undefined
         if (needsCurrentResponse && !currentNetwork())
           return yield* Effect.fail(new RuntimeNetworkChangedError())
         if (!response.ok) {
@@ -428,14 +449,16 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           isPeerAddress(address) || !!connection?.internet
             ? Math.max(timeoutMs ?? runtimeRequestTimeout(path, input), 35000)
             : (timeoutMs ?? runtimeRequestTimeout(path, input)),
-        orElse: () =>
-          Effect.fail(
-            (() =>
-              new RuntimeRequestError({
-                kind: 'timeout',
-                message: `The runtime at ${target.host} took too long to respond. Check its connection before retrying.`,
-              }))(),
-          ),
+        orElse: () => {
+          if (connection && network && outstandingOrigin)
+            refreshTimedOutRuntimeRoute(connection, options?.route, outstandingOrigin, network)
+          return Effect.fail(
+            new RuntimeRequestError({
+              kind: 'timeout',
+              message: `The runtime at ${target.host} took too long to respond. Check its connection before retrying.`,
+            }),
+          )
+        },
       }),
     )
   })

@@ -26,9 +26,20 @@ export const taskSearchScopeSchema = mutableStruct({
 })
 export type TaskSearchScope = Schema.Schema.Type<typeof taskSearchScopeSchema>
 export type TaskSearchHit = TaskSearchResult['hits'][number]
-/** Case- and accent-folded query. Double quotes keep a literal phrase together. */
+/** Preserve quoted text for the client and runtime to fold with the same rules. */
 export function taskSearchNeedle(query: string) {
-  return taskSearchText(query.trim()).replaceAll('\r', ' ')
+  return query.trim().normalize('NFKD').replaceAll('\r', ' ')
+}
+function taskSearchPhraseText(text: string) {
+  return text
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(
+      /([\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])(?:(?=\p{Diacritic})\p{M})+/gu,
+      '$1',
+    )
+    .replace(/ς/g, 'σ')
+    .replace(/[‘’]/g, "'")
 }
 export function taskSearchText(text: string) {
   return text
@@ -38,49 +49,96 @@ export function taskSearchText(text: string) {
     .replace(/ς/g, 'σ')
     .replace(/[‘’]/g, "'")
 }
-/** Every term must occur in the same message, in any order; no typo matching.
- * Quoted terms retain their internal whitespace and punctuation. */
+function parsedSearchTerms(needle: string) {
+  return [...taskSearchNeedle(needle).matchAll(/"([^"]+)"|([^\s"]+)/gu)]
+}
+
 export function taskSearchTerms(needle: string) {
   return [
-    ...new Set(
-      Array.from(
-        taskSearchNeedle(needle).matchAll(/"([^"]+)"|([^\s"]+)/gu),
-        (match) => match[1] ?? match[2]!,
-      ),
-    ),
+    ...new Set(parsedSearchTerms(needle).map((match) => taskSearchText(match[1] ?? match[2]!))),
   ]
+}
+
+/** Unquoted terms match substrings. Quoted phrases match whole words in order. */
+export function taskSearchQuery(needle: string) {
+  const words = new Set<string>()
+  const phrases = new Set<string>()
+  for (const [, phrase, word] of parsedSearchTerms(needle)) {
+    const term = word && taskSearchText(word)
+    if (term) words.add(term)
+    if (phrase?.trim()) phrases.add(taskSearchPhraseText(phrase.trim()))
+  }
+  return { words: [...words], phrases: [...phrases] }
+}
+
+const phraseWord = /(?:[\p{L}\p{N}\p{M}_]|\u200c|\u200d)/u.source
+const startsWithPhraseWord = new RegExp(`^${phraseWord}`, 'u')
+const endsWithPhraseWord = new RegExp(`${phraseWord}$`, 'u')
+
+export function taskSearchPhrasePattern(phrase: string) {
+  const literal = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s+')
+  return new RegExp(
+    `${startsWithPhraseWord.test(phrase) ? `(?<!${phraseWord})` : ''}${literal}${endsWithPhraseWord.test(phrase) ? `(?!${phraseWord})` : ''}`,
+    'u',
+  )
+}
+export function taskSearchPhraseMatches(text: string, phrase: string) {
+  return taskSearchPhrasePattern(phrase).test(taskSearchPhraseText(text))
+}
+
+function sourceRange(text: string, first: number, last: number, fold: (text: string) => string) {
+  if (/^\p{ASCII}*$/u.test(text)) return { start: first, end: last }
+  let offset = 0
+  let start = 0
+  let end = 0
+  for (const { 0: cluster, index } of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    if (offset >= last) break
+    const length = fold(cluster).length
+    if (offset <= first && first < offset + length) start = index
+    end = index + cluster.length
+    offset += length
+  }
+  return { start, end }
 }
 /** Source UTF-16 offsets for the first matching term, even when folding expands a character
  * or removes combining marks. Consumers must never slice source text at folded offsets. */
 export function taskSearchMatch(text: string, needle: string) {
-  const terms = taskSearchTerms(needle)
-  if (!terms.length) return undefined
-  const folded = taskSearchText(text).replaceAll('\r', ' ')
-  let first = folded.length
-  let last = 0
-  for (const term of terms) {
-    const at = folded.indexOf(term)
-    if (at < 0) return undefined
-    if (at < first) {
-      first = at
-      last = at + term.length
-    } else if (at === first) last = Math.max(last, at + term.length)
+  const { words, phrases } = taskSearchQuery(needle)
+  if (!words.length && !phrases.length) return undefined
+  let earliest: { start: number; end: number } | undefined
+  for (const [terms, fold, matchTerm] of [
+    [words, taskSearchText, (text, term) => [text.indexOf(term), term.length]],
+    [
+      phrases,
+      taskSearchPhraseText,
+      (text, term) => {
+        const match = taskSearchPhrasePattern(term).exec(text)
+        return match ? [match.index, match[0].length] : [-1, 0]
+      },
+    ],
+  ] satisfies [
+    string[],
+    (text: string) => string,
+    (text: string, term: string) => [number, number],
+  ][]) {
+    if (!terms.length) continue
+    const folded = fold(text).replaceAll('\r', ' ')
+    let first = folded.length
+    let last = 0
+    for (const term of terms) {
+      const [at, length] = matchTerm(folded, term)
+      if (at < 0) return undefined
+      if (at < first) {
+        first = at
+        last = at + length
+      } else if (at === first) last = Math.max(last, at + length)
+    }
+    const range = sourceRange(text, first, last, fold)
+    if (!earliest || range.start < earliest.start) earliest = range
+    else if (range.start === earliest.start)
+      earliest = { start: range.start, end: Math.max(earliest.end, range.end) }
   }
-  if (/^\p{ASCII}*$/u.test(text)) return { start: first, end: last }
-  let source = 0
-  let offset = 0
-  let start = 0
-  let end = 0
-  for (const character of text) {
-    const length = taskSearchText(character).length
-    if (offset <= first && first < offset + length) start = source
-    if (offset < last) end = source + character.length
-    else if (!length) end = source + character.length
-    else break
-    source += character.length
-    offset += length
-  }
-  return { start, end }
+  return earliest
 }
 /** Most recently active threads first; equal timestamps keep workspace order. */
 export function taskSearchOrder<T extends Pick<Task, 'createdAt' | 'updatedAt'>>(

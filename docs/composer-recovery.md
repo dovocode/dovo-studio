@@ -47,6 +47,14 @@ expire after a day. Before sending or editing a message, or answering with files
 availability on runtimes that advertise `attachmentPreparationSupported`. This check renews pending
 uploads for another day. It does not add files to the current draft.
 
+If a mobile upload loses its reply, Studio checks for a receipt using the original device
+credential. A confirmed, available file continues through the normal attachment flow. When Studio
+cannot confirm the receipt, the journal keeps the upload for review. The receipt check sends only
+the upload ID.
+
+When an HTTP request times out while talking to a paired computer, Studio checks the known routes
+for that same computer before the next request. The timed-out request still reports its timeout.
+
 A thread that the runtime keeps but cannot read, for example one with a status from a newer version,
 keeps every attachment it owns. This includes threads that an old release saved in the first storage
 format, which the runtime keeps only in its migration backup. Draft, queued and pending edit files

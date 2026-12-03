@@ -227,6 +227,28 @@ export function invalidateRuntimeRoute(
     selection.probe = undefined
   }
 }
+/** A timed-out request starts fresh discovery for the next operation. */
+export function refreshTimedOutRuntimeRoute(
+  connection: RuntimeConnection,
+  purpose: RoutePurpose = 'http',
+  failedOrigin: string,
+  network: AbortSignal,
+) {
+  if (network.aborted || runtimeTransportAddress(connection, purpose) !== failedOrigin) return
+  const routeKey = key(connection)
+  const saved = routes.get(routeKey)
+  if (!saved && !isPeerAddress(connection.address)) return
+  const selection = purpose === 'stream' ? saved?.stream : saved
+  // Another request may already be verifying the same address.
+  if (selection?.probe) {
+    if (internetRoutes.delete(routeKey + purpose)) publishRuntimeRouteChange()
+  } else invalidateRuntimeRoute(connection, purpose, failedOrigin)
+  void resolveRuntimeEndpoint(
+    connection,
+    AbortSignal.any([network, AbortSignal.timeout(5000)]),
+    purpose,
+  ).catch(() => undefined)
+}
 /** Upgrade failures must not displace a working HTTP route. Give a blocked proxy thirty
  * seconds to recover, while the stream can use another verified address of the same runtime. */
 export function failRuntimeStreamingRoute(connection: RuntimeConnection, address: string) {

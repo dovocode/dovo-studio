@@ -767,17 +767,41 @@ export class RemoteBrowsers {
         directory = this.transfers.allocate('download')
         this.downloadDirectories.set(context, directory)
       }
+      const faviconLoader = createBrowserFaviconLoader(
+        (url, signal) => fetchRemoteFavicon(session.cdp, url, signal),
+        (favicon) => {
+          session.favicon = favicon
+          this.scheduleState(session)
+        },
+      )
+      let faviconDocument = ''
+      const frameIds = new Set<string>()
+      session.cdp.on('Page.frameAttached', ({ frameId }) => frameIds.add(frameId))
+      session.cdp.on('Page.frameDetached', ({ frameId }) => frameIds.delete(frameId))
+      session.cdp.on('Page.frameNavigated', ({ frame }) => {
+        frameIds.add(frame.id)
+        if (frame.parentId || frame.loaderId === session.certificateDocumentId) return
+        session.certificateDocumentId = frame.loaderId
+        session.certificate = undefined
+        faviconLoader.reset()
+        faviconDocument = ''
+        session.favicon = undefined
+        this.scheduleState(session)
+      })
       await session.cdp.send('Page.enable')
       const { frameTree } = await session.cdp.send('Page.getFrameTree')
-      const frameIds = new Set<string>()
       const addFrame = (tree: typeof frameTree) => {
         frameIds.add(tree.frame.id)
         tree.childFrames?.forEach(addFrame)
       }
-      addFrame(frameTree)
-      session.cdp.on('Page.frameAttached', ({ frameId }) => frameIds.add(frameId))
-      session.cdp.on('Page.frameDetached', ({ frameId }) => frameIds.delete(frameId))
-      session.cdp.on('Page.frameNavigated', ({ frame }) => frameIds.add(frame.id))
+      // A frame-tree reply sampled before a navigation belongs to the old document.
+      if (
+        !session.certificateDocumentId ||
+        session.certificateDocumentId === frameTree.frame.loaderId
+      )
+        addFrame(frameTree)
+      session.certificateDocumentId ??= frameTree.frame.loaderId
+      session.state.certificateDocumentId = session.certificateDocumentId
       session.downloads = new BrowserDownloads(
         session.cdp,
         await directory,
@@ -793,24 +817,6 @@ export class RemoteBrowsers {
         (frameId) => frameIds.has(frameId),
       )
       await session.downloads.start()
-      const faviconLoader = createBrowserFaviconLoader(
-        (url, signal) => fetchRemoteFavicon(session.cdp, url, signal),
-        (favicon) => {
-          session.favicon = favicon
-          this.scheduleState(session)
-        },
-      )
-      let faviconDocument = ''
-      session.certificateDocumentId = frameTree.frame.loaderId
-      session.state.certificateDocumentId = session.certificateDocumentId
-      session.cdp.on('Page.frameNavigated', ({ frame }) => {
-        if (frame.parentId) return
-        session.certificateDocumentId = frame.loaderId
-        session.certificate = undefined
-        faviconLoader.reset()
-        faviconDocument = ''
-        session.favicon = undefined
-      })
       await page.exposeBinding('__dovoBrowserFavicon', (source, value: unknown) => {
         if (source.frame !== page.mainFrame()) return
         const parsed = decodeResult(browserFaviconUpdateSchema, value)
@@ -981,6 +987,9 @@ export class RemoteBrowsers {
         })
         void pending
           .then(() => {
+            popup.on('framenavigated', (frame) => {
+              if (frame === popup.mainFrame()) publish()
+            })
             publish()
             this.recordAgentEvent(session, { kind: 'popup', id: `workspace:${id}` })
           })
@@ -1150,6 +1159,8 @@ export class RemoteBrowsers {
     }
     session.statePending = true
     try {
+      const documentId = session.certificateDocumentId
+      const url = session.page.url()
       const history = decode(
         browserNavigationHistorySchema,
         await session.cdp.send('Page.getNavigationHistory'),
@@ -1170,14 +1181,17 @@ export class RemoteBrowsers {
           (document.activeElement instanceof HTMLElement &&
             document.activeElement.isContentEditable),
       }))
+      if (documentId !== session.certificateDocumentId || url !== session.page.url()) {
+        this.scheduleState(session)
+        return
+      }
       session.state = {
         type: 'state',
         sessionId: session.id,
-        certificateDocumentId: session.certificateDocumentId,
+        certificateDocumentId: documentId,
         createdTabs: session.state.createdTabs,
         url:
-          session.failedNavigation ??
-          (session.page.url().startsWith('chrome-error:') ? session.state.url : session.page.url()),
+          session.failedNavigation ?? (url.startsWith('chrome-error:') ? session.state.url : url),
         title: info.title,
         favicon: session.favicon,
         editable: info.editable,

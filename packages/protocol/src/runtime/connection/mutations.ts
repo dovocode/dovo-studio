@@ -49,6 +49,20 @@ const attachmentAckPath = '/api/attachments/acknowledge-upload'
 const attachmentAck = (item: { path: string }) => item.path === attachmentAckPath
 const attachmentJournal = (item: { path: string }) => attachmentUpload(item) || attachmentAck(item)
 
+const attachmentReceiptSchema = mutableStruct({
+  receipt: Schema.NullOr(attachmentUploadResultSchema),
+  available: Schema.Boolean,
+})
+
+function readAttachmentReceipt(connection: RuntimeConnection, id: string, receiptToken?: string) {
+  return createRuntimeClient(connection).requestEffect(
+    '/api/attachments/upload-receipt',
+    { id },
+    attachmentReceiptSchema,
+    { receiptToken },
+  )
+}
+
 const queueActionSchema = mutableStruct({
   id: Schema.String,
   action: Schema.String,
@@ -417,6 +431,7 @@ export class RuntimeMutations {
   }
   requestAttachmentEffect(connection: RuntimeConnection, value: unknown, replacement: boolean) {
     return Effect.suspend(() => {
+      const state = this.state(connection)
       let staged = false
       let completed = false
       let activeId: string | undefined
@@ -439,16 +454,54 @@ export class RuntimeMutations {
           catch: (error) => (error instanceof Error ? error : new Error(String(error))),
         })
         activeId = input.id
-        this.state(connection).activeAttachments.add(input.id)
+        state.activeAttachments.add(input.id)
         yield* this.stageAttachmentEffect(connection, input, replacement)
         staged = true
-        const result = yield* createRuntimeClient(connection).requestEffect(
-          replacement
-            ? '/api/attachments/recoverable-replace'
-            : '/api/attachments/recoverable-upload',
-          input,
-          attachmentUploadResultSchema,
-        )
+        let receiptToken: string | undefined
+        const result = yield* createRuntimeClient(connection)
+          .requestEffect(
+            replacement
+              ? '/api/attachments/recoverable-replace'
+              : '/api/attachments/recoverable-upload',
+            input,
+            attachmentUploadResultSchema,
+            {
+              receiptToken: state.pending.find((item) => item.id === input.id)?.receiptToken,
+              beforeMutation: (token) =>
+                this.exclusive(state)(
+                  Effect.gen({ self: this }, function* () {
+                    if (
+                      state.replaced ||
+                      (state.renewedCredential &&
+                        state.renewedCredential !== accountCredential(connection)) ||
+                      !state.pending.some((item) => item.id === input.id && attachmentUpload(item))
+                    )
+                      return yield* Effect.fail(
+                        new RuntimeRequestError({
+                          kind: 'request',
+                          message: 'The saved upload changed before sending.',
+                        }),
+                      )
+                    yield* this.bindReceipt(connection, input.id, token)
+                    receiptToken = token
+                  }),
+                ),
+            },
+          )
+          .pipe(
+            Effect.catch((error) => {
+              if (!receiptToken || !transient(error)) return Effect.fail(error)
+              return Effect.flatMap(
+                Effect.result(readAttachmentReceipt(connection, input.id, receiptToken)),
+                (outcome) =>
+                  outcome._tag === 'Success' &&
+                  outcome.success.available &&
+                  outcome.success.receipt?.attachment.id === input.id
+                    ? Effect.succeed(outcome.success.receipt)
+                    : Effect.fail(error),
+              )
+            }),
+          )
         if (result.attachment.id !== input.id)
           return yield* Effect.fail(
             new Error('Upload response identity does not match. The upload was preserved.'),
@@ -458,9 +511,9 @@ export class RuntimeMutations {
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            if (activeId) this.state(connection).activeAttachments.delete(activeId)
+            if (activeId) state.activeAttachments.delete(activeId)
             if (staged && !completed) {
-              this.state(connection).error = 'Saved attachments need review.'
+              state.error = 'Saved attachments need review.'
               this.changed()
             }
           }),
@@ -504,14 +557,7 @@ export class RuntimeMutations {
           return yield* Effect.fail(
             new Error('Saved attachment identity is invalid. It was preserved.'),
           )
-        const receipt = yield* createRuntimeClient(connection).requestEffect(
-          '/api/attachments/upload-receipt',
-          { id },
-          mutableStruct({
-            receipt: Schema.NullOr(attachmentUploadResultSchema),
-            available: Schema.Boolean,
-          }),
-        )
+        const receipt = yield* readAttachmentReceipt(connection, id, item.receiptToken)
         if (receipt.receipt && !receipt.available)
           return yield* Effect.fail(
             new Error(
@@ -520,7 +566,11 @@ export class RuntimeMutations {
           )
         if (
           !receipt.receipt &&
-          (attachmentAck(item) || (!input.detached && !input.queuedMessageId))
+          (attachmentAck(item) ||
+            (!input.detached && !input.queuedMessageId) ||
+            (!item.receiptToken &&
+              connection.internet?.token !== undefined &&
+              connection.internet.token !== connection.token))
         )
           return yield* Effect.fail(
             new Error('The upload outcome cannot be safely replayed. It was preserved.'),
@@ -531,6 +581,10 @@ export class RuntimeMutations {
             item.path,
             input,
             attachmentUploadResultSchema,
+            {
+              receiptToken: item.receiptToken,
+              beforeMutation: (token) => this.bindReceipt(connection, id, token),
+            },
           ))
         if (result.attachment.id !== id)
           return yield* Effect.fail(
@@ -592,6 +646,7 @@ export class RuntimeMutations {
           '/api/attachments/upload-handled',
           { id },
           mutableStruct({ handled: Schema.Boolean }),
+          { receiptToken: item.receiptToken },
         )
         if (!confirmation.handled)
           return yield* Effect.fail(
@@ -606,6 +661,7 @@ export class RuntimeMutations {
                   method: 'POST' as const,
                   input: item.input,
                   attachmentReplacement: item.path.endsWith('recoverable-replace'),
+                  receiptToken: item.receiptToken,
                 }
               : item,
           ),
@@ -644,6 +700,7 @@ export class RuntimeMutations {
             : '/api/attachments/abandon-upload',
           item.input,
           mutableStruct({ ok: Schema.Literal(true) }),
+          { receiptToken: item.receiptToken },
         )
         yield* this.save(connection, state, (pending) =>
           pending.filter((entry) => entry.id !== id || !attachmentJournal(entry)),
@@ -657,10 +714,12 @@ export class RuntimeMutations {
   }
   private sendAttachmentAck(connection: RuntimeConnection, state: State, id: string) {
     return Effect.gen({ self: this }, function* () {
+      const receiptToken = state.pending.find((item) => item.id === id)?.receiptToken
       const confirmation = yield* createRuntimeClient(connection).requestEffect(
         '/api/attachments/upload-handled',
         { id },
         mutableStruct({ handled: Schema.Boolean }),
+        { receiptToken },
       )
       if (!confirmation.handled)
         return yield* Effect.fail(
@@ -670,6 +729,7 @@ export class RuntimeMutations {
         attachmentAckPath,
         { id },
         mutableStruct({ ok: Schema.Literal(true) }),
+        { receiptToken },
       )
       yield* this.save(connection, state, (pending) =>
         pending.filter((item) => item.id !== id || !attachmentAck(item)),

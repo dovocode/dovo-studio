@@ -836,6 +836,52 @@ it('bounds response body reads and aborts them on timeout', async () => {
   expect(signal?.aborted).toBe(true)
 })
 
+it('re-probes verified addresses after a timed-out HTTP write without sending it again', async () => {
+  vi.useFakeTimers()
+  const primary = 'http://timeout-primary.local'
+  const alternate = 'http://timeout-alternate.local'
+  const pair = {
+    ...connection,
+    address: primary,
+    runtimeId: 'timeout-runtime',
+    alternateAddresses: [alternate],
+  }
+  const requests: string[] = []
+  let primaryAvailable = true
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, options) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.pathname === '/health')
+        return Response.json({
+          service: 'dovo-runtime',
+          runtimeId:
+            primaryAvailable || url.origin === alternate ? pair.runtimeId : 'other-runtime',
+        })
+      expect(new Headers(options?.headers).get('authorization')).toBe(`Bearer ${pair.token}`)
+      requests.push(`${options?.method} ${url.href}`)
+      if (url.origin === alternate) return Response.json({ revision: 2 })
+      primaryAvailable = false
+      return new Promise<Response>((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+          once: true,
+        })
+      })
+    }),
+  )
+  const write = runtimeRequest(pair, primary, '/api/tasks/run', {}, dataSchema, 'POST', 100)
+  await Promise.all([
+    expect(write).rejects.toMatchObject({ kind: 'timeout' }),
+    vi.advanceTimersByTimeAsync(100),
+  ])
+  expect(requests).toEqual([`POST ${primary}/api/tasks/run`])
+  expect(await resolveRuntimeEndpoint(pair, new AbortController().signal)).toMatchObject({
+    address: alternate,
+  })
+  await expect(readSnapshot(pair)).resolves.toEqual({ revision: 2 })
+  expect(requests).toEqual([`POST ${primary}/api/tasks/run`, `GET ${alternate}/api/snapshot`])
+})
+
 it('accepts cancellation from a native Promise caller', async () => {
   const controller = new AbortController()
   let signal: AbortSignal | undefined

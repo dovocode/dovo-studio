@@ -4,6 +4,7 @@ import {
   botResultSchema,
   forkFileDescription,
   forkMessagePreview,
+  turnForkSnapshotPending,
   messageForkBlocker,
   randomUUID,
   resolveTaskDefaults,
@@ -80,9 +81,12 @@ export function MessageActions({
   const turn = user ? undefined : task.turns?.find((item) => item.assistantId === messageId)
   const [forking, setForking] = useState(false)
   const snapshotTree = turn?.checkpoint?.after
-  const turnForkLabel = snapshotTree
-    ? uiText('Fork with files from this turn')
-    : uiText('Fork from this reply')
+  const savingForkSnapshot = !!turn && turnForkSnapshotPending(task, turn)
+  const turnForkLabel = savingForkSnapshot
+    ? uiText('Saving the file snapshot…')
+    : snapshotTree
+      ? uiText('Fork with files from this turn')
+      : uiText('Fork from this reply')
   const project = snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
   const latest = !!turn && task.turns?.at(-1)?.id === turn.id && task.status !== 'running'
   // Runtimes with message forks also offer settled user and assistant messages.
@@ -173,7 +177,7 @@ export function MessageActions({
     })
   }
   const fork = () => {
-    if (!turn || forking || !activeId || task.bot) return
+    if (!turn || savingForkSnapshot || forking || !activeId || task.bot) return
     const files = uiText(forkFileDescription(task.execution, project?.kind, snapshotTree))
     const preview = forkMessagePreview({ text, attachments: message?.attachments })
     Alert.alert(
@@ -468,15 +472,18 @@ export function MessageActions({
           accessibilityRole="button"
           accessibilityLabel={turnForkLabel}
           accessibilityHint={uiText('Shows the conversation and files that the fork will use.')}
-          accessibilityState={{ disabled: !connected || forking, busy: forking }}
-          disabled={!connected || forking}
+          accessibilityState={{
+            disabled: !connected || forking || savingForkSnapshot,
+            busy: forking || savingForkSnapshot,
+          }}
+          disabled={!connected || forking || savingForkSnapshot}
           onPress={fork}
           style={({ pressed }) => ({
             width: 44,
             minHeight: 44,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed || !connected || forking ? 0.5 : 1,
+            opacity: pressed || !connected || forking || savingForkSnapshot ? 0.5 : 1,
           })}
         >
           <Icon name="changes" size={14} color={colors.muted} />

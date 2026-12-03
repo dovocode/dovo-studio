@@ -37,6 +37,7 @@ const changeDrafts = createDetailDrafts<{
   expanded: string[]
 }>({ isClean: () => true })
 export function PullChanges({
+  discussionScope,
   detail,
   active = true,
   repositoryId,
@@ -49,6 +50,7 @@ export function PullChanges({
   onAnchor,
   viewportHeight,
 }: {
+  discussionScope: string
   detail: PullDetail
   active?: boolean
   repositoryId: string
@@ -417,6 +419,7 @@ export function PullChanges({
       {feedbackOpen && (
         <View style={{ paddingHorizontal: 12 }}>
           <PullComments
+            discussionScope={discussionScope}
             comments={comments}
             onOpen={onOpen}
             fragment={fragment}

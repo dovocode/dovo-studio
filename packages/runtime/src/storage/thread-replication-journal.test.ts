@@ -151,6 +151,27 @@ it('searches full replica histories with Unicode, paging, edits, rollback and in
   }
 })
 
+it('filters extended words before limiting replica search results', () => {
+  const { db, journal, identity } = fixture()
+  try {
+    for (let position = 0; position < 55; position++) {
+      const id = `hindi-${position}`
+      journal.record({
+        ...identity,
+        kind: 'message',
+        messageId: id,
+        position,
+        message: { id, role: 'assistant', text: position ? 'Open किताबें' : 'Open किताब' },
+      })
+    }
+    const result = journal.search('"open किताब"', threadReplicaId('owner', 'thread'))
+    expect(result.hits.map((hit) => hit.messageId)).toEqual(['hindi-0'])
+    expect(result.nextBefore).toBeUndefined()
+  } finally {
+    db.close()
+  }
+})
+
 it('retires Bot copies that an earlier build shared, once, without touching the owner', () => {
   const db = openDatabase(':memory:')
   const store = new WorkspaceStore(db)
