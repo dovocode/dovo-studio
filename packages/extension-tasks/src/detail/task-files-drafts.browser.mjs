@@ -47,8 +47,7 @@ const bundle = await bundleBrowser(
     },
     {
       path: '@dovo/studio-ui',
-      contents:
-        'export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;export const MessageResponse=({children})=><div>{children}</div>',
+      contents: `export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;export const MessageResponse=({children})=><div>{children}</div>`,
     },
     {
       path: '@dovo/studio-ui/code-themes',

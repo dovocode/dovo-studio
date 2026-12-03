@@ -23,7 +23,7 @@ const built = await build({
     },
   ],
   alias: {
-    react: require.resolve('react'),
+    react: require.resolve('react/package.json').replace(/package\.json$/, ''),
     'react-dom': require.resolve('react-dom/package.json').replace(/package\.json$/, ''),
   },
   stdin: {

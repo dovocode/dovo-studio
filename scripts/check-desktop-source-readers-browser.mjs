@@ -32,6 +32,7 @@ mocks['@dovo/studio-ui'] += `
 export {Disclosure} from '${root}packages/studio-ui/src/disclosure.tsx';
 export {Textarea} from '${root}packages/web-ui/src/textarea.tsx';
 export {EmptyState} from '${root}packages/studio-ui/src/components/empty-state.tsx';
+export * from '${root}packages/studio-ui/src/components/ui/select.tsx';
 `
 const built = await build({
   stdin: {

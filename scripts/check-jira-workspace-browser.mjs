@@ -9,7 +9,7 @@ const mocks = {
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '@dovo/studio-core': `export const readAppPreferences=()=>({savedFilterViews:[]});export const useAppPreferences=readAppPreferences;export const updateAppPreferences=()=>{};export * from '${root}/packages/client-runtime/src/index.ts';export const useStudioHost=()=>({navigate:()=>{}});export const WorkspaceRuntimeScope=({children})=>children;export const useWorkspace=()=>({activeRuntimeId:window.currentRuntime,runtimes:[],connected:true,switchRuntime:async id=>{if(window.delaySwitch)await new Promise(resolve=>window.releaseSwitch=resolve);window.currentRuntime=id},request:async()=>({})});export const decodeWorkTarget=()=>undefined;export const repositorySourceKey=(a,b)=>a+b;export const issueLabel=id=>id;export const forgeLabels={};export const matchesWorkItem=(item,query)=>JSON.stringify(item).toLowerCase().includes(query.toLowerCase());export const formatDateTime=value=>value;`,
   '@dovo/studio-ui':
-    ['button', 'input', 'dialog']
+    ['button', 'input', 'dialog', 'select']
       .map((name) => `export * from '${ui}/components/ui/${name}.tsx';`)
       .join('\n') +
     `export {cn} from '${ui}/lib/utils.ts';export {EmptyState} from '${ui}/components/empty-state.tsx';export * from '${ui}/choice-picker.tsx';export * from '${ui}/page-header.tsx';export * from '${ui}/sidebar-header.tsx';export * as Popover from '@radix-ui/react-popover';import {useState,useEffect} from 'react';export const useCompactLayout=()=>{const [compact,setCompact]=useState(innerWidth<1024);useEffect(()=>{const update=()=>setCompact(innerWidth<1024);addEventListener('resize',update);return()=>removeEventListener('resize',update)},[]);return compact};`,

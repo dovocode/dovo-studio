@@ -153,14 +153,9 @@ try {
   await create()
   await form.waitFor()
   await form.getByRole('textbox', { name: 'Organization name' }).fill(' existing GROUP ')
-  assert.equal(
-    await form
-      .getByRole('combobox', { name: 'First project' })
-      .getByRole('option', { name: 'Old' })
-      .count(),
-    0,
-  )
-  await form.getByRole('combobox', { name: 'First project' }).selectOption('alpha')
+  await form.getByRole('combobox', { name: 'First project' }).click()
+  assert.equal(await page.getByRole('option', { name: 'Old', exact: true }).count(), 0)
+  await page.getByRole('option', { name: 'Alpha', exact: true }).click()
   await form.getByRole('alert').getByText('An organization already uses this name.').waitFor()
   const save = form.getByRole('button', { name: 'Create and link organization' })
   assert.equal(await save.isDisabled(), true)
@@ -171,7 +166,8 @@ try {
   await open()
   await create()
   await form.getByRole('textbox', { name: 'Organization name' }).fill(' Flight tools ')
-  await form.getByRole('combobox', { name: 'First project' }).selectOption('alpha')
+  await form.getByRole('combobox', { name: 'First project' }).click()
+  await page.getByRole('option', { name: 'Alpha', exact: true }).click()
   await save.click()
   await form.waitFor({ state: 'detached' })
   assert.deepEqual(await page.evaluate(() => window.assignments), [
