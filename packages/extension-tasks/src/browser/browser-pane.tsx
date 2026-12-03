@@ -1,4 +1,5 @@
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
+import { DensityMenu } from '../unified/density-menu'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { BrowserStarter } from './browser-starter'
@@ -4023,19 +4024,7 @@ function BrowserContent({
                     <span className="min-w-0 truncate">Bookmarks</span>
                   </Button>
                   {newTabMenu}
-                  <ChoicePicker
-                    aria-label={uiText('Tab density')}
-                    className="h-7 shrink-0 rounded-md border-transparent bg-transparent px-1.5 text-[11px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
-                    value={tabDensity}
-                    onValueChange={(value) => {
-                      if (value === 'minimal' || value === 'compact' || value === 'comfortable')
-                        updateAppPreferences({ threadDensity: value })
-                    }}
-                  >
-                    <option value="minimal">{uiText('Minimal')}</option>
-                    <option value="compact">{uiText('Compact')}</option>
-                    <option value="comfortable">{uiText('Comfortable')}</option>
-                  </ChoicePicker>
+                  <DensityMenu label={uiText('Tab density')} />
                   <WorkspaceRowLayoutSettings
                     initialKind="website"
                     compact
@@ -4049,7 +4038,7 @@ function BrowserContent({
                   <div
                     role="group"
                     aria-label={uiText('Quick tab filters')}
-                    className="mb-1 mt-1.5 flex shrink-0 items-center gap-1 overflow-x-auto px-1 pb-0.5"
+                    className="mb-2 mt-1.5 flex shrink-0 items-center gap-0.5 overflow-x-auto rounded-[9px] bg-foreground/[0.035] p-[3px]"
                   >
                     {(
                       [
@@ -4092,14 +4081,14 @@ function BrowserContent({
                             if (next === 'snoozed' || next === 'settled')
                               setOpenTabSections((previous) => ({ ...previous, [next]: true }))
                           }}
-                          className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                          className={`inline-flex h-6 flex-1 shrink-0 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                             active
-                              ? 'border-foreground bg-foreground text-background'
-                              : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:text-foreground'
+                              ? 'bg-background/90 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.16)] ring-1 ring-foreground/[0.06]'
+                              : 'text-muted-foreground hover:text-foreground'
                           }`}
                         >
                           <span>{pill.label}</span>
-                          <span className="tabular-nums opacity-75">{pill.count}</span>
+                          <span className="tabular-nums opacity-55">{pill.count}</span>
                         </button>
                       )
                     })}

@@ -1362,22 +1362,22 @@ textarea {
 }
 .studio-browser-pin-card {
   padding: 3px;
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
-  background: color-mix(in srgb, var(--card) 82%, transparent);
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+  background: color-mix(in srgb, var(--card) 52%, transparent);
 }
 .studio-browser-section-card {
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
-  background: color-mix(in srgb, var(--card) 82%, transparent);
-  overflow: hidden;
-}
-.studio-browser-section-card > .studio-browser-tab + .studio-browser-tab {
-  border-top: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+  background: color-mix(in srgb, var(--card) 52%, transparent);
 }
 .studio-browser-section-card > .studio-browser-tab:not([data-pinned]) {
   margin-bottom: 0;
-  border-radius: 0;
+  border-radius: 9px;
 }
 .studio-browser-pin-grid {
   display: grid;
@@ -2598,19 +2598,38 @@ select:focus-visible,
   }
 }
 .studio-task-sidebar .studio-thread-section-card {
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
-  background: color-mix(in srgb, var(--card) 82%, transparent);
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+  background: color-mix(in srgb, var(--card) 52%, transparent);
 }
 .studio-task-sidebar [data-section='needs-input'] > .studio-thread-section-card {
-  border-color: color-mix(in srgb, var(--status-warning) 36%, transparent);
+  border-color: color-mix(in srgb, var(--status-warning) 32%, transparent);
 }
-.studio-task-sidebar .studio-thread-section-card > * + * {
-  border-top: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
+.studio-task-sidebar .studio-thread-section-card .studio-thread-card,
+.studio-task-sidebar
+  .studio-thread-section-card
+  .studio-thread-row[data-highlighted]
+  .studio-thread-card {
+  border-radius: 8px;
 }
-.studio-task-sidebar .studio-thread-section-card .studio-thread-card {
-  border-radius: 0;
+.studio-task-sidebar
+  .studio-thread-section-card
+  .studio-thread-row[data-highlighted]
+  .studio-thread-card::before,
+.studio-browser-section-card
+  > .studio-browser-tab[data-active]
+  > .studio-browser-tab-select::before {
+  left: 2px;
+  width: 2.5px;
+  height: 16px;
+  border-radius: 999px;
+}
+.studio-browser-section-card > .studio-browser-tab[data-active] {
+  border-radius: 9px;
 }
 .studio-task-sidebar .studio-thread-card {
   border-color: transparent;
@@ -2723,8 +2742,8 @@ select:focus-visible,
 .studio-task-sidebar
   .studio-thread-row:not([data-highlighted]):is(:hover, :focus-within)
   .studio-thread-card {
-  border-color: color-mix(in srgb, var(--foreground) 8%, transparent);
-  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
 }
 .studio-task-sidebar .studio-thread-card:focus-visible,
 .studio-task-sidebar .studio-thread-child:focus-visible {

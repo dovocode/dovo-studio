@@ -1,6 +1,7 @@
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
+import { DensityMenu } from '../unified/density-menu'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   taskSnoozeMenuChoices,
@@ -968,20 +969,8 @@ export function TaskList({
                 {uiText('Threads')}
               </span>
             )}
-            <div className="studio-thread-toolbar flex shrink-0 items-center gap-1.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
-              <ChoicePicker
-                aria-label={uiText('Thread density')}
-                className="h-7 rounded-md border-transparent bg-transparent px-1.5 text-[11px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
-                value={density}
-                onValueChange={(value) => {
-                  if (value === 'minimal' || value === 'compact' || value === 'comfortable')
-                    updateAppPreferences({ threadDensity: value })
-                }}
-              >
-                <option value="minimal">{uiText('Minimal')}</option>
-                <option value="compact">{uiText('Compact')}</option>
-                <option value="comfortable">{uiText('Comfortable')}</option>
-              </ChoicePicker>
+            <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
+              <DensityMenu label={uiText('Thread density')} />
               <SectionOrderDialog />
               <WorkspaceRowLayoutSettings initialKind="thread" compact />
             </div>
@@ -1043,7 +1032,7 @@ export function TaskList({
               <div
                 role="group"
                 aria-label={uiText('Quick thread filters')}
-                className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto px-1 pb-0.5"
+                className="mb-2 flex shrink-0 items-center gap-0.5 overflow-x-auto rounded-[9px] bg-foreground/[0.035] p-[3px]"
               >
                 {(
                   [
@@ -1091,14 +1080,14 @@ export function TaskList({
                             updateAppPreferences({ collapsedThreadSections: [...collapsed] })
                         }
                       }}
-                      className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                      className={`inline-flex h-6 flex-1 shrink-0 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                         active
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:text-foreground'
+                          ? 'bg-background/90 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.16)] ring-1 ring-foreground/[0.06]'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       <span>{pill.label}</span>
-                      <span className="tabular-nums opacity-75">{pill.count}</span>
+                      <span className="tabular-nums opacity-55">{pill.count}</span>
                     </button>
                   )
                 })}
@@ -1197,11 +1186,13 @@ export function TaskList({
                   {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(
                     group.id,
                   ) && <span className="studio-thread-section-dot" aria-hidden="true" />}
-                  <span className="min-w-0 flex-1 truncate">{group.name}</span>
+                  <span className="min-w-0 truncate">{group.name}</span>
+                  <span className="tabular-nums opacity-60">
+                    {group.total ?? group.tasks.length}
+                  </span>
                   {!group.open && group.tasks.some((entry) => entry.key === selectedMainKey) && (
-                    <span className="text-[10px] font-normal text-primary">Current</span>
+                    <span className="ml-auto text-[10px] font-normal text-primary">Current</span>
                   )}
-                  <span className="tabular-nums">{group.total ?? group.tasks.length}</span>
                 </summary>
                 {rows && <div className="studio-thread-section-card mt-0.5">{rows}</div>}
                 {group.open &&

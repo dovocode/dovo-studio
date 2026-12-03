@@ -26,20 +26,18 @@ export function BotStrip({
   const tileClass = rows
     ? 'group flex w-full min-w-0 items-center gap-3 rounded-xl px-2 py-2 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
     : horizontal
-      ? 'group inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-card/80 pl-1 pr-2.5 text-xs transition-colors hover:border-primary/50 hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+      ? 'group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-transparent bg-foreground/[0.035] pl-1 pr-2.5 text-xs transition-colors hover:bg-foreground/[0.075] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
       : 'group flex w-full min-w-0 flex-col items-center gap-2 rounded-xl px-1 py-2 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
   const [creating, setCreating] = useState(false)
   if (botsInThreads === false) return null
   return (
     <section
       aria-label={uiText('Bots')}
-      className={
-        horizontal ? 'mb-1.5 shrink-0 pb-1.5' : 'mb-2 shrink-0 border-b border-border/50 pb-2'
-      }
+      className={horizontal ? 'mb-1 shrink-0 pb-1' : 'mb-2 shrink-0 border-b border-border/50 pb-2'}
     >
       <div
         data-bot-layout={botLayout}
-        className={`px-1 py-1 ${horizontal ? 'flex items-center gap-1.5 overflow-x-auto' : rows ? 'flex flex-col gap-1' : `grid gap-1 ${botLayout === 'grid-2' ? 'grid-cols-2' : botLayout === 'grid-4' ? 'grid-cols-4' : 'grid-cols-3'}`}`}
+        className={`px-1 py-1 ${horizontal ? 'flex items-center gap-1.5 overflow-x-auto pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)]' : rows ? 'flex flex-col gap-1' : `grid gap-1 ${botLayout === 'grid-2' ? 'grid-cols-2' : botLayout === 'grid-4' ? 'grid-cols-4' : 'grid-cols-3'}`}`}
       >
         {[...entries]
           .sort((a, b) => compareBotActivity(a.task, b.task) || a.key.localeCompare(b.key))
@@ -86,7 +84,7 @@ export function BotStrip({
                       <BotAvatar
                         avatar={entry.task.bot?.avatar}
                         name={entry.task.title}
-                        className={`rounded-full border-0 ${horizontal ? 'size-6 [&>svg]:size-3.5' : rows ? 'size-9 [&>svg]:size-5' : ''}`}
+                        className={`rounded-full border-0 ${horizontal ? 'size-5 [&>svg]:size-3' : rows ? 'size-9 [&>svg]:size-5' : ''}`}
                       />
                       {attention && (
                         <span
@@ -147,7 +145,7 @@ export function BotStrip({
           onClick={() => setCreating(true)}
           className={
             horizontal
-              ? 'group inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed border-border px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+              ? 'group inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-dashed border-border/70 px-2 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
               : tileClass
           }
         >

@@ -427,8 +427,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                           paddingHorizontal: 11,
                           borderRadius: 999,
                           borderWidth: 1,
-                          borderColor: active ? colors.text : colors.border,
-                          backgroundColor: active ? colors.text : colors.surface,
+                          borderColor: active ? colors.border : 'transparent',
+                          backgroundColor: active ? colors.selection : colors.surface,
                           opacity: pressed ? 0.75 : 1,
                         })}
                       >
@@ -436,7 +436,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                           style={{
                             fontSize: 12,
                             fontWeight: active ? '600' : '500',
-                            color: active ? colors.background : colors.muted,
+                            color: active ? colors.text : colors.muted,
                           }}
                         >
                           {pill.label}
@@ -446,8 +446,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                             fontSize: 11,
                             fontWeight: '600',
                             fontVariant: ['tabular-nums'],
-                            color: active ? colors.background : colors.muted,
-                            opacity: 0.75,
+                            color: active ? colors.text : colors.muted,
+                            opacity: active ? 0.75 : 0.65,
                           }}
                         >
                           {pill.count}

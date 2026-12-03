@@ -316,20 +316,17 @@ function TaskListRowView({
         style={{
           width: badgeSize,
           height: badgeSize,
-          borderRadius: badgeRadius,
-          backgroundColor: colors.elevated,
-          borderWidth: 1,
-          borderColor: colors.border,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
         <View
           style={{
-            width: settled || minimal ? 6 : 7,
-            height: settled || minimal ? 6 : 7,
+            width: settled || minimal ? 6 : 8,
+            height: settled || minimal ? 6 : 8,
             borderRadius: 4,
             backgroundColor: generalDotColor,
+            opacity: working || needsInput || failed || done ? 1 : 0.45,
           }}
         />
       </View>

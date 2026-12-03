@@ -127,25 +127,25 @@ function TaskRowView({
         : presentation.tone === 'success'
           ? 'bg-status-success'
           : compact
-            ? 'bg-status-done/75'
-            : 'bg-muted-foreground/70'
+            ? 'bg-status-done/60'
+            : 'bg-muted-foreground/45'
   const projectIcon = task.bot ? (
     <Bot className={cn(singleLine ? 'size-4' : 'size-5', 'shrink-0')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' ? (
     <span
       data-general-badge="true"
       className={cn(
-        'inline-flex shrink-0 items-center justify-center border border-border/70 bg-secondary/75',
-        singleLine
-          ? 'size-4 rounded-[5px]'
-          : comfortable
-            ? 'size-7 rounded-[8px]'
-            : 'size-6 rounded-[7px]',
+        'inline-flex shrink-0 items-center justify-center',
+        singleLine ? 'size-4' : comfortable ? 'size-7' : 'size-6',
       )}
       aria-hidden="true"
     >
       <span
-        className={cn('rounded-full', singleLine ? 'size-1.5' : 'size-[7px]', scratchDotClass)}
+        className={cn(
+          'rounded-full ring-2 ring-foreground/[0.06]',
+          singleLine ? 'size-1.5' : comfortable ? 'size-2' : 'size-[7px]',
+          scratchDotClass,
+        )}
       />
     </span>
   ) : (
@@ -240,7 +240,7 @@ function TaskRowView({
   const pullIndicators = !!linkedPulls.length && (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-0.5 rounded-full bg-secondary/75 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums',
+        'inline-flex shrink-0 items-center gap-0.5 rounded-[5px] bg-secondary/55 px-1 py-px font-mono text-[10.5px] font-medium leading-none tabular-nums',
         failedChecks
           ? 'text-destructive'
           : pullRequestIconTone(badgeStatus?.state, badgeStatus?.draft),
@@ -284,7 +284,7 @@ function TaskRowView({
     else window.open(url, '_blank', 'noopener,noreferrer')
   }
   const pullShortcutClass =
-    'studio-thread-pr-control inline-flex h-6 items-center justify-center rounded px-0.5 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring'
+    'studio-thread-pr-control inline-flex h-6 items-center justify-center rounded px-0 text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring'
   const pullShortcut =
     !compact &&
     (!layout || !layout.lines.hidden.includes('pulls')) &&
@@ -330,14 +330,17 @@ function TaskRowView({
       </DropdownMenu.Root>
     ))
   const executionIcons = (
-    <span className="inline-flex shrink-0 items-center gap-1" data-thread-execution>
+    <span
+      className="inline-flex shrink-0 items-center gap-1 opacity-75 transition-opacity group-hover/task:opacity-100"
+      data-thread-execution
+    >
       {compact && pullIndicators}
       {provider && (
-        <AgentAvatar provider={provider} customIcon={customIcon} className="size-3.5 shrink-0" />
+        <AgentAvatar provider={provider} customIcon={customIcon} className="size-3 shrink-0" />
       )}
       <RuntimeIcon
         icon={owner.runtimeIcon}
-        className="size-3.5 shrink-0"
+        className="size-3 shrink-0"
         aria-label={host ?? 'Unknown host'}
       />
     </span>
@@ -444,11 +447,11 @@ function TaskRowView({
               data-custom-thread-row={!!layout || undefined}
               aria-label={layout ? task.title : undefined}
               className={cn(
-                'studio-thread-card mb-0 h-auto w-full min-w-0 flex-row gap-2.5 whitespace-normal rounded-xl border border-transparent px-2.5 text-left font-normal',
+                'studio-thread-card mb-0 h-auto w-full min-w-0 flex-row gap-2 whitespace-normal rounded-xl border border-transparent pl-2.5 pr-2 text-left font-normal',
                 singleLine
                   ? 'min-h-9 items-center gap-2 py-1.5'
                   : comfortable
-                    ? 'studio-thread-row-two-line studio-thread-row-comfortable items-start gap-3 py-2.5'
+                    ? 'studio-thread-row-two-line studio-thread-row-comfortable items-start gap-2.5 py-2.5'
                     : 'studio-thread-row-two-line items-center',
                 highlighted
                   ? 'border-transparent bg-accent/70 hover:bg-accent/80 group-hover/task:bg-accent/80'
@@ -485,9 +488,9 @@ function TaskRowView({
                   >
                     <span
                       className={cn(
-                        'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium leading-5 text-foreground',
+                        'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
                         singleLine ? 'flex-1' : 'w-full',
-                        comfortable && 'items-start',
+                        comfortable && 'items-start text-[13.5px] leading-[19px]',
                         editable &&
                           !singleLine &&
                           'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',

@@ -14,7 +14,6 @@ import {
 } from '@dovo/protocol'
 import {
   responses,
-  updateAppPreferences,
   useAppPreferences,
   useStudioHost,
   useWorkspace,
@@ -23,7 +22,6 @@ import {
 } from '@dovo/studio-core'
 import {
   Button,
-  ChoicePicker,
   HeaderContent,
   IconButton,
   Input,
@@ -31,6 +29,7 @@ import {
   useNavigationSidebar,
   cn,
 } from '@dovo/studio-ui'
+import { DensityMenu } from '../unified/density-menu'
 import { WorkspaceToolsFrame } from '../detail/workspace-tools-frame'
 import { ResizableSidebar } from '../detail/resizable-sidebar'
 import { TerminalPane, type TerminalPaneCommand } from './terminal-pane'
@@ -554,20 +553,8 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
               </div>
               <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
                 <span className="font-medium">Terminals</span>
-                <div className="flex items-center gap-1">
-                  <ChoicePicker
-                    aria-label="Terminal density"
-                    className="h-7 rounded-md border-transparent bg-transparent px-1.5 text-[11px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
-                    value={density}
-                    onValueChange={(value) => {
-                      if (value === 'minimal' || value === 'compact' || value === 'comfortable')
-                        updateAppPreferences({ threadDensity: value })
-                    }}
-                  >
-                    <option value="minimal">Minimal</option>
-                    <option value="compact">Compact</option>
-                    <option value="comfortable">Comfortable</option>
-                  </ChoicePicker>
+                <div className="flex items-center gap-0.5">
+                  <DensityMenu label="Terminal density" />
                   <WorkspaceRowLayoutSettings initialKind="terminal" compact />
                 </div>
               </div>
@@ -577,7 +564,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                 <div
                   role="group"
                   aria-label="Quick terminal filters"
-                  className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto px-1 pb-0.5"
+                  className="mb-2 flex shrink-0 items-center gap-0.5 overflow-x-auto rounded-[9px] bg-foreground/[0.035] p-[3px]"
                 >
                   {(
                     [
@@ -606,14 +593,14 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                           if (next !== 'all')
                             setOpenSections((previous) => ({ ...previous, [next]: true }))
                         }}
-                        className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                        className={`inline-flex h-6 flex-1 shrink-0 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                           active
-                            ? 'border-foreground bg-foreground text-background'
-                            : 'border-border/70 bg-card/70 text-muted-foreground hover:border-border hover:text-foreground'
+                            ? 'bg-background/90 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.16)] ring-1 ring-foreground/[0.06]'
+                            : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         <span>{pill.label}</span>
-                        <span className="tabular-nums opacity-75">{pill.count}</span>
+                        <span className="tabular-nums opacity-55">{pill.count}</span>
                       </button>
                     )
                   })}
@@ -645,8 +632,8 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                       {group !== 'Pinned' && (
                         <span className="studio-thread-section-dot" aria-hidden="true" />
                       )}
-                      <span className="min-w-0 flex-1 truncate">{group}</span>
-                      <span className="tabular-nums">{entries.length}</span>
+                      <span className="min-w-0 truncate">{group}</span>
+                      <span className="tabular-nums opacity-60">{entries.length}</span>
                     </summary>
                     {openSections[group] && (
                       <div className="studio-thread-section-card mt-0.5">
