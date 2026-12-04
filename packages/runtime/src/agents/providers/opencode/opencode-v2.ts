@@ -8,6 +8,7 @@ import { checkedPolicyRun, toolPolicyDisposition } from '../shared/permission-po
 import { opencodeNative } from './opencode-native.js'
 import { OwnedProcessShutdownError } from '../../execution/stop-owned-child.js'
 import { createHash } from 'node:crypto'
+import { setTimeout } from 'node:timers/promises'
 import { waitForMcpConnection } from './mcp-readiness.js'
 import { OpenCode, type SkillInfo } from '@opencode/client'
 import { opencodeHeaders, opencodeAddress } from './opencode-server.js'
@@ -51,14 +52,18 @@ export const opencodeV2Adapter = {
   },
   models: async (agent) => {
     const api = client(agent.endpoint, agent.env).value
-    const [{ data }, preferred] = await Promise.all([
-      api.model.list(undefined, { signal: AbortSignal.timeout(15000) }),
-      api.model
-        .default({ location: {} }, { signal: AbortSignal.timeout(5000) })
-        .catch(() => undefined),
-    ])
+    const signal = AbortSignal.timeout(15_000)
+    let catalog = await api.model.list(undefined, { signal })
+    // Serve can answer before OpenCode has loaded its model providers.
+    for (let retry = 0; catalog.data.length === 0 && retry < 10; retry++) {
+      await setTimeout(500, undefined, { signal })
+      catalog = await api.model.list(undefined, { signal })
+    }
+    const preferred = await api.model
+      .default({ location: {} }, { signal: AbortSignal.timeout(5_000) })
+      .catch(() => undefined)
     const defaultId = preferred?.data && `${preferred.data.providerID}/${preferred.data.modelID}`
-    const models = data
+    const models = catalog.data
       .filter((model) => model.enabled)
       .map((model) => ({
         id: `${model.providerID}/${model.modelID}`,

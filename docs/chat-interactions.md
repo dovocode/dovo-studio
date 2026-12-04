@@ -126,6 +126,8 @@ you leave the model on **Provider default**. The picker shows variants when Open
 default model. ACP checks the model and reasoning values that the agent reports after a change. If
 the agent keeps the old value, Studio reports the error before it sends the prompt.
 
+On startup, Studio briefly waits for OpenCode v2 to populate an initially empty model catalog.
+
 **Try again** sends the original request, attachments, and any access settings set for that turn.
 Choosing another model resets reasoning and service tier to their defaults for that model.
 

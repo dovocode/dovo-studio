@@ -333,14 +333,19 @@ it('recognizes V1 servers that return the browser app for unknown API routes', a
   }
 })
 
-it('loads enabled v2 models and variants exclusively from the configured OpenCode host', async () => {
+it.each([false, true])('loads enabled v2 models (cold catalog: %s)', async (cold) => {
   const paths: string[] = []
+  let modelReads = 0
   const server = createServer((request, response) => {
     paths.push(request.url ?? '')
     response.setHeader('Content-Type', 'application/json')
     if (request.url === '/api/info') return response.end(JSON.stringify({ version: '2.0.19' }))
-    if (request.url?.startsWith('/api/model/default'))
-      return response.end(JSON.stringify({ data: { providerID: 'host', modelID: 'custom' } }))
+    if (request.url?.startsWith('/api/model/default')) {
+      const data = cold && modelReads < 2 ? undefined : { providerID: 'host', modelID: 'custom' }
+      return response.end(JSON.stringify({ data }))
+    }
+    if (request.url === '/api/model' && ++modelReads === 1 && cold)
+      return response.end(JSON.stringify({ location: {}, data: [] }))
     if (request.url === '/api/model')
       return response.end(
         JSON.stringify({
@@ -388,11 +393,9 @@ it('loads enabled v2 models and variants exclusively from the configured OpenCod
       reasoning: [{ id: 'high', name: 'high' }],
     })
     expect(modelReasoningLevels(catalog, '')).toEqual([{ id: 'high', name: 'high' }])
-    expect(paths.map((path) => path.split('?')[0]).sort()).toEqual([
-      '/api/info',
-      '/api/model',
-      '/api/model/default',
-    ])
+    expect(paths.map((path) => path.split('?')[0]).sort()).toEqual(
+      ['/api/info', '/api/model', '/api/model/default', ...(cold ? ['/api/model'] : [])].sort(),
+    )
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
