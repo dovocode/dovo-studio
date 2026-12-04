@@ -16,6 +16,7 @@ import {
   agentSchema,
   acpHarnessChoiceId,
   acpInstallationHarness,
+  acpInstallationLabel,
   defaultTaskHarness,
   resolveTitleHarness,
   titleSettingsForHarness,
@@ -252,7 +253,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
           ),
           ...installations.map((installation) => ({
             id: acpHarnessChoiceId(installation.id),
-            name: `${installation.name} · ACP`,
+            name: acpInstallationLabel(installation),
           })),
           ...(snapshot?.workspace.agents ?? [])
             .filter((agent) => supportsUtilities(agent.provider))

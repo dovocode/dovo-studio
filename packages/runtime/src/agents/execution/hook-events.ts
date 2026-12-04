@@ -47,6 +47,7 @@ export class HookEvents {
   private tools = new Map<string, HookTool>()
   private phases = new Map<string, AgentHook['event']>()
   private subagents: Subagent[] = []
+  private startedCompactions = new Set<string>()
   constructor(
     private provider: Agent['provider'],
     public sessionId?: string,
@@ -116,6 +117,7 @@ export class HookEvents {
           text(part.tool) ||
           text(detail.toolName) ||
           text(item.type) ||
+          text(update.name) ||
           text(update.title)
         accept({
           id: tool.toolId,
@@ -186,6 +188,17 @@ export class HookEvents {
       (this.provider === 'opencode' && name === 'session.compaction.started')
     )
       events.push({ event: 'before-compaction', data: { trigger: 'auto' } })
+    if ((this.provider === 'acp' || this.provider === 'grok') && name === 'compaction_update') {
+      const update = object(data.update)
+      const compactionId = text(update.compactionId)
+      if (
+        update.status === 'in_progress' &&
+        (!compactionId || !this.startedCompactions.has(compactionId))
+      ) {
+        if (compactionId) this.startedCompactions.add(compactionId)
+        events.push({ event: 'before-compaction', data: { trigger: 'auto' } })
+      }
+    }
     const trigger = completedCompaction(this.provider, name, payload)
     if (trigger) events.push({ event: 'after-compaction', data: { trigger } })
     const next = updateSubagents(

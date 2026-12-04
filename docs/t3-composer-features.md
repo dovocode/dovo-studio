@@ -103,15 +103,16 @@ workspace state and Dovo activity records. This adapts
 Enable **Tab completion** in **Settings → Running threads → Prompt suggestions**. On mobile, open
 **Running tasks** for the selected computer. Search settings for **Tab completion** to find the
 switch. It is off by default and applies to the selected computer across its paired devices. A
-completed Claude or Codex human turn can produce one suggestion when the composer is empty. Queued,
-running, delegated, automated and archived threads do not request suggestions. Settled threads can
-request them. This makes an extra model request and can consume tokens.
+completed human turn on any utility-capable harness (Codex, Claude, OpenCode, Copilot, Cursor, or a
+configured ACP agent such as Antigravity) can produce one suggestion when the composer is empty.
+Queued, running, delegated, automated and archived threads do not request suggestions. Settled
+threads can request them. This makes an extra model request and can consume tokens.
 
 Click or tap a suggestion to put it in the draft. On desktop/web, Tab accepts it and Escape
 dismisses it. It never sends the message. Existing draft text, files and active composer operations
 hide the suggestion. Requests coalesce by thread and completed turn; typing does not trigger
-repeated calls. The request uses the completed turn's model through an ephemeral Claude/Codex
-session with no tools. This adapts [T3 #28047](https://github.com/pingdotgg/t3code/pull/28047).
+repeated calls. The request uses the completed turn's model through an ephemeral session with no
+tools. This adapts [T3 #28047](https://github.com/pingdotgg/t3code/pull/28047).
 
 ## Verification
 

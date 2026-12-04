@@ -90,6 +90,7 @@ it('lists native filenames and resolves profile directories without creating or 
       ['opencode', 'AGENTS.md'],
       ['copilot', 'copilot-instructions.md'],
       ['hermes', 'SOUL.md'],
+      ['acp', 'GEMINI.md'],
     ]),
   )
   expect(list.files.find((file) => file.profiles.includes('Work Codex'))?.path).toBe(

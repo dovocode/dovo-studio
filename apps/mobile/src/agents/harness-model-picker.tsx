@@ -14,6 +14,7 @@ import {
   type RuntimeDefaults,
   type ModelCatalog,
   type Agent,
+  type HarnessIconProvider,
   type Task,
 } from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -29,7 +30,12 @@ import { HarnessIcon } from './harness-icon'
 import { useModelCatalog } from './use-model-catalog'
 import { selectedTaskHarness } from '../tasks/creation/harness-choices'
 
-type HarnessChoice = { id: string; name: string; provider: Agent['provider'] }
+type HarnessChoice = {
+  id: string
+  name: string
+  provider: Agent['provider']
+  iconProvider?: HarnessIconProvider
+}
 type PickerProps = {
   task: Task
   agents: Agent[]
@@ -181,7 +187,7 @@ function ComputerModelPicker({
                 backgroundColor: filter === choice.id ? colors.selection : colors.surface,
               }}
             >
-              <HarnessIcon provider={choice.provider} size={18} />
+              <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={18} />
               <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.text }}>
                 {choice.name}
               </Text>
@@ -269,7 +275,7 @@ function ComputerModelPicker({
                     backgroundColor: colors.surface,
                   }}
                 >
-                  <HarnessIcon provider={choice.provider} size={18} />
+                  <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={18} />
                   <Text style={{ flex: 1, color: colors.text }}>{choice.name}</Text>
                   {selection === choice.id && <Icon name="check" size={16} color={colors.accent} />}
                 </Pressable>
@@ -580,7 +586,7 @@ function ProviderModels({
           paddingHorizontal: 4,
         }}
       >
-        <HarnessIcon provider={choice.provider} size={15} />
+        <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={15} />
         <Text style={[styles.muted, { fontSize: 14, fontWeight: '500', flex: 1 }]}>
           {choice.name}
         </Text>

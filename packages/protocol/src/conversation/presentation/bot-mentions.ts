@@ -1,5 +1,10 @@
 import { threadReferenceLink } from './studio-links.js'
 import type { Agent, Task } from '../../workspace.js'
+import {
+  acpHarnessName,
+  harnessIconProvider,
+  type HarnessBrandTarget,
+} from '../../tasks/acp-harness.js'
 import { compareBotActivity } from '../../tasks/bot-activity.js'
 import { studioReference } from '../../runtime/studio-reference.js'
 import { insertPrompt } from './resource-mentions.js'
@@ -50,20 +55,24 @@ export function botMentionSuggestions(
 export function agentMentionSuggestions(
   runtimeId: string,
   repositoryId: string | undefined,
-  agents: readonly Pick<Agent, 'id' | 'name' | 'provider'>[],
+  agents: readonly (Pick<Agent, 'id' | 'name'> & HarnessBrandTarget)[],
   query: string,
 ) {
   const needle = query.toLowerCase()
   return agents
     .filter((agent) => agent.name.toLowerCase().includes(needle))
     .slice(0, 8)
-    .map((agent) => ({
-      kind: 'agent' as const,
-      reference: `agent:${[runtimeId, repositoryId ?? '', agent.id].map(encodeURIComponent).join('/')}`,
-      name: agent.name,
-      provider: agent.provider,
-      detail: `Agent · ${agent.provider}`,
-    }))
+    .map((agent) => {
+      const iconProvider = harnessIconProvider(agent)
+      return {
+        kind: 'agent' as const,
+        reference: `agent:${[runtimeId, repositoryId ?? '', agent.id].map(encodeURIComponent).join('/')}`,
+        name: agent.name,
+        provider: agent.provider,
+        ...(iconProvider !== agent.provider ? { iconProvider } : {}),
+        detail: `Agent · ${acpHarnessName(agent) ?? agent.provider}`,
+      }
+    })
 }
 
 export function insertBotMention(

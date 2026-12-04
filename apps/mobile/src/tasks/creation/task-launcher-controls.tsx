@@ -101,7 +101,11 @@ export function TaskLauncherPicker(
             color={colors.muted}
           />
         ) : (
-          <HarnessIcon provider={selection.provider} size={props.compact ? 15 : 18} />
+          <HarnessIcon
+            provider={selection.provider}
+            harness={selection.harness}
+            size={props.compact ? 15 : 18}
+          />
         )}
         {(!props.compact || !automatic) && (
           <Text

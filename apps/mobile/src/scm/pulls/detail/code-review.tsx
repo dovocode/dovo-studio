@@ -17,6 +17,7 @@ import {
   defaultTaskHarness,
   acpHarnessChoiceId,
   acpInstallationHarness,
+  acpInstallationLabel,
   runtimeComputerName,
   providerSchema,
   supportsPullReview,
@@ -671,7 +672,7 @@ function LocalMobilePullCodeReview({
                                 })),
                               ...(snapshot?.acpInstallations ?? []).map((installation) => ({
                                 id: acpHarnessChoiceId(installation.id),
-                                name: installation.name + ' · ACP',
+                                name: acpInstallationLabel(installation),
                               })),
                               ...agents
                                 .filter((item) => supportsPullReview(item.provider, review.depth))

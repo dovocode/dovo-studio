@@ -500,3 +500,71 @@ it('runs ACP terminal commands through the sandbox container CLI', async () => {
   expect(await readFile(fake.log, 'utf8')).toContain('"dovo-sandbox-acp","sh","-c"')
   await sandboxed.close()
 })
+
+it('honors linked checkout access for ACP client file and terminal tools', async () => {
+  const { run, tools: initial } = await setup('workspace-write')
+  await initial.close()
+  const editableLink = await mkdtemp(join(tmpdir(), 'dovo-acp-linked-edit-'))
+  const readOnlyLink = await mkdtemp(join(tmpdir(), 'dovo-acp-linked-ro-'))
+  dirs.push(editableLink, readOnlyLink)
+  await writeFile(join(editableLink, 'note.txt'), 'editable')
+  await writeFile(join(readOnlyLink, 'ref.txt'), 'readonly')
+  const tools = await acpClientTools(
+    {
+      ...run,
+      linkedDirectories: [
+        { id: 'link-edit', path: editableLink, access: 'edit' },
+        { id: 'link-ro', path: readOnlyLink, access: 'read-only' },
+      ],
+    },
+    () => 'session',
+  )
+  try {
+    expect(
+      await tools.client.readTextFile?.({
+        sessionId: 'session',
+        path: join(readOnlyLink, 'ref.txt'),
+      }),
+    ).toEqual({ content: 'readonly' })
+    expect(
+      await tools.client.readTextFile?.({
+        sessionId: 'session',
+        path: join(editableLink, 'note.txt'),
+      }),
+    ).toEqual({ content: 'editable' })
+    await tools.client.writeTextFile?.({
+      sessionId: 'session',
+      path: join(editableLink, 'note.txt'),
+      content: 'updated',
+    })
+    expect(await readFile(join(editableLink, 'note.txt'), 'utf8')).toBe('updated')
+    await expect(
+      tools.client.writeTextFile?.({
+        sessionId: 'session',
+        path: join(readOnlyLink, 'ref.txt'),
+        content: 'blocked',
+      }),
+    ).rejects.toThrow('outside the workspace')
+    const terminal = await tools.client.createTerminal?.({
+      sessionId: 'session',
+      cwd: editableLink,
+      command: process.execPath,
+      args: ['-e', 'process.stdout.write(process.cwd())'],
+    })
+    const exit = await tools.client.waitForTerminalExit?.({
+      sessionId: 'session',
+      terminalId: terminal!.terminalId,
+    })
+    expect(exit?.exitCode).toBe(0)
+    await expect(
+      tools.client.createTerminal?.({
+        sessionId: 'session',
+        cwd: readOnlyLink,
+        command: process.execPath,
+        args: ['-e', 'process.exit(0)'],
+      }),
+    ).rejects.toThrow('outside the workspace')
+  } finally {
+    await tools.close()
+  }
+})

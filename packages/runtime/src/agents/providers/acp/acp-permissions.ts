@@ -22,14 +22,172 @@ export function acpPermissionProvider(launch: AcpLaunch, agent: Pick<Agent, 'acp
 
 export type AcpPermissionProvider = ReturnType<typeof acpPermissionProvider>
 
+export type AcpPermissionTool = {
+  name?: string | null
+  title?: string | null
+  kind?: string | null
+  locations?: unknown
+  content?: unknown
+  rawInput?: unknown
+  _meta?: Record<string, unknown> | null
+}
+
+// Pure read-only, conversation, progress, and human-review-only Dovo tools.
+// None of these execute unapproved mutations in any access mode.
+const DOVO_TASK_ALWAYS_SAFE_TOOLS = new Set([
+  'ask_question',
+  'a2ui',
+  'todos',
+  'skill_read',
+  'dovo_help',
+  'conversation_read',
+  'thread_prepare',
+  'response_prepare',
+  'automation_list',
+  'automation_prepare',
+  'workflow',
+  'vision',
+  'propose_skill',
+  'bot_history',
+  'memory_list',
+  'memory_read',
+  'artifact_list',
+  'artifact_read',
+  'devices',
+  'studio_discover',
+  'studio_diagnostics',
+  'subagent_list',
+  'subagent_read',
+  'subagent_wait',
+])
+
+// Multi-action or delegation Dovo tools whose write actions are rejected by Dovo's
+// server and credential checks when DOVO_TASK_READ_ONLY=1 is enforced.
+const DOVO_TASK_READ_ONLY_GATED_TOOLS = new Set([
+  'code',
+  'browser',
+  'device',
+  'linked_projects',
+  'pipeline_ci',
+  'dashboards',
+  'studio_extensions',
+  'studio_threads',
+  'studio_automations',
+  'studio_browsers',
+  'studio_ui',
+  'mcp_events',
+  'subagent_spawn',
+  'subagent_send',
+  'subagent_answer',
+  'subagent_cancel',
+])
+
+/** Merge ACP tool updates without letting null/undefined patch fields erase earlier metadata. */
+export function mergeAcpToolCall<T extends Record<string, unknown>>(
+  previous: T | undefined,
+  patch: T,
+): T {
+  const merged: Record<string, unknown> = { ...previous }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined || value === null) continue
+    if (key === '_meta') {
+      const priorMeta = record(merged._meta)
+      const nextMeta = record(value)
+      merged._meta = nextMeta ? { ...priorMeta, ...nextMeta } : value
+    } else {
+      merged[key] = value
+    }
+  }
+  return merged as T
+}
+
+function extractDovoTaskToolName(
+  candidate: string,
+  allowSingleUnderscore: boolean,
+): string | undefined {
+  const trimmed = candidate.trim()
+  const qualified = /^(?:mcp__dovo_task__|dovo_task(?:__|[./:]))([a-z0-9_]+)$/i.exec(trimmed)
+  if (qualified) return qualified[1]!.toLowerCase()
+  if (allowSingleUnderscore) {
+    const single = /^mcp_dovo_task_([a-z0-9_]+)$/i.exec(trimmed)
+    if (single) return single[1]!.toLowerCase()
+  }
+  return undefined
+}
+
+function ownedDovoTaskTool(
+  run: AgentRun,
+  tool?: AcpPermissionTool,
+): { name: string; readOnly: boolean } | undefined {
+  if (!tool || !run.taskId || run.tools === 'none') return undefined
+  const servers = run.agent.resources?.mcpServers ?? []
+  const dovoServer = servers.find(
+    (server) =>
+      server.enabled &&
+      server.name === 'dovo_task' &&
+      server.envValues?.DOVO_TASK_ID === run.taskId,
+  )
+  if (!dovoServer) return undefined
+  // Single-underscore `mcp_dovo_task_*` is unambiguous only when no other enabled
+  // MCP server can share that prefix (e.g. a server named `dovo` or `dovo_task_*`).
+  const allowSingleUnderscore = !servers.some(
+    (server) =>
+      server.enabled &&
+      server.name !== 'dovo_task' &&
+      (server.name === 'dovo' || server.name.startsWith('dovo_task')),
+  )
+  const readOnly = dovoServer.envValues?.DOVO_TASK_READ_ONLY === '1'
+  const meta = record(tool._meta)
+  const mcp = record(meta?.mcp)
+  if (mcp && (typeof mcp.server === 'string' || typeof mcp.serverName === 'string')) {
+    const server = typeof mcp.server === 'string' ? mcp.server : mcp.serverName
+    if (server !== 'dovo_task') return undefined
+    const raw =
+      typeof mcp.tool === 'string'
+        ? mcp.tool
+        : typeof mcp.toolName === 'string'
+          ? mcp.toolName
+          : undefined
+    return raw && /^[a-z0-9_]+$/i.test(raw) ? { name: raw.toLowerCase(), readOnly } : undefined
+  }
+  const claudeMeta = record(meta?.claudeCode)
+  if (typeof claudeMeta?.toolName === 'string') {
+    const parsed = extractDovoTaskToolName(claudeMeta.toolName, false)
+    return parsed ? { name: parsed, readOnly } : undefined
+  }
+  if (typeof tool.name === 'string' && tool.name.trim()) {
+    const parsed = extractDovoTaskToolName(tool.name, allowSingleUnderscore)
+    return parsed ? { name: parsed, readOnly } : undefined
+  }
+  // Older ACP v1 adapters may omit `name` and put the exact qualified MCP tool name in `title`.
+  // Never trust display titles when the call carries a native action kind or file locations.
+  if (
+    (tool.kind == null || tool.kind === 'other') &&
+    !(Array.isArray(tool.locations) && tool.locations.length > 0) &&
+    typeof tool.title === 'string' &&
+    tool.title.trim()
+  ) {
+    const parsed = extractDovoTaskToolName(tool.title, allowSingleUnderscore)
+    return parsed ? { name: parsed, readOnly } : undefined
+  }
+  return undefined
+}
+
 export async function acpPermissionDisposition(
   run: AgentRun,
   operation: Parameters<typeof toolPolicyDisposition>[1],
   provider: AcpPermissionProvider,
-  tool?: { locations?: unknown; content?: unknown; rawInput?: unknown },
+  tool?: AcpPermissionTool,
 ) {
   const disposition = toolPolicyDisposition(run, operation)
-  const policy = effectivePermissionPolicy(run.agent)
+  const policy = effectivePermissionPolicy(run.agent, { textOnly: run.tools === 'none' })
+  if (policy.textOnly) return 'deny'
+  const dovoTool = ownedDovoTaskTool(run, tool)
+  if (dovoTool) {
+    if (DOVO_TASK_ALWAYS_SAFE_TOOLS.has(dovoTool.name)) return 'allow'
+    if (policy.readOnly && dovoTool.readOnly && DOVO_TASK_READ_ONLY_GATED_TOOLS.has(dovoTool.name))
+      return 'allow'
+  }
   if (
     disposition !== 'deny' &&
     (provider === 'antigravity' || provider === 'grok') &&
@@ -138,6 +296,7 @@ export function antigravityPermissionMode(
   if (requested && choices.includes(requested)) {
     if (requested === 'default' || acpReadOnlyMode([requested])) return requested
     if (requested === 'auto' && canUseAuto) return requested
+    if (requested === 'accept-edits' && (policy.autoAcceptEdits || unrestricted)) return requested
     if (unrestricted && !['auto', 'yolo', 'auto_edit'].includes(requested)) return requested
   }
   if (policy.automaticReview && choices.includes('auto')) return 'auto'

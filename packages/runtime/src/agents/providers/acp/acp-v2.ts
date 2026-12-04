@@ -7,11 +7,16 @@ import {
   type NewSessionResponse,
   type ResumeSessionResponse,
 } from '@agentclientprotocol/sdk/experimental/v2'
-import { isImageAttachment } from '@dovo/protocol'
+import { goalCommandText, isImageAttachment } from '@dovo/protocol'
+import { AcpCompactUnsupportedError } from '../../tasks/compaction.js'
 import type { AgentRun, AcpLaunch } from '../../execution/types.js'
 import { acpMcpServers } from '../../configuration/mcp-settings.js'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
-import { acpPermissionDisposition, acpPermissionProvider } from './acp-permissions.js'
+import {
+  acpPermissionDisposition,
+  acpPermissionProvider,
+  mergeAcpToolCall,
+} from './acp-permissions.js'
 import { formQuestions } from '../shared/form-questions.js'
 import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
 import { openAcpV2Connection, AcpV1Fallback } from './acp-v2-connection.js'
@@ -27,12 +32,14 @@ type Warm = {
   sessionId: string
   key: string
   image: boolean
+  usesSystemPrompt: boolean
   state: {
     run: AgentRun
     updates?: AcpV2Updates
     prompting: boolean
     resuming: boolean
     compact: boolean
+    goal: boolean
     configOptions?: Session['configOptions']
     foreground?: string
     idle?: () => void
@@ -81,7 +88,10 @@ export function createAcpV2Adapter() {
       const run = checkedPolicyRun(input, 'acp')
       const permissionProvider = acpPermissionProvider(launch, run.agent)
       run.signal.throwIfAborted()
-      const key = JSON.stringify([launch, run.agent, run.tools, run.cwd])
+      const key = JSON.stringify(
+        [launch, run.agent, run.tools, run.cwd, run.linkedDirectories],
+        (field, value: unknown) => (field === 'DOVO_TASK_RUN_ID' ? undefined : value),
+      )
       const previous = run.taskId ? idle.get(run.taskId) : undefined
       if (run.taskId) idle.delete(run.taskId)
       let warm =
@@ -104,6 +114,7 @@ export function createAcpV2Adapter() {
         prompting: false,
         resuming: false,
         compact: false,
+        goal: false,
       }
       state.run = run
       state.resuming = !!warm
@@ -132,10 +143,10 @@ export function createAcpV2Adapter() {
               let operation: 'read' | 'edit' | 'execute' | 'other' = 'other'
               const toolCall =
                 subject && RequestPermissionSubject.isToolCall(subject)
-                  ? {
-                      ...state.updates?.tools.get(subject.toolCall.toolCallId),
-                      ...subject.toolCall,
-                    }
+                  ? mergeAcpToolCall(
+                      state.updates?.tools.get(subject.toolCall.toolCallId),
+                      subject.toolCall,
+                    )
                   : undefined
               if (subject && RequestPermissionSubject.isToolCall(subject)) {
                 if (phase === 'prompt') state.updates?.tool(subject.toolCall, params.sessionId)
@@ -201,10 +212,16 @@ export function createAcpV2Adapter() {
                 state.foreground = params.update.state
                 synchronized = true
               }
-              if (SessionUpdate.isAvailableCommandsUpdate(params.update))
+              if (SessionUpdate.isAvailableCommandsUpdate(params.update)) {
                 state.compact = params.update.availableCommands.some(
                   (command) => command.name === 'compact',
                 )
+                state.goal = params.update.availableCommands.some(
+                  (command) => command.name === 'goal',
+                )
+                if (sessionId)
+                  state.run.onEvent?.('dovo/acp/capabilities', { sessionId, goals: state.goal })
+              }
               if (SessionUpdate.isConfigOptionUpdate(params.update))
                 state.configOptions = params.update.configOptions
               try {
@@ -216,6 +233,10 @@ export function createAcpV2Adapter() {
                 if (params.update.stopReason === 'cancelled') state.cancelled?.()
                 state.idle?.()
               }
+            },
+            idleUsage: (sid, usage) => {
+              if (state.prompting && sid === sessionId && sessionUpdates.foregroundStarted)
+                state.run.onEvent?.('dovo/acp/usage', { sessionId: sid, usage })
             },
           },
           run.cwd,
@@ -312,9 +333,12 @@ export function createAcpV2Adapter() {
           ephemeralDelete = !!capabilities.delete
           if (run.ephemeral && !ephemeralDelete)
             throw new Error('This ACP v2 agent cannot delete temporary sessions')
-          const mcpServers = acpMcpServers(run.agent.resources?.mcpServers ?? []).map((server) =>
-            server.type === 'http' ? server : { ...server, type: 'stdio' as const },
-          )
+          const mcpServers =
+            run.tools === 'none'
+              ? []
+              : acpMcpServers(run.agent.resources?.mcpServers ?? []).map((server) =>
+                  server.type === 'http' ? server : { ...server, type: 'stdio' as const },
+                )
           for (const server of mcpServers) {
             const kind = 'type' in server ? server.type : 'stdio'
             if (
@@ -323,6 +347,24 @@ export function createAcpV2Adapter() {
             )
               throw new Error(`This ACP v2 agent does not support ${kind} MCP servers`)
           }
+          const additionalDirectories =
+            capabilities.additionalDirectories && run.linkedDirectories?.length
+              ? run.linkedDirectories.map((link) => link.path)
+              : undefined
+          const instructions = run.agent.instructions.trim()
+          const usesSystemPrompt = !!instructions && !!capabilities.systemPrompt
+          const sessionOptions = {
+            ...(additionalDirectories ? { additionalDirectories } : {}),
+            ...(usesSystemPrompt
+              ? {
+                  systemPrompt: {
+                    mode: 'append' as const,
+                    content: [{ type: 'text' as const, text: instructions }],
+                  },
+                }
+              : {}),
+          }
+          if (!run.sessionId) sessionUpdates.lastCostUsd = 0
           state.resuming = !!run.sessionId
           if (run.sessionId) registerSession(run.sessionId)
           const session = await connection.control(
@@ -331,8 +373,13 @@ export function createAcpV2Adapter() {
                   sessionId: run.sessionId,
                   cwd: run.cwd,
                   mcpServers,
+                  ...sessionOptions,
                 })
-              : connection.rpc.request('session/new', { cwd: run.cwd, mcpServers }),
+              : connection.rpc.request('session/new', {
+                  cwd: run.cwd,
+                  mcpServers,
+                  ...sessionOptions,
+                }),
             'session setup',
           )
           const returnedId = 'sessionId' in session ? session.sessionId : undefined
@@ -341,6 +388,8 @@ export function createAcpV2Adapter() {
           state.compact =
             session.availableCommands?.some((command) => command.name === 'compact') ??
             state.compact
+          state.goal =
+            session.availableCommands?.some((command) => command.name === 'goal') ?? state.goal
           warm = {
             connection,
             session,
@@ -348,8 +397,10 @@ export function createAcpV2Adapter() {
             key,
             state,
             image: launch.authentication === 'grok' || !!capabilities.prompt?.image,
+            usesSystemPrompt,
           }
           if (!run.sessionId) registerSession(sessionId)
+          run.onEvent?.('dovo/acp/capabilities', { sessionId, goals: state.goal })
           const id = sessionId
           await waitForIdle()
           await configureAcpV2(
@@ -362,10 +413,19 @@ export function createAcpV2Adapter() {
           )
         }
         run.signal.throwIfAborted()
-        if (previous === warm) registerSession(warm.sessionId)
+        if (previous === warm) {
+          registerSession(warm.sessionId)
+          run.onEvent?.('dovo/acp/capabilities', { sessionId: warm.sessionId, goals: state.goal })
+        }
         await waitForIdle()
-        if (run.compact && !state.compact)
-          throw new Error('This ACP agent does not advertise a compact command')
+        if (run.compact && !state.compact) throw new AcpCompactUnsupportedError()
+        if (run.goal && !state.goal)
+          throw new Error('This ACP agent does not advertise a goal command')
+        if (sessionUpdates.lastCostUsd !== undefined)
+          run.onEvent?.('dovo/acp/usage/baseline', {
+            sessionId: warm.sessionId,
+            costUsd: sessionUpdates.lastCostUsd,
+          })
         let finish: (reason: string, error?: string) => void = () => {}
         const finished = new Promise<{ reason: string; error?: string }>((resolve) => {
           finish = (reason, error) => {
@@ -377,7 +437,7 @@ export function createAcpV2Adapter() {
         state.fail = (message) => finish('error', message)
         state.resuming = false
         state.prompting = true
-        if (launch.authentication === 'grok')
+        if (!run.compact && !run.goal && launch.authentication === 'grok')
           run.onSteer?.(
             grokSteering(
               run,
@@ -406,9 +466,13 @@ export function createAcpV2Adapter() {
                 : []),
               {
                 type: 'text',
-                text: run.compact
-                  ? '/compact'
-                  : [run.agent.instructions, run.prompt].filter(Boolean).join('\n\n'),
+                text: run.goal
+                  ? goalCommandText(run.goal)
+                  : run.compact
+                    ? '/compact'
+                    : warm.usesSystemPrompt
+                      ? run.prompt
+                      : [run.agent.instructions, run.prompt].filter(Boolean).join('\n\n'),
               },
             ],
           }),
@@ -428,7 +492,8 @@ export function createAcpV2Adapter() {
         if (result.reason !== 'end_turn' && !(cancelling && result.reason === 'cancelled'))
           throw new Error(result.error ?? `ACP v2 stopped: ${result.reason}`)
         run.onTextBoundary?.()
-        if (run.compact && !cancelling) run.onEvent?.('dovo/compaction/completed', { sessionId })
+        if (run.compact && !cancelling && !sessionUpdates.compactionCompleted)
+          run.onEvent?.('dovo/compaction/completed', { sessionId })
         run.onNativeTurnEnd?.()
         completed = true
         return true

@@ -54,6 +54,7 @@ import type { WorkspaceStore } from '../storage/workspace.js'
 import type { Activity } from '../storage/activity.js'
 import type { Approvals } from '../agents/execution/approvals.js'
 import type { RunPolicy } from '../auth/run-credentials.js'
+import { activeTurnAgent } from '../agent-tools/code-access.js'
 import { HttpError } from '../errors.js'
 import { mcpEventsCommand, McpEventSubscriptions } from '../mcp-events/subscriptions.js'
 import { McpEventsClient } from '../mcp-events/client.js'
@@ -535,7 +536,7 @@ export class McpApps {
       authorize()
       const binding = grant.codeDirectories?.mcp?.find((entry) => entry.name === name)
       if (!binding) throw new HttpError(403, 'MCP server is outside this run snapshot')
-      const agent = resolveTaskAgent(this.store.taskSummary(grant.taskId), this.store.get().agents)
+      const agent = activeTurnAgent(this.store, grant.taskId)
       if (!agent || !samePermissionPolicy(grant.permissions, agent))
         throw new HttpError(403, 'Agent access changed. Start a new turn.')
       const current = this.current(grant.taskId, name)
@@ -619,7 +620,7 @@ export class McpApps {
     const check = () => {
       authorize()
       signal.throwIfAborted()
-      const agent = resolveTaskAgent(this.store.taskSummary(grant.taskId), this.store.get().agents)
+      const agent = activeTurnAgent(this.store, grant.taskId)
       if (!agent || !samePermissionPolicy(grant.permissions, agent))
         throw new HttpError(403, 'Agent access changed. Start a new turn.')
       const current = this.current(grant.taskId, server)

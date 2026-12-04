@@ -148,7 +148,7 @@ Enabled skills advertise their names and descriptions (up to 320 description cha
 Agents call `dovo_task skill_read` for the complete content and supporting-file source path before
 applying a skill. Reads use the active run credential and its captured enabled skills; disabled
 skills and arbitrary file paths cannot be read through this tool. Explicitly mentioned disabled
-skills still apply to that turn. Codex and Claude support scoped skill reads in read-only runs.
+skills still apply to that turn. Codex, Claude and ACP support scoped skill reads in read-only runs.
 Restricted modes that may disable MCP and runs without Dovo task tools retain complete inline skill
 instructions.
 
@@ -295,6 +295,33 @@ session forms use the existing question flow. URL forms and request-scoped forms
 v1 client file and terminal APIs are absent in v2. Client tools must use an MCP transport the agent
 advertises. Dovo does not advertise additional unstable v2 features such as native subagent control
 or MCP-over-ACP.
+
+Both ACP v1 and v2 mediate permission requests for Dovo's owned `dovo_task` MCP tools: pure
+read-only, conversation, progress, and human-review tools (`ask_question`, `todos`, `a2ui`,
+`skill_read`, `dovo_help`, `vision`, `workflow`, `thread_prepare`, `response_prepare`,
+`automation_list`, `automation_prepare`, and read-only memory/artifact/device/Studio/subagent
+queries) run without redundant approval prompts, while read-only and Plan Mode turns also permit
+Dovo's server-enforced read-only tools (`code`, `browser`, `device`, `linked_projects`,
+`pipeline_ci`, `dashboards`, `studio_*`, `mcp_events`, and read-only-capped `subagent_*`). Tool-free
+utility turns omit MCP servers, warm ACP and Grok sessions stay reusable across per-turn run IDs,
+ACP v1 client file and terminal tools respect linked checkouts from `linked_projects`, targeted
+`subagent_spawn` calls from ACP parents inherit the target project's configured default harness, and
+ACP tool receipts, hooks, and terminal card deduplication recognize programmatic `update.name`
+values including single-underscore `mcp_dovo_task_*` names.
+
+When advertised by the ACP agent, both ACP v1 and v2 pass linked checkouts via native
+`additionalDirectories` and deliver system instructions through `systemPrompt` (`mode: "append"`, or
+`_meta.antigravity.systemPrompt.append` for Antigravity `agy acp`). ACP v1 and v2 also support
+advertised `/goal` commands (populating composer suggestions once announced), native
+`compaction_update` lifecycle events (`before-compaction` and `after-compaction` hooks plus Bot
+pre-turn compaction when `/compact` is advertised), per-turn token usage (`PromptResponse.usage` in
+v1 and `IdleStateUpdate.usage` in v2), and warm-session USD cost deltas from `usage_update.cost`.
+Live turn steering remains Grok-only (`_x.ai/interject`) because generic ACP v1/v2 has no advertised
+steering capability. Antigravity (`agy acp`) is shown with its own **Antigravity** name and icon
+across desktop, web, and mobile, exposes `~/.gemini/GEMINI.md` in Harness Instructions, reads global
+`~/.gemini/config/skills/` alongside plugins, honors explicit `accept-edits` mode when edits are
+auto-accepted, and inspects both `antigravity-cli` (`agy >= 1.5`) and legacy `antigravity-acp`
+app-data directories for outcome checks, subagent transcripts, and CLI usage history.
 
 Run the focused checks with:
 

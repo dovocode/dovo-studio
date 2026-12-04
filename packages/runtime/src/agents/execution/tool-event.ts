@@ -81,7 +81,7 @@ export function toolEvent(provider: Agent['provider'], name: string, payload: un
     if (!['tool_call', 'tool_call_update'].includes(string(update.sessionUpdate))) return
     return {
       toolId: string(update.toolCallId),
-      title: string(update.title) || 'Tool update',
+      title: string(update.title) || string(update.name) || 'Tool update',
       status: string(update.status) || 'running',
     }
   }

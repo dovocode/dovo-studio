@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { Disclosure } from '../disclosure'
 import {
   acpInstallationHarness,
+  acpInstallationLabel,
   acpHarnessChoiceId,
   defaultTaskHarness,
   modelCatalogSchema,
@@ -98,7 +99,7 @@ export function OrganizeReview({
               <option value="titles">Title harness & model (default)</option>
               {snapshot?.acpInstallations?.map((item) => (
                 <option key={item.id} value={acpHarnessChoiceId(item.id)}>
-                  {item.name} · ACP
+                  {acpInstallationLabel(item)}
                 </option>
               ))}
               {providerSchema.literals

@@ -99,7 +99,7 @@ export async function initializeAcp(
     if (result.protocolVersion !== PROTOCOL_VERSION)
       throw new Error(`ACP protocol version ${result.protocolVersion} is unsupported`)
     const info = result.agentInfo
-    if (info && /^(antigravity(?:[-_]acp)?|agy)$/i.test(info.name)) {
+    if (info && /^(?:antigravity(?:[-_ ]acp(?:[-_ ]server)?)?|agy)$/i.test(info.name)) {
       const version = valid(info.version.replace(/^agy_acp_server_/i, ''))
       if (version && lt(version, '1.5.1'))
         throw new Error(`Update Antigravity to 1.5.1 or newer. Detected version: ${version}.`)

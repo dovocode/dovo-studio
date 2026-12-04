@@ -5,8 +5,10 @@ import { configuredTaskHarness } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   acpHarnessChoiceId,
+  acpHarnessName,
   acpInstallationHarness,
   decode,
+  isAntigravityAcp,
   resolveTitleHarness,
   titleSettingsForHarness,
 } from '@dovo/protocol'
@@ -316,16 +318,21 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                   ))}
                   {installations.map((installation) => (
                     <option key={installation.id} value={acpHarnessChoiceId(installation.id)}>
-                      {installation.name} · ACP agent
+                      {isAntigravityAcp(installation.id, '', [])
+                        ? 'Antigravity'
+                        : `${installation.name} · ACP agent`}
                     </option>
                   ))}
                   {workspace.agents
                     .filter((a) => supportsUtilities(a.provider))
-                    .map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} · {providers[a.provider].short} profile
-                      </option>
-                    ))}
+                    .map((a) => {
+                      const label = acpHarnessName(a, installations) ?? providers[a.provider].short
+                      return (
+                        <option key={a.id} value={a.id}>
+                          {a.name === label ? a.name : `${a.name} · ${label} profile`}
+                        </option>
+                      )
+                    })}
                 </ChoicePicker>
                 <p className="font-normal leading-relaxed">
                   Choose a provider, an installed ACP agent or one of your agent profiles.{' '}

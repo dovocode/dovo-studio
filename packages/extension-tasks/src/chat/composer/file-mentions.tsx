@@ -21,6 +21,7 @@ import {
   insertModelMention,
   type ModelMention,
   type Agent,
+  type HarnessIconProvider,
   commandSuggestions,
   composerMention,
   insertMention,
@@ -51,6 +52,7 @@ type IdentityMention = {
   detail: string
   avatar?: string
   provider?: Agent['provider']
+  iconProvider?: HarnessIconProvider
 }
 const sameIdentityMentions = (a: IdentityMention[], b: IdentityMention[]) =>
   a.length === b.length &&
@@ -60,7 +62,8 @@ const sameIdentityMentions = (a: IdentityMention[], b: IdentityMention[]) =>
       item.name === b[i]?.name &&
       item.detail === b[i]?.detail &&
       item.avatar === b[i]?.avatar &&
-      item.provider === b[i]?.provider,
+      item.provider === b[i]?.provider &&
+      item.iconProvider === b[i]?.iconProvider,
   )
 
 const filesSchema = mutableStruct({
@@ -72,6 +75,7 @@ type Suggestion = {
   kind: 'file' | 'skill' | 'mcp' | 'command' | 'prompt' | 'model' | 'bot' | 'thread' | 'agent'
   avatar?: string
   provider?: Agent['provider']
+  iconProvider?: HarnessIconProvider
   /** Prompt suggestions: shown name, while `detail` previews the text. */
   name?: string
   value: string
@@ -583,8 +587,11 @@ export function useFileMentions({
                 name={item.name ?? 'Bot'}
                 className="size-6 rounded-lg [&_svg]:size-3.5"
               />
-            ) : item.provider ? (
-              <HarnessIcon provider={item.provider} className="size-3.5 shrink-0" />
+            ) : item.iconProvider || item.provider ? (
+              <HarnessIcon
+                provider={item.iconProvider ?? item.provider!}
+                className="size-3.5 shrink-0"
+              />
             ) : (
               <Icon className="size-3.5 shrink-0 text-muted-foreground" />
             )}

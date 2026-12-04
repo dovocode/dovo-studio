@@ -2651,12 +2651,12 @@ function BrowserContent({
     />
   )
   const newTabMenu = !browserPageOnly && (
-    <div className="ml-auto flex shrink-0 items-center gap-0.5">
+    <div className="ml-auto flex shrink-0 items-center gap-0">
       <IconButton
         type="button"
         label="New browser tab"
         variant="ghost"
-        className="size-8 rounded-lg"
+        className="size-7 rounded-lg text-muted-foreground hover:text-foreground"
         onClick={() => newTab('', selectedTab.kind, selectedTab.profileId, selectedTab.runtimeId)}
       >
         <Plus size={14} />
@@ -2671,9 +2671,9 @@ function BrowserContent({
             type="button"
             label="New browser tab options"
             variant="ghost"
-            className="size-8 rounded-lg data-[state=open]:bg-accent/60"
+            className="h-7 w-3.5 rounded-md px-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent/60"
           >
-            <ChevronDown size={12} />
+            <ChevronDown size={11} />
           </IconButton>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -4013,24 +4013,28 @@ function BrowserContent({
               data-tab-density={tabDensity}
             >
               <div className="studio-browser-sidebar-library studio-sidebar-controls shrink-0 p-2">
-                <div className="studio-browser-library flex items-center gap-1.5">
+                <div className="studio-browser-library flex items-center gap-1">
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="studio-browser-library-button h-8 min-w-0 flex-1 justify-start rounded-lg text-foreground/80 hover:bg-accent hover:text-foreground"
+                    aria-label="Bookmarks"
+                    title="Bookmarks"
+                    className="studio-browser-library-button h-7 min-w-0 flex-1 justify-start gap-1 rounded-lg px-1.5 text-xs text-foreground/80 hover:bg-accent hover:text-foreground"
                     onClick={() => setLibraryView('bookmarks')}
                   >
-                    <BookOpen size={14} className="shrink-0" />
-                    <span className="min-w-0 truncate">Bookmarks</span>
+                    <BookOpen size={13} className="shrink-0" />
+                    <span className="studio-browser-library-label min-w-0 truncate">Bookmarks</span>
                   </Button>
                   {newTabMenu}
-                  <DensityMenu label={uiText('Tab density')} />
-                  <WorkspaceRowLayoutSettings
-                    initialKind="website"
-                    compact
-                    tabs={tabs}
-                    activeTabId={activeTab}
-                  />
+                  <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
+                    <DensityMenu label={uiText('Tab density')} />
+                    <WorkspaceRowLayoutSettings
+                      initialKind="website"
+                      compact
+                      tabs={tabs}
+                      activeTabId={activeTab}
+                    />
+                  </div>
                 </div>
               </div>
               <div className="studio-sidebar-list flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5">
@@ -4038,7 +4042,7 @@ function BrowserContent({
                   <div
                     role="group"
                     aria-label={uiText('Quick tab filters')}
-                    className="mb-2 mt-1.5 flex shrink-0 items-center gap-0.5 overflow-x-auto rounded-[9px] bg-foreground/[0.035] p-[3px]"
+                    className="mb-1.5 mt-1 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
                   >
                     {(
                       [
@@ -4081,9 +4085,9 @@ function BrowserContent({
                             if (next === 'snoozed' || next === 'settled')
                               setOpenTabSections((previous) => ({ ...previous, [next]: true }))
                           }}
-                          className={`inline-flex h-6 flex-1 shrink-0 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                          className={`relative inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1 px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                             active
-                              ? 'bg-background/90 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.16)] ring-1 ring-foreground/[0.06]'
+                              ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary'
                               : 'text-muted-foreground hover:text-foreground'
                           }`}
                         >
@@ -4803,7 +4807,7 @@ function BrowserTabGroup({
 }) {
   if (category === 'active')
     return (
-      <div aria-label="Active browser tabs" className="studio-browser-active-tabs shrink-0 py-2">
+      <div aria-label="Active browser tabs" className="studio-browser-active-tabs shrink-0 py-1">
         {children}
       </div>
     )
@@ -4822,10 +4826,8 @@ function BrowserTabGroup({
       >
         <ChevronDown size={11} className="studio-list-section-chevron" aria-hidden="true" />
         <span className="studio-thread-section-dot" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate">
-          {category === 'snoozed' ? 'Snoozed' : 'Settled'}
-        </span>
-        <span>{count}</span>
+        <span className="min-w-0 truncate">{category === 'snoozed' ? 'Snoozed' : 'Settled'}</span>
+        <span className="tabular-nums opacity-60">{count}</span>
       </summary>
       {open && <div className="pt-1">{children}</div>}
     </details>

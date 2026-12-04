@@ -10,10 +10,20 @@ import {
   listAcpSessions,
   deleteAcpSession,
 } from './acp-connection.js'
-import { defaultTaskHarness, taskFamilyRunToken, toolPresentation } from '@dovo/protocol'
+import {
+  defaultTaskHarness,
+  resourceSettingsSchema,
+  decode,
+  taskFamilyRunToken,
+  toolPresentation,
+} from '@dovo/protocol'
+import { taskToolsServer } from '../../../agent-tools/config.js'
 import { startRuntime } from '../../../index.js'
 import { fixture as runtimeFixture } from '../../../testing/fixture.js'
 import { acpModels } from '../../catalogs/acp.js'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const dirs: string[] = []
 const adapters: ReturnType<typeof createAcpAdapter>[] = []
@@ -571,4 +581,324 @@ it('rejects tool-free image review before prompting a v2 agent without image cap
   ]
   await expect(f.adapter.run(f.run)).rejects.toThrow('does not accept image input')
   expect((await f.messages()).some((message) => message.method === 'session/prompt')).toBe(false)
+})
+
+it('omits MCP servers in tool-free ACP v2 turns and reuses warm sessions across DOVO_TASK_RUN_ID changes', async () => {
+  const f = await fixture()
+  f.run.taskId = 'v2-warm-dovo'
+  const dovoServer = (attempt: string) =>
+    taskToolsServer('v2-warm-dovo', 1234, 'token', '127.0.0.1', false, false, attempt)
+  await f.adapter.run({
+    ...f.run,
+    tools: 'none',
+    agent: {
+      ...f.run.agent,
+      resources: decode(resourceSettingsSchema, { mcpServers: [dovoServer('text-only')] }),
+    },
+  })
+  const textOnlyNew = (await f.messages()).find((message) => message.method === 'session/new') as
+    | { params?: { mcpServers?: unknown[] } }
+    | undefined
+  expect(textOnlyNew?.params?.mcpServers).toEqual([])
+
+  await f.adapter.run({
+    ...f.run,
+    agent: {
+      ...f.run.agent,
+      resources: decode(resourceSettingsSchema, { mcpServers: [dovoServer('attempt-1')] }),
+    },
+  })
+  await f.adapter.run({
+    ...f.run,
+    sessionId: 's',
+    agent: {
+      ...f.run.agent,
+      resources: decode(resourceSettingsSchema, { mcpServers: [dovoServer('attempt-2')] }),
+    },
+  })
+  const messages = await f.messages()
+  expect(messages.filter((message) => message.method === 'initialize')).toHaveLength(1)
+  expect(messages.filter((message) => message.method === 'session/new')).toHaveLength(1)
+  expect(messages.filter((message) => message.method === 'session/prompt')).toHaveLength(2)
+})
+
+it('mediates ACP v2 dovo_task permissions and calls real dovo_task MCP tools across warm turns', async () => {
+  const workspace = await runtimeFixture()
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'acp-v2-real-dovo-tools-owner-token-32',
+    port: 0,
+  })
+  const adapter = createAcpAdapter()
+  adapters.push(adapter)
+  const dir = await mkdtemp(join(tmpdir(), 'dovo-acp-e2e-v2-'))
+  dirs.push(dir)
+  try {
+    const script = join(dir, 'mcp-acp-v2-agent.cjs')
+    await writeFile(
+      script,
+      `
+const { createInterface } = require('node:readline')
+const { spawn } = require('node:child_process')
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+const update = (u) => send({ method: 'session/update', params: { sessionId: 's-v2', update: u } })
+let mcpChild
+let mcpId = 1
+let turn = 0
+const pendingMcp = new Map()
+const startMcp = (server) => {
+  const env = { ...process.env, ...Object.fromEntries((server.env || []).map((e) => [e.name, e.value])) }
+  mcpChild = spawn(server.command, server.args, { env, stdio: ['pipe', 'pipe', 'ignore'] })
+  createInterface({ input: mcpChild.stdout }).on('line', (line) => {
+    const msg = JSON.parse(line)
+    if (msg.id && pendingMcp.has(msg.id)) {
+      const { resolve, reject } = pendingMcp.get(msg.id)
+      pendingMcp.delete(msg.id)
+      if (msg.error) reject(new Error(msg.error.message))
+      else resolve(msg.result)
+    }
+  })
+}
+const mcpReq = (method, params) => new Promise((resolve, reject) => {
+  const id = mcpId++
+  pendingMcp.set(id, { resolve, reject })
+  mcpChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n')
+})
+const mcpNotify = (method, params) => {
+  mcpChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\\n')
+}
+const pendingPerm = new Map()
+const askPerm = (id, name, extra = {}) => new Promise((resolve) => {
+  pendingPerm.set(id, resolve)
+  send({
+    id,
+    method: 'session/request_permission',
+    params: {
+      sessionId: 's-v2',
+      title: name,
+      subject: { type: 'tool_call', toolCall: { toolCallId: id, name, kind: 'other', title: name, ...extra } },
+      options: [
+        { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+      ],
+    },
+  })
+})
+const configOptions = [
+  { configId: 'mode', type: 'select', name: 'Mode', category: 'mode', currentValue: 'code', options: [{ value: 'code', name: 'Code' }, { value: 'plan', name: 'Plan' }] },
+]
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const input = JSON.parse(line)
+  if (input.method === undefined && pendingPerm.has(input.id)) {
+    const resolve = pendingPerm.get(input.id)
+    pendingPerm.delete(input.id)
+    resolve(input.result?.outcome?.optionId)
+    return
+  }
+  if (input.method === 'initialize') {
+    send({ id: input.id, result: { protocolVersion: 2, info: { name: 'fixture-v2-mcp', version: '1' }, capabilities: { session: { delete: {}, mcp: { stdio: {}, http: {} } } } } })
+  } else if (input.method === 'session/new') {
+    const dovo = (input.params.mcpServers || []).find((s) => s.name === 'dovo_task')
+    if (dovo) {
+      startMcp(dovo)
+      await mcpReq('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'acp-v2-e2e', version: '1' } })
+      mcpNotify('notifications/initialized', {})
+    }
+    send({ id: input.id, result: { sessionId: 's-v2', configOptions } })
+  } else if (input.method === 'session/set_config_option') {
+    const opt = configOptions.find((o) => o.configId === input.params.configId)
+    if (opt) opt.currentValue = input.params.value
+    send({ id: input.id, result: { configOptions } })
+  } else if (input.method === 'session/prompt') {
+    turn++
+    update({ sessionUpdate: 'state_update', state: 'running' })
+    update({ sessionUpdate: 'user_message', messageId: 'u-' + turn, content: [] })
+    send({ id: input.id, result: { messageId: 'u-' + turn } })
+    const permTodos = await askPerm('p-todos-' + turn, 'mcp__dovo_task__todos')
+    const permCode = await askPerm('p-code-' + turn, 'mcp_dovo_task_code')
+    const permOther = await askPerm('p-other-' + turn, 'mcp__other__todos')
+    const todosRes = permTodos === 'yes'
+      ? await mcpReq('tools/call', { name: 'todos', arguments: { action: 'set', items: [{ text: 'ACP v2 turn ' + turn, status: 'in-progress' }] } })
+      : { isError: true }
+    const codeRes = permCode === 'yes'
+      ? await mcpReq('tools/call', { name: 'code', arguments: { code: 'return await tools.dovo.dovo_help({ action: "search", query: "acp" })' } })
+      : { isError: true }
+    update({
+      sessionUpdate: 'agent_message',
+      messageId: 'a-' + turn,
+      content: [{ type: 'text', text: JSON.stringify({ turn, permTodos, permCode, permOther, todosOk: !todosRes.isError, codeOk: !codeRes.isError }) }],
+    })
+    update({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
+  } else if (input.method === 'session/close') {
+    if (mcpChild) mcpChild.kill()
+    send({ id: input.id, result: {} })
+  } else if (input.id !== undefined) {
+    send({ id: input.id, result: {} })
+  }
+})`,
+    )
+    const services = runtime.services
+    services.store.update(() => workspace.workspace)
+    vi.spyOn(services.agents, 'get').mockResolvedValue({
+      ...adapter,
+      run: (input) =>
+        adapter.run({
+          ...input,
+          acpLaunch: { command: process.execPath, args: [script], env: { DOVO_ACP_V2: '1' } },
+        }),
+    })
+    const task = services.tasks.create({
+      title: 'ACP v2 real dovo_task',
+      repositoryId: 'repo',
+      agentId: '',
+      objective: 'First turn',
+      harness: { ...defaultTaskHarness('acp'), permission: 'read-only' },
+    })
+    await (
+      await services.tasks.start(task.id)
+    ).done
+    await services.tasks.send(task.id, 'follow-up', 'Second turn')
+    await vi.waitFor(() => {
+      const current = services.store.task(task.id)
+      expect(current.status).toBe('review')
+      expect(current.messages.filter((message) => message.role === 'assistant')).toHaveLength(2)
+    })
+    const saved = services.store.task(task.id)
+    const replies = saved.messages
+      .filter((message) => message.role === 'assistant')
+      .map((message) => JSON.parse(message.text) as Record<string, unknown>)
+    expect(replies).toEqual([
+      { turn: 1, permTodos: 'yes', permCode: 'yes', permOther: 'no', todosOk: true, codeOk: true },
+      { turn: 2, permTodos: 'yes', permCode: 'yes', permOther: 'no', todosOk: true, codeOk: true },
+    ])
+    expect(saved.nativeTodos).toEqual([{ text: 'ACP v2 turn 2', status: 'in-progress' }])
+  } finally {
+    await adapter.dispose?.()
+    await runtime.close()
+    await workspace.cleanup()
+  }
+})
+
+it('uses ACP v2 additionalDirectories, systemPrompt, /goal, compaction_update, and usage/cost', async () => {
+  const f = await providerFixture(
+    'acp',
+    String.raw`
+const fs=require('node:fs'), readline=require('node:readline');
+const messages=[];
+const send=m=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...m})+'\n');
+const update=update=>send({method:'session/update',params:{sessionId:'v2-parity',update}});
+let prompts=0;
+readline.createInterface({input:process.stdin}).on('line',line=>{
+  const m=JSON.parse(line);
+  messages.push(m);
+  fs.writeFileSync(process.env.TEST_RECORD,JSON.stringify(messages));
+  if(m.method==='initialize')
+    send({id:m.id,result:{protocolVersion:2,info:{name:'v2-parity',version:'1'},capabilities:{session:{delete:{},additionalDirectories:{},systemPrompt:{},mcp:{stdio:{},http:{}}}}}});
+  else if(m.method==='session/new')
+    send({id:m.id,result:{sessionId:'v2-parity',availableCommands:[{type:'prompt',name:'goal',description:'Goal'},{type:'prompt',name:'compact',description:'Compact'}]}});
+  else if(m.method==='session/prompt'){
+    prompts++;
+    const text=m.params.prompt[0]?.text||'';
+    send({id:m.id,result:{messageId:'u'+prompts}});
+    update({sessionUpdate:'state_update',state:'running'});
+    update({sessionUpdate:'user_message',messageId:'u'+prompts,content:[{type:'text',text}]});
+    if(prompts===1){
+      update({sessionUpdate:'agent_message_chunk',messageId:'a1',content:{type:'text',text:'echo:'+text}});
+      update({sessionUpdate:'usage_update',used:300,size:100000,cost:{amount:0.4,currency:'USD'}});
+      update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn',usage:{inputTokens:120,outputTokens:60,cachedReadTokens:20,totalTokens:200}});
+      return;
+    }
+    if(text==='/compact'){
+      update({sessionUpdate:'compaction_update',compactionId:'c2',status:'in_progress'});
+      update({sessionUpdate:'compaction_update',compactionId:'c2',status:'completed'});
+      update({sessionUpdate:'compaction_update',compactionId:'c2',status:'completed',summary:[{type:'text',text:'dup'}]});
+      update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn'});
+      return;
+    }
+    update({sessionUpdate:'agent_message_chunk',messageId:'a'+prompts,content:{type:'text',text:'goal:'+text}});
+    update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn'});
+  } else if(m.id!==undefined) send({id:m.id,result:{}});
+});`,
+  )
+  dirs.push(f.cwd)
+  const linked = await mkdtemp(join(tmpdir(), 'dovo-acp-v2-linked-'))
+  dirs.push(linked)
+  const adapter = createAcpAdapter()
+  adapters.push(adapter)
+  const env = { ...f.run.agent.env, DOVO_ACP_V2: '1' }
+
+  const events1: Array<{ name: string; payload: unknown }> = []
+  const output1: string[] = []
+  await adapter.run({
+    ...f.run,
+    taskId: 'v2-parity',
+    linkedDirectories: [{ id: 'extra', path: linked, access: 'edit' }],
+    agent: { ...f.run.agent, env, instructions: 'V2 system rules' },
+    prompt: 'Primary request',
+    onText: (chunk) => output1.push(chunk),
+    onEvent: (name, payload) => events1.push({ name, payload }),
+  })
+  expect(output1.join('')).toBe('echo:Primary request')
+
+  const frames = await f.messages()
+  const newFrame = frames.find((frame) => frame.method === 'session/new')
+  expect(newFrame?.params).toMatchObject({
+    additionalDirectories: [linked],
+    systemPrompt: { mode: 'append', content: [{ type: 'text', text: 'V2 system rules' }] },
+  })
+  expect(events1).toEqual(
+    expect.arrayContaining([
+      { name: 'dovo/acp/capabilities', payload: { sessionId: 'v2-parity', goals: true } },
+      { name: 'dovo/acp/usage/baseline', payload: { sessionId: 'v2-parity', costUsd: 0 } },
+      {
+        name: 'dovo/acp/usage',
+        payload: {
+          sessionId: 'v2-parity',
+          usage: { inputTokens: 120, outputTokens: 60, cachedReadTokens: 20, totalTokens: 200 },
+        },
+      },
+    ]),
+  )
+
+  // Warm /goal turn preserves cost baseline and sends only the goal command text.
+  const events2: Array<{ name: string; payload: unknown }> = []
+  const output2: string[] = []
+  await adapter.run({
+    ...f.run,
+    taskId: 'v2-parity',
+    sessionId: 'v2-parity',
+    linkedDirectories: [{ id: 'extra', path: linked, access: 'edit' }],
+    agent: { ...f.run.agent, env, instructions: 'V2 system rules' },
+    prompt: '/goal Finish v2',
+    goal: { action: 'set', objective: 'Finish v2' },
+    onText: (chunk) => output2.push(chunk),
+    onEvent: (name, payload) => events2.push({ name, payload }),
+  })
+  expect(output2.join('')).toBe('goal:/goal Finish v2')
+  expect(events2).toEqual(
+    expect.arrayContaining([
+      { name: 'dovo/acp/usage/baseline', payload: { sessionId: 'v2-parity', costUsd: 0.4 } },
+    ]),
+  )
+
+  // Warm /compact emits compaction_update once without duplicating dovo/compaction/completed.
+  const events3: Array<{ name: string; payload: unknown }> = []
+  await adapter.run({
+    ...f.run,
+    taskId: 'v2-parity',
+    sessionId: 'v2-parity',
+    linkedDirectories: [{ id: 'extra', path: linked, access: 'edit' }],
+    agent: { ...f.run.agent, env, instructions: 'V2 system rules' },
+    prompt: '/compact',
+    compact: true,
+    onEvent: (name, payload) => events3.push({ name, payload }),
+  })
+  expect(
+    events3.filter(
+      (event) =>
+        event.name === 'compaction_update' &&
+        (event.payload as { update?: { status?: string } })?.update?.status === 'completed',
+    ),
+  ).toHaveLength(1)
+  expect(events3.some((event) => event.name === 'dovo/compaction/completed')).toBe(false)
 })

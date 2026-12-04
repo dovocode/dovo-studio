@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { Schema } from 'effect'
 import { decode, mutableStruct } from '@dovo/protocol'
 import type { AcpLaunch } from '../../execution/types.js'
-import { antigravityProfile, antigravitySessionId } from './antigravity-profile.js'
+import { antigravityAppDataDirs, antigravitySessionId } from './antigravity-profile.js'
 import {
   ProviderFailure,
   providerFailureKind,
@@ -25,13 +25,10 @@ const privateFile = (file: Stats | undefined) =>
   !file || (file.isFile() && file.nlink === 1 && owned(file))
 const lastStep = mutableStruct({ step_type: Schema.Number, payload: Schema.Unknown })
 
-/** Only inspect an owned ACP session, and only rows that this prompt added. The log format is optional. */
-export function watchAntigravityOutcome(launch: AcpLaunch, sessionId: string) {
-  const profile = antigravityProfile(launch)
-  if (!profile || !antigravitySessionId.test(sessionId)) return
+function watchConversationsDirectory(appDataDir: string, sessionId: string) {
   try {
-    const root = realpathSync(profile)
-    const parent = join(root, 'antigravity-acp', 'conversations')
+    const root = realpathSync(appDataDir)
+    const parent = join(root, 'conversations')
     const directory = lstatSync(parent)
     if (!directory.isDirectory() || !owned(directory) || realpathSync(parent) !== parent) return
     const path = join(parent, `${sessionId}.db`)
@@ -103,6 +100,22 @@ export function watchAntigravityOutcome(launch: AcpLaunch, sessionId: string) {
       }
     }
   } catch {
+    return undefined
+  }
+}
+
+/** Only inspect an owned ACP session, and only rows that this prompt added. The log format is optional. */
+export function watchAntigravityOutcome(launch: AcpLaunch, sessionId: string) {
+  if (!antigravitySessionId.test(sessionId)) return
+  const watchers = antigravityAppDataDirs(launch)
+    .map((dir) => watchConversationsDirectory(dir, sessionId))
+    .filter((watcher): watcher is NonNullable<typeof watcher> => watcher !== undefined)
+  if (!watchers.length) return
+  return () => {
+    for (const check of watchers) {
+      const failure = check()
+      if (failure) return failure
+    }
     return undefined
   }
 }

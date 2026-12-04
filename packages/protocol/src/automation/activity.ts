@@ -22,6 +22,7 @@ const toolPayload = mutableStruct({
   messageId: Schema.optional(Schema.String),
   toolId: Schema.String,
   terminalCommand: Schema.optional(Schema.Boolean),
+  terminalWrapper: Schema.optional(Schema.Boolean),
   status: Schema.String,
   textOffset: Schema.optional(
     Schema.Number.pipe(
@@ -193,6 +194,28 @@ function commandKey(tool: Tool) {
   ])
 }
 
+function isTerminalWrapperEnvelope(envelope: Record<string, unknown>, summary: string) {
+  if (envelope.terminalCommand === true) return false
+  if (envelope.terminalWrapper === true) return true
+  const event = object(envelope.event)
+  const item = object(event.item)
+  const blocks = decodeResult(mutableArray(record), object(event.message).content).data ?? []
+  const update = object(event.update)
+  const names = [
+    summary,
+    item.tool,
+    object(object(event.properties).part).tool,
+    update.name,
+    update.title,
+    ...blocks.map((block) => block.name),
+  ]
+  return names.some(
+    (name) =>
+      typeof name === 'string' &&
+      /^(?:mcp__dovo_task__|mcp_dovo_task_|dovo_task(?:__|[./:_]))?terminal_run$/i.test(name),
+  )
+}
+
 /** A direct terminal_run wrapper can share its recorded command's card. */
 export function terminalWrapperKey(tool: Tool): string | undefined {
   if (['failed', 'error', 'cancelled', 'interrupted'].includes(tool.status)) return
@@ -204,24 +227,7 @@ export function terminalWrapperKey(tool: Tool): string | undefined {
     } catch {
       continue
     }
-    if (envelope.terminalCommand === true) continue
-    const event = object(envelope.event)
-    const item = object(event.item)
-    const blocks = decodeResult(mutableArray(record), object(event.message).content).data ?? []
-    const names = [
-      tool.summary,
-      item.tool,
-      object(object(event.properties).part).tool,
-      ...blocks.map((block) => block.name),
-    ]
-    if (
-      names.some(
-        (name) =>
-          typeof name === 'string' &&
-          /^(?:mcp__dovo_task__|dovo_task[./_])?terminal_run$/i.test(name),
-      )
-    )
-      return commandKey(tool)
+    if (isTerminalWrapperEnvelope(envelope, tool.summary)) return commandKey(tool)
   }
 }
 
@@ -239,6 +245,7 @@ export function compactActivityEvents(events: Event[]): Event[] {
     return splitCalls(event, original).map((call) => {
       const metadata: unknown = call === event ? original : JSON.parse(call.payload)
       const fields = decodeResult(toolPayload, metadata).data
+      const terminalWrapper = isTerminalWrapperEnvelope(object(metadata), call.summary)
       const presentation = toolPresentation(call.payload, call.summary, undefined, metadata)
       const apps = mcpAppReferences(metadata)
       const artifacts = artifactReferences(metadata)
@@ -252,6 +259,7 @@ export function compactActivityEvents(events: Event[]): Event[] {
         ...call,
         payload: JSON.stringify({
           ...fields,
+          ...(terminalWrapper ? { terminalWrapper: true } : {}),
           presentation: {
             ...presentation,
             input: presentation.kind === 'command' ? presentation.input : '',

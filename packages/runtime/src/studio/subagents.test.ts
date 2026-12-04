@@ -1183,3 +1183,102 @@ it('exposes an unanswered child form to the human if its parent consumes it and 
   source.release.resolve()
   await waitForRuntime(() => expect(source.s.questions.list()[0]?.routing).toBe('human'))
 })
+
+it('inherits the target project default harness when an ACP parent spawns a targeted child without provider or agentId', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: owner, port: 0 })
+  const s = runtime.services
+  cleanups.push(() => runtime.close())
+  s.store.update(() => ({
+    ...f.workspace,
+    agents: [
+      ...f.workspace.agents,
+      {
+        id: 'acp-parent',
+        name: 'ACP Parent',
+        provider: 'acp',
+        model: '',
+        instructions: '',
+        permission: 'ask',
+        endpoint: 'test-acp',
+      },
+    ],
+  }))
+  s.preferences.save({ enableStudioThreads: true })
+  const scratch = await s.scratch.ensure()
+  cleanups.push(async () => {
+    await rm(s.scratch.root, { recursive: true, force: true })
+  })
+  const parent = s.tasks.create({
+    title: 'ACP coordinator',
+    repositoryId: scratch.id,
+    agentId: 'acp-parent',
+    objective: 'Coordinate work',
+  })
+  const release = barrier(),
+    entered = barrier()
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (run.taskId === parent.id) {
+        entered.resolve()
+        await release.promise
+        run.onText('Coordinator finished')
+        return
+      }
+      run.onText('Child completed')
+    },
+  })
+  const execution = await s.tasks.start(parent.id)
+  const done = execution.done.catch(() => {})
+  cleanups.push(async () => {
+    release.resolve()
+    await done
+  })
+  await entered.promise
+  const runId = s.store.taskSummary(parent.id).activeRunId!
+  const acpToken = s.runCredentials.issue(
+    {
+      taskId: parent.id,
+      runId,
+      permissions: { provider: 'acp', permission: 'ask' },
+      readOnly: false,
+      artifacts: false,
+      pipelineWatching: false,
+      pullRequestWatching: false,
+      deviceHub: false,
+      memoryScopes: [],
+      studioTools: { ...noStudioTools(), threads: true },
+    },
+    new AbortController().signal,
+  )
+  const origin = `http://127.0.0.1:${runtime.port}`
+  const post = (input: object) =>
+    fetch(`${origin}/api/subagents/spawn`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${acpToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, taskId: parent.id, parentRunId: runId }),
+    })
+  const escalated = await post({
+    key: 'acp-escalate',
+    name: 'Escalated child',
+    prompt: 'Inspect repo',
+    repositoryId: 'repo',
+    approvalPolicy: 'never',
+  })
+  expect(escalated.status).toBe(403)
+  const created = await post({
+    key: 'acp-inherit-target',
+    name: 'Targeted child',
+    prompt: 'Inspect repo',
+    repositoryId: 'repo',
+  })
+  expect(created.status).toBe(200)
+  const child = decode(childSchema, await created.json())
+  const childAgent = resolveTaskAgent(s.store.taskSummary(child.threadId), s.store.get().agents)
+  expect(childAgent).toMatchObject({
+    provider: 'codex',
+    permission: 'ask',
+  })
+})

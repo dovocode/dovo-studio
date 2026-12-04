@@ -346,7 +346,7 @@ export class TaskTurnRunner {
         const scopedSkillReads =
           !!this.taskTools &&
           (configured.permission !== 'read-only' ||
-            ['codex', 'claude'].includes(configured.provider))
+            ['codex', 'claude', 'acp'].includes(configured.provider))
         const enabledSkills = yield* runtimeOperation(() =>
           this.sharedSkills.materialize(resources.skills.filter((skill) => skill.enabled)),
         )
@@ -547,10 +547,10 @@ export class TaskTurnRunner {
             'Send /goal as a separate message after pending messages finish.',
           )
         const goal = goalInputs.length ? goalCommand(goalInputs[0].text) : undefined
-        if (goal && !['claude', 'codex', 'opencode'].includes(agent.provider))
+        if (goal && !['claude', 'codex', 'opencode', 'acp', 'grok'].includes(agent.provider))
           throw new HttpError(
             400,
-            '/goal is supported for Claude, Codex and supported OpenCode threads.',
+            '/goal is supported for Claude, Codex, supported OpenCode and supported ACP threads.',
           )
         if (goal && goalInputs[0].attachments?.length)
           throw new HttpError(400, 'Send attachments as a separate message before /goal.')
@@ -633,7 +633,7 @@ export class TaskTurnRunner {
         // the provider session; resolve the active attempt at admission without a restart.
         let toolBinding: { id: string; fingerprint: string } | undefined
         if (
-          ['claude', 'codex', 'acp', 'muse', 'opencode'].includes(agent.provider) &&
+          ['claude', 'codex', 'acp', 'grok', 'muse', 'opencode'].includes(agent.provider) &&
           this.taskTools
         ) {
           const existing = this.toolBindings.get(id)
@@ -1792,7 +1792,7 @@ export class TaskTurnRunner {
                       }))
                     return
                   }
-                  if (name === 'dovo/opencode/capabilities') {
+                  if (name === 'dovo/opencode/capabilities' || name === 'dovo/acp/capabilities') {
                     const value = decodeResult(
                       Schema.Struct({ sessionId: Schema.String, goals: Schema.Boolean }),
                       payload,

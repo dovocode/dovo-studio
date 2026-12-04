@@ -39,6 +39,17 @@ export async function acpClientTools(
 ) {
   run = checkedPolicyRun(run, run.agent.provider)
   const root = await realpath(run.cwd)
+  const linked = await Promise.all(
+    (run.linkedDirectories ?? []).map(async (link) => ({
+      access: link.access,
+      path: await realpath(link.path).catch(() => undefined),
+    })),
+  )
+  const readRoots = [root, ...linked.flatMap((link) => (link.path ? [link.path] : []))]
+  const writeRoots = [
+    root,
+    ...linked.flatMap((link) => (link.access === 'edit' && link.path ? [link.path] : [])),
+  ]
   const fullAccess = run.agent.permission === 'full-access'
   const terminals = new Map<string, Terminal>()
   const writes = new Map<Promise<void>, string>()
@@ -49,13 +60,14 @@ export async function acpClientTools(
   const canWrite = toolsAllowed && run.agent.permission !== 'read-only'
   const canUseTerminal = canWrite
 
-  async function checkedPath(path: string, writing = false) {
+  async function checkedPath(path: string, options: { parent?: boolean; write?: boolean } = {}) {
     if (!isAbsolute(path)) throw new Error('ACP file path must be absolute')
     // Preserve symlink/.. traversal: realpath must see the original absolute path.
-    const actual = await realpath(writing ? dirname(path) : path)
-    if (!fullAccess && !inside(root, actual))
+    const actual = await realpath(options.parent ? dirname(path) : path)
+    const allowedRoots = options.write ? writeRoots : readRoots
+    if (!fullAccess && !allowedRoots.some((allowed) => inside(allowed, actual)))
       throw new Error('ACP file path resolves outside the workspace')
-    return writing ? join(actual, basename(path)) : actual
+    return options.parent ? join(actual, basename(path)) : actual
   }
 
   function checkSession(id: string) {
@@ -112,7 +124,7 @@ export async function acpClientTools(
     writeTextFile: canWrite
       ? async (params) => {
           checkSession(params.sessionId)
-          const file = await checkedPath(params.path, true)
+          const file = await checkedPath(params.path, { parent: true, write: true })
           if (Buffer.byteLength(params.content) > 4 * 1024 * 1024)
             throw new Error('ACP file exceeds the 4 MB write limit')
           if (
@@ -121,7 +133,7 @@ export async function acpClientTools(
           )
             throw new Error('ACP file write declined')
           checkSession(params.sessionId)
-          const safeFile = await checkedPath(params.path, true)
+          const safeFile = await checkedPath(params.path, { parent: true, write: true })
           const existing = await lstat(safeFile).catch((error: NodeJS.ErrnoException) => {
             if (error.code === 'ENOENT') return undefined
             throw error
@@ -161,7 +173,7 @@ export async function acpClientTools(
             Math.max(params.outputByteLimit ?? 1024 * 1024, 1),
             4 * 1024 * 1024,
           )
-          if (params.cwd) await checkedPath(params.cwd)
+          if (params.cwd) await checkedPath(params.cwd, { write: true })
           if (
             toolPolicyDisposition(run, 'execute') === 'ask' &&
             (await run.approve(
@@ -175,7 +187,7 @@ export async function acpClientTools(
           )
             throw new Error('ACP terminal declined')
           checkSession(params.sessionId)
-          const safeCwd = params.cwd ? await checkedPath(params.cwd) : root
+          const safeCwd = params.cwd ? await checkedPath(params.cwd, { write: true }) : root
           // Paths and approvals yield; admission must share the spawn/map registration turn.
           checkSession(params.sessionId)
           if (terminals.size >= 8) throw new Error('ACP terminal limit reached')

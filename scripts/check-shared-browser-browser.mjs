@@ -4777,7 +4777,8 @@ try {
       .locator('.studio-browser-tab-title')
       .evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight))
   const idlePadding = await titleActionPadding()
-  assert.ok(idlePadding > 0, 'Reserve a fixed slot for tab actions')
+  const idleTitleBox = await currentRow.locator('.studio-browser-tab-title').boundingBox()
+  assert.equal(idlePadding, 0, 'Idle tab titles use the full row width')
   await currentRow.focus()
   await close.waitFor({ state: 'visible' })
   await controlsPage.keyboard.press('Tab')
@@ -4789,6 +4790,11 @@ try {
   await currentRow.hover()
   await close.waitFor({ state: 'visible' })
   assert.equal(await titleActionPadding(), idlePadding, 'Visible actions keep the title in place')
+  assert.deepEqual(
+    await currentRow.locator('.studio-browser-tab-title').boundingBox(),
+    idleTitleBox,
+    'Hover overlay keeps the title stationary',
+  )
   assert.equal(
     await close.evaluate((button) => getComputedStyle(button.parentElement).opacity),
     '1',

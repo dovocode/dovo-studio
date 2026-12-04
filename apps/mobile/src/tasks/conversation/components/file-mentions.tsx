@@ -14,6 +14,8 @@ import {
   insertModelMention,
   type ModelMention,
   type Agent,
+  type HarnessBrandTarget,
+  type HarnessIconProvider,
   commandSuggestions,
   composerMention,
   insertMention,
@@ -40,6 +42,7 @@ type Suggestion = {
   kind: 'file' | 'skill' | 'mcp' | 'command' | 'prompt' | 'model' | 'agent' | 'bot' | 'thread'
   avatar?: string
   provider?: Agent['provider']
+  iconProvider?: HarnessIconProvider
   value: string
   name?: string
   detail: string
@@ -67,7 +70,7 @@ export function FileMentions({
   text: string
   caret: number
   resources: ResourceSettings
-  agents: readonly Pick<Agent, 'id' | 'name' | 'provider'>[]
+  agents: readonly (Pick<Agent, 'id' | 'name'> & HarnessBrandTarget)[]
   provider?: string
   antigravity?: boolean
   onChange: (text: string) => void
@@ -376,7 +379,9 @@ export function FileMentions({
               <BotAvatar avatar={item.avatar} name={item.name ?? 'Bot'} size={24} />
             )}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {item.provider && <HarnessIcon provider={item.provider} size={14} />}
+              {(item.iconProvider || item.provider) && (
+                <HarnessIcon provider={item.iconProvider ?? item.provider!} size={14} />
+              )}
               <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, flexShrink: 1 }}>
                 {label}
               </Text>

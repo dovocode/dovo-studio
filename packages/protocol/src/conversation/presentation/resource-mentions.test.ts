@@ -1,5 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import {
+  commandSuggestions,
   composerMention,
   insertPrompt,
   mentionedResources,
@@ -125,4 +126,11 @@ it('offers saved prompts for # and inserts their text', () => {
     text: 'Please Fix it. now',
     caret: 14,
   })
+})
+
+it('suggests /goal for ACP and Grok threads only when native goals are advertised', () => {
+  expect(commandSuggestions('go', 'acp', false).map((item) => item.id)).toEqual([])
+  expect(commandSuggestions('go', 'acp', true).map((item) => item.id)).toEqual(['goal'])
+  expect(commandSuggestions('go', 'grok', false).map((item) => item.id)).toEqual([])
+  expect(commandSuggestions('go', 'grok', true).map((item) => item.id)).toEqual(['goal'])
 })

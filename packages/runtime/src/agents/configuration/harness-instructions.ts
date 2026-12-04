@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
 import { createPatch } from 'diff'
 import {
+  builtInAgentPresets,
   defaultTaskHarness,
   providerDisplayName,
   type AgentDiscovery,
@@ -17,13 +18,15 @@ import { processEnvironment } from '../../process.js'
 import type { AgentRegistry } from './registry.js'
 import type { WorkspaceStore } from '../../storage/workspace.js'
 import { withFileWrite } from '../../scm/repositories/file-writes.js'
+import { acpPermissionProvider } from '../providers/acp/acp-permissions.js'
+import { antigravityProfile } from '../providers/acp/antigravity-profile.js'
 
 const supported = ['codex', 'claude', 'pi', 'opencode', 'copilot', 'hermes'] as const
 const missing = (error: unknown) =>
   error instanceof Error && 'code' in error && error.code === 'ENOENT'
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const version = (path: string, exists: boolean, text: string) => hash([path, exists, text])
-const description: Record<(typeof supported)[number], string> = {
+const description: Record<(typeof supported)[number] | 'acp', string> = {
   codex: 'AGENTS.override.md takes precedence over AGENTS.md when present.',
   claude: 'User instructions for Claude sessions in this configuration directory.',
   pi: 'Pi uses the first matching context file: AGENTS.override.md, AGENTS.md or CLAUDE.md.',
@@ -31,22 +34,33 @@ const description: Record<(typeof supported)[number], string> = {
     'Global OpenCode rules. Creating this file takes precedence over Claude fallback rules.',
   copilot: 'User instructions applied across repositories by Copilot CLI.',
   hermes: 'Hermes uses SOUL.md for its profile identity and instructions.',
+  acp: 'Global user rules applied across repositories by Antigravity.',
 }
 function root(agent: AgentDiscovery) {
   const env = processEnvironment(agent.env)
   const home = env.HOME || env.USERPROFILE || homedir()
   const path =
-    agent.provider === 'codex'
-      ? env.CODEX_HOME || join(home, '.codex')
-      : agent.provider === 'claude'
-        ? env.CLAUDE_CONFIG_DIR || join(home, '.claude')
-        : agent.provider === 'pi'
-          ? env.PI_CODING_AGENT_DIR || join(home, '.pi', 'agent')
-          : agent.provider === 'opencode'
-            ? join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode')
-            : agent.provider === 'copilot'
-              ? env.COPILOT_HOME || join(home, '.copilot')
-              : env.HERMES_HOME || join(home, '.hermes')
+    agent.provider === 'acp'
+      ? (antigravityProfile({
+          command: agent.executablePath || agent.endpoint,
+          args: agent.args ?? [],
+          env: Object.fromEntries(
+            Object.entries(env).filter(
+              (entry): entry is [string, string] => entry[1] !== undefined,
+            ),
+          ),
+        }) ?? join(home, '.gemini'))
+      : agent.provider === 'codex'
+        ? env.CODEX_HOME || join(home, '.codex')
+        : agent.provider === 'claude'
+          ? env.CLAUDE_CONFIG_DIR || join(home, '.claude')
+          : agent.provider === 'pi'
+            ? env.PI_CODING_AGENT_DIR || join(home, '.pi', 'agent')
+            : agent.provider === 'opencode'
+              ? join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode')
+              : agent.provider === 'copilot'
+                ? env.COPILOT_HOME || join(home, '.copilot')
+                : env.HERMES_HOME || join(home, '.hermes')
   const expanded = path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path
   if (!isAbsolute(expanded))
     throw new HttpError(
@@ -80,26 +94,43 @@ export class HarnessInstructions {
   async list() {
     const files = new Map<string, HarnessInstructionFile>()
     const notices: string[] = []
+    const antigravityPreset = builtInAgentPresets().find((agent) => agent.id === 'dovo:antigravity')
     const agents = [
       ...supported.map((provider) => ({
         ...defaultTaskHarness(provider),
         name: `${providerDisplayName(provider)} · Default`,
       })),
+      ...(antigravityPreset ? [{ ...antigravityPreset, name: 'Antigravity · Default' }] : []),
       ...this.store.agentsFor(),
     ]
     for (const value of agents) {
-      const provider = supported.find((item) => item === value.provider)
+      const configured = this.registry.configure(value)
+      const isAntigravity =
+        configured.provider === 'acp' &&
+        acpPermissionProvider(
+          {
+            command: configured.executablePath || configured.endpoint,
+            args: configured.args ?? [],
+            env: {},
+          },
+          configured,
+        ) === 'antigravity'
+      const provider = isAntigravity
+        ? ('acp' as const)
+        : supported.find((item) => item === configured.provider)
       if (!provider) continue
       try {
-        const directory = root(this.registry.configure(value))
+        const directory = root(configured)
         const names =
-          provider === 'claude'
-            ? ['CLAUDE.md']
-            : provider === 'hermes'
-              ? ['SOUL.md']
-              : provider === 'copilot'
-                ? ['copilot-instructions.md']
-                : ['AGENTS.md']
+          provider === 'acp'
+            ? ['GEMINI.md']
+            : provider === 'claude'
+              ? ['CLAUDE.md']
+              : provider === 'hermes'
+                ? ['SOUL.md']
+                : provider === 'copilot'
+                  ? ['copilot-instructions.md']
+                  : ['AGENTS.md']
         if (provider === 'codex' || provider === 'pi') {
           const alternatives =
             provider === 'codex'

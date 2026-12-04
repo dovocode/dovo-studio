@@ -104,3 +104,27 @@ it('finds older archived threads by title and inserts an escaped reference witho
   expect(inserted).toContain('[Release \\[notes\\]](dovo://thread?runtimeId=mac&threadId=old)')
   expect(botMentionTargets(inserted)).toEqual([])
 })
+
+it('brands agy acp agent mentions as Antigravity with its own icon', async () => {
+  const { agentMentionSuggestions } = await import('./bot-mentions.js')
+  const [choice] = agentMentionSuggestions(
+    'mac',
+    undefined,
+    [
+      {
+        id: 'dovo:antigravity',
+        name: 'Antigravity',
+        provider: 'acp',
+        endpoint: 'agy',
+        args: ['acp'],
+      },
+    ],
+    'anti',
+  )
+  expect(choice).toMatchObject({
+    name: 'Antigravity',
+    provider: 'acp',
+    iconProvider: 'antigravity',
+    detail: 'Agent · Antigravity',
+  })
+})

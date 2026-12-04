@@ -59,8 +59,8 @@ export async function antigravityPluginSkills(
   const home = await ifPresent(realpath(profile))
   if (!home) return []
   const config = await insidePath(home, join(home, 'config'))
-  const plugins = config && (await insidePath(config, join(config, 'plugins')))
-  if (!config || !plugins) return []
+  if (!config) return []
+  const plugins = await insidePath(config, join(config, 'plugins'))
 
   const skills = new Map<string, NativeSkill>()
   let entriesLeft = 2_000
@@ -124,33 +124,35 @@ export async function antigravityPluginSkills(
       await skillFile(plugin, join(target, child, 'SKILL.md'))
     }
   }
+  await scan(config, join(config, 'skills'))
   const settings = await insidePath(config, join(config, 'config.json'))
   const preferences = decodeResult(
     preferencesSchema,
     json(settings && (await readText(settings))),
   ).data
-  for (const name of await folders(plugins)) {
-    if (skills.size >= 200 || bytesLeft <= 0) break
-    if (preferences?.plugins?.[name]?.enabled === false) continue
-    const plugin = await insidePath(plugins, join(plugins, name))
-    if (!plugin) continue
-    for (const filename of manifests) {
-      const path = await insidePath(plugin, join(plugin, filename))
-      if (!path) continue
-      const manifest = decodeResult(manifestSchema, json(await readText(path))).data
-      if (manifest) {
-        await scan(plugin, join(plugin, 'skills'))
-        if (!manifest.$schema?.startsWith('https://agent-plugins.org/schemas/')) {
-          const paths =
-            typeof manifest.skills === 'string' ? [manifest.skills] : (manifest.skills ?? [])
-          for (const entry of paths.slice(0, 200)) {
-            if (skills.size >= 200 || bytesLeft <= 0) break
-            await scan(plugin, resolve(plugin, entry))
+  if (plugins)
+    for (const name of await folders(plugins)) {
+      if (skills.size >= 200 || bytesLeft <= 0) break
+      if (preferences?.plugins?.[name]?.enabled === false) continue
+      const plugin = await insidePath(plugins, join(plugins, name))
+      if (!plugin) continue
+      for (const filename of manifests) {
+        const path = await insidePath(plugin, join(plugin, filename))
+        if (!path) continue
+        const manifest = decodeResult(manifestSchema, json(await readText(path))).data
+        if (manifest) {
+          await scan(plugin, join(plugin, 'skills'))
+          if (!manifest.$schema?.startsWith('https://agent-plugins.org/schemas/')) {
+            const paths =
+              typeof manifest.skills === 'string' ? [manifest.skills] : (manifest.skills ?? [])
+            for (const entry of paths.slice(0, 200)) {
+              if (skills.size >= 200 || bytesLeft <= 0) break
+              await scan(plugin, resolve(plugin, entry))
+            }
           }
         }
+        break
       }
-      break
     }
-  }
   return [...skills.values()].sort((a, b) => a.name.localeCompare(b.name))
 }

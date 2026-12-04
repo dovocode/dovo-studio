@@ -906,7 +906,7 @@ export function TaskList({
               containerClassName="studio-thread-search flex-1"
               className="h-8 rounded-lg border-border/50 bg-background/40 text-xs shadow-none transition-colors placeholder:text-muted-foreground/70 hover:border-border focus-visible:border-ring md:text-xs"
             />
-            <div className="studio-thread-toolbar shrink-0 [&_button]:size-7">
+            <div className="studio-thread-toolbar shrink-0 [&_button]:size-8">
               <ProjectsMenu
                 compact
                 allDevices
@@ -1032,7 +1032,7 @@ export function TaskList({
               <div
                 role="group"
                 aria-label={uiText('Quick thread filters')}
-                className="mb-2 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
+                className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
               >
                 {(
                   [

@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { readOpenCodeUsage } from './usage-opencode.js'
 import { readAntigravityUsage } from './usage-antigravity.js'
 import { transcriptSourceIdentity } from './usage-transcript-source.js'
-import { antigravityProfile } from '../agents/providers/acp/antigravity-profile.js'
+import { antigravityAppDataDirs } from '../agents/providers/acp/antigravity-profile.js'
 import { acpPermissionProvider } from '../agents/providers/acp/acp-permissions.js'
 import { createReadStream } from 'node:fs'
 import { createZstdDecompress } from 'node:zlib'
@@ -607,9 +607,8 @@ export class UsageTranscripts {
       if (agent.provider === 'acp') {
         const launch = { command: agent.endpoint, args: agent.args ?? [], env: agent.env ?? {} }
         if (acpPermissionProvider(launch, agent) === 'antigravity') {
-          const profile = antigravityProfile(launch)
-          if (profile) {
-            const directory = join(profile, 'antigravity-acp', 'conversations')
+          for (const appDir of antigravityAppDataDirs(launch)) {
+            const directory = join(appDir, 'conversations')
             directories.set(`antigravity:${directory}`, 'antigravity')
           }
         }

@@ -8,7 +8,8 @@ const brandPaths = {
 }
 
 type HarnessIconData = { viewBox: string; fill?: string; paths: { d: string; opacity?: number }[] }
-export const harnessIconData: Record<TaskHarness['provider'], HarnessIconData> = {
+export type HarnessIconProvider = TaskHarness['provider'] | 'antigravity'
+export const harnessIconData: Record<HarnessIconProvider, HarnessIconData> = {
   codex: { viewBox: '0 0 24 24', paths: [{ d: brandPaths.openai }] },
   pi: { viewBox: '0 0 24 24', paths: [{ d: 'M3 5h18v3h-3v11h-3V8H9v11H6V8H3z' }] },
   vibe: {
@@ -35,6 +36,14 @@ export const harnessIconData: Record<TaskHarness['provider'], HarnessIconData> =
   grok: { viewBox: '0 0 24 24', paths: [{ d: 'M4 20L18 4h3L7 20zM4 4h4l12 16h-4z' }] },
   muse: { viewBox: '0 0 24 24', paths: [{ d: 'M3 21V3h3l6 9 6-9h3v18h-4V10l-5 8-5-8v11z' }] },
   cursor: { viewBox: '0 0 24 24', paths: [{ d: 'M3 2l17 10-7 2-4 8L3 2Z' }] },
+  antigravity: {
+    viewBox: '0 0 24 24',
+    paths: [
+      {
+        d: 'M12 3C9.6 3 8 5.1 6.2 9.4L2.7 18.2C2.2 19.5 3.1 21 4.5 21c1.1 0 2-.7 2.6-1.8 1.4-2.8 3-4.2 4.9-4.2s3.5 1.4 4.9 4.2c.6 1.1 1.5 1.8 2.6 1.8 1.4 0 2.3-1.5 1.8-2.8L17.8 9.4C16 5.1 14.4 3 12 3Z',
+      },
+    ],
+  },
   acp: {
     viewBox: '0 0 160 61',
     paths: [

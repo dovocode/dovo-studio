@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vite-plus/test'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createGrokAdapter, grokLaunch } from './grok.js'
@@ -6,6 +6,10 @@ import { initializeAcp, openAcpConnection } from '../acp/acp-connection.js'
 import { acpModels } from '../../catalogs/acp.js'
 import { providerFixture } from '../shared/provider-fixture.js'
 import { createAcpAdapter } from '../acp/acp.js'
+import { defaultTaskHarness } from '@dovo/protocol'
+import type { AgentAdapter } from '../../execution/types.js'
+import { startRuntime } from '../../../index.js'
+import { fixture as runtimeFixture } from '../../../testing/fixture.js'
 const directories: string[] = []
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })))
@@ -142,5 +146,49 @@ it('prefers advertised API-key authentication when an explicit key is supplied',
     ).toBe('xai.api_key')
   } finally {
     await connection.close()
+  }
+})
+
+it('binds a stable native-session DOVO_TASK_RUN_ID across Grok turns', async () => {
+  const workspace = await runtimeFixture()
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'grok-session-binding-owner-token-32ch',
+    port: 0,
+  })
+  try {
+    const s = runtime.services
+    s.store.update(() => workspace.workspace)
+    const runIds: Array<string | undefined> = []
+    vi.spyOn(s.agents, 'get').mockResolvedValue({
+      probe: vi.fn<AgentAdapter['probe']>(),
+      run: async (run) => {
+        const dovo = run.agent.resources?.mcpServers.find((server) => server.name === 'dovo_task')
+        runIds.push(dovo?.envValues?.DOVO_TASK_RUN_ID)
+        run.onSession('grok-session')
+        run.onText('ok')
+      },
+    })
+    const task = s.tasks.create({
+      title: 'Grok binding',
+      repositoryId: 'repo',
+      agentId: '',
+      objective: 'First turn',
+      harness: { ...defaultTaskHarness('grok'), permission: 'full-access' },
+    })
+    await (
+      await s.tasks.start(task.id)
+    ).done
+    await s.tasks.send(task.id, 'second', 'Second turn')
+    await vi.waitFor(() => {
+      const current = s.store.task(task.id)
+      expect(current.status).toBe('review')
+      expect(current.messages.filter((message) => message.role === 'assistant')).toHaveLength(2)
+    })
+    expect(runIds[0]).toMatch(/^native-session:/)
+    expect(runIds[1]).toBe(runIds[0])
+  } finally {
+    await runtime.close()
+    await workspace.cleanup()
   }
 })

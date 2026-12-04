@@ -203,7 +203,7 @@ function TaskListRowView({
   const executionDevice = row.runtimeName
   const { modelName, catalog } = useCachedModelCatalog(agent, owner.profile)
   const providerName = agent
-    ? ((task.harness ? acpHarnessName(agent, owner.acpInstallations) : undefined) ??
+    ? (acpHarnessName(agent, owner.acpInstallations) ??
       catalog?.harness?.name ??
       harnessNames[agent.provider])
     : ''
@@ -568,7 +568,10 @@ function TaskListRowView({
       ),
     },
     provider: agent
-      ? { text: providerName, icon: <HarnessIcon provider={agent.provider} size={12} /> }
+      ? {
+          text: providerName,
+          icon: <HarnessIcon provider={agent.provider} harness={agent} size={12} />,
+        }
       : undefined,
     model: agent?.model ? { text: modelName || agent.model } : undefined,
     terminals:
@@ -808,7 +811,9 @@ function TaskListRowView({
                 {terminalIndicator}
                 {subthreadIndicator}
                 {pullIndicators}
-                {general && agent && <HarnessIcon provider={agent.provider} size={12} />}
+                {general && agent && (
+                  <HarnessIcon provider={agent.provider} harness={agent} size={12} />
+                )}
                 {general && showDevice && (
                   <DeviceLabel
                     runtimeIcon={owner.runtimeIcon}
@@ -947,7 +952,9 @@ function TaskListRowView({
                         gap: 5,
                       }}
                     >
-                      {!!agent && <HarnessIcon provider={agent.provider} size={12} />}
+                      {!!agent && (
+                        <HarnessIcon provider={agent.provider} harness={agent} size={12} />
+                      )}
                       {showDevice && !car && (
                         <DeviceLabel
                           runtimeIcon={owner.runtimeIcon}

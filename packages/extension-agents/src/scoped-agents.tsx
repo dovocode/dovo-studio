@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { Copy, Star, Plus, Search } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
+  acpHarnessName,
   randomUUID,
   defaultTaskHarness,
   scopedSettingsResultSchema,
@@ -167,20 +168,21 @@ export function ScopedAgents({
             setSelectedId(id)
           }}
         >
-          {agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {[
-                agent.name,
-                agent.name === providerDisplayName(agent.provider)
-                  ? ''
-                  : providerDisplayName(agent.provider),
-                agent.model,
-                own.some((entry) => entry.id === agent.id) ? 'Set here' : 'Inherited',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </option>
-          ))}
+          {agents.map((agent) => {
+            const label = acpHarnessName(agent) ?? providerDisplayName(agent.provider)
+            return (
+              <option key={agent.id} value={agent.id}>
+                {[
+                  agent.name,
+                  agent.name === label ? '' : label,
+                  agent.model,
+                  own.some((entry) => entry.id === agent.id) ? 'Set here' : 'Inherited',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </option>
+            )
+          })}
         </ChoicePicker>
       </div>
       <div className="studio-agents-layout">
@@ -204,10 +206,14 @@ export function ScopedAgents({
             {filtered.map((agent) => {
               const local = own.some((entry) => entry.id === agent.id)
               const origin = origins.find((entry) => entry.agent.id === agent.id)?.scope
-              const provider = providers[agent.provider].short ?? providers[agent.provider].name
+              const harnessLabel = acpHarnessName(agent) ?? providerDisplayName(agent.provider)
+              const provider =
+                acpHarnessName(agent) ??
+                providers[agent.provider].short ??
+                providers[agent.provider].name
               const model = modelDisplayName(agent.model)
               const context = [
-                agent.name === providerDisplayName(agent.provider) ? '' : provider,
+                agent.name === harnessLabel ? '' : provider,
                 model,
                 local
                   ? 'Customized here'
@@ -242,6 +248,7 @@ export function ScopedAgents({
                 >
                   <AgentAvatar
                     provider={agent.provider}
+                    harness={agent}
                     customIcon={agent.icon}
                     className="mt-0.5 size-5 shrink-0"
                   />
@@ -282,7 +289,7 @@ export function ScopedAgents({
             <>
               <div className="studio-agent-profile-header mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <AgentAvatar provider={selected.provider} className="size-5" />
+                  <AgentAvatar provider={selected.provider} harness={selected} className="size-5" />
                   <h3 className="truncate text-sm font-medium" title={selected.name}>
                     {selected.name}
                   </h3>

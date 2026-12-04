@@ -1,16 +1,24 @@
-import { harnessIconData, type TaskHarness } from '@dovo/protocol'
+import {
+  harnessIconData,
+  harnessIconProvider,
+  type HarnessBrandTarget,
+  type HarnessIconProvider,
+} from '@dovo/protocol'
 export function HarnessIcon({
   provider,
+  harness,
   className = 'size-3.5',
 }: {
-  provider: TaskHarness['provider']
+  provider: HarnessIconProvider
+  harness?: HarnessBrandTarget
   className?: string
 }) {
-  const data = harnessIconData[provider]
+  const iconProvider = harness ? harnessIconProvider(harness) : provider
+  const data = harnessIconData[iconProvider]
   return (
     <svg
       aria-hidden="true"
-      data-harness={provider}
+      data-harness={iconProvider}
       viewBox={data.viewBox}
       className={className}
       fill={data.fill ?? 'currentColor'}

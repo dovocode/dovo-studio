@@ -55,7 +55,7 @@ export function useWorkspaceResourceActions({
     <div
       role="group"
       aria-label={`Actions for ${title}`}
-      className="studio-thread-actions flex h-6 items-center gap-1"
+      className="studio-thread-actions flex h-5 items-center gap-0.5"
     >
       {detachParent && (
         <Button variant="ghost" size="sm" disabled={disabled} onClick={detachParent}>
@@ -66,14 +66,14 @@ export function useWorkspaceResourceActions({
         type="button"
         label={`${pinned ? 'Unpin' : 'Pin'} ${title}`}
         title={`${pinned ? 'Unpin' : 'Pin'} ${title}`}
-        className="size-6 shrink-0"
+        className="h-5 w-5 shrink-0"
         disabled={disabled}
         onClick={onPin}
       >
         {pinned ? (
-          <PinOff className="size-3.5" aria-hidden="true" />
+          <PinOff className="size-3" aria-hidden="true" />
         ) : (
-          <Pin className="size-3.5" aria-hidden="true" />
+          <Pin className="size-3" aria-hidden="true" />
         )}
       </IconButton>
       {!settled && (
@@ -83,10 +83,10 @@ export function useWorkspaceResourceActions({
               type="button"
               label={`Snooze ${title}`}
               title={`Snooze ${title}`}
-              className="size-6 shrink-0"
+              className="h-5 w-5 shrink-0"
               disabled={disabled}
             >
-              <AlarmClock className="size-3.5" aria-hidden="true" />
+              <AlarmClock className="size-3" aria-hidden="true" />
             </IconButton>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
@@ -121,21 +121,20 @@ export function useWorkspaceResourceActions({
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       )}
-      <Button
+      <IconButton
         type="button"
-        variant="ghost"
-        className="h-6 gap-1 px-1 text-[0.6875rem]"
-        aria-label={`${settled ? 'Reopen' : 'Settle'} ${title}`}
+        label={`${settled ? 'Reopen' : 'Settle'} ${title}`}
+        title={`${settled ? 'Reopen' : 'Settle'} ${title}`}
+        className="h-5 w-5 shrink-0"
         disabled={disabled || settleDisabled}
         onClick={onSettle}
       >
         {settled ? (
-          <Undo2 className="size-3.5" aria-hidden="true" />
+          <Undo2 className="size-3" aria-hidden="true" />
         ) : (
-          <Check className="size-3.5" aria-hidden="true" />
+          <Check className="size-3" aria-hidden="true" />
         )}
-        {settled ? 'Reopen' : 'Settle'}
-      </Button>
+      </IconButton>
     </div>
   )
   const context = (

@@ -1562,7 +1562,11 @@ export function Composer({
                       ) : (
                         <>
                           {composerAgent && (
-                            <HarnessIcon provider={composerAgent.provider} size={15} />
+                            <HarnessIcon
+                              provider={composerAgent.provider}
+                              harness={composerAgent}
+                              size={15}
+                            />
                           )}
                           <Text
                             numberOfLines={1}

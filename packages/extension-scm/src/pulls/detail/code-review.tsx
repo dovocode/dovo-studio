@@ -8,6 +8,7 @@ import {
   defaultTaskHarness,
   acpHarnessChoiceId,
   acpInstallationHarness,
+  acpInstallationLabel,
   modelCatalogSchema,
   providerSchema,
   supportsPullReview,
@@ -409,7 +410,7 @@ function LocalPullCodeReviewPanel({
                       key={acpHarnessChoiceId(installation.id)}
                       value={acpHarnessChoiceId(installation.id)}
                     >
-                      {installation.name} · ACP
+                      {acpInstallationLabel(installation)}
                     </option>
                   ))}
                   {workspace.agents

@@ -195,7 +195,8 @@ function computePresentation(
     ...object(state.input),
     ...object(update.rawInput),
   }
-  const name = text(item.tool) || text(tool?.name) || text(part.tool) || summary
+  const name =
+    text(item.tool) || text(tool?.name) || text(part.tool) || text(update.name) || summary
   const command = text(item.command) || text(args.command) || text(args.cmd)
   const paths = Array.isArray(args.paths)
     ? args.paths.filter((value): value is string => typeof value === 'string')

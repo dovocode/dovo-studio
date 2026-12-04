@@ -78,17 +78,22 @@ function RowFrame({
       className={cn(
         'studio-workspace-row group/workspace relative min-w-0',
         !pinnedPage &&
-          'mb-[3px] [&:hover_.studio-thread-row-two-line_.studio-thread-card-title]:pr-28 [&:focus-within_.studio-thread-row-two-line_.studio-thread-card-title]:pr-28 has-[[data-state=open]]:[&_.studio-thread-row-two-line_.studio-thread-card-title]:pr-28 [@media(hover:none)]:[&_.studio-thread-row-two-line_.studio-thread-card-title]:pr-28',
+          'mb-[2px] [@media(hover:none)]:[&_.studio-thread-row-two-line_.studio-thread-card-title]:pr-20',
       )}
     >
-      <div className={cn('relative min-w-0', compact && '[&_.studio-thread-card-title]:pr-24')}>
+      <div
+        className={cn(
+          'relative min-w-0',
+          compact && '[@media(hover:none)]:[&_.studio-thread-card-title]:pr-16',
+        )}
+      >
         {children}
       </div>
       {kind !== 'Page' && (
         <div
           data-workspace-actions
           className={cn(
-            'absolute pointer-events-none opacity-0 transition-opacity group-hover/workspace:pointer-events-auto group-hover/workspace:opacity-100 group-focus-within/workspace:pointer-events-auto group-focus-within/workspace:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
+            'absolute pointer-events-none opacity-0 transition-opacity group-hover/workspace:pointer-events-auto group-hover/workspace:opacity-100 group-has-[:focus-visible]/workspace:pointer-events-auto group-has-[:focus-visible]/workspace:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
             'right-2 top-0.5 [[data-compact]_&]:top-1.5',
           )}
         >
@@ -367,7 +372,7 @@ export function WorkspaceTerminalRow({
                           className="size-6 shrink-0 rounded-[7px] text-xs"
                         />
                       ) : (
-                        <SquareTerminal className="size-5 shrink-0 text-muted-foreground" />
+                        <SquareTerminal className="size-4 shrink-0 text-muted-foreground/80" />
                       )}
                       {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
                     </span>
@@ -377,7 +382,13 @@ export function WorkspaceTerminalRow({
                   content: (
                     <>
                       <LifecycleMark status={status} />
-                      <span className={cn('truncate', toneClass)}>
+                      <span
+                        className={cn(
+                          'truncate',
+                          toneClass,
+                          !offline && state === 'Idle' && 'opacity-65',
+                        )}
+                      >
                         {offline ? 'Offline' : state}
                       </span>
                     </>
@@ -432,16 +443,12 @@ export function WorkspaceTerminalRow({
                 ) : (
                   <span
                     className={cn(
-                      'inline-flex shrink-0 items-center justify-center border border-border/70 bg-secondary/75 text-muted-foreground',
-                      minimal
-                        ? 'size-4 rounded-[5px]'
-                        : comfortable
-                          ? 'size-7 rounded-[8px]'
-                          : 'size-6 rounded-[7px]',
+                      'inline-flex shrink-0 items-center justify-center text-muted-foreground/80',
+                      minimal ? 'size-4' : comfortable ? 'size-7' : 'size-6',
                     )}
                     aria-hidden="true"
                   >
-                    <SquareTerminal className={minimal ? 'size-2.5' : 'size-3.5'} />
+                    <SquareTerminal className={minimal ? 'size-3.5' : 'size-4'} />
                   </span>
                 )}
                 {workspaceType && <WorkspaceTypeBadge kind="terminal" />}
@@ -455,9 +462,9 @@ export function WorkspaceTerminalRow({
               >
                 <span
                   className={cn(
-                    'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground',
+                    'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
                     minimal ? 'flex-1' : 'w-full',
-                    comfortable && 'items-start tracking-[-0.01em]',
+                    comfortable && 'items-start text-[13.5px] leading-[19px]',
                   )}
                 >
                   <span
@@ -468,13 +475,15 @@ export function WorkspaceTerminalRow({
                   </span>
                   <LifecycleMark status={status} />
                   <span
+                    data-terminal-status=""
                     title={stateDetail}
                     className={cn(
                       'min-w-0 max-w-[56%] shrink-0 truncate font-normal',
                       comfortable
                         ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-[11px] font-medium leading-tight'
-                        : 'text-xs',
+                        : 'text-[11px]',
                       toneClass,
+                      !offline && state === 'Idle' && 'opacity-65',
                     )}
                   >
                     {offline ? 'Offline' : state}
@@ -519,9 +528,9 @@ export function WorkspaceTerminalRow({
                       </>
                     )}
                     {checkoutIsBranch ? (
-                      <GitBranch className="size-3 shrink-0" />
+                      <GitBranch className="size-2.5 shrink-0 opacity-70" />
                     ) : (
-                      <FolderOpen className="size-3 shrink-0" />
+                      <FolderOpen className="size-3 shrink-0 opacity-65" />
                     )}
                     <span className="min-w-0 flex-1 truncate" title={checkout}>
                       {checkout}
@@ -529,7 +538,7 @@ export function WorkspaceTerminalRow({
                     {pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
                     <RuntimeIcon
                       icon={runtimeIcon}
-                      className="size-3 shrink-0"
+                      className="size-3 shrink-0 opacity-70"
                       aria-label={computer}
                     />
                   </span>

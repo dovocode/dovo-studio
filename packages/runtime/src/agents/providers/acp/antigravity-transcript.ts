@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 import type { NativeThreadEntry } from '@dovo/protocol'
 import { openValidatedPreview } from '../../../scm/repositories/file-preview-open.js'
 import type { AcpLaunch } from '../../execution/types.js'
-import { antigravityProfile, antigravitySessionId } from './antigravity-profile.js'
+import { antigravityAppDataDirs, antigravitySessionId } from './antigravity-profile.js'
 
 const descriptor = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ conversationId: Schema.optional(Schema.String) })),
@@ -108,32 +108,34 @@ function projectTranscript(source: string): NativeThreadEntry[] {
 }
 
 export async function readAntigravityTranscript(launch: AcpLaunch, child: string, parent?: string) {
-  const profile = antigravityProfile(launch)
+  const appDirs = antigravityAppDataDirs(launch)
   if (
-    !profile ||
+    !appDirs.length ||
     !parent ||
     child === parent ||
     !antigravitySessionId.test(child) ||
     !antigravitySessionId.test(parent)
   )
     return
-  try {
-    const brain = join(await realpath(profile), 'antigravity-acp', 'brain')
-    const record = await readOwnedLog(
-      join(brain, parent, '.system_generated', 'subagents', `${child}.json`),
-      16384,
-    )
-    if (!record) return
-    const owned = descriptor(record)
-    if (owned._tag !== 'Some' || (owned.value.conversationId ?? child) !== child) return
-    const transcript = await readOwnedLog(
-      join(brain, child, '.system_generated', 'logs', 'transcript.jsonl'),
-      1024 * 1024,
-      true,
-    )
-    if (transcript !== undefined) return projectTranscript(transcript)
-  } catch {
-    // Missing, unowned, or unsupported provider data leaves the saved prompt/result available.
-    return undefined
+  for (const appDir of appDirs) {
+    try {
+      const brain = join(await realpath(appDir), 'brain')
+      const record = await readOwnedLog(
+        join(brain, parent, '.system_generated', 'subagents', `${child}.json`),
+        16384,
+      )
+      if (!record) continue
+      const owned = descriptor(record)
+      if (owned._tag !== 'Some' || (owned.value.conversationId ?? child) !== child) continue
+      const transcript = await readOwnedLog(
+        join(brain, child, '.system_generated', 'logs', 'transcript.jsonl'),
+        1024 * 1024,
+        true,
+      )
+      if (transcript !== undefined) return projectTranscript(transcript)
+    } catch {
+      // Missing, unowned, or unsupported provider data leaves the saved prompt/result available.
+    }
   }
+  return undefined
 }

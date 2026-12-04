@@ -175,7 +175,7 @@ export function commandSuggestions(query: string, provider?: string, nativeGoals
       (command.id !== 'goal' ||
         provider === 'claude' ||
         provider === 'codex' ||
-        (provider === 'opencode' && nativeGoals)),
+        ((provider === 'opencode' || provider === 'acp' || provider === 'grok') && nativeGoals)),
   )
 }
 

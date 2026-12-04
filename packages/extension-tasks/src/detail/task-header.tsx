@@ -240,7 +240,11 @@ export function TaskHeader({
   const uiText = useInterfaceText()
   const harnessContext = provider && harness && (
     <ThreadHeaderIcon label={harness}>
-      <AgentAvatar provider={provider} className="size-3.5 shrink-0" />
+      <AgentAvatar
+        provider={provider}
+        harness={agent && agent.provider === provider ? agent : undefined}
+        className="size-3.5 shrink-0"
+      />
     </ThreadHeaderIcon>
   )
   const machineContext = (

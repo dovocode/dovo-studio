@@ -292,3 +292,48 @@ it('pairs server-side discovery hook results with their original query', () => {
     },
   ])
 })
+
+it('prefers programmatic ACP tool names over display titles in hook events', () => {
+  const events = new HookEvents('acp')
+  const started = events.accept('tool_call', {
+    update: {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'acp-mcp-1',
+      name: 'mcp_dovo_task_dovo_help',
+      title: 'Search Dovo help',
+      rawInput: { action: 'search', query: 'acp' },
+      status: 'in_progress',
+    },
+  })
+  expect(started).toMatchObject([
+    {
+      event: 'tool-start',
+      data: {
+        tool: {
+          id: 'acp-mcp-1',
+          name: 'mcp_dovo_task_dovo_help',
+          input: { action: 'search', query: 'acp' },
+        },
+      },
+    },
+  ])
+})
+
+it('emits before-compaction once and after-compaction for ACP compaction_update events', () => {
+  const events = new HookEvents('acp')
+  expect(
+    events.accept('compaction_update', {
+      update: { compactionId: 'cmp-1', status: 'in_progress' },
+    }),
+  ).toEqual([{ event: 'before-compaction', data: { trigger: 'auto' } }])
+  expect(
+    events.accept('compaction_update', {
+      update: { compactionId: 'cmp-1', status: 'in_progress' },
+    }),
+  ).toEqual([])
+  expect(
+    events.accept('compaction_update', {
+      update: { compactionId: 'cmp-1', status: 'completed' },
+    }),
+  ).toEqual([{ event: 'after-compaction', data: { trigger: 'auto' } }])
+})

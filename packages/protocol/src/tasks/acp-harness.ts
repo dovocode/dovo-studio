@@ -1,7 +1,11 @@
 import type { AcpInstallation } from '../auth/acp-registry.js'
 import { defaultTaskHarness, type TaskHarness } from '../workspace.js'
+import type { HarnessIconProvider } from './harness-icon-data.js'
 
 export const acpHarnessChoiceId = (id: string) => `acp:${id}`
+
+export type HarnessBrandTarget = Pick<TaskHarness, 'provider'> &
+  Partial<Pick<TaskHarness, 'acpInstallationId' | 'endpoint' | 'executablePath' | 'args'>>
 
 export function isAntigravityAcp(
   installationId: string | undefined,
@@ -14,15 +18,20 @@ export function isAntigravityAcp(
   )
 }
 
-export function isAntigravityHarness(harness: TaskHarness | undefined) {
+export function isAntigravityHarness(harness: HarnessBrandTarget | undefined) {
   return (
     harness?.provider === 'acp' &&
     isAntigravityAcp(
       harness.acpInstallationId,
-      harness.executablePath || harness.endpoint,
+      harness.executablePath || harness.endpoint || '',
       harness.args ?? [],
     )
   )
+}
+
+export function harnessIconProvider(harness: HarnessBrandTarget | undefined): HarnessIconProvider {
+  if (!harness) return 'acp'
+  return isAntigravityHarness(harness) ? 'antigravity' : harness.provider
 }
 
 export function acpInstallationHarness(
@@ -36,11 +45,17 @@ export function acpInstallationHarness(
   }
 }
 
+export function acpInstallationLabel(installation: Pick<AcpInstallation, 'id' | 'name'>) {
+  return isAntigravityAcp(installation.id, '', []) ? 'Antigravity' : `${installation.name} · ACP`
+}
+
 export function acpHarnessName(
-  harness: Pick<TaskHarness, 'provider' | 'acpInstallationId'>,
-  installations: readonly AcpInstallation[],
+  harness: HarnessBrandTarget,
+  installations: readonly AcpInstallation[] = [],
 ) {
-  return harness.provider === 'acp' && harness.acpInstallationId
+  if (harness.provider !== 'acp') return undefined
+  if (isAntigravityHarness(harness)) return 'Antigravity'
+  return harness.acpInstallationId
     ? (installations.find((entry) => entry.id === harness.acpInstallationId)?.name ??
         harness.acpInstallationId)
     : undefined

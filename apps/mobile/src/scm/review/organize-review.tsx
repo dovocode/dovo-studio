@@ -4,6 +4,7 @@ import { View } from 'react-native'
 import {
   acpHarnessChoiceId,
   acpInstallationHarness,
+  acpInstallationLabel,
   defaultTaskHarness,
   providerSchema,
   supportsUtilities,
@@ -95,7 +96,7 @@ export function MobileOrganizeReview({
                 .map((provider) => ({ id: provider, name: harnessNames[provider] })),
               ...installations.map((item) => ({
                 id: acpHarnessChoiceId(item.id),
-                name: `${item.name} · ACP`,
+                name: acpInstallationLabel(item),
               })),
               ...agents
                 .filter((agent) => supportsUtilities(agent.provider))

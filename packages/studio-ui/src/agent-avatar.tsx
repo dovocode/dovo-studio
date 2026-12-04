@@ -11,7 +11,7 @@ import {
   Brain,
   FlaskConical,
 } from 'lucide-react'
-import type { Agent, TaskHarness } from '@dovo/protocol'
+import type { Agent, HarnessBrandTarget, HarnessIconProvider } from '@dovo/protocol'
 import { HarnessIcon } from './harness-icon'
 import { cn } from './lib/utils'
 
@@ -31,14 +31,17 @@ export const agentIconChoices = {
 
 export function AgentAvatar({
   provider,
+  harness,
   customIcon,
   className,
 }: {
-  provider: TaskHarness['provider']
+  provider: HarnessIconProvider
+  harness?: HarnessBrandTarget
   customIcon?: Agent['icon']
   className?: string
 }) {
-  if (!customIcon) return <HarnessIcon provider={provider} className={cn('size-3', className)} />
+  if (!customIcon)
+    return <HarnessIcon provider={provider} harness={harness} className={cn('size-3', className)} />
   const Icon = agentIconChoices[customIcon].icon
   return (
     <span
@@ -49,7 +52,7 @@ export function AgentAvatar({
       )}
     >
       <span className="absolute bottom-0 left-0 size-4/5">
-        <HarnessIcon provider={provider} className="size-full" />
+        <HarnessIcon provider={provider} harness={harness} className="size-full" />
       </span>
       <span className="absolute right-0 top-0 z-10 size-3/5 rounded-[2px] bg-background ring-1 ring-background">
         <Icon className="size-full" />

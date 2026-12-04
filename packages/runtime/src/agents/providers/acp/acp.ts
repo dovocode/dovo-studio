@@ -15,12 +15,20 @@ import {
   acpPermissionModeOption,
   acpPermissionProvider,
   kiroAutopilot,
+  mergeAcpToolCall,
 } from './acp-permissions.js'
-import { mutableStruct, nativeAgentWorking, type Subagent } from '@dovo/protocol'
-import { decodeResult, decode } from '@dovo/protocol'
+import {
+  decodeResult,
+  decode,
+  goalCommandText,
+  isImageAttachment,
+  mutableStruct,
+  nativeAgentWorking,
+  type Subagent,
+} from '@dovo/protocol'
 import { acpMcpHttp } from './acp-mcp.js'
 import { acpMcpServers, mcpHeaders } from '../../configuration/mcp-settings.js'
-import { isImageAttachment } from '@dovo/protocol'
+import { AcpCompactUnsupportedError } from '../../tasks/compaction.js'
 import { acpModels } from '../../catalogs/acp.js'
 import { formQuestions } from '../shared/form-questions.js'
 import { Schema } from 'effect'
@@ -63,6 +71,9 @@ type WarmAcp = {
   launchKey: string
   cwd: string
   compactAvailable: boolean
+  goalAvailable: boolean
+  commandsReceived: boolean
+  lastCostUsd?: number
   native: {
     agents: Subagent[]
     children: Map<string, SubagentUpdate>
@@ -76,6 +87,18 @@ type WarmAcp = {
     configOptions?: SessionConfigOption[]
   }
 }
+function antigravitySupportsSystemPromptAppend(meta: Record<string, unknown> | null | undefined) {
+  const antigravity =
+    meta && typeof meta.antigravity === 'object' && meta.antigravity !== null
+      ? (meta.antigravity as Record<string, unknown>)
+      : undefined
+  const systemPrompt =
+    antigravity && typeof antigravity.systemPrompt === 'object' && antigravity.systemPrompt !== null
+      ? (antigravity.systemPrompt as Record<string, unknown>)
+      : undefined
+  return systemPrompt?.append === true
+}
+
 export function createAcpAdapter(): AgentAdapter {
   const v2 = createAcpV2Adapter()
   const idle = new IdleProviders<WarmAcp>(
@@ -142,7 +165,10 @@ export function createAcpAdapter(): AgentAdapter {
         run = { ...run, agent: { ...run.agent, permission: 'ask' } }
       const { model, reasoning, ...agentSettings } = run.agent
       const antigravity = permissionProvider === 'antigravity' ? run.agent : undefined
-      const launchKey = JSON.stringify([launch, antigravity ? agentSettings : run.agent, run.tools])
+      const launchKey = JSON.stringify(
+        [launch, antigravity ? agentSettings : run.agent, run.tools, run.linkedDirectories],
+        (key, value: unknown) => (key === 'DOVO_TASK_RUN_ID' ? undefined : value),
+      )
       const sameSelection = (value: WarmAcp) =>
         value.native.model === model && value.native.reasoning === reasoning
       const canReuse = (value: WarmAcp | undefined) => {
@@ -186,6 +212,16 @@ export function createAcpAdapter(): AgentAdapter {
       let loading = false
       let sessionId: string | undefined = reusable?.sessionId
       let compactAvailable = reusable?.compactAvailable ?? false
+      let goalAvailable = reusable?.goalAvailable ?? false
+      let commandsReceived = reusable?.commandsReceived ?? false
+      let commandsWaiter: (() => void) | undefined
+      let lastCostUsd: number | undefined = reusable
+        ? reusable.lastCostUsd
+        : run.sessionId
+          ? undefined
+          : 0
+      const completedCompactions = new Set<string>()
+      let compactionCompletedThisTurn = false
       let updatedConfig: SessionConfigOption[] | undefined
       let checkOutcome: ReturnType<typeof watchAntigravityOutcome>
       let failPrompt: ((error: Error) => void) | undefined
@@ -288,10 +324,10 @@ export function createAcpAdapter(): AgentAdapter {
             return { outcome: { outcome: 'cancelled' } }
           if (prompting) run.onPromptAccepted?.()
           run.onEvent?.('permission', params)
-          const toolCall = {
-            ...permissionTools.get(toolKey(params.sessionId, params.toolCall.toolCallId)),
-            ...params.toolCall,
-          }
+          const toolCall = mergeAcpToolCall(
+            permissionTools.get(toolKey(params.sessionId, params.toolCall.toolCallId)),
+            params.toolCall,
+          )
           const disposition = await acpPermissionDisposition(
             owner,
             ['read', 'search', 'think'].includes(toolCall.kind ?? '')
@@ -334,7 +370,7 @@ export function createAcpAdapter(): AgentAdapter {
             const key = toolKey(params.sessionId, update.toolCallId)
             if (update.status === 'completed' || update.status === 'failed')
               permissionTools.delete(key)
-            else permissionTools.set(key, { ...permissionTools.get(key), ...update })
+            else permissionTools.set(key, mergeAcpToolCall(permissionTools.get(key), update))
           }
           // Cold load can replay child identities before session setup returns. Only
           // child announcements from the requested parent may establish ownership.
@@ -361,10 +397,27 @@ export function createAcpAdapter(): AgentAdapter {
           if (
             params.sessionId === (sessionId ?? run.sessionId) &&
             params.update.sessionUpdate === 'available_commands_update'
-          )
+          ) {
+            commandsReceived = true
             compactAvailable = params.update.availableCommands.some(
               (command) => command.name === 'compact',
             )
+            goalAvailable = params.update.availableCommands.some(
+              (command) => command.name === 'goal',
+            )
+            if (sessionId)
+              run.onEvent?.('dovo/acp/capabilities', { sessionId, goals: goalAvailable })
+            commandsWaiter?.()
+          }
+          if (
+            params.sessionId === (sessionId ?? run.sessionId) &&
+            update.sessionUpdate === 'usage_update' &&
+            update.cost &&
+            update.cost.currency.toUpperCase() === 'USD' &&
+            Number.isFinite(update.cost.amount) &&
+            update.cost.amount >= 0
+          )
+            lastCostUsd = update.cost.amount
           if (
             params.sessionId === (sessionId ?? run.sessionId) &&
             params.update.sessionUpdate === 'config_option_update'
@@ -374,6 +427,21 @@ export function createAcpAdapter(): AgentAdapter {
           }
           if (loading || !prompting) return
           if (params.sessionId !== sessionId) return
+          if (update.sessionUpdate === 'compaction_update') {
+            if (update.status === 'completed') {
+              if (completedCompactions.has(update.compactionId)) return
+              completedCompactions.add(update.compactionId)
+              compactionCompletedThisTurn = true
+              run.onEvent?.('compaction_update', params)
+              run.onActivity('Context compacted')
+              return
+            }
+            run.onEvent?.('compaction_update', params)
+            if (update.status === 'in_progress') run.onActivity('Compacting context')
+            else if (update.status === 'failed')
+              run.onActivity(update.error || 'Context compaction failed')
+            return
+          }
           if (
             prompting &&
             [
@@ -460,7 +528,7 @@ export function createAcpAdapter(): AgentAdapter {
           reusable?.initialization ??
           (await initializeAcp(connection, {
             ...tools.capabilities,
-            session: { configOptions: { boolean: {} } },
+            session: { configOptions: { boolean: {} }, compaction: {} },
             elicitation: { form: {} },
             subagents: {},
           }))
@@ -473,7 +541,8 @@ export function createAcpAdapter(): AgentAdapter {
           !initialization.agentCapabilities?.loadSession
         )
           throw new Error('This ACP agent cannot resume sessions. Start a new session explicitly.')
-        const configuredServers = run.agent.resources?.mcpServers ?? []
+        const configuredServers =
+          run.tools === 'none' ? [] : (run.agent.resources?.mcpServers ?? [])
         const mcpServers: McpServer[] = reusable ? [] : acpMcpServers(configuredServers)
         if (!reusable && initialization.agentCapabilities?.mcpCapabilities?.acp) {
           for (const server of configuredServers.filter(
@@ -493,6 +562,37 @@ export function createAcpAdapter(): AgentAdapter {
           !initialization.agentCapabilities?.mcpCapabilities?.http
         )
           throw new Error('This ACP harness does not support HTTP MCP servers')
+        const additionalDirectories =
+          initialization.agentCapabilities?.sessionCapabilities?.additionalDirectories &&
+          run.linkedDirectories?.length
+            ? run.linkedDirectories.map((link) => link.path)
+            : undefined
+        const instructions = run.agent.instructions.trim()
+        const supportsStandardSystemPrompt =
+          !!initialization.agentCapabilities?.sessionCapabilities?.systemPrompt
+        const supportsAntigravitySystemPrompt =
+          !supportsStandardSystemPrompt &&
+          !!antigravity &&
+          antigravitySupportsSystemPromptAppend(initialization.agentCapabilities?._meta)
+        const usesSystemPrompt =
+          !!instructions && (supportsStandardSystemPrompt || supportsAntigravitySystemPrompt)
+        const sessionOptions = {
+          ...(additionalDirectories ? { additionalDirectories } : {}),
+          ...(usesSystemPrompt && supportsStandardSystemPrompt
+            ? {
+                systemPrompt: {
+                  mode: 'append' as const,
+                  content: [{ type: 'text' as const, text: instructions }],
+                },
+              }
+            : usesSystemPrompt && supportsAntigravitySystemPrompt
+              ? {
+                  _meta: {
+                    antigravity: { systemPrompt: { append: instructions } },
+                  },
+                }
+              : {}),
+        }
         loading = !!run.sessionId && !reusable
         let session = reusable?.session
         if (!session) {
@@ -506,15 +606,18 @@ export function createAcpAdapter(): AgentAdapter {
                       sessionId: run.sessionId,
                       cwd: run.cwd,
                       mcpServers,
+                      ...sessionOptions,
                     })
                   : rpc.request(methods.agent.session.load, {
                       sessionId: run.sessionId,
                       cwd: run.cwd,
                       mcpServers,
+                      ...sessionOptions,
                     })
                 : rpc.request(methods.agent.session.new, {
                     cwd: run.cwd,
                     mcpServers,
+                    ...sessionOptions,
                   }),
               'session setup',
             )
@@ -540,6 +643,8 @@ export function createAcpAdapter(): AgentAdapter {
         if (!id) throw new Error('ACP agent did not return a session id')
         sessionId = id
         run.onSession(id)
+        if (commandsReceived)
+          run.onEvent?.('dovo/acp/capabilities', { sessionId: id, goals: goalAvailable })
         run.onNativeSession?.(
           {
             ...(antigravity && !launch.sandbox
@@ -563,6 +668,9 @@ export function createAcpAdapter(): AgentAdapter {
                   launchKey,
                   cwd: run.cwd,
                   compactAvailable,
+                  goalAvailable,
+                  commandsReceived,
+                  lastCostUsd,
                   native: state,
                 })
                 if (run.taskId) idle.delete(run.taskId)
@@ -681,8 +789,30 @@ export function createAcpAdapter(): AgentAdapter {
           state.reasoning = reasoning
         }
         if (run.signal.aborted) throw new Error('Task cancelled')
-        if (run.compact && !compactAvailable)
-          throw new Error('This ACP agent does not advertise a compact command')
+        if (
+          !commandsReceived &&
+          ((run.compact && !compactAvailable) || (run.goal && !goalAvailable))
+        ) {
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              clearTimeout(timer)
+              commandsWaiter = undefined
+              run.signal.removeEventListener('abort', done)
+              resolve()
+            }
+            const timer = setTimeout(done, 250)
+            timer.unref()
+            commandsWaiter = done
+            run.signal.addEventListener('abort', done, { once: true })
+            void exited.catch(() => {}).finally(done)
+          })
+          if (run.signal.aborted) throw new Error('Task cancelled')
+        }
+        if (run.compact && !compactAvailable) throw new AcpCompactUnsupportedError()
+        if (run.goal && !goalAvailable)
+          throw new Error('This ACP agent does not advertise a goal command')
+        if (lastCostUsd !== undefined)
+          run.onEvent?.('dovo/acp/usage/baseline', { sessionId: id, costUsd: lastCostUsd })
         const supportsImages =
           launch.authentication === 'grok' ||
           !!initialization.agentCapabilities?.promptCapabilities?.image
@@ -694,7 +824,7 @@ export function createAcpAdapter(): AgentAdapter {
           )
         prompting = true
         state.prompting = true
-        if (launch.authentication === 'grok')
+        if (launch.authentication === 'grok' && !run.compact && !run.goal)
           run.onSteer?.(
             grokSteering(
               run,
@@ -716,9 +846,13 @@ export function createAcpAdapter(): AgentAdapter {
               : []),
             {
               type: 'text',
-              text: run.compact
-                ? '/compact'
-                : [run.agent.instructions, run.prompt].filter(Boolean).join('\n\n'),
+              text: run.goal
+                ? goalCommandText(run.goal)
+                : run.compact
+                  ? '/compact'
+                  : usesSystemPrompt
+                    ? run.prompt
+                    : [run.agent.instructions, run.prompt].filter(Boolean).join('\n\n'),
             },
           ],
         }
@@ -737,6 +871,7 @@ export function createAcpAdapter(): AgentAdapter {
           ...nativeFailure,
         ])
         run.onTextBoundary?.()
+        if (result.usage) run.onEvent?.('dovo/acp/usage', { sessionId: id, usage: result.usage })
         if (result.stopReason !== 'cancelled') {
           const failure = checkOutcome?.()
           if (failure) throw failure
@@ -744,7 +879,7 @@ export function createAcpAdapter(): AgentAdapter {
         if (result.stopReason !== 'cancelled') run.onPromptAccepted?.()
         if (result.stopReason !== 'end_turn' && !(cancelling && result.stopReason === 'cancelled'))
           throw new Error(`ACP stopped: ${result.stopReason}`)
-        if (run.compact && !cancelling)
+        if (run.compact && !cancelling && !compactionCompletedThisTurn)
           run.onEvent?.('dovo/compaction/completed', { sessionId: id })
         run.onNativeTurnEnd?.()
         succeeded = true
@@ -758,6 +893,9 @@ export function createAcpAdapter(): AgentAdapter {
             launchKey,
             cwd: run.cwd,
             compactAvailable,
+            goalAvailable,
+            commandsReceived,
+            lastCostUsd,
             native: state,
           })
           await idle.prune(releaseIdleProvider())

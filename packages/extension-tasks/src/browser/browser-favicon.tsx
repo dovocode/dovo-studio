@@ -19,7 +19,7 @@ function Icon({ url }: { url: string }) {
       height={16}
       loading="eager"
       referrerPolicy="no-referrer"
-      className="size-4 shrink-0 object-contain"
+      className="size-4 shrink-0 rounded-[4px] object-contain"
       onError={() => setFailed(true)}
     />
   ) : (

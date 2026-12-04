@@ -348,3 +348,45 @@ it('uses Vibe turn totals without double-counting cached prompt tokens', () => {
   expect(counter.usage()).toEqual({ input: 90, output: 20, cacheRead: 30, cacheWrite: 0 })
   expect(counter.total()).toBe(140)
 })
+
+it('counts ACP and Grok turn token usage and USD cost deltas from baselines', () => {
+  const separate = turnTokenCounter('acp', () => 's')
+  separate.accept('dovo/acp/usage/baseline', { sessionId: 's', costUsd: 0.1 })
+  separate.accept('usage_update', {
+    update: { used: 400, size: 100000, cost: { amount: 0.35, currency: 'USD' } },
+  })
+  separate.accept('dovo/acp/usage', {
+    sessionId: 's',
+    usage: {
+      inputTokens: 100,
+      outputTokens: 50,
+      thoughtTokens: 20,
+      cachedReadTokens: 200,
+      cachedWriteTokens: 30,
+      totalTokens: 400,
+    },
+  })
+  expect(separate.usage()).toEqual({ input: 100, output: 70, cacheRead: 200, cacheWrite: 30 })
+  expect(separate.total()).toBe(400)
+  expect(separate.cost()).toBeCloseTo(0.25, 6)
+
+  // OpenAI-style inclusive inputTokens/outputTokens without double-counting cache or thoughts.
+  const inclusive = turnTokenCounter('grok', () => 'g')
+  inclusive.accept('dovo/acp/usage', {
+    sessionId: 'g',
+    usage: {
+      inputTokens: 300,
+      outputTokens: 70,
+      thoughtTokens: 20,
+      cachedReadTokens: 200,
+      totalTokens: 370,
+    },
+  })
+  expect(inclusive.usage()).toEqual({ input: 100, output: 70, cacheRead: 200, cacheWrite: 0 })
+  expect(inclusive.total()).toBe(370)
+  // Without a known baseline (cold resume), cumulative session cost is not attributed to one turn.
+  inclusive.accept('usage_update', {
+    update: { used: 370, size: 100000, cost: { amount: 2.5, currency: 'USD' } },
+  })
+  expect(inclusive.cost()).toBeUndefined()
+})

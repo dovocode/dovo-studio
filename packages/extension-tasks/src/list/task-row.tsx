@@ -7,6 +7,7 @@ import { MiddleTruncate } from './middle-truncate'
 import type { NestedThread } from './thread-tree'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
+  builtInAgentDefinition,
   threadChildCount,
   threadInputSummary,
   pullStackLabel,
@@ -120,19 +121,20 @@ function TaskRowView({
   const offline = !owner.online && !!owner.runtimeId
   const now = useTaskNow(task, needsInput, !offline)
   const agent = resolveTaskAgent(task, owner.agents)
-  const customIcon = task.agentId && agent ? (agent.icon ?? 'bot') : undefined
+  const customIcon =
+    task.agentId && agent && !builtInAgentDefinition(agent.id) ? (agent.icon ?? 'bot') : agent?.icon
   const presentation = taskPresentation(task, needsInput, now, !offline)
-  const scratchDotClass = needsInput
-    ? 'bg-status-warning'
+  const scratchIconClass = needsInput
+    ? 'text-status-warning'
     : presentation.tone === 'danger'
-      ? 'bg-status-error'
+      ? 'text-status-error'
       : presentation.tone === 'active'
-        ? 'bg-primary'
+        ? 'text-primary'
         : presentation.tone === 'success'
-          ? 'bg-status-success'
+          ? 'text-status-success'
           : compact
-            ? 'bg-status-done/60'
-            : 'bg-muted-foreground/45'
+            ? 'text-status-done/60'
+            : 'text-muted-foreground/65'
   const projectIcon = task.bot ? (
     <Bot className={cn(singleLine ? 'size-4' : 'size-5', 'shrink-0')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' ? (
@@ -144,11 +146,10 @@ function TaskRowView({
       )}
       aria-hidden="true"
     >
-      <span
+      <MessageCircleDashed
         className={cn(
-          'rounded-full ring-2 ring-foreground/[0.06]',
-          singleLine ? 'size-1.5' : comfortable ? 'size-2' : 'size-[7px]',
-          scratchDotClass,
+          singleLine ? 'size-3.5' : comfortable ? 'size-[18px]' : 'size-4',
+          scratchIconClass,
         )}
       />
     </span>
@@ -236,11 +237,15 @@ function TaskRowView({
   ]
     .filter(Boolean)
     .join(' · ')
+  const harnessBrand =
+    agent && agent.provider === provider ? acpHarnessName(agent, owner.acpInstallations) : undefined
+  const providerName = harnessBrand ?? (provider ? providers[provider].name : undefined)
   const agentName =
     (task.harness && agent ? acpHarnessName(agent, owner.acpInstallations) : undefined) ??
     agent?.name ??
     (provider ? providers[provider].short : 'Unassigned agent')
-  const agentDetail = `${agentName}${provider ? ` · ${providers[provider].name}` : ''}`
+  const agentDetail =
+    providerName && providerName !== agentName ? `${agentName} · ${providerName}` : agentName
   const pullIndicators = !!linkedPulls.length && (
     <span
       className={cn(
@@ -340,7 +345,11 @@ function TaskRowView({
     >
       {compact && pullIndicators}
       {provider && (
-        <AgentAvatar provider={provider} customIcon={customIcon} className="size-3 shrink-0" />
+        <AgentAvatar
+          provider={provider}
+          harness={agent && agent.provider === provider ? agent : undefined}
+          className="size-3 shrink-0"
+        />
       )}
       {showComputer && (
         <RuntimeIcon
@@ -381,17 +390,17 @@ function TaskRowView({
         ? {
             text: branchDisplay,
             label: branch || 'Local checkout',
-            icon: <GitBranch className="size-3 shrink-0" />,
+            icon: <GitBranch className="size-2.5 shrink-0 opacity-70" />,
           }
         : undefined,
     provider: provider
       ? {
-          text: providers[provider].name,
+          text: providerName ?? providers[provider].name,
           icon: (
             <AgentAvatar
               provider={provider}
-              customIcon={customIcon}
-              className="size-3.5 shrink-0"
+              harness={agent && agent.provider === provider ? agent : undefined}
+              className="size-3 shrink-0"
             />
           ),
         }
@@ -399,7 +408,7 @@ function TaskRowView({
     computer: showComputer
       ? {
           text: host ?? 'Unknown host',
-          icon: <RuntimeIcon icon={owner.runtimeIcon} className="size-3.5 shrink-0" />,
+          icon: <RuntimeIcon icon={owner.runtimeIcon} className="size-3 shrink-0" />,
         }
       : undefined,
     model: { text: modelName || model },
@@ -499,7 +508,7 @@ function TaskRowView({
                         !task.archived &&
                         editable &&
                         !task.bot &&
-                        'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',
+                        '[@media(hover:none)]:pr-14',
                     )}
                   >
                     <span
@@ -507,9 +516,7 @@ function TaskRowView({
                         'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
                         singleLine ? 'flex-1' : 'w-full',
                         comfortable && 'items-start text-[13.5px] leading-[19px]',
-                        editable &&
-                          !singleLine &&
-                          'group-hover/task:pr-24 group-has-[:focus-visible]/task:pr-24 group-has-[[data-state=open]]/task:pr-24',
+                        editable && !singleLine && '[@media(hover:none)]:pr-14',
                       )}
                     >
                       {titleIcon}
@@ -609,7 +616,12 @@ function TaskRowView({
               )}
               <p className="flex items-center gap-2">
                 {provider ? (
-                  <AgentAvatar provider={provider} customIcon={customIcon} className="size-4" />
+                  <AgentAvatar
+                    provider={provider}
+                    harness={agent && agent.provider === provider ? agent : undefined}
+                    customIcon={customIcon}
+                    className="size-4"
+                  />
                 ) : (
                   <Bot className="size-3 shrink-0" />
                 )}
@@ -655,17 +667,12 @@ function TaskRowView({
       {editable && (
         <div
           className={cn(
-            'studio-thread-actions pointer-events-none absolute flex h-6 items-center gap-1 text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/task:pointer-events-auto group-hover/task:opacity-100 group-has-[:focus-visible]/task:pointer-events-auto group-has-[:focus-visible]/task:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 motion-safe:translate-x-0.5 motion-safe:group-hover/task:translate-x-0 motion-safe:group-has-[:focus-visible]/task:translate-x-0 motion-safe:has-[[data-state=open]]:translate-x-0 motion-reduce:transition-none',
-            compact ? 'top-1.5' : 'top-0.5',
+            'studio-thread-actions pointer-events-none absolute flex h-6 items-center gap-0.5 text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/task:pointer-events-auto group-hover/task:opacity-100 group-has-[:focus-visible]/task:pointer-events-auto group-has-[:focus-visible]/task:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 motion-safe:translate-x-0.5 motion-safe:group-hover/task:translate-x-0 motion-safe:group-has-[:focus-visible]/task:translate-x-0 motion-safe:has-[[data-state=open]]:translate-x-0 motion-reduce:transition-none',
+            compact ? 'top-1.5' : 'top-1',
             'right-2',
           )}
         >
-          <TaskLifecycleActions
-            compactReopen={compact}
-            key={owner.runtimeId ?? 'local'}
-            task={task}
-            owner={owner}
-          />
+          <TaskLifecycleActions key={owner.runtimeId ?? 'local'} task={task} owner={owner} />
         </div>
       )}
     </div>

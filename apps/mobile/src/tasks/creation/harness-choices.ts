@@ -1,10 +1,15 @@
 import { decode } from '@dovo/protocol'
 import {
+  builtInAgentDefinition,
+  harnessIconProvider,
+  isAntigravityAcp,
+  isAntigravityHarness,
   modelDisplayName,
   providerSchema,
   acpHarnessChoiceId,
   acpHarnessName,
   acpInstallationHarness,
+  acpInstallationLabel,
   canChangeTaskProvider,
   defaultTaskHarness,
   changeAgentProvider,
@@ -14,6 +19,7 @@ import {
   taskHarnessSchema,
   type Agent,
   type AcpInstallation,
+  type HarnessIconProvider,
   type Task,
   type RuntimeDefaults,
 } from '@dovo/protocol'
@@ -65,17 +71,25 @@ export function taskHarnessChoices(
       id: `harness:${provider}`,
       name: harnessNames[provider],
       provider,
+      iconProvider: provider as HarnessIconProvider,
     })),
     ...installations.map((installation) => ({
       id: acpHarnessChoiceId(installation.id),
-      name: `${installation.name} · ACP`,
+      name: acpInstallationLabel(installation),
       provider: 'acp' as const,
+      iconProvider: (isAntigravityAcp(installation.id, '', [])
+        ? 'antigravity'
+        : 'acp') as HarnessIconProvider,
     })),
-    ...agents.map((agent) => ({
-      id: `agent:${agent.id}`,
-      name: `${agent.name} · ${harnessNames[agent.provider]}`,
-      provider: agent.provider,
-    })),
+    ...agents.map((agent) => {
+      const label = acpHarnessName(agent, installations) ?? harnessNames[agent.provider]
+      return {
+        id: `agent:${agent.id}`,
+        name: agent.name === label ? agent.name : `${agent.name} · ${label}`,
+        provider: agent.provider,
+        iconProvider: harnessIconProvider(agent),
+      }
+    }),
   ]
     .filter((choice) => {
       // Discovery gates switching harnesses, not editing the task's existing configuration.
@@ -191,13 +205,18 @@ export function taskHarnessLabel(
   if (task.modelSelection)
     return { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[task.modelSelection]
   if (!agent) return 'Choose agent'
-  const name = !task.agentId
-    ? (acpHarnessName(agent, installations) ?? harnessNames[agent.provider])
-    : agent.name
+  const builtInAntigravity =
+    !!task.agentId && !!builtInAgentDefinition(task.agentId) && isAntigravityHarness(agent)
+  const name =
+    !task.agentId || builtInAntigravity
+      ? (acpHarnessName(agent, installations) ?? harnessNames[agent.provider])
+      : agent.name
   const model = modelDisplayName(agent.model, modelName)
   if (agent.provider === 'opencode' && harnessName)
     return [!task.agentId ? harnessName : `${name} · ${harnessName}`, model]
       .filter(Boolean)
       .join(' · ')
-  return !task.agentId ? model || name : [name, model].filter(Boolean).join(' · ')
+  return !task.agentId || builtInAntigravity
+    ? model || name
+    : [name, model].filter(Boolean).join(' · ')
 }

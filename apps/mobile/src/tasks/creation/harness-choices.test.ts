@@ -456,6 +456,12 @@ it('offers available Pi and named ACP configurations without changing their laun
     new Set(['harness:pi', 'agent:dovo:antigravity']),
   )
   expect(choices.map((choice) => choice.id)).toEqual(['harness:pi', 'agent:dovo:antigravity'])
+  expect(choices[1]).toMatchObject({
+    id: 'agent:dovo:antigravity',
+    name: 'Antigravity',
+    provider: 'acp',
+    iconProvider: 'antigravity',
+  })
   expect(selectedTaskHarness(draft, [antigravity], 'agent:dovo:antigravity')).toMatchObject({
     endpoint: 'agy',
     args: ['acp'],

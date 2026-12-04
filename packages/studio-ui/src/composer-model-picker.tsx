@@ -36,8 +36,10 @@ import { HarnessIcon } from './harness-icon'
 import { useHarnessCatalog } from './harness-catalog'
 import { useHarnessAvailability } from './use-harness-availability'
 import {
+  builtInAgentDefinition,
   harnessChoiceId,
   acpHarnessChoiceId,
+  isAntigravityAcp,
   isNamedModelId,
   modelCatalogChoices,
   modelDisplayName,
@@ -334,7 +336,7 @@ export function ComposerModelPicker({
         !item.hidden ||
         query.trim() ||
         (item.provider === value.provider && item.id === value.model)) &&
-      `${item.name} ${item.id} ${item.agent?.model ?? ''} ${providers[item.provider].short}`
+      `${item.name} ${item.id} ${item.agent?.model ?? ''} ${(item.agent && acpHarnessName(item.agent, installations)) || providers[item.provider].short}`
         .toLowerCase()
         .includes(query.toLowerCase().trim()),
   )
@@ -439,7 +441,12 @@ export function ComposerModelPicker({
           ) : (
             <AgentAvatar
               provider={value.provider}
-              customIcon={selectedAgent ? (selectedAgent.icon ?? 'bot') : undefined}
+              harness={selectedAgent ?? value}
+              customIcon={
+                selectedAgent && !builtInAgentDefinition(selectedAgent.id)
+                  ? (selectedAgent.icon ?? 'bot')
+                  : selectedAgent?.icon
+              }
             />
           )}
           <span className="truncate">
@@ -447,10 +454,13 @@ export function ComposerModelPicker({
               { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[modelSelection]
             ) : (
               <>
-                {selectedAgent && `${selectedAgent.name} · `}
+                {selectedAgent &&
+                  !builtInAgentDefinition(selectedAgent.id) &&
+                  `${selectedAgent.name} · `}
                 {selectedCatalog.modelName ||
                   value.model ||
-                  acpHarnessName(value, installations) ||
+                  acpHarnessName(selectedAgent ?? value, installations) ||
+                  selectedAgent?.name ||
                   providers[value.provider].short}
               </>
             )}
@@ -573,7 +583,7 @@ export function ComposerModelPicker({
                         setActive(0)
                       }}
                     >
-                      <HarnessIcon provider={agent.provider} className="size-4" />
+                      <HarnessIcon provider={agent.provider} harness={agent} className="size-4" />
                       {agent.name}
                     </Button>
                   ))}
@@ -607,7 +617,10 @@ export function ComposerModelPicker({
                         setQuery('')
                       }}
                     >
-                      <HarnessIcon provider="acp" className="size-4" />
+                      <HarnessIcon
+                        provider={isAntigravityAcp(installation.id, '', []) ? 'antigravity' : 'acp'}
+                        className="size-4"
+                      />
                       <span className="max-w-36 truncate">{installation.name}</span>
                     </Button>
                   ))}
@@ -868,7 +881,12 @@ export function ComposerModelPicker({
                             {item.agent && (
                               <AgentAvatar
                                 provider={item.provider}
-                                customIcon={item.agent.icon ?? 'bot'}
+                                harness={item.agent}
+                                customIcon={
+                                  builtInAgentDefinition(item.agent.id)
+                                    ? item.agent.icon
+                                    : (item.agent.icon ?? 'bot')
+                                }
                               />
                             )}
                             <span className="min-w-0 flex-1 truncate">{item.name}</span>
@@ -876,8 +894,9 @@ export function ComposerModelPicker({
                           </span>
                           {item.agent && (
                             <span className="mt-1 block truncate text-xs text-muted-foreground">
-                              {providers[item.provider].short} ·{' '}
-                              {modelDisplayName(item.agent.model) || 'Default model'}
+                              {acpHarnessName(item.agent, installations) ??
+                                providers[item.provider].short}{' '}
+                              · {modelDisplayName(item.agent.model) || 'Default model'}
                             </span>
                           )}
                         </button>

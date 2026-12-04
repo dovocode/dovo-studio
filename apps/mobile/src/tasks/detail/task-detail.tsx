@@ -215,7 +215,7 @@ function ThreadHeaderTitle({
           {title}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          {harness && <HarnessIcon provider={harness.provider} size={12} />}
+          {harness && <HarnessIcon provider={harness.provider} harness={harness} size={12} />}
           <RuntimeIcon icon={computerIcon} size={12} color={colors.muted} />
           <Text
             testID="Task device subtitle"

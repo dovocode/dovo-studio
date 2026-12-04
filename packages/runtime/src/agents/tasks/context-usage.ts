@@ -150,6 +150,9 @@ export function turnTokenCounter(
   let opencodeV2Unavailable = false
   let vibeUsage: TurnTokenUsage | undefined
   let museUsage: TurnTokenUsage | undefined
+  let acpUsage: TurnTokenUsage | undefined
+  let acpStartCostUsd: number | undefined
+  let acpLatestCostUsd: number | undefined
   return {
     accept(name: string, payload: unknown) {
       const event = record(payload)
@@ -175,6 +178,51 @@ export function turnTokenCounter(
           })
       }
       if (provider === 'opencode' && name === 'dovo/usage/unavailable') opencodeV2Unavailable = true
+      if ((provider === 'acp' || provider === 'grok') && name === 'dovo/acp/usage/baseline') {
+        const baseline = event.costUsd
+        if (typeof baseline === 'number' && Number.isFinite(baseline) && baseline >= 0)
+          acpStartCostUsd = baseline
+      }
+      if ((provider === 'acp' || provider === 'grok') && name === 'usage_update') {
+        const cost = record(record(event.update).cost)
+        const currency = typeof cost.currency === 'string' ? cost.currency.toUpperCase() : ''
+        const amount = cost.amount
+        if (
+          currency === 'USD' &&
+          typeof amount === 'number' &&
+          Number.isFinite(amount) &&
+          amount >= 0
+        )
+          acpLatestCostUsd = amount
+      }
+      if ((provider === 'acp' || provider === 'grok') && name === 'dovo/acp/usage') {
+        const usage = record(event.usage)
+        const inputRaw = count(usage.inputTokens)
+        const outputRaw = count(usage.outputTokens)
+        if (inputRaw !== undefined && outputRaw !== undefined) {
+          const thought = count(usage.thoughtTokens) ?? 0
+          const cacheRead = count(usage.cachedReadTokens) ?? 0
+          const cacheWrite = count(usage.cachedWriteTokens) ?? 0
+          const total = count(usage.totalTokens)
+          // Some ACP agents include cachedReadTokens inside inputTokens or thoughtTokens inside outputTokens.
+          const output =
+            total !== undefined && inputRaw + outputRaw === total ? outputRaw : outputRaw + thought
+          const input =
+            total !== undefined && inputRaw >= cacheRead + cacheWrite && inputRaw + output === total
+              ? inputRaw - cacheRead - cacheWrite
+              : total !== undefined &&
+                  inputRaw >= cacheRead &&
+                  inputRaw + output + cacheWrite === total
+                ? inputRaw - cacheRead
+                : inputRaw
+          acpUsage = {
+            input: (acpUsage?.input ?? 0) + input,
+            output: (acpUsage?.output ?? 0) + output,
+            cacheRead: (acpUsage?.cacheRead ?? 0) + cacheRead,
+            cacheWrite: (acpUsage?.cacheWrite ?? 0) + cacheWrite,
+          }
+        }
+      }
       if (provider === 'muse' && name === 'session/tokenUsage') {
         // Muse reports per-request usage; accumulate it into the turn total.
         const usage = record(event.usage)
@@ -379,6 +427,8 @@ export function turnTokenCounter(
         return vibeUsage ? Object.values(vibeUsage).reduce((a, b) => a + b, 0) : undefined
       if (provider === 'muse')
         return museUsage ? Object.values(museUsage).reduce((a, b) => a + b, 0) : undefined
+      if (provider === 'acp' || provider === 'grok')
+        return acpUsage ? Object.values(acpUsage).reduce((a, b) => a + b, 0) : undefined
       if (provider === 'opencode' && opencode.size)
         return [...opencode.values()].reduce((total, value) => total + value, 0)
       if (provider === 'opencode') return opencodeV2Unavailable ? undefined : opencodeV2
@@ -389,6 +439,7 @@ export function turnTokenCounter(
       if (provider === 'vibe') return vibeUsage
       if (provider === 'claude') return claudeUsage
       if (provider === 'muse') return museUsage
+      if (provider === 'acp' || provider === 'grok') return acpUsage
       if (provider === 'opencode' && opencodeV2Unavailable) return undefined
       if (provider === 'opencode')
         return opencodeUsage.size
@@ -424,6 +475,12 @@ export function turnTokenCounter(
       return reportedModel ?? claudeModel
     },
     cost() {
+      if (provider === 'acp' || provider === 'grok')
+        return acpStartCostUsd !== undefined &&
+          acpLatestCostUsd !== undefined &&
+          acpLatestCostUsd > acpStartCostUsd
+          ? acpLatestCostUsd - acpStartCostUsd
+          : undefined
       return provider === 'opencode' && !opencodeV2Unavailable
         ? opencodeCost.size === opencodeUsage.size && opencodeCost.size
           ? [...opencodeCost.values()].reduce((a, b) => a + b, 0)

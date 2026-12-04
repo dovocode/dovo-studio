@@ -1,16 +1,23 @@
-import { harnessIconData, type TaskHarness } from '@dovo/protocol'
+import {
+  harnessIconData,
+  harnessIconProvider,
+  type HarnessBrandTarget,
+  type HarnessIconProvider,
+} from '@dovo/protocol'
 import Svg, { Path } from 'react-native-svg'
 import { useTheme } from '../ui/theme'
 export function HarnessIcon({
   provider,
+  harness,
   size = 14,
 }: {
-  provider: TaskHarness['provider']
+  provider: HarnessIconProvider
+  harness?: HarnessBrandTarget
   size?: number
 }) {
   const { colors } = useTheme()
 
-  const data = harnessIconData[provider]
+  const data = harnessIconData[harness ? harnessIconProvider(harness) : provider]
   return (
     <Svg
       width={size}

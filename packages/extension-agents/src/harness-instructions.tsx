@@ -52,7 +52,10 @@ export function HarnessInstructions() {
                 )}
                 {editor.files.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {providerDisplayName(item.provider)} · {item.name} · {item.profiles.join(', ')}
+                    {item.provider === 'acp' && item.name === 'GEMINI.md'
+                      ? 'Antigravity'
+                      : providerDisplayName(item.provider)}{' '}
+                    · {item.name} · {item.profiles.join(', ')}
                   </option>
                 ))}
               </ChoicePicker>

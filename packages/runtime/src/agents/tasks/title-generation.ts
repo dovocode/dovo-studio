@@ -830,12 +830,15 @@ export class TitleGeneration {
     const task = this.store.task(id)
     const turn = task.turns?.at(-1)
     const harness = resolveTaskAgent(task, this.store.get().agents)
+    const model = (turn?.model || harness?.model || '').trim()
     if (
       turn?.id !== turnId ||
       !canSuggestNextPrompt(task) ||
       !harness ||
       harness.provider !== turn.provider ||
-      !['codex', 'claude'].includes(turn.provider)
+      !supportsUtilities(turn.provider) ||
+      !model ||
+      (harness.provider === 'acp' && !harness.acpInstallationId && !harness.endpoint.trim())
     )
       return Promise.resolve({ turnId, text: '' })
     const key = JSON.stringify([id, turnId])
@@ -845,7 +848,7 @@ export class TitleGeneration {
       this.trackEffect((controller) =>
         this.runEffect(taskTranscript(task).slice(-24000), controller, 'suggestion', {
           ...titleSettingsForHarness(harness),
-          model: turn.model,
+          model,
           agentId: this.store.get().agents.some((agent) => agent.id === harness.id)
             ? harness.id
             : '',

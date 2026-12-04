@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { completedCompaction } from './compaction.js'
+import { AcpCompactUnsupportedError, compactBotSession, completedCompaction } from './compaction.js'
 
 it('records only provider-confirmed compactions', () => {
   expect(
@@ -25,7 +25,6 @@ it('records only provider-confirmed compactions', () => {
 })
 
 import { vi } from 'vite-plus/test'
-import { compactBotSession } from './compaction.js'
 import { defaultTaskHarness } from '@dovo/protocol'
 import type { AgentRun } from '../execution/types.js'
 
@@ -91,4 +90,65 @@ it('requires a native acknowledgement and preserves input when compaction fails'
   ).rejects.toThrow('did not confirm')
   expect(completed).not.toHaveBeenCalled()
   expect(attempt).toHaveBeenCalledOnce()
+})
+
+it('recognizes ACP compaction_update events and supports ACP Bot pre-turn compaction', async () => {
+  expect(
+    completedCompaction('acp', 'compaction_update', {
+      update: { compactionId: 'c1', status: 'in_progress' },
+    }),
+  ).toBeUndefined()
+  expect(
+    completedCompaction('acp', 'compaction_update', {
+      update: { compactionId: 'c1', status: 'completed' },
+    }),
+  ).toBe('auto')
+  expect(
+    completedCompaction('grok', 'compaction_update', {
+      update: { compactionId: 'c2', status: 'completed' },
+    }),
+  ).toBe('auto')
+
+  const acpRun: AgentRun = {
+    ...run,
+    agent: { ...defaultTaskHarness('acp'), id: 'acp-bot', name: 'ACP Bot' },
+  }
+  const completed = vi.fn<() => void>()
+  const attempt = vi.fn<() => void>()
+  await compactBotSession(
+    {
+      run: async (input) => {
+        expect(input.compact).toBe(true)
+        input.onEvent?.('compaction_update', {
+          update: { compactionId: 'c1', status: 'completed' },
+        })
+      },
+    },
+    acpRun,
+    { used: 90, limit: 100, attempts: 0, nativeWork: false, completed, attempt },
+  )
+  expect(attempt).toHaveBeenCalledOnce()
+  expect(completed).toHaveBeenCalledOnce()
+
+  // An ACP agent that does not advertise /compact skips Bot pre-turn compaction cleanly.
+  const skippedCompleted = vi.fn<() => void>()
+  await expect(
+    compactBotSession(
+      {
+        run: async () => {
+          throw new AcpCompactUnsupportedError()
+        },
+      },
+      acpRun,
+      {
+        used: 90,
+        limit: 100,
+        attempts: 0,
+        nativeWork: false,
+        completed: skippedCompleted,
+        attempt: vi.fn<() => void>(),
+      },
+    ),
+  ).resolves.toBeUndefined()
+  expect(skippedCompleted).not.toHaveBeenCalled()
 })

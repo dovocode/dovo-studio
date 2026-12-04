@@ -54,8 +54,11 @@ export class AcpV2Updates {
   private readonly streamedTerminals = new Set<string>()
   private readonly plans = new Map<string, PlanEntry[]>()
   private readonly sessionMessages = new Map<string, string>()
+  private readonly completedCompactions = new Set<string>()
   private backgroundItems = new Map<string, { terminalId?: string; toolCallId?: string }>()
   foregroundStarted = false
+  compactionCompleted = false
+  lastCostUsd: number | undefined
   private active = true
   private publish = true
   constructor(
@@ -79,6 +82,7 @@ export class AcpV2Updates {
     this.emitted = ''
     this.lastMessageId = undefined
     this.foregroundStarted = false
+    this.compactionCompleted = false
     this.active = true
     this.publish = true
   }
@@ -148,6 +152,7 @@ export class AcpV2Updates {
       this.receipt(
         {
           ...update,
+          name: next.name,
           title: next.title,
           kind: next.kind,
           status: next.status,
@@ -160,8 +165,9 @@ export class AcpV2Updates {
       this.toolPreviews.delete(update.toolCallId)
       this.receipt(next, sessionId)
     }
-    if (next.title && this.active && !this.backgroundItems.has(`acp-tool:${update.toolCallId}`))
-      this.run.onActivity(next.title)
+    const label = next.title || next.name
+    if (label && this.active && !this.backgroundItems.has(`acp-tool:${update.toolCallId}`))
+      this.run.onActivity(label)
   }
 
   private terminalReceipt(id: string, text: string, sessionId: string, fullOutput?: string) {
@@ -275,6 +281,7 @@ export class AcpV2Updates {
       this.receipt(
         {
           toolCallId: id,
+          name: tool.name,
           title: tool.title,
           kind: tool.kind,
           status: tool.status,
@@ -342,7 +349,33 @@ export class AcpV2Updates {
         this.terminalReceipt(update.terminalId, terminal.text, params.sessionId)
       }
     }
-    if (SessionUpdate.isUsageUpdate(update)) this.emit('usage_update', params, params.sessionId)
+    if (SessionUpdate.isUsageUpdate(update)) {
+      if (
+        update.cost &&
+        update.cost.currency.toUpperCase() === 'USD' &&
+        Number.isFinite(update.cost.amount) &&
+        update.cost.amount >= 0
+      )
+        this.lastCostUsd = update.cost.amount
+      this.emit('usage_update', params, params.sessionId)
+    }
+    if (SessionUpdate.isCompactionUpdate(update)) {
+      if (update.status === 'in_progress') {
+        this.emit('compaction_update', params, params.sessionId)
+        if (active) this.run.onActivity('Compacting context')
+      } else if (update.status === 'completed') {
+        if (!this.completedCompactions.has(update.compactionId)) {
+          this.completedCompactions.add(update.compactionId)
+          if (active) this.compactionCompleted = true
+          this.emit('compaction_update', params, params.sessionId)
+          if (active) this.run.onActivity('Context compacted')
+        }
+      } else {
+        this.emit('compaction_update', params, params.sessionId)
+        if (active && update.status === 'failed')
+          this.run.onActivity(update.error || 'Context compaction failed')
+      }
+    }
     if (SessionUpdate.isStateUpdate(update)) {
       if (Array.isArray(update.background)) {
         const next = new Map(

@@ -445,6 +445,44 @@ it('keeps terminal command identity through compact activity and preserves faile
   ).toHaveLength(2)
   const otherTurn = { ...native, payload: native.payload.replace('"turn"', '"other-turn"') }
   expect(recentTools([recorded, otherTurn])).toHaveLength(2)
+
+  // Antigravity ACP emits single-underscore `mcp_dovo_task_terminal_run` in `update.name`.
+  const acpNative = event(
+    'acp-native',
+    'acp-terminal',
+    'completed',
+    {
+      update: {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'acp-terminal',
+        name: 'mcp_dovo_task_terminal_run',
+        title: 'Run tests in terminal',
+        rawInput: { command },
+        status: 'completed',
+      },
+    },
+    'Run tests in terminal',
+  )
+  expect(recentTools([recorded, acpNative])).toHaveLength(1)
+  expect(recentTools(compactActivityEvents([acpNative, recorded]))).toHaveLength(1)
+  expect(
+    toolPresentation(
+      JSON.stringify({
+        event: {
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'acp-read',
+            name: 'read_file',
+            rawInput: { path: 'packages/runtime/src/index.ts' },
+          },
+        },
+      }),
+      'Tool update',
+    ),
+  ).toMatchObject({
+    kind: 'file',
+    title: 'Read index.ts',
+  })
 })
 
 it('renders legacy compacted child search tools without recursing on the same presentation', () => {

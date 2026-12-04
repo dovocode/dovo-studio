@@ -1355,7 +1355,21 @@ textarea {
   box-shadow: inset -1px 0 color-mix(in srgb, var(--foreground) 2%, transparent);
 }
 .studio-browser-sidebar-library {
-  border-bottom: 1px solid var(--browser-edge);
+  border-bottom: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.studio-browser-library {
+  container-type: inline-size;
+}
+@container (max-width: 194px) {
+  .studio-browser-library-label {
+    display: none;
+  }
+  .studio-browser-library-button {
+    flex: 0 0 auto;
+    width: 1.75rem;
+    justify-content: center;
+    padding-inline: 0;
+  }
 }
 .studio-browser-pins {
   margin-bottom: 10px;
@@ -1409,13 +1423,17 @@ textarea {
 }
 /* Browser and Unified rows use the same quiet idle surface as Threads. */
 .studio-browser-tab {
+  --studio-row-action-bg: color-mix(in srgb, var(--foreground) 4.5%, var(--sidebar));
   border: 1px solid transparent;
   border-radius: var(--dovo-radius-control);
   background: transparent;
   box-shadow: none;
 }
+.studio-browser-tab[data-active] {
+  --studio-row-action-bg: var(--selection);
+}
 .studio-browser-tab:not([data-active]):is(:hover, :focus-within) {
-  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  background: var(--studio-row-action-bg);
 }
 .studio-selected-surface,
 .studio-filter-selected {
@@ -1494,19 +1512,22 @@ textarea {
   grid-row: 1;
   z-index: 1;
 }
-.studio-browser-tab[data-custom-tab]:has(.studio-browser-tab-actions) [data-row-line]:first-child {
-  padding-right: var(--studio-browser-actions-width);
-}
-:is(.studio-thread-row[data-row-actions], .studio-workspace-row):is(:hover, :focus-within)
-  :is([data-custom-terminal-row], [data-custom-thread-row])
-  [data-row-line]:first-child {
-  padding-right: 5rem;
+.studio-browser-tab[data-custom-tab]:not([data-pinned]):has(.studio-browser-tab-actions):is(
+    :hover,
+    :focus-within
+  )
+  [data-row-field='status'] {
+  opacity: 0;
 }
 @media (hover: none) {
+  .studio-browser-tab[data-custom-tab]:has(.studio-browser-tab-actions)
+    [data-row-line]:first-child {
+    padding-right: var(--studio-browser-actions-width);
+  }
   :is(.studio-thread-row[data-row-actions], .studio-workspace-row)
     :is([data-custom-terminal-row], [data-custom-thread-row])
     [data-row-line]:first-child {
-    padding-right: 5rem;
+    padding-right: 4rem;
   }
 }
 .studio-browser-tab-title {
@@ -1572,9 +1593,9 @@ textarea {
 }
 .studio-browser-pin-status {
   position: absolute;
-  bottom: 4px;
+  bottom: 2.5px;
   left: 50%;
-  width: 10px;
+  width: 12px;
   height: 2px;
   transform: translateX(-50%);
   border-radius: 999px;
@@ -1623,9 +1644,16 @@ textarea {
 }
 .studio-browser-tab:not([data-pinned]) .studio-browser-tab-actions {
   position: absolute;
-  top: 1px;
+  top: 3px;
   right: 4px;
   display: none;
+  padding-left: 14px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--studio-row-action-bg) 12px,
+    var(--studio-row-action-bg)
+  );
 }
 .studio-browser-tab:not([data-pinned]) {
   --studio-browser-actions-width: 26px;
@@ -1636,12 +1664,15 @@ textarea {
 .studio-browser-tab:not([data-pinned]):is(:hover, :focus-within) .studio-browser-tab-actions {
   display: flex;
 }
-.studio-browser-tab:not([data-pinned]):has(.studio-browser-tab-actions) .studio-browser-tab-title {
-  padding-right: var(--studio-browser-actions-width);
-}
 @media (hover: none) {
   .studio-browser-tab:not([data-pinned]) .studio-browser-tab-actions {
     display: flex;
+    padding-left: 0;
+    background: transparent;
+  }
+  .studio-browser-tab:not([data-pinned]):has(.studio-browser-tab-actions)
+    .studio-browser-tab-title {
+    padding-right: var(--studio-browser-actions-width);
   }
 }
 .studio-browser-tab-favicon > :is(img, svg) {
@@ -2623,9 +2654,9 @@ select:focus-visible,
 .studio-browser-section-card
   > .studio-browser-tab[data-active]
   > .studio-browser-tab-select::before {
-  left: 2px;
-  width: 2.5px;
-  height: 16px;
+  left: 3px;
+  width: 2px;
+  height: 14px;
   border-radius: 999px;
 }
 .studio-browser-section-card > .studio-browser-tab[data-active] {
@@ -2714,11 +2745,18 @@ select:focus-visible,
 }
 .studio-task-sidebar .studio-list-section-header,
 .studio-browser-sidebar .studio-list-section-header {
-  gap: 7px;
-  margin-block: 6px 3px;
-  padding-block: 7px;
+  gap: 6px;
+  margin-block: 4px 2px;
+  padding-block: 5px;
   border: 1px solid transparent;
   background: transparent;
+}
+.studio-task-sidebar :is(.studio-thread-section-card, .studio-list-section) + .studio-list-section,
+.studio-browser-sidebar
+  :is(.studio-browser-active-tabs, .studio-list-section)
+  + .studio-list-section {
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--foreground) 5%, transparent);
 }
 .studio-thread-section-dot {
   width: 6px;
@@ -2743,7 +2781,10 @@ select:focus-visible,
   .studio-thread-row:not([data-highlighted]):is(:hover, :focus-within)
   .studio-thread-card {
   border-color: transparent;
-  background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  background: var(
+    --studio-row-action-bg,
+    color-mix(in srgb, var(--foreground) 4.5%, var(--sidebar))
+  );
 }
 .studio-task-sidebar .studio-thread-card:focus-visible,
 .studio-task-sidebar .studio-thread-child:focus-visible {
@@ -2767,6 +2808,30 @@ select:focus-visible,
 }
 .studio-thread-row[data-settled-action] .studio-thread-actions {
   right: 0.625rem;
+}
+.studio-thread-row[data-row-actions],
+.studio-workspace-row {
+  --studio-row-action-bg: color-mix(in srgb, var(--foreground) 4.5%, var(--sidebar));
+}
+.studio-thread-row[data-row-actions][data-highlighted],
+.studio-workspace-row[data-highlighted] {
+  --studio-row-action-bg: var(--selection);
+}
+.studio-thread-row[data-row-actions]:is(:hover, :has(:focus-visible), :has([data-state='open']))
+  :is(.studio-thread-status, [data-row-field='status']),
+.studio-workspace-row:is(:hover, :has(:focus-visible), :has([data-state='open']))
+  :is([data-terminal-status], [data-row-field='status']) {
+  opacity: 0;
+}
+.studio-thread-actions {
+  border-radius: 6px;
+  padding-left: 14px;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--studio-row-action-bg) 12px,
+    var(--studio-row-action-bg)
+  );
 }
 .studio-thread-actions > button {
   border-radius: 6px;
@@ -4157,12 +4222,27 @@ a.studio-project-row:hover {
 :root
   :is(
     .studio-nav-selected,
-    .studio-tools-navigation .studio-navigation-item[aria-pressed='true'],
+    .studio-tools-navigation .studio-navigation-item[aria-pressed='true']
+  ):not(.studio-navigation[aria-label='Main navigation'] *) {
+  border-color: var(--border);
+  background-color: var(--selection);
+}
+:root:not([data-high-contrast='true'])
+  :is(
     .studio-browser-tab[data-active],
     .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card,
     .studio-task-sidebar .studio-thread-child[aria-current='true']
-  ):not(.studio-navigation[aria-label='Main navigation'] *) {
-  border-color: var(--border);
+  ) {
+  border-color: transparent;
+  background-color: var(--selection);
+}
+:root[data-high-contrast='true']
+  :is(
+    .studio-browser-tab[data-active],
+    .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card,
+    .studio-task-sidebar .studio-thread-child[aria-current='true']
+  ) {
+  border-color: var(--primary);
   background-color: var(--selection);
 }
 

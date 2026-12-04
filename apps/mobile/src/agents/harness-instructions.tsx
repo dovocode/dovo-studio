@@ -61,7 +61,7 @@ export function HarnessInstructions() {
             disabled={editor.disabled || !editor.files.length}
             items={editor.files.map((item) => ({
               id: item.id,
-              name: `${providerDisplayName(item.provider)} · ${item.name} · ${item.profiles.join(', ')}`,
+              name: `${item.provider === 'acp' && item.name === 'GEMINI.md' ? 'Antigravity' : providerDisplayName(item.provider)} · ${item.name} · ${item.profiles.join(', ')}`,
             }))}
             onChange={editor.select}
           />

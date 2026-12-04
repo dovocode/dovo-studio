@@ -326,7 +326,10 @@ export function BrowserTabRow({
                   profile: {
                     text: profile,
                     icon: emoji ? (
-                      <span className="shrink-0 leading-none" aria-hidden="true">
+                      <span
+                        className="shrink-0 text-[11px] leading-none opacity-80"
+                        aria-hidden="true"
+                      >
                         {emoji}
                       </span>
                     ) : (

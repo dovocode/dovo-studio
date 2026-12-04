@@ -1,5 +1,6 @@
 import { Disclosure } from './disclosure'
 import {
+  acpInstallationLabel,
   claudeAutoRestrictionText,
   selectPermissionPreset,
   permissionPolicyLabel,
@@ -123,7 +124,7 @@ export function HarnessFields({
             )
             .map((installation) => (
               <option key={installation.id} value={acpHarnessChoiceId(installation.id)}>
-                {installation.name} · ACP
+                {acpInstallationLabel(installation)}
               </option>
             ))}
           {onSelectAgent &&

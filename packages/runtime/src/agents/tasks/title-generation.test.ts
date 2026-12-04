@@ -1381,6 +1381,64 @@ it('discards an outdated suggestion and ignores automation turns', async () => {
   }
 })
 
+it('suggests the next prompt for completed ACP and Antigravity turns', async () => {
+  const s = setup()
+  const at = new Date().toISOString()
+  const agyAgent = {
+    ...defaultTaskHarness('acp'),
+    id: 'dovo:antigravity',
+    name: 'Antigravity',
+    endpoint: 'agy',
+    args: ['acp'],
+    model: 'gemini-4-neon',
+  }
+  const task = decode(taskSchema, {
+    ...suggestionTask(),
+    id: 'acp-suggestion',
+    agentId: 'dovo:antigravity',
+    turns: [
+      {
+        id: 'acp-turn',
+        assistantId: 'assistant',
+        agentId: 'dovo:antigravity',
+        provider: 'acp',
+        model: 'gemini-4-neon',
+        startedAt: at,
+        status: 'completed',
+      },
+    ],
+  })
+  s.store.update((workspace) => ({
+    ...workspace,
+    agents: [agyAgent],
+    tasks: [task],
+  }))
+  new RuntimePreferences(s.db).save({ suggestNextPrompt: true })
+  const run = vi.fn<AgentAdapter['run']>(async (input) => {
+    input.onText('Run the regression suite')
+  })
+  const provider = vi
+    .spyOn(s.registry, 'get')
+    .mockResolvedValue({ probe: vi.fn<AgentAdapter['probe']>(), run })
+  try {
+    expect(await s.titles.suggestNextPrompt(task.id, 'acp-turn')).toEqual({
+      turnId: 'acp-turn',
+      text: 'Run the regression suite',
+    })
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(run.mock.calls[0][0]).toMatchObject({
+      ephemeral: true,
+      tools: 'none',
+      agent: { provider: 'acp', model: 'gemini-4-neon', permission: 'read-only' },
+    })
+  } finally {
+    provider.mockRestore()
+    await s.titles.dispose()
+    await s.registry.dispose()
+    s.db.close()
+  }
+})
+
 it.each(['success', 'invalid', 'edited'] as const)(
   'publishes Scope stages and clears only its progress after %s',
   async (outcome) => {

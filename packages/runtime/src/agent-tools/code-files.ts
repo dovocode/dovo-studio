@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { open, lstat } from 'node:fs/promises'
 import { runClientEffect } from '@dovo/client-runtime'
 import { constants } from 'node:fs'
-import { effectivePermissionPolicy, samePermissionPolicy, resolveTaskAgent } from '@dovo/protocol'
+import { effectivePermissionPolicy, samePermissionPolicy } from '@dovo/protocol'
+import { activeTurnAgent } from './code-access.js'
 import type { Services } from '../services.js'
 import type { RunPolicy } from '../auth/run-credentials.js'
 import { repositoryPath, safeFile } from '../scm/repositories/paths.js'
@@ -100,7 +101,7 @@ export async function codeFileCall(
     authorize()
     signal.throwIfAborted()
     const task = s.store.taskSummary(grant.taskId)
-    const agent = resolveTaskAgent(task, s.store.get().agents)
+    const agent = activeTurnAgent(s.store, grant.taskId)
     if (!agent || !samePermissionPolicy(grant.permissions, agent))
       throw new HttpError(403, 'Agent access changed. Start a new turn.')
     if (

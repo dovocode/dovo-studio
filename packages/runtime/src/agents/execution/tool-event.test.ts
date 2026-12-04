@@ -142,3 +142,20 @@ it.each([
     }),
   ).toMatchObject({ toolId: 'server-call', status: 'failed' })
 })
+
+it('uses programmatic ACP tool names when a display title is omitted', () => {
+  expect(
+    toolEvent('acp', 'tool_call', {
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'mcp-1',
+        name: 'mcp_dovo_task_dovo_help',
+        status: 'in_progress',
+      },
+    }),
+  ).toEqual({
+    toolId: 'mcp-1',
+    title: 'mcp_dovo_task_dovo_help',
+    status: 'in_progress',
+  })
+})

@@ -191,20 +191,35 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
             throw new HttpError(400, 'The selected configuration uses another harness')
           if (!input.agentId && input.provider === 'acp')
             throw new HttpError(400, 'ACP requires a named configuration on the target computer')
-          const harness = input.agentId
-            ? undefined
-            : decode(taskHarnessSchema, {
-                ...defaultTaskHarness(input.provider ?? policy.permissions.provider),
-                permission: delegatedAccess(
-                  policy.permissions.permission,
-                  input.permission ?? policy.permissions.permission,
-                ),
+          // Targeted spawns from an ACP parent inherit the target project's configured default
+          // agent when neither agentId nor provider is chosen, rather than constructing an empty ACP harness.
+          const inheritTarget =
+            !input.agentId && !input.provider && policy.permissions.provider === 'acp'
+          const requestedPermission = delegatedAccess(
+            policy.permissions.permission,
+            input.permission ?? policy.permissions.permission,
+          )
+          const harness =
+            input.agentId || inheritTarget
+              ? undefined
+              : decode(taskHarnessSchema, {
+                  ...defaultTaskHarness(input.provider ?? policy.permissions.provider),
+                  permission: requestedPermission,
+                  approvalPolicy: input.approvalPolicy ?? policy.permissions.approvalPolicy,
+                  sandboxMode: input.sandboxMode ?? policy.permissions.sandboxMode,
+                  ...(input.model !== undefined ? { model: input.model } : {}),
+                  ...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
+                })
+          if (
+            (harness && !permissionPolicyWithinCeiling(policy.permissions, harness)) ||
+            (inheritTarget &&
+              !permissionPolicyWithinCeiling(policy.permissions, {
+                ...policy.permissions,
+                permission: requestedPermission,
                 approvalPolicy: input.approvalPolicy ?? policy.permissions.approvalPolicy,
                 sandboxMode: input.sandboxMode ?? policy.permissions.sandboxMode,
-                ...(input.model !== undefined ? { model: input.model } : {}),
-                ...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
-              })
-          if (harness && !permissionPolicyWithinCeiling(policy.permissions, harness))
+              }))
+          )
             throw new HttpError(403, 'Child permissions cannot exceed their parent')
           scope.signal.throwIfAborted()
           const created = decode(
@@ -228,19 +243,17 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
                   title: s.store.taskSummary(input.taskId).title.slice(0, 1000),
                   steering: steering || undefined,
                 },
-                agentOverrides: input.agentId
-                  ? {
-                      model: input.model,
-                      reasoning: input.reasoning,
-                      permission: delegatedAccess(
-                        policy.permissions.permission,
-                        input.permission ?? policy.permissions.permission,
-                      ),
-                      approvalPolicy:
-                        input.approvalPolicy ?? policy.permissions.approvalPolicy ?? null,
-                      sandboxMode: input.sandboxMode ?? policy.permissions.sandboxMode ?? null,
-                    }
-                  : undefined,
+                agentOverrides:
+                  input.agentId || inheritTarget
+                    ? {
+                        model: input.model,
+                        reasoning: input.reasoning,
+                        permission: requestedPermission,
+                        approvalPolicy:
+                          input.approvalPolicy ?? policy.permissions.approvalPolicy ?? null,
+                        sandboxMode: input.sandboxMode ?? policy.permissions.sandboxMode ?? null,
+                      }
+                    : undefined,
                 start: true,
                 watch: false,
                 requestId: `child:${createHash('sha256')

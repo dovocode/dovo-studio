@@ -27,6 +27,7 @@ export function openAcpV2Connection(
     permission?: ClientRequestHandlersByMethod['session/request_permission']
     elicitation?: ClientRequestHandlersByMethod['elicitation/create']
     update?: (notification: UpdateSessionNotification) => void
+    idleUsage?: (sessionId: string, usage: Record<string, unknown>) => void
   } = {},
   cwd?: string,
   signal?: AbortSignal,
@@ -56,6 +57,28 @@ export function openAcpV2Connection(
                 message.result.protocolVersion === 1
               )
                 selectedV1 = true
+              if (
+                handlers.idleUsage &&
+                'method' in message &&
+                message.method === 'session/update' &&
+                message.params &&
+                typeof message.params === 'object'
+              ) {
+                const params = message.params as Record<string, unknown>
+                const update =
+                  params.update && typeof params.update === 'object'
+                    ? (params.update as Record<string, unknown>)
+                    : undefined
+                if (
+                  typeof params.sessionId === 'string' &&
+                  update?.sessionUpdate === 'state_update' &&
+                  update.state === 'idle' &&
+                  update.usage &&
+                  typeof update.usage === 'object' &&
+                  !Array.isArray(update.usage)
+                )
+                  handlers.idleUsage(params.sessionId, update.usage as Record<string, unknown>)
+              }
               controller.enqueue(message)
             },
           }),

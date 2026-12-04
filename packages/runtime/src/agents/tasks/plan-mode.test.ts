@@ -772,3 +772,184 @@ it('persists inherited plan answers with their receipt and files across restart'
     db.close()
   }
 })
+
+it('allows read-only code-mode file reads and read-only child delegation during an ACP plan turn', async () => {
+  const runtime = await start()
+  const s = runtime.services
+  s.store.update((workspace) => ({
+    ...workspace,
+    agents: workspace.agents.map((agent) =>
+      agent.id === 'agent'
+        ? {
+            ...agent,
+            provider: 'acp',
+            endpoint: 'test-acp',
+            permission: 'full-access',
+          }
+        : agent,
+    ),
+  }))
+  const { readFileSync } = await import('node:fs')
+  const { writeFile } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  let codeReadStatus: number | undefined
+  let codeWriteStatus: number | undefined
+  let spawnStatus: number | undefined
+  let childPermission: string | undefined
+  let parentRan = false
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (run.agent.provider !== 'acp') {
+        childPermission = run.agent.permission
+        run.onText('Child explored')
+        return
+      }
+      if (parentRan) {
+        run.onText('Child result reviewed')
+        return
+      }
+      parentRan = true
+      await writeFile(join(run.cwd, 'plan-note.txt'), 'hello plan')
+      const dovo = run.agent.resources?.mcpServers.find((server) => server.name === 'dovo_task')
+      const credPath = dovo?.envValues?.DOVO_TASK_CREDENTIAL_FILE
+      if (!credPath) throw new Error('Missing DOVO_TASK_CREDENTIAL_FILE')
+      const { token, runId } = JSON.parse(readFileSync(credPath, 'utf8')) as {
+        token: string
+        runId: string
+      }
+      const post = (path: string, body: unknown) =>
+        fetch(`http://127.0.0.1:${runtime.port}${path}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      const readResponse = await post('/api/agent/code-tools', {
+        taskId: run.taskId,
+        parentRunId: runId,
+        command: { source: 'harness', name: 'read_file', arguments: { path: 'plan-note.txt' } },
+      })
+      codeReadStatus = readResponse.status
+      const writeResponse = await post('/api/agent/code-tools', {
+        taskId: run.taskId,
+        parentRunId: runId,
+        command: {
+          source: 'harness',
+          name: 'write_file',
+          arguments: { path: 'plan-note.txt', contents: 'mutated', expectedContents: 'hello plan' },
+        },
+      })
+      codeWriteStatus = writeResponse.status
+      const spawnResponse = await post('/api/subagents/spawn', {
+        taskId: run.taskId,
+        parentRunId: runId,
+        key: 'plan-child',
+        name: 'Explorer',
+        prompt: 'Inspect plan-note.txt',
+        provider: 'codex',
+      })
+      spawnStatus = spawnResponse.status
+      if (spawnResponse.ok) {
+        const spawned = (await spawnResponse.json()) as { id: string }
+        await post('/api/subagents/wait', {
+          taskId: run.taskId,
+          parentRunId: runId,
+          id: spawned.id,
+          timeoutMs: 5000,
+        })
+      }
+      run.onText('1. Verified plan tools')
+    },
+  })
+  const task = s.tasks.create({
+    title: 'ACP plan tools',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+  })
+  await runClientEffect(
+    s.tasks.sendEffect(
+      task.id,
+      'plan-1',
+      'Draft a plan',
+      [],
+      false,
+      true,
+      undefined,
+      undefined,
+      true,
+    ),
+  )
+  await waitForTask(() => expect(s.store.taskSummary(task.id).status).toBe('review'))
+  expect(codeReadStatus).toBe(200)
+  expect(codeWriteStatus).toBe(403)
+  expect(spawnStatus).toBe(200)
+  await waitForTask(() => expect(childPermission).toBe('read-only'))
+})
+
+it('uses scoped skill_read instead of inlining full skill bodies on ACP read-only and Plan Mode turns', async () => {
+  const s = await setup()
+  const secretBody = 'UNIQUE_FULL_SKILL_BODY_ONLY_VIA_SKILL_READ'
+  s.store.update((workspace) => ({
+    ...workspace,
+    agents: workspace.agents.map((agent) =>
+      agent.id === 'agent'
+        ? {
+            ...agent,
+            provider: 'acp',
+            endpoint: 'test-acp',
+            permission: 'full-access',
+            resources: {
+              ...(agent.resources ?? {
+                skills: [],
+                mcpServers: [],
+                additionalInstructions: '',
+              }),
+              skills: [
+                {
+                  name: 'scoped-acp-skill',
+                  description: 'Use scoped skill_read in ACP Plan Mode',
+                  enabled: true,
+                  content: secretBody,
+                },
+              ],
+            },
+          }
+        : agent,
+    ),
+  }))
+  let observedSkillsEnabled: string | undefined
+  let observedInstructions = ''
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      const dovo = run.agent.resources?.mcpServers.find((server) => server.name === 'dovo_task')
+      observedSkillsEnabled = dovo?.envValues?.DOVO_TASK_SKILLS_ENABLED
+      observedInstructions = run.agent.instructions
+      run.onText('1. Planned with scoped skills')
+    },
+  })
+  const task = s.tasks.create({
+    title: 'ACP scoped skill_read',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+  })
+  await runClientEffect(
+    s.tasks.sendEffect(
+      task.id,
+      'plan-skill',
+      'Draft a plan',
+      [],
+      false,
+      true,
+      undefined,
+      undefined,
+      true,
+    ),
+  )
+  await waitForTask(() => expect(s.store.taskSummary(task.id).status).toBe('review'))
+  expect(observedSkillsEnabled).toBe('1')
+  expect(observedInstructions).toContain('scoped-acp-skill')
+  expect(observedInstructions).not.toContain(secretBody)
+})

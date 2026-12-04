@@ -530,8 +530,8 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
             className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar"
             data-thread-density={density}
           >
-            <div className="studio-thread-sidebar-controls studio-sidebar-controls space-y-2 border-b px-3 pb-2 pt-3">
-              <div className="flex items-center gap-2">
+            <div className="studio-thread-sidebar-controls studio-sidebar-controls space-y-1.5 border-b border-border/40 px-3 pb-2 pt-3">
+              <div className="flex items-center gap-1.5">
                 <div className="studio-thread-search relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
@@ -553,18 +553,18 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
               </div>
               <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
                 <span className="font-medium">Terminals</span>
-                <div className="flex items-center gap-0.5">
+                <div className="studio-thread-toolbar flex items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
                   <DensityMenu label="Terminal density" />
                   <WorkspaceRowLayoutSettings initialKind="terminal" compact />
                 </div>
               </div>
             </div>
-            <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto px-1.5 py-2">
+            <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
               {!search.trim() && filterableGroups.length > 1 && (
                 <div
                   role="group"
                   aria-label="Quick terminal filters"
-                  className="mb-2 flex shrink-0 items-center gap-0.5 overflow-x-auto rounded-[9px] bg-foreground/[0.035] p-[3px]"
+                  className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
                 >
                   {(
                     [
@@ -593,9 +593,9 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
                           if (next !== 'all')
                             setOpenSections((previous) => ({ ...previous, [next]: true }))
                         }}
-                        className={`inline-flex h-6 flex-1 shrink-0 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
+                        className={`relative inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1 px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
                           active
-                            ? 'bg-background/90 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.16)] ring-1 ring-foreground/[0.06]'
+                            ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary'
                             : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >

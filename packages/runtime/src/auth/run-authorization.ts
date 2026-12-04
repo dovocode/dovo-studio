@@ -1,7 +1,8 @@
 import { readBrowserActions } from '../previews/agent-browser.js'
 import { requireStudioPart, studioReadAction } from '../studio/tools.js'
 import { targetedChildId } from '../studio/subagent-target.js'
-import { decode, permissionPolicyWithinCeiling, resolveTaskAgent } from '@dovo/protocol'
+import { decode, permissionPolicyWithinCeiling } from '@dovo/protocol'
+import { activeTurnAgent } from '../agent-tools/code-access.js'
 import { Schema } from 'effect'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
@@ -151,7 +152,7 @@ export function authorizeRunRoute(
   }
   if (path.startsWith('/api/subagents/')) {
     if (path === '/api/subagents/spawn') {
-      const parent = resolveTaskAgent(s.store.taskSummary(grant.taskId), s.store.get().agents)
+      const parent = activeTurnAgent(s.store, grant.taskId)
       if (!parent || !permissionPolicyWithinCeiling(grant.permissions, parent)) denied()
     }
     if (
