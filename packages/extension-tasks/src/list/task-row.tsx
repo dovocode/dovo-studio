@@ -239,10 +239,10 @@ function TaskRowView({
     .join(' · ')
   const harnessBrand =
     agent && agent.provider === provider ? acpHarnessName(agent, owner.acpInstallations) : undefined
-  const providerName = harnessBrand ?? (provider ? providers[provider].name : undefined)
+  const providerName = harnessBrand || (provider ? providers[provider].name : undefined)
   const agentName =
-    (task.harness && agent ? acpHarnessName(agent, owner.acpInstallations) : undefined) ??
-    agent?.name ??
+    (task.harness && agent ? acpHarnessName(agent, owner.acpInstallations) : undefined) ||
+    agent?.name ||
     (provider ? providers[provider].short : 'Unassigned agent')
   const agentDetail =
     providerName && providerName !== agentName ? `${agentName} · ${providerName}` : agentName

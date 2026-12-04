@@ -4168,7 +4168,7 @@ a.studio-project-row:hover {
 }
 .studio-thread-row:is(:hover, :focus-within)
   .studio-thread-card[data-read]
-  :is([data-thread-copy], [data-row-field='title']) {
+  :is([data-thread-copy]:not(.studio-thread-status), [data-row-field='title']) {
   opacity: 1;
 }
 .studio-thread-card[data-read] .studio-thread-card-context [data-thread-copy]:not([data-tone]) {

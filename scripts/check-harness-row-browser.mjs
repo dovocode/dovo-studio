@@ -120,7 +120,7 @@ return ${isMobile ? `<Picker key={mode} task={task} agents={agents} choices={tas
       assert.deepEqual(
         labels,
         isMobile
-          ? ['Codex', 'OpenCode', 'Pi', 'Registry agent · ACP', 'Antigravity · ACP']
+          ? ['Codex', 'OpenCode', 'Pi', 'Registry agent · ACP', 'Antigravity']
           : [
               'Codex models',
               'OpenCode models',
@@ -132,7 +132,7 @@ return ${isMobile ? `<Picker key={mode} task={task} agents={agents} choices={tas
       assert.equal(await row.getByRole('button', { name: /Unavailable|Claude/ }).count(), 0)
       await row
         .getByRole('button', {
-          name: isMobile ? 'Antigravity · ACP' : 'Antigravity models',
+          name: isMobile ? 'Antigravity' : 'Antigravity models',
           exact: true,
         })
         .click()

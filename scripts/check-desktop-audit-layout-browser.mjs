@@ -189,16 +189,28 @@ try {
     await show('rows', { editable: true })
     const row = page.locator('.studio-thread-row')
     await page.mouse.move(width - 1, 699)
+    const headline = row.locator('[data-thread-title]')
     const metadata = row.locator('.studio-thread-card-context')
+    const statusBadge = row.locator('.studio-thread-card-title .studio-thread-status')
+    const beforeTitle = await headline.boundingBox()
     const before = await metadata.boundingBox()
+    assert.equal(
+      await statusBadge.evaluate((node) => getComputedStyle(node).opacity),
+      '1',
+      'Status stays visible while idle',
+    )
     await row.hover()
+    const afterTitle = await headline.boundingBox()
     const after = await metadata.boundingBox()
+    assert.deepEqual(afterTitle, beforeTitle, 'Title stays in place when row actions appear')
     assert.deepEqual(after, before, 'Metadata stays in place when row actions appear')
-    const titleLine = row.locator('.studio-thread-card-title')
     const actionBar = row.locator('.studio-thread-actions')
-    const status = await titleLine.locator('.studio-thread-status').boundingBox()
-    const actions = await actionBar.boundingBox()
-    assert.ok(status.x + status.width <= actions.x + 1, 'Row actions leave the status visible')
+    assert.equal(
+      await statusBadge.evaluate((node) => getComputedStyle(node).opacity),
+      '0',
+      'Row actions replace the status cleanly on hover',
+    )
+    await contained(actionBar, row)
     await page.mouse.move(width - 1, 699)
   }
   for (const width of [240, 320, 390, 976]) {
