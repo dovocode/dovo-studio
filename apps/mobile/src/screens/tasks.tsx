@@ -1216,7 +1216,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                           borderRadius: 999,
                           borderWidth: 1,
                           borderColor: active ? colors.border : 'transparent',
-                          backgroundColor: active ? colors.selection : colors.surface,
+                          backgroundColor: active ? colors.selection : 'transparent',
                           opacity: pressed ? 0.75 : 1,
                         })}
                       >

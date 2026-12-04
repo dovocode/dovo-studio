@@ -713,6 +713,12 @@ try {
       window.rowFontScale = 1
       window.setListPreferences({ threadDensity: 'compact' })
     })
+    const compactRow = page.getByTestId('Task running')
+    const compactBounds = await compactRow.boundingBox()
+    assert.ok(
+      compactBounds.height >= 44 && compactBounds.height <= 50,
+      JSON.stringify(compactBounds),
+    )
     await page.screenshot({ path: '/tmp/dovo-mobile-thread-overview-compact.png' })
     await page.evaluate(() => window.setListPreferences({ threadDensity: 'comfortable' }))
     await page.screenshot({ path: '/tmp/dovo-mobile-thread-overview-comfortable.png' })

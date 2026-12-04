@@ -227,6 +227,7 @@ function TaskListRowView({
   const layout = car ? undefined : savedLayout
   const minimal = !car && density === 'minimal'
   const dense = !car && density === 'compact'
+  const flat = !!cardPosition && dense
   const {
     state,
     age: snapshotAge,
@@ -290,9 +291,11 @@ function TaskListRowView({
 
   const titleHeight = Math.ceil((minimal ? 18 : dense ? 18 : 20) * fontScale)
   const metadataHeight = Math.max(16, Math.ceil(16 * fontScale))
-  const rowGap = dense ? 3 : 6
+  const rowGap = flat ? 2 : dense ? 3 : 6
   const contentHeight = metadataHeight + titleHeight + rowGap
-  const openRowHeight = minimal ? Math.max(44, titleHeight + 18) : (dense ? 18 : 26) + contentHeight
+  const openRowHeight = minimal
+    ? Math.max(44, titleHeight + 18)
+    : (flat ? 13 : dense ? 18 : 26) + contentHeight
   const badgeSize = settled ? 16 : minimal ? 20 : dense ? 24 : 28
   const badgeRadius = settled ? 4 : minimal ? 5 : dense ? 7 : 8
   const comfortable = !car && !minimal && !dense && !settled
@@ -627,23 +630,23 @@ function TaskListRowView({
   const groupedCard = !!cardPosition
   const isCardFirst = !cardPosition || cardPosition === 'single' || cardPosition === 'first'
   const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
-  const cardTopRadius = groupedCard ? (isCardFirst ? 16 : 0) : 14
-  const cardBottomRadius = groupedCard ? (isCardLast ? 16 : 0) : 14
+  const cardTopRadius = flat ? 0 : groupedCard ? (isCardFirst ? 16 : 0) : 14
+  const cardBottomRadius = flat ? 0 : groupedCard ? (isCardLast ? 16 : 0) : 14
   const content = (
     <View
       style={{
         marginTop: groupedCard ? 0 : dense || minimal ? 2 : 3,
-        marginBottom: groupedCard ? (isCardLast ? 10 : 0) : dense || minimal ? 2 : 3,
+        marginBottom: groupedCard ? (isCardLast ? (flat ? 2 : 10) : 0) : dense || minimal ? 2 : 3,
         borderTopLeftRadius: cardTopRadius,
         borderTopRightRadius: cardTopRadius,
         borderBottomLeftRadius: cardBottomRadius,
         borderBottomRightRadius: cardBottomRadius,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderTopWidth: isCardFirst ? 1 : 0,
-        borderBottomWidth: 1,
-        borderColor: needsInput && !settled ? colors.warning : colors.border,
-        backgroundColor: selected || current ? 'transparent' : colors.surface,
+        borderLeftWidth: flat ? 0 : 1,
+        borderRightWidth: flat ? 0 : 1,
+        borderTopWidth: !flat && isCardFirst ? 1 : 0,
+        borderBottomWidth: flat && isCardLast ? 0 : 1,
+        borderColor: !flat && needsInput && !settled ? colors.warning : colors.border,
+        backgroundColor: flat || selected || current ? 'transparent' : colors.surface,
         overflow: 'hidden',
       }}
     >

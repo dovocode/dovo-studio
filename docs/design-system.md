@@ -67,7 +67,8 @@ Thread rows support three density modes across desktop, web, and mobile (`Minima
 - **Minimal:** Single-line rows (`44pt` touch height on mobile) showing the aligned leading icon,
   title, tinted PR shortcut pill, and status/age.
 - **Compact:** Two-line rows with the title and status on the first line and the project, branch,
-  tinted PR shortcut pill, harness icon, and computer icon on the second line.
+  tinted PR shortcut pill, harness icon, and computer icon on the second line. The mobile Threads
+  overview uses simple separators between Compact rows.
 - **Comfortable:** Breathable rows with `28px` leading badges, crisp two-line titles with subtle
   negative tracking, tinted status capsule pills, and balanced vertical rhythm.
 
