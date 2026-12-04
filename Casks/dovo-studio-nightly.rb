@@ -1,7 +1,7 @@
 cask "dovo-studio-nightly" do
-  version "0.0.9-nightly.1167"
-  sha256 "346f51c7aeeded2ee4e6e50b64f8971cee08056bfde47517351f10dc13b70ce2"
-  url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1167/Dovo-Studio-Nightly-0.0.9-nightly.1167-arm64.zip"
+  version "0.0.9-nightly.1168"
+  sha256 "221a696b59c9378d00cb8386fcdd74d5221e79cbc84f5048183d30f981f3217f"
+  url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1168/Dovo-Studio-Nightly-0.0.9-nightly.1168-arm64.zip"
   name "Dovo Studio (Nightly)"
   desc "Native workspace for coding agents and connected devices"
   homepage "https://github.com/dovocode/dovo-studio"
