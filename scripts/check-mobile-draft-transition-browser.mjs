@@ -72,7 +72,7 @@ const mocks = {
     export const Alert={alert:()=>{}};
     export const AccessibilityInfo={announceForAccessibility:()=>{}};
     export const AppState={currentState:'active',addEventListener:()=>({remove:()=>{}})};
-    export const useWindowDimensions=()=>({width:390,height:844});
+    export const useWindowDimensions=()=>({width:window.screenWidth??390,height:844});
   `,
   'react-native-safe-area-context': `export const useSafeAreaInsets=()=>({top:0,bottom:0});`,
   'react-native-svg': `export default function Svg({children,width,height,viewBox,fill}){return <svg width={width} height={height} viewBox={viewBox} fill={fill}>{children}</svg>};export const Path=props=><path {...props}/>;`,
@@ -463,8 +463,22 @@ try {
     await page.evaluate(() => window.headerActions.find((a) => a.label === 'Thread info').overflow),
     true,
   )
-  // General threads show their linked project's information directly when it is available.
+  // On a narrow iPhone, linked project information is available from the thread tools.
   await page.evaluate(() => window.setLinkedProject(true))
+  await page.getByText('Linked project', { exact: false }).first().waitFor()
+  assert.equal(
+    await page.evaluate(() => window.headerActions.find((a) => a.label === 'Thread info').overflow),
+    true,
+  )
+  await page.getByRole('button', { name: 'Thread tools', exact: true }).click()
+  await page.getByRole('button', { name: 'Thread info', exact: true }).click()
+  await page.getByRole('button', { name: 'Close project information', exact: true }).click()
+
+  // Wider layouts show the linked project's information directly in the header.
+  await page.evaluate(() => {
+    window.screenWidth = 768
+    window.setLinkedProject(true)
+  })
   await page.waitForFunction(
     () => window.headerActions.find((a) => a.label === 'Thread info').overflow === false,
   )
