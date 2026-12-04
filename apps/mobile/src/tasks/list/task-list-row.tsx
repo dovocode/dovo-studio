@@ -111,6 +111,7 @@ function TaskListRowView({
   showDevice = true,
   density,
   cardPosition,
+  borderless = false,
   showTypeIndicator = false,
 }: {
   /** Which computer ran a task is noise when only one computer is saved. */
@@ -118,6 +119,7 @@ function TaskListRowView({
   showTypeIndicator?: boolean
   density: MobilePreferences['threadDensity']
   cardPosition?: 'single' | 'first' | 'middle' | 'last'
+  borderless?: boolean
   row: RuntimeTask
   /** Includes attention from spawned work without replacing the stable row projection. */
   needsInput?: boolean
@@ -227,7 +229,8 @@ function TaskListRowView({
   const layout = car ? undefined : savedLayout
   const minimal = !car && density === 'minimal'
   const dense = !car && density === 'compact'
-  const flat = !!cardPosition && dense
+  const compactGroup = !!cardPosition && dense
+  const flat = borderless || compactGroup
   const {
     state,
     age: snapshotAge,
@@ -291,11 +294,11 @@ function TaskListRowView({
 
   const titleHeight = Math.ceil((minimal ? 18 : dense ? 18 : 20) * fontScale)
   const metadataHeight = Math.max(16, Math.ceil(16 * fontScale))
-  const rowGap = flat ? 2 : dense ? 3 : 6
+  const rowGap = compactGroup ? 2 : dense ? 3 : 6
   const contentHeight = metadataHeight + titleHeight + rowGap
   const openRowHeight = minimal
     ? Math.max(44, titleHeight + 18)
-    : (flat ? 13 : dense ? 18 : 26) + contentHeight
+    : (compactGroup ? 13 : dense ? 18 : 26) + contentHeight
   const badgeSize = settled ? 16 : minimal ? 20 : dense ? 24 : 28
   const badgeRadius = settled ? 4 : minimal ? 5 : dense ? 7 : 8
   const comfortable = !car && !minimal && !dense && !settled
@@ -632,11 +635,20 @@ function TaskListRowView({
   const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
   const cardTopRadius = flat ? 0 : groupedCard ? (isCardFirst ? 16 : 0) : 14
   const cardBottomRadius = flat ? 0 : groupedCard ? (isCardLast ? 16 : 0) : 14
+  const highlighted = selected || current
+  const rowMargin = dense || minimal ? 2 : 3
+  const sectionGap = compactGroup ? 2 : 10
+  const backgroundColor =
+    borderless && highlighted
+      ? colors.selection
+      : flat || highlighted
+        ? 'transparent'
+        : colors.surface
   const content = (
     <View
       style={{
-        marginTop: groupedCard ? 0 : dense || minimal ? 2 : 3,
-        marginBottom: groupedCard ? (isCardLast ? (flat ? 2 : 10) : 0) : dense || minimal ? 2 : 3,
+        marginTop: groupedCard ? 0 : rowMargin,
+        marginBottom: groupedCard ? (isCardLast ? sectionGap : 0) : rowMargin,
         borderTopLeftRadius: cardTopRadius,
         borderTopRightRadius: cardTopRadius,
         borderBottomLeftRadius: cardBottomRadius,
@@ -644,13 +656,13 @@ function TaskListRowView({
         borderLeftWidth: flat ? 0 : 1,
         borderRightWidth: flat ? 0 : 1,
         borderTopWidth: !flat && isCardFirst ? 1 : 0,
-        borderBottomWidth: flat && isCardLast ? 0 : 1,
+        borderBottomWidth: borderless || (compactGroup && isCardLast) ? 0 : 1,
         borderColor: !flat && needsInput && !settled ? colors.warning : colors.border,
-        backgroundColor: flat || selected || current ? 'transparent' : colors.surface,
+        backgroundColor,
         overflow: 'hidden',
       }}
     >
-      {(selected || current) && (
+      {highlighted && !borderless && (
         <Surface
           pointerEvents="none"
           tinted
@@ -669,7 +681,7 @@ function TaskListRowView({
           {null}
         </Surface>
       )}
-      {(selected || current) && (
+      {highlighted && (!borderless || highContrast) && (
         <View
           pointerEvents="none"
           style={{

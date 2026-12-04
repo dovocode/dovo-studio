@@ -1214,8 +1214,6 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                           height: 30,
                           paddingHorizontal: 11,
                           borderRadius: 999,
-                          borderWidth: 1,
-                          borderColor: active ? colors.border : 'transparent',
                           backgroundColor: active ? colors.selection : 'transparent',
                           opacity: pressed ? 0.75 : 1,
                         })}
@@ -1307,9 +1305,6 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       style={{
                         padding: 12,
                         gap: 4,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                        borderRadius: 10,
                         opacity: hit.owner.connected ? 1 : 0.6,
                       }}
                     >
@@ -1375,30 +1370,17 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       : 'middle'
               return (
                 <View
-                  style={[
+                  style={
                     !archived &&
-                      (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
-                        paddingTop: 2,
-                      },
-                    archived
-                      ? {
-                          backgroundColor:
-                            selecting && selected.has(item.entry.key)
-                              ? colors.elevated
-                              : colors.background,
-                          borderRadius: 12,
-                          overflow: 'hidden',
-                          marginBottom: 12,
-                          padding: 4,
-                        }
-                      : selecting && selected.has(item.entry.key)
-                        ? { backgroundColor: colors.elevated, borderRadius: 10 }
-                        : undefined,
-                  ]}
+                    (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
+                      paddingTop: 2,
+                    }
+                  }
                 >
                   <TaskListRow
                     density={preferences.threadDensity ?? 'compact'}
                     cardPosition={cardPosition}
+                    borderless
                     row={rowData.get(item.entry.key)!.row}
                     needsInput={item.entry.needsInput}
                     thread={tree.nodes.get(item.entry.key)}

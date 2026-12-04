@@ -14,7 +14,7 @@ const catalog = {
 const controls = `
 import {createContext,useContext,forwardRef,useImperativeHandle,useLayoutEffect,useRef} from 'react';
 const flat=style=>Array.isArray(style)?Object.assign({},...style.map(flat)):style||{};
-const nativeStyle=style=>{const result={...flat(style)};for(const [key,axes] of Object.entries({paddingHorizontal:['paddingLeft','paddingRight'],paddingVertical:['paddingTop','paddingBottom'],marginHorizontal:['marginLeft','marginRight'],marginVertical:['marginTop','marginBottom']})){if(key in result){for(const axis of axes)result[axis]=result[key];delete result[key]}};if(typeof result.lineHeight==='number')result.lineHeight+='px';return result};
+const nativeStyle=style=>{const result={...flat(style)};for(const [key,axes] of Object.entries({paddingHorizontal:['paddingLeft','paddingRight'],paddingVertical:['paddingTop','paddingBottom'],marginHorizontal:['marginLeft','marginRight'],marginVertical:['marginTop','marginBottom']})){if(key in result){for(const axis of axes)result[axis]=result[key];delete result[key]}};if(typeof result.lineHeight==='number')result.lineHeight+='px';if(Object.keys(result).some(key=>/^border(Top|Right|Bottom|Left)?Width$/.test(key)))result.borderStyle??='solid';return result};
 export const View=({children,accessibilityLabel,style,testID,ref,onLayout})=>{const node=useRef(null);useImperativeHandle(ref,()=>({nativeElement:node.current,measureLayout:(parent,done)=>{const bounds=node.current.getBoundingClientRect(),origin=parent.nativeElement.getBoundingClientRect();done(bounds.x-origin.x,bounds.y-origin.y,bounds.width,bounds.height)}}));useLayoutEffect(()=>{if(!onLayout)return;const measure=()=>onLayout({nativeEvent:{layout:{height:node.current.getBoundingClientRect().height}}});measure();const observer=new ResizeObserver(measure);observer.observe(node.current);return ()=>observer.disconnect()},[onLayout]);return <div ref={node} data-testid={testID} aria-label={accessibilityLabel} style={window.rowLayout?{boxSizing:'border-box',display:'flex',flexDirection:'column',position:'relative',flexShrink:0,...nativeStyle(style)}:{opacity:flat(style).opacity,display:flat(style).display}}>{children}</div>};
 export const Text=({children,accessibilityRole,numberOfLines,style})=>{const value=flat(style),scale=window.rowFontScale??1;return <span role={accessibilityRole} style={window.rowLayout?{display:'block',minWidth:0,...nativeStyle({...value,fontSize:(value.fontSize??13)*scale,...(value.lineHeight?{lineHeight:value.lineHeight*scale}:{})}),...(numberOfLines===1?{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}:{})}:value}>{children}</span>};
 export const Image=({source})=><span data-project-image={source?.uri}/>;
@@ -372,6 +372,8 @@ try {
           accent: '#69f',
           success: '#4b8',
           warning: '#e6b450',
+          border: '#3a3a3a',
+          selection: '#282e44',
         },
       }
     })
@@ -722,6 +724,52 @@ try {
     await page.screenshot({ path: '/tmp/dovo-mobile-thread-overview-compact.png' })
     await page.evaluate(() => window.setListPreferences({ threadDensity: 'comfortable' }))
     await page.screenshot({ path: '/tmp/dovo-mobile-thread-overview-comfortable.png' })
+    for (const density of ['minimal', 'compact', 'comfortable']) {
+      await page.evaluate(
+        (density) => window.setListPreferences({ threadDensity: density }),
+        density,
+      )
+      for (const id of ['running', 'parent', 'task-1', 'task-2']) {
+        const row = page.getByTestId(`Task ${id}`)
+        const shell = await row.locator('xpath=../..').evaluate((element) => {
+          const style = getComputedStyle(element)
+          return {
+            borders: [
+              style.borderTopWidth,
+              style.borderRightWidth,
+              style.borderBottomWidth,
+              style.borderLeftWidth,
+            ],
+            background: style.backgroundColor,
+          }
+        })
+        assert.deepEqual(
+          shell,
+          { borders: ['0px', '0px', '0px', '0px'], background: 'rgba(0, 0, 0, 0)' },
+          `${density} thread ${id}`,
+        )
+        assert.ok((await row.boundingBox()).height >= 44)
+      }
+    }
+    await page.evaluate(() =>
+      window.setPanes({
+        expanded: true,
+        detailWidth: 640,
+        selected: { runtimeId: window.runtime.activeId, taskId: 'running' },
+      }),
+    )
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="Task running"]')?.getAttribute('aria-pressed') ===
+        'true',
+    )
+    assert.equal(
+      await compactRow
+        .locator('xpath=../..')
+        .evaluate((node) => getComputedStyle(node).backgroundColor),
+      'rgb(40, 46, 68)',
+      'The current thread keeps its selection tint',
+    )
     assert.deepEqual(errors, [])
     console.log(
       'Single-line settled rows and uniform open rows verified across phone and iPad widths and 1/1.5/2x text sizes.',

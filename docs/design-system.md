@@ -55,11 +55,12 @@ Studio palette. Shared tokens use 10px field corners, 16px cards and a 4px spaci
 actions use capsule shapes.
 
 Thread lists on desktop, web, and mobile group lifecycle sections (`Open` for ready and completed
-threads, `Working`, `Waiting`, `Snoozed`, and `Settled`) inside rounded Opaline cards while honoring
-the user's saved sort order, section order, and collapse state. `Needs input` stays at the top when
-an agent needs action; `Working` stays separate and calm rather than louder than ready or completed
-threads. Horizontal Bot strips render compact status capsules so Bots stay visible without crowding
-the thread list.
+threads, `Working`, `Waiting`, `Snoozed`, and `Settled`) and honor the user's saved sort order,
+section order, and collapse state. The mobile Threads overview uses headings and spacing to separate
+groups, with a tint for the current thread. `Needs input` stays at the top when an agent needs
+action; `Working` stays separate and calm rather than louder than ready or completed threads.
+Horizontal Bot strips render compact status capsules so Bots stay visible without crowding the
+thread list.
 
 Thread rows support three density modes across desktop, web, and mobile (`Minimal`, `Compact`, and
 `Comfortable`), with `Compact` as the default:
@@ -67,8 +68,7 @@ Thread rows support three density modes across desktop, web, and mobile (`Minima
 - **Minimal:** Single-line rows (`44pt` touch height on mobile) showing the aligned leading icon,
   title, tinted PR shortcut pill, and status/age.
 - **Compact:** Two-line rows with the title and status on the first line and the project, branch,
-  tinted PR shortcut pill, harness icon, and computer icon on the second line. The mobile Threads
-  overview uses simple separators between Compact rows.
+  tinted PR shortcut pill, harness icon, and computer icon on the second line.
 - **Comfortable:** Breathable rows with `28px` leading badges, crisp two-line titles with subtle
   negative tracking, tinted status capsule pills, and balanced vertical rhythm.
 
