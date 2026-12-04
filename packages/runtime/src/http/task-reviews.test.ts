@@ -28,6 +28,7 @@ const output = JSON.stringify({
     },
   ],
 })
+const reviewerProgress = 'I’ll inspect the changed function. The focused checks passed.'
 async function setup(
   run: AgentAdapter['run'] = async (context) => context.onText(output),
   enabled = true,
@@ -179,6 +180,75 @@ it('rejects invalid reports and concurrent reviews without waking the author', a
   await vi.waitFor(async () => expect((await f.read()).reviews[0].status).toBe('failed'))
   expect((await f.read()).reviews[0].error).toContain('structured report')
   expect(f.s.store.task(f.task.id).queue).toBeUndefined()
+})
+it('completes an independent review when its final JSON follows streamed progress', async () => {
+  const f = await setup(async (context) => {
+    context.onText(reviewerProgress)
+    context.onTextBoundary?.()
+    context.onText(output)
+    context.onTextBoundary?.()
+  })
+  expect((await f.call('start', { taskId: f.task.id, requestId: randomUUID() })).status).toBe(200)
+  await vi.waitFor(async () =>
+    expect((await f.read()).reviews[0]).toMatchObject({
+      status: 'completed',
+      summary: 'Inspected the changed function and its callers',
+      findings: [{ title: 'Lost greeting' }],
+    }),
+  )
+})
+
+it('repairs a saved format failure using the original review and keeps it stale after edits', async () => {
+  const f = await setup()
+  expect((await f.call('start', { taskId: f.task.id, requestId: randomUUID() })).status).toBe(200)
+  await vi.waitFor(async () => expect((await f.read()).reviews[0].status).toBe('completed'))
+  const original = (await f.read()).reviews[0]!
+  const legacy = {
+    ...original,
+    status: 'failed',
+    findings: [],
+    summary: '',
+    notVerified: [],
+    error:
+      'The reviewer did not return a structured report. Open its thread for the response, then run a fresh review.',
+  }
+  f.s.db
+    .prepare('UPDATE task_code_reviews SET value=? WHERE id=?')
+    .run(JSON.stringify(legacy), original.id)
+  f.s.store.updateTaskHistory(original.reviewerTaskId!, (task) => {
+    const first = task.turns![0]!
+    const followup = { ...first, id: randomUUID(), assistantId: randomUUID() }
+    return {
+      ...task,
+      turns: [...task.turns!, followup],
+      messages: [
+        ...task.messages.map((message) =>
+          message.id === first.assistantId
+            ? { ...message, text: reviewerProgress + output }
+            : message,
+        ),
+        {
+          id: followup.assistantId,
+          turnId: followup.id,
+          role: 'assistant',
+          text: '{"summary":"A later unrelated answer","findings":[],"notVerified":[]}',
+        },
+      ],
+    }
+  })
+  await writeFile(join(f.f.directory, 'hello.txt'), 'edited after the original review\n')
+  const recovered = await f.read()
+  expect(recovered).toMatchObject({ current: false, approved: false })
+  expect(recovered.reviews[0]).toMatchObject({
+    id: original.id,
+    status: 'completed',
+    finishedAt: original.finishedAt,
+    summary: original.summary,
+    findings: [{ title: 'Lost greeting' }],
+  })
+  expect(recovered.reviews[0]?.error).toBeUndefined()
+  expect(f.calls).toHaveLength(1)
+  expect((await f.read()).reviews[0]).toEqual(recovered.reviews[0])
 })
 it('approves only a completed current review with no open findings, and stale edits revoke it', async () => {
   const f = await setup()

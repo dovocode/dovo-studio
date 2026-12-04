@@ -16,6 +16,22 @@ it('requires structured evidence instead of treating arbitrary prose as a clean 
     ).notVerified,
   ).toEqual(['Device restart'])
 })
+it('reads the final report after streamed progress, including escaped quotes and braces', () => {
+  const report = {
+    findings: [],
+    summary: 'Checked the string "{" and the expression } in C:\\repo\\',
+    notVerified: ['Native startup'],
+  }
+  const progress = 'I’ll inspect the callers. I checked the JSON example {"findings":[]}.'
+  expect(parseCodeReviewOutput(progress + JSON.stringify(report))).toEqual(report)
+  expect(
+    parseCodeReviewOutput(progress + '\n```json\n' + JSON.stringify(report) + '\n```'),
+  ).toEqual(report)
+  expect(() => parseCodeReviewOutput(JSON.stringify(report) + '\nReview stopped.')).toThrow(
+    'structured report',
+  )
+  expect(() => parseCodeReviewOutput(progress + '{"findings":[]}')).toThrow('incomplete report')
+})
 it('distinguishes command success from tool dispatch and preserves failures', () => {
   const command = (fields: object, status = 'completed') =>
     recentTools([

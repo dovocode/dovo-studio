@@ -1404,6 +1404,11 @@ connected to that computer. It enables independent agent reviews, findings, veri
 optional review approval. Disabling it hides those controls and preserves saved reviews. Review is
 never required to commit or push; ordinary diffs and file browsing remain available.
 
+The review card uses the final structured report from the reviewer's original turn. Progress text
+stays in the reviewer thread. If an earlier runtime failed to read a complete report after progress
+text, opening the review again can restore its findings. A recovered review still shows when its
+checkout changes.
+
 Project checkout controls and the desktop thread’s **Commit & push** button offer staging,
 committing, pushing, and opening the working folder on the runtime computer. **Open** detects
 installed applications each time you open the menu and shows only available choices: Finder on

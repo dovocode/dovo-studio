@@ -25,6 +25,9 @@ import { runClientEffect } from '@dovo/client-runtime'
 import type { Services } from '../../services.js'
 import { HttpError, errorMessage } from '../../errors.js'
 const rowSchema = mutableStruct({ value: Schema.String })
+const legacyReportError =
+  'The reviewer did not return a structured report. Open its thread for the response, then run a fresh review.'
+
 export class TaskReviews {
   private starting = new Set<string>()
   constructor(
@@ -51,20 +54,31 @@ export class TaskReviews {
   }
   private async settle(review: CodeReview) {
     const saved = this.review(review.taskId, review.id)
-    if (saved.status !== 'running') return saved
-    if (review.status !== 'running' || !review.reviewerTaskId) return review
-    const reviewer = this.s.store.get().tasks.find((task) => task.id === review.reviewerTaskId)
-    if (reviewer && this.s.tasks.hasWorkingFamily(reviewer.id)) return review
-    const result: CodeReview = { ...review, finishedAt: new Date().toISOString() }
-    if (!reviewer || ['failed', 'cancelled'].includes(reviewer.status)) {
+    const recover = saved.status === 'failed' && saved.error === legacyReportError
+    if ((!recover && saved.status !== 'running') || !saved.reviewerTaskId) return saved
+    const reviewer = this.s.store.get().tasks.find((task) => task.id === saved.reviewerTaskId)
+    if (reviewer && this.s.tasks.hasWorkingFamily(reviewer.id)) return saved
+    const result: CodeReview = {
+      ...saved,
+      finishedAt: saved.finishedAt ?? new Date().toISOString(),
+    }
+    if (!reviewer || (!recover && ['failed', 'cancelled'].includes(reviewer.status))) {
       result.status = reviewer?.status === 'cancelled' ? 'cancelled' : 'failed'
       result.error = reviewer?.error ?? 'Reviewer execution is no longer available.'
     } else {
       try {
+        const task = this.s.store.task(reviewer.id)
+        const originalTurn = task.turns?.[0]
+        if (recover && originalTurn?.status !== 'completed') return saved
         const output = parseCodeReviewOutput(
-          this.s.store
-            .task(reviewer.id)
-            .messages.filter((message) => message.role === 'assistant')
+          task.messages
+            .filter(
+              (message) =>
+                message.role === 'assistant' &&
+                (!originalTurn ||
+                  message.turnId === originalTurn.id ||
+                  message.id === originalTurn.assistantId),
+            )
             .map((message) => message.text)
             .join('\n'),
         )
@@ -80,11 +94,12 @@ export class TaskReviews {
             throw new Error('The reviewer returned an invalid file path.')
           return { ...finding, id: randomUUID(), status: 'open' as const }
         })
-        const previous = this.list(review.taskId).find(
-          (item) => item.id !== review.id && item.status === 'completed',
-        )
         const claims = output.verifiedFixes ?? []
         if (claims.length) {
+          const reviews = this.list(review.taskId)
+          const previous = reviews
+            .slice(reviews.findIndex((item) => item.id === review.id) + 1)
+            .find((item) => item.status === 'completed')
           const tree = await this.s.git.snapshot(cwd, `refs/dovo/reviews/${review.id}/current`)
           if (tree !== review.baseline)
             throw new Error('Changes moved during verification. Run a fresh review.')
@@ -94,9 +109,9 @@ export class TaskReviews {
             events.push(...page)
             if (page.length < 100) break
           }
-          const commands = recentTools(events).map((tool) =>
-            verificationCommand(tool, 'reviewer', review.baseline),
-          )
+          const commands = recentTools(events)
+            .filter((tool) => !recover || tool.turnId === originalTurn?.id)
+            .map((tool) => verificationCommand(tool, 'reviewer', review.baseline))
           for (const claim of claims) {
             const original = previous?.findings.find((finding) => finding.id === claim.findingId)
             if (
@@ -114,6 +129,7 @@ export class TaskReviews {
         }
         result.verifiedFixes = claims
         result.status = 'completed'
+        result.error = undefined
         result.summary = output.summary
         result.notVerified = output.notVerified
         result.findings = findings
@@ -123,7 +139,7 @@ export class TaskReviews {
       }
     }
     const current = this.review(review.taskId, review.id)
-    if (current.status !== 'running') return current
+    if (current.status !== saved.status || current.error !== saved.error) return current
     this.save(result)
     return result
   }
