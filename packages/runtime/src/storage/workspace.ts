@@ -1276,6 +1276,14 @@ export class WorkspaceStore {
       ? retained.messages.find((message) => message.id === messageId)
       : this.conversations.message(id, messageId)
   }
+  /** Read one checkpoint without loading the complete conversation. */
+  taskTurn(id: string, turnId: string) {
+    const summary = this.taskSummary(id)
+    const retained = this.seed?.get(id) ?? this.histories.peek(summary)
+    return retained
+      ? retained.turns?.find((turn) => turn.id === turnId)
+      : this.conversations.turn(id, turnId)
+  }
   /** Read completed turn records without loading the conversation. */
   completedTurns(id: string, limit: number, messageId?: string) {
     const turnId = messageId === undefined ? undefined : this.taskMessage(id, messageId)?.turnId

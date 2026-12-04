@@ -2,6 +2,12 @@ import { Effect, Semaphore } from 'effect'
 import { copyRuntimeSnapshotTag, getRuntimeSnapshotTag } from '../../shared/client.js'
 import type { Task } from '../../workspace.js'
 import { taskBudgetUsage } from '../../tasks/task-budget.js'
+import { changedFileFingerprint } from '../../scm/review.js'
+import {
+  filePreviewSchema,
+  savedCheckpointTextPreview,
+} from '../../scm/repositories/file-previews.js'
+import { savedCheckpointPreviewKey } from './checkpoint-preview-cache.js'
 import type { RuntimeSnapshot } from '../connection/runtime.js'
 import { runtimeSnapshotCacheSchema, type RuntimeReadCache } from './read-cache.js'
 const sizes = new WeakMap<Task, number>()
@@ -152,6 +158,65 @@ export function boundedSnapshotCache(snapshot: RuntimeSnapshot): RuntimeSnapshot
   }
 }
 type Envelope = typeof runtimeSnapshotCacheSchema.Type
+
+/** When the runtime starts sending descriptors, preserve matching inline text already on disk. */
+function retainInlineCheckpointPreviews(
+  cache: RuntimeReadCache,
+  previous: RuntimeSnapshot | undefined,
+  next: RuntimeSnapshot,
+) {
+  return Effect.gen(function* () {
+    if (!previous || !next.savedCheckpointPreviewSupported) return
+    const saved = new Map(previous.workspace.tasks.map((task) => [task.id, task]))
+    for (const task of next.workspace.tasks) {
+      const old = saved.get(task.id)
+      if (
+        !old?.turns?.length ||
+        old === task ||
+        (old.historyRevision ?? 0) !== (task.historyRevision ?? 0)
+      )
+        continue
+      const checkpoints = new Map(old.turns.map((turn) => [turn.id, turn.checkpoint]))
+      for (const turn of task.turns ?? []) {
+        const checkpoint = turn.checkpoint
+        const prior = checkpoints.get(turn.id)
+        if (!checkpoint || !prior || checkpoint === prior) continue
+        for (const [current, original, checkoutId] of [
+          [checkpoint, prior, undefined],
+          ...(checkpoint.linked ?? []).map(
+            (linked) =>
+              [
+                linked,
+                prior.linked?.find((entry) => entry.checkoutId === linked.checkoutId),
+                linked.checkoutId,
+              ] as const,
+          ),
+        ] as const) {
+          if (!original || original.files === current.files) continue
+          for (const file of current.files) {
+            const fingerprint = file.preview?.savedCheckpoint?.fingerprint
+            if (!fingerprint) continue
+            const inline = original.files.find((entry) => entry.path === file.path)
+            if (!inline || inline.preview || changedFileFingerprint(inline) !== fingerprint)
+              continue
+            const key = savedCheckpointPreviewKey(
+              task.id,
+              turn.id,
+              checkoutId,
+              file.path,
+              fingerprint,
+            )
+            yield* Effect.gen(function* () {
+              const existing = yield* cache.readEffect(key, filePreviewSchema)
+              if (!existing) yield* cache.writeEffect(key, savedCheckpointTextPreview(inline))
+            }).pipe(Effect.ignore)
+          }
+        }
+      }
+    }
+  })
+}
+
 const replicas = new WeakMap<
   RuntimeReadCache,
   {
@@ -209,6 +274,7 @@ export function writeRuntimeSnapshotCache(cache: RuntimeReadCache, envelope: Env
         return state.snapshot
       }
       const snapshot = boundedSnapshotCache(retainCachedThreads(state.snapshot, envelope.snapshot))
+      yield* retainInlineCheckpointPreviews(cache, state.snapshot, snapshot)
       const cacheId = `${Date.now()}:${Math.random().toString(36).slice(2)}`
       yield* cache.writeEffect('snapshot', { ...envelope, snapshot, cacheId })
       if (cache.closed) return

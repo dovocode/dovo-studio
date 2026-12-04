@@ -5,7 +5,7 @@ import type { WorkspaceControls } from './chat/composer/composer-workspace'
 import type { SelectRemoteProject } from './chat/composer/composer-project'
 import type { CodeFinding } from '@dovo/protocol'
 import { fileStats } from './files/presentation'
-import { randomUUID, checkpointFileCount } from '@dovo/protocol'
+import { randomUUID, checkpointFileCount, automaticChangesFileCount } from '@dovo/protocol'
 import { forgePullTarget, pullRepositoryIdentity } from '@dovo/protocol'
 import { FloatingPreview, type PreviewPlacement } from './detail/floating-preview'
 import { ResizableSidebar } from './detail/resizable-sidebar'
@@ -656,10 +656,14 @@ export default function TasksView({
       openPullPreview(task, task.pullRequest.url)
       return
     }
+    if (task.files.length >= automaticChangesFileCount) {
+      selectSurface('changes')
+      return
+    }
     const lines = task.files
       .map(fileStats)
       .reduce((sum, stats) => sum + stats.additions + stats.deletions, 0)
-    if (task.files.length >= 3 || lines >= 50) selectSurface('changes')
+    if (lines >= 50) selectSurface('changes')
   }, [preferences.proactivePanels, task, historyLoaded, threadKey, threadSurfaces])
   const addCodeReference = useCommittedCallback((taskId: string, text: string) => {
     setComposerInsert({

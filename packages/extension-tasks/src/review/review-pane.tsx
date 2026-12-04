@@ -4,6 +4,7 @@ import { CodeReviewReport, type ReviewTab } from './code-review-report'
 import type { CodeFinding } from '@dovo/protocol'
 import {
   changedFileFingerprint,
+  reviewFileFingerprint,
   createReviewFileLookup,
   orderReviewFiles,
   pullFileKind,
@@ -207,7 +208,7 @@ function PrimaryReviewPane({
   const hasTests = diffFiles.some((file) => pullFileKind(file) === 'tests')
   const hiddenTests = diffFiles.length - visibleFiles.length
   const fingerprints = useMemo(
-    () => new Map(visibleFiles.map((file) => [file.path, changedFileFingerprint(file)])),
+    () => new Map(visibleFiles.map((file) => [file.path, reviewFileFingerprint(file)])),
     [visibleFiles],
   )
   const reviewVersion = useMemo(() => JSON.stringify([...fingerprints]), [fingerprints])
@@ -370,6 +371,69 @@ function PrimaryReviewPane({
   const stats = useMemo(() => visibleFiles.map(fileStats), [visibleFiles])
   const additions = stats.reduce((total, item) => total + item.additions, 0)
   const deletions = stats.reduce((total, item) => total + item.deletions, 0)
+  const renderDiff = (file: ChangedFile) => (
+    <PierreEditor
+      key={`${task.id}:${sourceLabel}:${file.path}`}
+      task={task}
+      onEditingChange={editingChanged}
+      onReference={onReference}
+      readOnly={source.kind !== 'working'}
+      findings={
+        (source.kind === 'working' || source.kind === 'branch') && codeReview.report?.current
+          ? (codeReview.report.reviews[0]?.findings.filter(
+              (finding) => finding.status === 'open' || finding.status === 'addressed',
+            ) ?? [])
+          : []
+      }
+      focusedLine={focusedFinding?.path === file.path ? focusedFinding.line : undefined}
+      onFixFinding={(finding) => {
+        const latest = codeReview.report?.reviews[0]
+        if (latest)
+          void codeReview.run('fix', {
+            reviewId: latest.id,
+            findingIds: [finding.id],
+            messageId: randomUUID(),
+          })
+      }}
+      comments={source.kind === 'working' ? task.messages : []}
+      onComment={async (body, range) => {
+        const excerpt = (range.side === 'additions' ? file.after : file.before)
+          .split('\n')
+          .slice(range.start - 1, range.end)
+          .join('\n')
+        await request(
+          '/api/tasks/feedback',
+          {
+            id: task.id,
+            path: file.path,
+            body,
+            excerpt,
+            ...range,
+          },
+          responses.ok,
+        )
+        setActionsOpen(true)
+      }}
+      file={file}
+      onSave={(after) =>
+        setWorkspace((w) =>
+          updateTask(w, task.id, (t) => ({
+            ...t,
+            files: t.files.map((f) =>
+              f.path === file.path
+                ? {
+                    ...f,
+                    diskContents: f.diskContents ?? f.after,
+                    after,
+                    viewed: f.after === after && f.viewed,
+                  }
+                : f,
+            ),
+          })),
+        )
+      }
+    />
+  )
   return (
     <section
       className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
@@ -478,7 +542,9 @@ function PrimaryReviewPane({
             <FlaskConical size={14} />
           </IconButton>
         )}
-        {!files.some((file) => file.preview?.kind === 'deferred') && (
+        {!files.some(
+          (file) => file.preview?.kind === 'deferred' && !file.preview.savedCheckpoint,
+        ) && (
           <span className="hidden text-[0.6875rem] tabular-nums sm:inline">
             <span className="text-status-success">+{additions}</span>{' '}
             <span className="text-rose-400">−{deletions}</span>
@@ -657,74 +723,11 @@ function PrimaryReviewPane({
                       branchComparison={
                         source.kind === 'branch' ? branchDiff?.comparison : undefined
                       }
+                      renderCheckpointDiff={renderDiff}
                       working={source.kind === 'working'}
                     />
                   ) : (
-                    <PierreEditor
-                      key={`${task.id}:${sourceLabel}:${file.path}`}
-                      task={task}
-                      onEditingChange={editingChanged}
-                      onReference={onReference}
-                      readOnly={source.kind !== 'working'}
-                      findings={
-                        (source.kind === 'working' || source.kind === 'branch') &&
-                        codeReview.report?.current
-                          ? (codeReview.report.reviews[0]?.findings.filter(
-                              (finding) =>
-                                finding.status === 'open' || finding.status === 'addressed',
-                            ) ?? [])
-                          : []
-                      }
-                      focusedLine={
-                        focusedFinding?.path === file.path ? focusedFinding.line : undefined
-                      }
-                      onFixFinding={(finding) => {
-                        const latest = codeReview.report?.reviews[0]
-                        if (latest)
-                          void codeReview.run('fix', {
-                            reviewId: latest.id,
-                            findingIds: [finding.id],
-                            messageId: randomUUID(),
-                          })
-                      }}
-                      comments={source.kind === 'working' ? task.messages : []}
-                      onComment={async (body, range) => {
-                        const excerpt = (range.side === 'additions' ? file.after : file.before)
-                          .split('\n')
-                          .slice(range.start - 1, range.end)
-                          .join('\n')
-                        await request(
-                          '/api/tasks/feedback',
-                          {
-                            id: task.id,
-                            path: file.path,
-                            body,
-                            excerpt,
-                            ...range,
-                          },
-                          responses.ok,
-                        )
-                        setActionsOpen(true)
-                      }}
-                      file={file}
-                      onSave={(after) =>
-                        setWorkspace((w) =>
-                          updateTask(w, task.id, (t) => ({
-                            ...t,
-                            files: t.files.map((f) =>
-                              f.path === file.path
-                                ? {
-                                    ...f,
-                                    diskContents: f.diskContents ?? f.after,
-                                    after,
-                                    viewed: f.after === after && f.viewed,
-                                  }
-                                : f,
-                            ),
-                          })),
-                        )
-                      }
-                    />
+                    renderDiff(file)
                   )}
                 </ErrorBoundary>
               </div>

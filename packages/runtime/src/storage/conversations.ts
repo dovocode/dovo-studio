@@ -73,6 +73,16 @@ export class Conversations {
     const { value } = decode(mutableStruct({ value: Schema.String }), row)
     return decode(messageSchema, JSON.parse(value))
   }
+  turn(taskId: string, turnId: string) {
+    const row = this.db
+      .prepare(
+        "SELECT value FROM conversation_items WHERE task_id = ? AND kind = 'turn' AND item_id = ?",
+      )
+      .get(taskId, turnId)
+    if (!row) return undefined
+    const { value } = decode(mutableStruct({ value: Schema.String }), row)
+    return decode(turnSchema, JSON.parse(value))
+  }
   completedTurns(taskId: string, limit: number, messageId?: string, turnId?: string) {
     const rows = this.db
       .prepare(`SELECT value FROM conversation_items

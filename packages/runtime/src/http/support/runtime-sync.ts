@@ -39,6 +39,7 @@ type View = {
   fieldUpdates: boolean
   incremental: boolean
   fileUpdates: boolean
+  checkpointMetadata: boolean
   device: { id: string; owner: boolean }
   epoch: string
   expiry?: ReturnType<typeof setTimeout>
@@ -68,6 +69,7 @@ export function attachRuntimeSync(
   settledLimit?: number,
   incremental = false,
   fileUpdates = false,
+  checkpointMetadata = false,
 ) {
   let hub = hubs.get(services)
   if (!hub) {
@@ -85,6 +87,7 @@ export function attachRuntimeSync(
     settledLimit,
     incremental,
     fileUpdates,
+    checkpointMetadata,
   )
 }
 export async function disposeRuntimeSync(services: Services) {
@@ -136,6 +139,7 @@ class RuntimeSync {
       view.taskIds && [...new Set(view.taskIds)].sort(),
       view.pagedHistory,
       view.settledLimit,
+      view.checkpointMetadata,
     ])
   }
   constructor(private services: Services) {}
@@ -172,6 +176,7 @@ class RuntimeSync {
     settledLimit?: number,
     incremental = false,
     fileUpdates = false,
+    checkpointMetadata = false,
   ) {
     const device = this.services.devices.authenticate(token)
     const viewId = JSON.stringify([
@@ -188,6 +193,7 @@ class RuntimeSync {
       taskIds ? [...taskIds].sort() : null,
       pagedHistory,
       settledLimit,
+      checkpointMetadata,
     ])
     let view = this.views.get(viewId)
     if (!view || view.token !== token) {
@@ -201,6 +207,7 @@ class RuntimeSync {
         fieldUpdates,
         incremental,
         fileUpdates,
+        checkpointMetadata,
         epoch: randomUUID(),
         token,
         clients: new Set(),
@@ -253,6 +260,7 @@ class RuntimeSync {
     settledLimit?: number,
     incremental = false,
     fileUpdates = false,
+    checkpointMetadata = false,
   ) {
     let current = this.view(
       token,
@@ -263,6 +271,7 @@ class RuntimeSync {
       settledLimit,
       incremental,
       fileUpdates,
+      checkpointMetadata,
     )
     clearTimeout(current.expiry)
     const client: Client = {
@@ -337,6 +346,7 @@ class RuntimeSync {
                 settledLimit,
                 incremental,
                 fileUpdates,
+                checkpointMetadata,
               )
               if (nextView !== current) {
                 // The view's current snapshot is a valid predecessor only when
@@ -623,6 +633,7 @@ class RuntimeSync {
               view.taskIds,
               view.pagedHistory,
               view.settledLimit,
+              view.checkpointMetadata,
             ),
             {
               signal: this.controller.signal,

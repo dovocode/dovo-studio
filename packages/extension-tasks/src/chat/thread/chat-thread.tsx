@@ -8,12 +8,10 @@ import {
   createRuntimeClient,
   checkpointRestoreNotice,
   threadPullLink,
-  unassignedConversationTools,
-  conversationMessageTurns,
+  createConversationTimeline,
   conversationHarnessHandoffs,
   providerDisplayName,
   type HarnessHandoffMarker,
-  conversationToolsByMessage,
   type PendingMessage,
   conversationPageSchema,
   taskTranscript,
@@ -30,15 +28,12 @@ import { TurnWindow, TurnWindowContext } from './turn-window'
 import { TurnWork } from './turn-work'
 import { PullLinkActions } from './pull-link-actions'
 import { ThreadLinkMenu } from './thread-link-menu'
-import {
-  conversationTurns,
-  conversationTurnLabel,
-  createConversationTurnKeys,
-} from './conversation-turns'
+import { conversationTurnLabel, createConversationTurnKeys } from './conversation-turns'
 import { compactionsByMessage } from './compactions-by-message'
 import { useThreadSearch } from './use-thread-search'
 import {
   Fragment,
+  memo,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -300,7 +295,9 @@ export function ChatThread({
     [task.messages],
   )
   const activity = useTaskActivity(task.id, task.status === 'running', conversationArchivedAt)
-  const turns = useMemo(() => conversationMessageTurns(task), [task.turns, task.messages])
+  const projectTimeline = useMemo(createConversationTimeline, [linkScope])
+  const timeline = projectTimeline(task)
+  const turns = timeline.index.owners
   const retainActivityGroups = useMemo(() => {
     let previous = {
       byMessage: new Map<string, typeof emptyTools>(),
@@ -322,25 +319,20 @@ export function ChatThread({
     }
   }, [])
   const activityGroups = useMemo(() => {
-    const byMessage = conversationToolsByMessage(task, activity.tools)
-    const byTurn = new Map<string, typeof emptyTools>()
-    for (const tool of activity.tools) {
-      if (!tool.turnId) continue
-      const tools = byTurn.get(tool.turnId) ?? []
-      tools.push(tool)
-      byTurn.set(tool.turnId, tools)
+    const { byMessage, byTurn, unassigned } = timeline.index.activity(activity.tools)
+    return {
+      ...retainActivityGroups({ byMessage: new Map(byMessage), byTurn: new Map(byTurn) }),
+      unassigned,
     }
-    const unassigned = unassignedConversationTools(task, activity.tools, byMessage)
-    return { ...retainActivityGroups({ byMessage, byTurn }), unassigned }
-  }, [activity.tools, task.messages, turns, retainActivityGroups])
+  }, [activity.tools, timeline.index, retainActivityGroups])
   const messageCompactions = useMemo(
     () => compactionsByMessage(task),
     [task.compactions, task.turns],
   )
   const retainTurnKeys = useMemo(() => createConversationTurnKeys(), [linkScope])
   const groups = useMemo(
-    () => retainTurnKeys(conversationTurns(task)),
-    [task.messages, task.turns, retainTurnKeys],
+    () => retainTurnKeys(timeline.groups, timeline.index),
+    [timeline, retainTurnKeys],
   )
   const handoffs = useMemo(
     () => conversationHarnessHandoffs(task, history.hasMore, groups),
@@ -402,6 +394,53 @@ export function ChatThread({
         }
       }),
     [task.id, groups],
+  )
+  const actionTask = fullTask?.threadActions?.length ? fullTask : undefined
+  const actionMessages = actionTask ? task.messages : undefined
+  const actionScope = actionTask ? botScope(activeRuntimeId, connection) : undefined
+  const highlightedMessage = selectedMatch?.id
+  const taskRunning = task.status === 'running'
+  const latestTurnId = lastTurn?.id
+  const taskTurns = timeline.index.orderedTurns
+  const turnContent = useMemo<TurnContent>(
+    () => ({
+      taskId: task.id,
+      taskRunning,
+      latestTurnId,
+      connected,
+      request,
+      onUseTemplate,
+      onTerminal,
+      onBookmark: history.setBookmark,
+      turns,
+      taskTurns,
+      activity: activityGroups,
+      compactions: messageCompactions,
+      highlightedMessage,
+      pending,
+      actionTask,
+      actionMessages,
+      actionScope,
+    }),
+    [
+      task.id,
+      taskRunning,
+      latestTurnId,
+      connected,
+      request,
+      onUseTemplate,
+      onTerminal,
+      history.setBookmark,
+      turns,
+      taskTurns,
+      activityGroups,
+      messageCompactions,
+      highlightedMessage,
+      pending,
+      actionTask,
+      actionMessages,
+      actionScope,
+    ],
   )
   if (emptyDraft && emptyState) return emptyState
   return (
@@ -636,133 +675,29 @@ export function ChatThread({
               )}
               {emptyDraft && <TaskEmptyState task={fullTask} />}
               <div className="flex flex-col gap-5">
-                {groups.map((group, groupIndex) => (
-                  <section
-                    key={group.key}
-                    id={`turn-${task.id}-${group.id}`}
-                    data-conversation-anchor
-                    aria-label={`User request · ${conversationTurnLabel(group.status)}`}
-                    className="studio-chat-turn flex min-w-0 flex-col gap-3"
-                    style={
-                      group.status === 'completed'
-                        ? {
-                            contentVisibility: 'auto',
-                            containIntrinsicSize: 'auto 240px',
-                          }
-                        : undefined
-                    }
-                  >
-                    {handoffs.before.has(group.id) && (
-                      <HarnessHandoffDivider marker={handoffs.before.get(group.id)} />
-                    )}
-                    <DeferredTurn
-                      id={group.key}
+                {groups.map((group, groupIndex) => {
+                  const reveal = group.messages.some(
+                    (message) =>
+                      message.id === highlightedMessage ||
+                      message.id === revealId ||
+                      `message-${task.id}-${message.id}` === bookmarkJump,
+                  )
+                  return (
+                    <ChatTurnSection
+                      key={group.key}
+                      group={group}
                       pinned={
+                        reveal ||
                         restoreTurn === `turn-${task.id}-${group.id}` ||
                         groupIndex >= groups.length - 2 ||
-                        group.status === 'running' ||
-                        group.messages.some(
-                          (message) =>
-                            message.id === selectedMatch?.id ||
-                            `message-${task.id}-${message.id}` === revealMessage ||
-                            `message-${task.id}-${message.id}` === bookmarkJump,
-                        )
+                        group.status === 'running'
                       }
-                    >
-                      {() => {
-                        const firstAssistant = group.messages.find(
-                          (message) => message.role === 'assistant',
-                        )
-                        const finalAssistant = group.messages
-                          .filter((message) => message.role === 'assistant')
-                          .at(-1)
-                        const restoreNotice = group.turn
-                          ? checkpointRestoreNotice(task.turns ?? [], group.turn.id)
-                          : undefined
-                        const render = (open: boolean, header?: ReactNode) => (
-                          <div className="flex flex-col gap-3">
-                            {group.turn && providerRetryLabel(group.turn) && (
-                              <p role="status" className="text-xs text-muted-foreground">
-                                {providerRetryLabel(group.turn)}
-                              </p>
-                            )}
-                            {group.messages.map((message) => {
-                              const turn = turns.get(message.id)
-                              return (
-                                <Fragment key={message.id}>
-                                  {message.id === firstAssistant?.id && header}
-                                  <ChatMessage
-                                    onUseTemplate={onUseTemplate}
-                                    workOpen={open}
-                                    footer={message.id === finalAssistant?.id}
-                                    final={
-                                      group.status !== 'running' &&
-                                      message.id === finalAssistant?.id
-                                    }
-                                    taskId={task.id}
-                                    message={message}
-                                    turn={turn}
-                                    groupStatus={group.status}
-                                    tools={activityGroups.byMessage.get(message.id) ?? emptyTools}
-                                    summaryTools={
-                                      turn
-                                        ? (activityGroups.byTurn.get(turn.id) ?? emptyTools)
-                                        : emptyTools
-                                    }
-                                    compactions={
-                                      messageCompactions.get(message.id) ?? emptyCompactions
-                                    }
-                                    highlighted={selectedMatch?.id === message.id}
-                                    pending={
-                                      pending?.find((item) => item.message.id === message.id) ??
-                                      null
-                                    }
-                                    taskRunning={task.status === 'running'}
-                                    latestTurnId={lastTurn?.id}
-                                    restoreNotice={restoreNotice}
-                                    connected={connected}
-                                    request={request}
-                                    onTerminal={onTerminal}
-                                    onBookmark={history.setBookmark}
-                                  />
-                                  {fullTask?.threadActions
-                                    ?.filter((action) => {
-                                      const anchor = task.messages
-                                        .filter((item) => item.turnId === action.runId)
-                                        .at(-1)
-                                      return anchor?.id === message.id
-                                    })
-                                    .map((action) => (
-                                      <ThreadActionCard
-                                        onTerminal={onTerminal}
-                                        key={`${botScope(activeRuntimeId, connection)}:${action.id}`}
-                                        task={fullTask}
-                                        action={action}
-                                      />
-                                    ))}
-                                </Fragment>
-                              )
-                            })}
-                          </div>
-                        )
-                        // Keep the message tree mounted as an optimistic prompt gains its turn.
-                        return (
-                          <TurnWork
-                            turn={group.turn}
-                            reveal={group.messages.some(
-                              (message) =>
-                                message.id === selectedMatch?.id ||
-                                `message-${task.id}-${message.id}` === revealMessage ||
-                                `message-${task.id}-${message.id}` === bookmarkJump,
-                            )}
-                          >
-                            {render}
-                          </TurnWork>
-                        )
-                      }}
-                    </DeferredTurn>
-                  </section>
-                ))}
+                      reveal={reveal}
+                      handoff={handoffs.before.get(group.id)}
+                      content={turnContent}
+                    />
+                  )
+                })}
               </div>
               {handoffs.latest && <HarnessHandoffDivider marker={handoffs.latest} />}
               {fullTask?.threadActions
@@ -820,3 +755,136 @@ export function ChatThread({
     </TurnWindowContext>
   )
 }
+
+type TurnContent = Pick<
+  Parameters<typeof ChatMessage>[0],
+  | 'taskId'
+  | 'taskRunning'
+  | 'latestTurnId'
+  | 'connected'
+  | 'request'
+  | 'onUseTemplate'
+  | 'onTerminal'
+  | 'onBookmark'
+> & {
+  turns: ReadonlyMap<string, NonNullable<Task['turns']>[number]>
+  taskTurns: Task['turns']
+  activity: {
+    byMessage: ReadonlyMap<string, typeof emptyTools>
+    byTurn: ReadonlyMap<string, typeof emptyTools>
+  }
+  compactions: ReadonlyMap<string, typeof emptyCompactions>
+  highlightedMessage?: string
+  pending?: readonly PendingMessage[] | null
+  actionTask?: Task
+  actionMessages?: Task['messages']
+  actionScope?: number
+}
+
+const ChatTurnSection = memo(function ChatTurnSection({
+  group,
+  pinned,
+  reveal,
+  handoff,
+  content,
+}: {
+  group: ReturnType<ReturnType<typeof createConversationTurnKeys>>[number]
+  pinned: boolean
+  reveal: boolean
+  handoff?: HarnessHandoffMarker
+  content: TurnContent
+}) {
+  const {
+    turns,
+    taskTurns,
+    activity,
+    compactions,
+    highlightedMessage,
+    pending,
+    actionTask,
+    actionMessages,
+    actionScope,
+    ...messageProps
+  } = content
+  return (
+    <section
+      id={`turn-${content.taskId}-${group.id}`}
+      data-conversation-anchor
+      aria-label={`User request · ${conversationTurnLabel(group.status)}`}
+      className="studio-chat-turn flex min-w-0 flex-col gap-3"
+      style={
+        group.status === 'completed'
+          ? { contentVisibility: 'auto', containIntrinsicSize: 'auto 240px' }
+          : undefined
+      }
+    >
+      {handoff && <HarnessHandoffDivider marker={handoff} />}
+      <DeferredTurn id={group.key} pinned={pinned}>
+        {() => {
+          const firstAssistant = group.messages.find((message) => message.role === 'assistant')
+          const finalAssistant = group.messages
+            .filter((message) => message.role === 'assistant')
+            .at(-1)
+          const restoreNotice = group.turn
+            ? checkpointRestoreNotice(taskTurns ?? [], group.turn.id)
+            : undefined
+          const render = (open: boolean, header?: ReactNode) => (
+            <div className="flex flex-col gap-3">
+              {group.turn && providerRetryLabel(group.turn) && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {providerRetryLabel(group.turn)}
+                </p>
+              )}
+              {group.messages.map((message) => {
+                const turn = turns.get(message.id)
+                return (
+                  <Fragment key={message.id}>
+                    {message.id === firstAssistant?.id && header}
+                    <ChatMessage
+                      {...messageProps}
+                      workOpen={open}
+                      footer={message.id === finalAssistant?.id}
+                      final={group.status !== 'running' && message.id === finalAssistant?.id}
+                      message={message}
+                      turn={turn}
+                      groupStatus={group.status}
+                      tools={activity.byMessage.get(message.id) ?? emptyTools}
+                      summaryTools={
+                        turn ? (activity.byTurn.get(turn.id) ?? emptyTools) : emptyTools
+                      }
+                      compactions={compactions.get(message.id) ?? emptyCompactions}
+                      highlighted={highlightedMessage === message.id}
+                      pending={pending?.find((item) => item.message.id === message.id) ?? null}
+                      restoreNotice={restoreNotice}
+                    />
+                    {actionTask?.threadActions
+                      ?.filter((action) => {
+                        const anchor = actionMessages
+                          ?.filter((item) => item.turnId === action.runId)
+                          .at(-1)
+                        return anchor?.id === message.id
+                      })
+                      .map((action) => (
+                        <ThreadActionCard
+                          onTerminal={content.onTerminal}
+                          key={`${actionScope}:${action.id}`}
+                          task={actionTask}
+                          action={action}
+                        />
+                      ))}
+                  </Fragment>
+                )
+              })}
+            </div>
+          )
+          // Keep the message tree mounted as an optimistic prompt gains its turn.
+          return (
+            <TurnWork turn={group.turn} reveal={reveal}>
+              {render}
+            </TurnWork>
+          )
+        }}
+      </DeferredTurn>
+    </section>
+  )
+})

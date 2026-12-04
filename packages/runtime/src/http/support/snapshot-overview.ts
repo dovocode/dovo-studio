@@ -7,6 +7,7 @@ import {
   scopedTaskSummary,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
+import { deferTaskCheckpointPreviews } from './checkpoint-previews.js'
 import type Database from 'better-sqlite3'
 import { conversationPage, taskBudgetUsage } from '@dovo/protocol'
 import type {
@@ -119,10 +120,20 @@ function wireSummary(summary: TaskSummary, overview: boolean): Task {
 export function snapshotWorkspace(
   workspace: WorkspaceSummary,
   histories: SnapshotHistories,
-  options: { overview?: boolean; taskIds?: readonly string[]; pagedHistory?: boolean },
+  options: {
+    overview?: boolean
+    taskIds?: readonly string[]
+    pagedHistory?: boolean
+    checkpointMetadata?: boolean
+  },
 ): Workspace {
-  const { overview = false, taskIds, pagedHistory = false } = options
-  const key = JSON.stringify([overview, pagedHistory, taskIds && [...new Set(taskIds)].sort()])
+  const { overview = false, taskIds, pagedHistory = false, checkpointMetadata = false } = options
+  const key = JSON.stringify([
+    overview,
+    pagedHistory,
+    taskIds && [...new Set(taskIds)].sort(),
+    checkpointMetadata,
+  ])
   let variants = snapshotWorkspaces.get(workspace)
   const cached = variants?.get(key)?.deref()
   if (cached) return cached
@@ -135,9 +146,12 @@ export function snapshotWorkspace(
     const details = new Set(taskIds)
     tasks = workspace.tasks.map((summary) => {
       if (!details.has(summary.id)) return wireSummary(summary, false)
-      if (pagedHistory && histories.publicPagedTask) return histories.publicPagedTask(summary)
-      const task = histories.publicTask(summary.id)
-      return pagedHistory ? pagedTask(task) : task
+      const task =
+        pagedHistory && histories.publicPagedTask
+          ? histories.publicPagedTask(summary)
+          : histories.publicTask(summary.id)
+      const detail = pagedHistory && !histories.publicPagedTask ? pagedTask(task) : task
+      return checkpointMetadata ? deferTaskCheckpointPreviews(detail) : detail
     })
   } else if (overview) tasks = workspace.tasks.map((summary) => wireSummary(summary, true))
   else {

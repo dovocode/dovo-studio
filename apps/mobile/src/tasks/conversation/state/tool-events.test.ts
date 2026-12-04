@@ -135,7 +135,8 @@ it('cached projection retains settled events but updates cancellation and thread
   const first = project(thread, events)
   expect(first).toEqual(taskToolEvents(thread, events))
   expect(first[0]!.status).toBe('interrupted')
-  expect(project(thread, events)[0]).toBe(first[0])
+  expect(project(thread, events)).toBe(first)
+  expect(project({ ...thread, turns: [...thread.turns] }, events)).toBe(first)
   expect(project({ ...thread, id: 'two' }, events)).toEqual(
     taskToolEvents({ ...thread, id: 'two' }, events),
   )

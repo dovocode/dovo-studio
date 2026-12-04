@@ -37,7 +37,7 @@ const built = await build({
   stdin: {
     contents: `
 import {createRoot} from 'react-dom/client';import {useState} from 'react';import {ChatThread} from './src/chat/thread/chat-thread.tsx';
-window.markdownRenders=0;window.timelineCalls=0;
+window.markdownRenders=0;window.timelineCalls=0;window.turnIndexBuilds=0;
 const messages=Array.from({length:500},(_,index)=>({id:String(index),role:index%2?'assistant':'user',text:'Message '+index}));
 const turns=messages.filter(m=>m.role==='assistant').map((m,index)=>({id:'turn-'+index,assistantId:m.id,status:index===249?'running':'completed',startedAt:'2026-10-02T12:00:00Z',finishedAt:index===249?undefined:'2026-10-02T12:00:01Z'}));
 function App(){const [reveal,setReveal]=useState();window.reveal=id=>setReveal('message-thread-'+id);const [task,setTask]=useState({id:'thread',status:'running',messages,turns});window.setFeedbackConnected=connected=>{window.fixtureConnected=connected;setTask(old=>({...old}))};window.feedbackCase=mode=>setTask(old=>({...old,status:mode==='done'?'completed':'running',turns:mode==='assistant'?turns:[]}));window.stream=()=>setTask(old=>({...old,messages:old.messages.map((message,index)=>index===499?{...message,text:message.text+'x'}:message)}));window.complete=()=>setTask(old=>({...old,status:'completed',turns:old.turns.map(turn=>turn.status==='running'?{...turn,status:'completed'}:turn)}));return <><button id="search-opener" onClick={()=>window.dispatchEvent(new CustomEvent('dovo:search-thread',{detail:'thread'}))}>Find in thread</button><textarea data-task-id="thread" aria-label="Message"/><ChatThread task={task} revealMessage={reveal} onRevealHandled={()=>setReveal(undefined)}/></>;}
@@ -59,10 +59,12 @@ createRoot(document.getElementById('app')).render(<App/>);
           loader: 'tsx',
         }))
         builder.onLoad({ filter: /conversation\/timeline\.ts$/ }, async ({ path }) => ({
-          contents: (await readFile(path, 'utf8')).replace(
-            '  const boundaries =',
-            '  window.timelineCalls++;\n  const boundaries =',
-          ),
+          contents: (await readFile(path, 'utf8'))
+            .replace('  const boundaries =', '  window.timelineCalls++;\n  const boundaries =')
+            .replace(
+              '  const result = new Map<string, TaskTurn>()',
+              '  window.turnIndexBuilds++;\n  const result = new Map<string, TaskTurn>()',
+            ),
           loader: 'ts',
         }))
       },
@@ -106,6 +108,7 @@ try {
   const baseline = await page.evaluate(() => ({
     timelines: window.timelineCalls,
     markdown: window.markdownRenders,
+    turnIndexBuilds: window.turnIndexBuilds,
   }))
   const start = performance.now()
   for (let index = 1; index <= 20; index++) {
@@ -121,6 +124,7 @@ try {
   const streamed = await page.evaluate(() => ({
     timelines: window.timelineCalls,
     markdown: window.markdownRenders,
+    turnIndexBuilds: window.turnIndexBuilds,
   }))
   console.log(
     JSON.stringify({
@@ -128,6 +132,7 @@ try {
       streamed,
       extraTimelines: streamed.timelines - baseline.timelines,
       extraMarkdown: streamed.markdown - baseline.markdown,
+      extraTurnIndexBuilds: streamed.turnIndexBuilds - baseline.turnIndexBuilds,
       elapsedMs: Math.round(performance.now() - start),
     }),
   )
@@ -136,6 +141,11 @@ try {
     (streamed.timelines - baseline.timelines > 20 || streamed.markdown - baseline.markdown > 20)
   )
     throw new Error('Streaming rerendered settled thread history')
+  if (
+    process.env.DOVO_PROFILE_ONLY !== '1' &&
+    streamed.turnIndexBuilds !== baseline.turnIndexBuilds
+  )
+    throw new Error('Streaming rebuilt turn ownership for unchanged history')
   const toolsBaseline = await page.evaluate(() => window.timelineCalls)
   for (let index = 1; index <= 20; index++) {
     await page.evaluate(

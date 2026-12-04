@@ -77,6 +77,7 @@ import {
   mergePlanLimits,
   nativeAgentWorking,
   delegatedResultId,
+  automaticChangesFileCount,
   type Attachment,
 } from '@dovo/protocol'
 import { hostname } from 'node:os'
@@ -197,8 +198,19 @@ export class TaskTurnRunner {
   ) {
     this.sharedSkills = new SharedSkillBundles(skillCacheDirectory)
   }
-  private refreshCompletedTurnFiles(cwd: string) {
-    return runtimeOperation(() => this.git.changes(cwd)).pipe(Effect.retry({ times: 1 }))
+  private refreshCompletedTurnFiles(id: string, cwd: string) {
+    return runtimeOperation(async () => {
+      // Older saved files need a full comparison before replacing their review versions.
+      const needsInlineComparison = this.store
+        .taskSummary(id)
+        .files.some((file) => !file.workingRevision)
+      const inlineFileLimit = needsInlineComparison ? undefined : automaticChangesFileCount - 1
+      const files = await this.git.changes(cwd, true, inlineFileLimit)
+      return {
+        files,
+        metadataOnly: inlineFileLimit !== undefined && files.length > inlineFileLimit,
+      }
+    }).pipe(Effect.retry({ times: 1 }))
   }
   /** Finish saving an already terminal provider turn. */
   finalizeEffect(id: string, cwd: string, hasGit: boolean) {
@@ -239,7 +251,9 @@ export class TaskTurnRunner {
       const linked = yield* runtimeOperation(() =>
         linkedAfter(this.git, turn.id, turn.checkpoint?.linked ?? [], this.linkedCheckouts),
       )
-      const files = before ? yield* this.refreshCompletedTurnFiles(cwd) : []
+      const review = before
+        ? yield* this.refreshCompletedTurnFiles(id, cwd)
+        : { files: [], metadataOnly: false }
       this.store.updateTaskHistory(
         id,
         (task) => ({
@@ -250,7 +264,7 @@ export class TaskTurnRunner {
           restartRecovery: undefined,
           activity: undefined,
           error: turn.error,
-          files: retainChangedFiles(task.files, files),
+          files: retainChangedFiles(task.files, review.files, review.metadataOnly),
           turns: task.turns?.map((current) =>
             current.id === turn.id
               ? {
@@ -2215,13 +2229,17 @@ export class TaskTurnRunner {
           yield* runtimeOperation(() => Promise.all(pendingGitUpdates))
           const review = yield* (
             captureGit
-              ? this.refreshCompletedTurnFiles(cwd)
-              : Effect.succeed(captureChanges ? [] : this.store.taskSummary(id).files)
+              ? this.refreshCompletedTurnFiles(id, cwd)
+              : Effect.succeed({
+                  files: captureChanges ? [] : this.store.taskSummary(id).files,
+                  metadataOnly: false,
+                })
           ).pipe(
-            Effect.map((files) => ({ files, error: undefined })),
+            Effect.map((result) => ({ ...result, error: undefined })),
             Effect.catch((error) =>
               Effect.succeed({
                 files: undefined,
+                metadataOnly: false,
                 error: `Agent finished. Could not refresh changes: ${errorMessage(error)}`,
               }),
             ),
@@ -2234,7 +2252,9 @@ export class TaskTurnRunner {
             restartRecovery:
               captured.error || review.error ? { kind: 'turn', automatic: false } : undefined,
             queuePaused: captured.error || review.error ? true : t.queuePaused,
-            files: review.files ? retainChangedFiles(t.files, review.files) : t.files,
+            files: review.files
+              ? retainChangedFiles(t.files, review.files, review.metadataOnly)
+              : t.files,
             error: review.error ?? captured.error ?? t.error,
             activity: undefined,
             consumedMessageIds: [

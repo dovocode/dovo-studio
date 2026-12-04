@@ -189,7 +189,7 @@ export class FileReviews {
       scope = pullReviewScope(detail)
       files = pullReviewFiles(detail)
     } else {
-      const task = s.store.task(context.taskId)
+      const task = s.store.taskSummary(context.taskId)
       if (
         (context.source === 'turn') !== !!context.turnId ||
         (context.source === 'commit') !== !!context.commitSha ||
@@ -207,8 +207,8 @@ export class FileReviews {
       if (context.source === 'commit' && context.commitSha) {
         const cwd = await s.checkouts.commitDirectory(task.id, context.checkoutId)
         changes = (await new LocalCommits(s.git).changes(cwd, context.commitSha)).files
-      } else if (context.source === 'turn') {
-        const checkpoint = task.turns?.find((turn) => turn.id === context.turnId)?.checkpoint
+      } else if (context.source === 'turn' && context.turnId) {
+        const checkpoint = s.store.taskTurn(task.id, context.turnId)?.checkpoint
         const history = context.checkoutId
           ? checkpoint?.linked?.find((item) => item.checkoutId === context.checkoutId)
           : checkpoint
@@ -228,9 +228,8 @@ export class FileReviews {
           await s.checkouts.selectedDirectory(task.id, context.checkoutId),
         )
       } else {
-        const current = s.store.taskSummary(task.id)
-        working = current.files
-        workingVersions = current.fileReviewVersions
+        working = task.files
+        workingVersions = task.fileReviewVersions
         changes = working
       }
       files = changes.map((file) => ({
@@ -324,6 +323,24 @@ export class FileReviews {
       // Bound evidence, retaining every path and explicitly labeling incomplete source.
       const budget = Math.min(12_000, Math.floor(180_000 / files.length))
       const evidenceByPath = new Map(changes?.map((file) => [file.path, file]))
+      if (
+        context.kind === 'task' &&
+        working?.some((file) => file.preview?.kind === 'deferred' && file.workingRevision)
+      ) {
+        // Read evidence only for explicit organization. Keep the saved working list as
+        // the authority for marks, and use only previews from the same file revision.
+        const cwd = await s.checkouts.reviewDirectory(context.taskId)
+        const previews = cwd ? await s.git.changes(cwd) : []
+        for (const preview of previews) {
+          const recorded = evidenceByPath.get(preview.path)
+          if (
+            recorded?.preview?.kind === 'deferred' &&
+            recorded.workingRevision &&
+            recorded.workingRevision === preview.workingRevision
+          )
+            evidenceByPath.set(preview.path, preview)
+        }
+      }
       const patches = new Map(pullSource?.files.map((file) => [file.path, file.patch]))
       const evidence = files.map(({ path }) => {
         const file = evidenceByPath.get(path)

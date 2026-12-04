@@ -149,7 +149,7 @@ export function prepareRuntimeTask(connection: RuntimeConnection, taskId: string
   return true
 }
 export function runtimeSnapshotPath(connection: RuntimeConnection | null) {
-  const query = new URLSearchParams({ scope: 'threads', history: 'paged' })
+  const query = new URLSearchParams({ scope: 'threads', history: 'paged', checkpoints: 'metadata' })
   if (connection) {
     const value = registrations.get(key(connection))
     for (const id of value?.tasks.keys() ?? []) query.append('task', id)
@@ -732,6 +732,7 @@ export function startRuntimeSync(
         subscriptions: 'live',
         incremental: '1',
         files: '1',
+        checkpoints: 'metadata',
       })
       for (const id of value.tasks.keys()) query.append('task', id)
       if (listLimit !== undefined) query.set('settled', String(listLimit))

@@ -1517,8 +1517,8 @@ export class GitService {
       )
     }
   }
-  changes(path: string, loadPreviews = true): Promise<ChangedFile[]> {
-    if (loadPreviews) return this.scanChanges(path, true)
+  changes(path: string, loadPreviews = true, inlineFileLimit?: number): Promise<ChangedFile[]> {
+    if (loadPreviews) return this.scanChanges(path, true, inlineFileLimit)
     const pending = this.pendingChangeMetadata.get(path)
     if (pending) return pending
     const scan = this.scanChanges(path, false).finally(() =>
@@ -1527,7 +1527,11 @@ export class GitService {
     this.pendingChangeMetadata.set(path, scan)
     return scan
   }
-  private async scanChanges(path: string, loadPreviews: boolean): Promise<ChangedFile[]> {
+  private async scanChanges(
+    path: string,
+    loadPreviews: boolean,
+    inlineFileLimit = Infinity,
+  ): Promise<ChangedFile[]> {
     const { path: root } = await this.inspect(path)
     // Status and HEAD are independent reads; neither takes a repository lock.
     const [status, head] = await Promise.all([
@@ -1585,6 +1589,7 @@ export class GitService {
               : 'deferred'
         if (
           loadPreviews &&
+          names.length <= inlineFileLimit &&
           files.length < 200 &&
           !unreadable &&
           entries.length &&

@@ -5,8 +5,7 @@ import type { ThreadMessageLike } from '@assistant-ui/react-native'
 import {
   toolPresentation,
   turnSummary,
-  conversationMessageTurns,
-  conversationToolsByMessage,
+  createConversationTimeline,
   threadTimeline,
   checkpointFiles,
   type Task,
@@ -15,11 +14,13 @@ import {
   taskToolEvents,
   createTaskToolEvents,
   pendingActivity,
+  type TaskToolEvent,
   type ToolEvents,
 } from './tool-events'
 export const convertConversationMessage = (message: ThreadMessageLike) => message
 export type { ToolEvents } from './tool-events'
 type ConversationTask = Pick<Task, 'id' | 'status' | 'messages' | 'turns' | 'compactions'>
+type Timeline = ReturnType<ReturnType<typeof createConversationTimeline>>
 function checkpointCount(
   checkpoint: NonNullable<NonNullable<Task['turns']>[number]['checkpoint']>,
 ) {
@@ -30,8 +31,8 @@ function checkpointCount(
 }
 
 /** Keep native list entries stable and avoid reparsing unchanged historical tool payloads. */
-export function createConversationMessages() {
-  const projectTools = createTaskToolEvents()
+export function createConversationMessages(projectTools = createTaskToolEvents()) {
+  const projectTimeline = createConversationTimeline()
   const cache = new Map<
     string,
     {
@@ -47,16 +48,19 @@ export function createConversationMessages() {
       status: Task['status'] | undefined
     }
   >()
-  let taskId: string | undefined
   let previousMessages: ThreadMessageLike[] = []
-  return (task: ConversationTask, events: ToolEvents) => {
-    if (taskId !== task.id) cache.clear()
-    taskId = task.id
-    const retained = new Set(task.messages.map((message) => message.id))
-    for (const id of cache.keys()) if (!retained.has(id)) cache.delete(id)
-    const next = projectMessages(
+  let previous:
+    | { task: ConversationTask; index: Timeline['index']; tools: TaskToolEvent[] }
+    | undefined
+  return (task: ConversationTask, events: ToolEvents, timeline = projectTimeline(task)) => {
+    const tools = projectTools(task, events)
+    const current = previous
+    const sameThread = current?.task.id === task.id
+    if (!sameThread) cache.clear()
+    const project = messageProjector(
       task,
-      events,
+      timeline,
+      tools,
       (message, turn, tools, compactions, activeTurnId, build) => {
         const previous = cache.get(message.id)
         const status = turn?.status === 'running' ? task.status : undefined
@@ -133,15 +137,35 @@ export function createConversationMessages() {
         })
         return output
       },
-      projectTools(task, events),
     )
     if (
-      next.length === previousMessages.length &&
-      next.every((message, index) => message === previousMessages[index])
-    )
-      return previousMessages
-    previousMessages = next
-    return next
+      sameThread &&
+      current.index === timeline.index &&
+      current.tools === tools &&
+      current.task.status === task.status &&
+      current.task.compactions === task.compactions
+    ) {
+      const last = task.messages.at(-1)
+      if (last && last !== current.task.messages.at(-1)) {
+        const message = project(last)
+        if (message !== previousMessages.at(-1)) {
+          const next = previousMessages.slice()
+          next[next.length - 1] = message
+          previousMessages = next
+        }
+      }
+    } else {
+      const retained = new Set(task.messages.map((message) => message.id))
+      for (const id of cache.keys()) if (!retained.has(id)) cache.delete(id)
+      const next = task.messages.map(project)
+      if (
+        next.length !== previousMessages.length ||
+        next.some((message, index) => message !== previousMessages[index])
+      )
+        previousMessages = next
+    }
+    previous = { task: { ...task }, index: timeline.index, tools }
+    return previousMessages
   }
 }
 
@@ -149,14 +173,21 @@ export function conversationMessages(
   task: ConversationTask,
   events: ToolEvents,
 ): ThreadMessageLike[] {
-  return projectMessages(task, events, (_message, turn, _tools, _compactions, _active, build) =>
-    build(turn?.checkpoint ? checkpointCount(turn.checkpoint) : 0),
+  return task.messages.map(
+    messageProjector(
+      task,
+      createConversationTimeline()(task),
+      taskToolEvents(task, events),
+      (_message, turn, _tools, _compactions, _active, build) =>
+        build(turn?.checkpoint ? checkpointCount(turn.checkpoint) : 0),
+    ),
   )
 }
 
-function projectMessages(
+function messageProjector(
   task: ConversationTask,
-  events: ToolEvents,
+  timeline: Timeline,
+  tools: TaskToolEvent[],
   project: (
     message: Task['messages'][number],
     turn: NonNullable<Task['turns']>[number] | undefined,
@@ -165,17 +196,9 @@ function projectMessages(
     activeTurnId: string | undefined,
     build: (checkpointCount: number) => ThreadMessageLike,
   ) => ThreadMessageLike,
-  tools = taskToolEvents(task, events),
-): ThreadMessageLike[] {
-  const turnsByAssistant = conversationMessageTurns(task)
-  const toolsByMessage = conversationToolsByMessage(task, tools)
-  const toolsByTurn = new Map<string, typeof tools>()
-  for (const tool of tools) {
-    if (!tool.turnId) continue
-    const events = toolsByTurn.get(tool.turnId) ?? []
-    events.push(tool)
-    toolsByTurn.set(tool.turnId, events)
-  }
+) {
+  const { byMessage: toolsByMessage, byTurn: toolsByTurn } = timeline.index.activity(tools)
+  const turnsByAssistant = timeline.index.owners
   const compactionsByMessage = new Map<string, NonNullable<Task['compactions']>>()
   for (const event of task.compactions ?? []) {
     const messageId =
@@ -189,7 +212,7 @@ function projectMessages(
     task.status === 'running'
       ? [...(task.turns ?? [])].reverse().find((turn) => turn.status === 'running')?.id
       : undefined
-  return task.messages.map((message) => {
+  return (message: Task['messages'][number]) => {
     const turn = turnsByAssistant.get(message.id)
     const turnEvents = toolsByMessage.get(message.id) ?? []
     const compactions = compactionsByMessage.get(message.id) ?? []
@@ -230,7 +253,7 @@ function projectMessages(
               const status = tool.status
               content.push({
                 type: 'tool-call',
-                toolCallId: `${tool.turnId ?? ''}:${toolIdentity(tool.payload) || tool.id}`,
+                toolCallId: `${tool.turnId ?? ''}:${tool.toolId || toolIdentity(tool.payload) || tool.id}`,
                 toolName: tool.summary,
                 args: {},
                 argsText: '',
@@ -332,7 +355,7 @@ function projectMessages(
           : {}),
       }
     })
-  })
+  }
 }
 function toolIdentity(payload: string) {
   try {

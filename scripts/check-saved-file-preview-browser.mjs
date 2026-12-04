@@ -12,7 +12,7 @@ const built = await bundleBrowser(
       contents: `
 import {useCallback,useState} from 'react';import {createRoot} from 'react-dom/client';
 import {Effect} from 'effect';
-import {requestNeedsWorkspaceSync,requestWorkspaceTask} from '@dovo/protocol';
+import {createRuntimeReadCache,requestNeedsWorkspaceSync,requestWorkspaceTask} from '@dovo/protocol';
 import {runClientEffect} from '${root}/packages/client-runtime/src/effects/effect-boundary.ts';
 import {WorkspaceSynchronization} from '${root}/packages/studio-core/src/runtime/synchronization.ts';
 import {useApplicationState} from '${root}/packages/studio-core/src/runtime/application-state.ts';
@@ -20,7 +20,15 @@ import {SavedFilePreview} from '${files}/saved-file-preview.tsx';
 const size=3*1024*1024;const text='large snapshot\\n'.repeat(Math.ceil(size/15)).slice(0,size);
 const connection={address:'http://lan.test',token:'fixture-paired-token'};
 window.calls=[];window.syncChanges=0;window.renders=0;window.pending=[];window.delay=false;
-window.workspace={activeRuntimeId:'runtime',connection};
+const entries=new Map();
+const readCache=createRuntimeReadCache(connection,{
+  getItem:async key=>{
+    if(key.includes('slow-cache.txt'))await new Promise(resolve=>window.releaseCacheRead=resolve);
+    return entries.get(key)??null;
+  },
+  setItem:async (key,value)=>entries.set(key,value),removeItem:async key=>entries.delete(key),removePrefix:async()=>{}
+},async value=>value);
+window.workspace={activeRuntimeId:'runtime',connection,connected:true,readCache};
 function App(){
   const[version,setVersion]=useApplicationState(0);
   const[file,setFile]=useState({path:'large.txt',before:'',after:'',viewed:false,preview:{kind:'large',before:{hash:'old',size,mode:'100644'},after:{hash:'new',size,mode:'100644'}}});
@@ -30,6 +38,7 @@ function App(){
     window.calls.push({path,input});
     // Bound the broken baseline so its microtask loop cannot hang the browser.
     if(window.calls.length<64&&requestNeedsWorkspaceSync(path)){const taskId=requestWorkspaceTask(path,input);yield* taskId?synchronization.flushTaskEffect(taskId):synchronization.flushEffect()}
+    if(input.checkpointFingerprint)return {before:{kind:'text',size:9,text:'saved old',truncated:false},after:{kind:'text',size:9,text:'saved new',truncated:false}};
     const complete=input.full&&!window.compactOnly;
     const side={kind:'text',size,text:complete?text+'FULL '+input.path:text.slice(0,65536)+' COMPACT '+input.path,truncated:!complete};
     const preview={before:{...side,text:side.text+' BEFORE'},after:{...side,text:side.text+' AFTER'}};
@@ -210,6 +219,53 @@ try {
       'FULL current.txt AFTER',
     ),
   )
+  const beforeCheckpoint = await count()
+  await page.evaluate(() => {
+    window.changeRuntime({ connected: false })
+    window.changeOwner({ working: false, commitSha: undefined, sideThreadSnapshot: undefined })
+    window.changeFile({
+      path: 'checkpoint.txt',
+      before: '',
+      after: '',
+      preview: {
+        kind: 'deferred',
+        savedCheckpoint: { fingerprint: 'a'.repeat(64), additions: 1, deletions: 1 },
+      },
+    })
+  })
+  await page.getByText('Reconnect to open this file.', { exact: true }).waitFor()
+  assert.equal(await count(), beforeCheckpoint)
+  await page.evaluate(() => window.changeRuntime({ connected: true }))
+  await page.getByRole('article', { name: 'Complete diff' }).waitFor()
+  assert.equal(await page.getByLabel('After', { exact: true }).textContent(), 'saved new')
+  assert.equal(
+    await page.evaluate(() => window.calls.at(-1).input.checkpointFingerprint),
+    'a'.repeat(64),
+  )
+  await page.evaluate(() => {
+    window.changeRuntime({ connected: false })
+    window.changeFile({ path: 'uncached.txt' })
+  })
+  await page.getByText('Reconnect to open this file.', { exact: true }).waitFor()
+  await page.evaluate(() => window.changeFile({ path: 'checkpoint.txt' }))
+  await page.getByRole('article', { name: 'Complete diff' }).waitFor()
+  assert.equal(await page.getByLabel('Before', { exact: true }).textContent(), 'saved old')
+  assert.equal(await count(), beforeCheckpoint + 1)
+  await page.evaluate(() => {
+    window.changeRuntime({ connected: true })
+    window.changeFile({ path: 'slow-cache.txt' })
+  })
+  await page.waitForFunction(() => window.releaseCacheRead)
+  await page.evaluate(() => window.changeFile({ path: 'next-checkpoint.txt' }))
+  await page.getByRole('article', { name: 'Complete diff' }).waitFor()
+  await page.evaluate(() => window.releaseCacheRead())
+  await settle()
+  assert.equal(
+    await count(),
+    beforeCheckpoint + 2,
+    'Never fetch a file abandoned during its cache read',
+  )
+  assert.equal(await page.evaluate(() => window.calls.at(-1).input.path), 'next-checkpoint.txt')
   assert.deepEqual(errors, [])
   console.log(
     'Saved preview reads settle; content/owner changes reload; full 3MB sides and stale reply cancellation survive.',

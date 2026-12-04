@@ -5,6 +5,9 @@ import type { ChangedFile, Task, TaskTurn } from '../../workspace.js'
 /** Expanded text is loaded only on request, never embedded in workspace snapshots. */
 export const FULL_FILE_DIFF_LIMIT = 8 * 1024 * 1024
 
+/** Automatic Changes opens at this file count without needing inline line counts. */
+export const automaticChangesFileCount = 3
+
 export const stagingFilePreviewQuerySchema = mutableStruct({
   path: Schema.String.pipe(
     Schema.check(Schema.isMinLength(1)),
@@ -25,6 +28,14 @@ export const filePreviewMetadataSchema = mutableStruct({
   kind: Schema.Literals(['image', 'binary', 'large', 'deferred', 'symlink', 'submodule']),
   before: Schema.optional(savedFileSchema),
   after: Schema.optional(savedFileSchema),
+  savedCheckpoint: Schema.optional(
+    mutableStruct({
+      fingerprint: Schema.String,
+      additions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      deletions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      whitespaceOnly: Schema.Boolean,
+    }),
+  ),
 })
 const previewSideSchema = mutableStruct({
   kind: Schema.Literals(['text', 'image', 'binary', 'submodule']),
@@ -44,6 +55,24 @@ export const filePreviewSchema = mutableStruct({
 })
 export type FilePreview = Schema.Schema.Type<typeof filePreviewSchema>
 export type FilePreviewMetadata = Schema.Schema.Type<typeof filePreviewMetadataSchema>
+
+export function savedCheckpointTextPreview({
+  before,
+  after,
+}: Pick<ChangedFile, 'before' | 'after'>): FilePreview {
+  const encoder = new TextEncoder()
+  const side = (text: string) => ({
+    kind: 'text' as const,
+    size: encoder.encode(text).byteLength,
+    text,
+    truncated: false,
+  })
+  return { before: side(before), after: side(after) }
+}
+
+export function whitespaceOnlyTextChange(before: string, after: string) {
+  return before !== after && before.replace(/\s/g, '') === after.replace(/\s/g, '')
+}
 
 /** Older checkpoints listed preview-limited paths separately. Keep them selectable too. */
 export function checkpointFiles(

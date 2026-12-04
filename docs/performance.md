@@ -1,5 +1,32 @@
 # Performance verification
 
+## Streaming long conversations
+
+Desktop, web and mobile reuse turn ownership and tool placement while only the latest reply changes.
+Mobile uses the same parsed activity in message rows, announcements and the activity footer. Desktop
+reuses settled turn sections during text-only updates. It checks focus, selected text and open
+previews when a mounted turn is about to leave the render window. Unmounted turns skip those DOM
+reads.
+
+```sh
+node scripts/benchmark-conversation-streaming.mjs 26fb22d55
+pnpm exec playwright install chromium
+DOVO_THREAD_WINDOW_BASE=26fb22d55 node scripts/browser/thread-window.mjs
+node scripts/browser/thread-window.mjs
+pnpm test:mobile-thread-rendering:browser
+```
+
+The Node benchmark checks equal output for every streamed update, then alternates the order of the
+two implementations across 480 samples per case. On Linux with Node 26.8.1, the 500-message,
+300-event fixture measured median JavaScript preparation of 7.880 ms before and 0.0083 ms after for
+mobile, and 0.637 ms before and 0.0035 ms after for desktop.
+
+The Chromium fixture uses the real desktop thread, turn rail and scroll window with stubbed leaf
+presentation. With 300 earlier turns, ten streamed text updates produced 2,980 off-screen preview
+checks before and zero after. The current build rendered the latest section once per update. Median
+submission-to-visible-DOM time was 12.0 ms before and 11.3 ms after in one run. Native rendering,
+network transport and provider latency require separate measurements.
+
 ## Working-tree Changes refresh
 
 Automatic refresh reads file metadata. Concurrent metadata requests for the same checkout share one
@@ -16,14 +43,76 @@ Opening a branch file reads the exact comparison behind the list, including loca
 when the list loaded. Reload Changes if the runtime no longer has that comparison. Existing review
 marks use the saved review fingerprints. Review analysis can still read full source content.
 
+After a turn finishes, working Changes with three or more files use the same metadata path. Opening
+a file loads that file's current comparison. Another turn or metadata refresh keeps a previously
+loaded preview while its file revision matches. One- and two-file lists keep inline previews for the
+automatic Changes panel's line threshold. Saved files without a revision use a full comparison
+before their review state is changed. Organize Review reads matching working previews when
+requested.
+
+On Linux with a loopback runtime, twelve tracked 16,250-byte text files each changed their first 50
+of 250 lines. Seven runs per implementation used fresh repositories and alternated the scan mode. A
+scripted adapter completed the same turn and produced the same checkpoint in both cases. The
+benchmark compared the normal completion path with the earlier eager preview option.
+
+| Measurement                            | Eager preview | Selected preview |
+| -------------------------------------- | ------------: | ---------------: |
+| Inline working previews on thread open |            12 |                0 |
+| First thread snapshot JSON             |   1,002,636 B |        410,532 B |
+| First thread snapshot gzip, median     |     272,267 B |        137,062 B |
+| First snapshot read, median            |      38.54 ms |         25.62 ms |
+| Turn start to saved result, median     |     181.50 ms |        170.17 ms |
+
+First snapshot reads ranged from 29.74 to 51.22 ms before and 23.40 to 27.83 ms after. Turn
+completion ranged from 173.84 to 198.44 ms before and 164.57 to 183.80 ms after. These timings
+include local Git and runtime work. The snapshot timings include HTTP, gzip and decoding on the same
+host. Device navigation and provider inference require separate measurements.
+
 On the 94-file comparison from Dovo commit `27972313`, the local raw response went from 1.10 MB to
 35 KB. Median Git service time over seven warm reads fell from 27 ms to 15 ms. The measurement
 excludes the branch snapshot, HTTP transfer, and rendering.
 
 ```sh
-pnpm exec vp test run packages/runtime/src/http/scm-mutations.test.ts
+pnpm exec vp test run packages/runtime/src/http/scm-mutations.test.ts packages/runtime/src/http/file-reviews.test.ts
 pnpm exec playwright install chromium
 node scripts/check-remote-thread-sync-browser.mjs
+```
+
+## Saved diffs on thread open
+
+Desktop, web, and mobile request smaller snapshots for selected threads. The runtime keeps small
+diffs inline and sends line counts and review fingerprints for larger saved text diffs when it can
+compute those counts within the projection limit. Selecting a file reads the exact saved text, even
+after its checkout has gone. The paired runtime's bounded offline cache keeps downloaded previews
+and matching text from earlier cached snapshots. Older clients receive inline text. Older runtimes
+continue serving their existing snapshots. Paginated history still includes inline diffs.
+
+An in-memory runtime fixture used twelve 250-line text files with fifty changed lines each and 80 KB
+of saved conversation. Eleven fresh loopback reads per variant alternated the request option. Both
+variants decoded the normal scoped HTTP snapshot. All runs returned the same conversation, and
+opening a deferred file returned the same before and after text as the inline version.
+
+| Measurement                           | Inline diffs | Selected diffs |
+| ------------------------------------- | -----------: | -------------: |
+| Initial snapshot JSON                 |    486,399 B |       91,995 B |
+| Initial snapshot gzip, median         |    117,420 B |        4,164 B |
+| Initial snapshot read, median         |     22.10 ms |       20.86 ms |
+| Initial snapshot and one file, median |     22.10 ms |       26.76 ms |
+
+Initial reads ranged from 18.20 to 26.53 ms inline and 19.24 to 24.38 ms deferred. The extra file
+request added a median 4.14 ms and 9,433 gzip bytes on loopback.
+
+With Chromium throttled to 1 Mbit/s and 80 ms latency, seven fresh reads per variant measured 1,033
+ms inline and 133 ms deferred to fetch the snapshot and put the same conversation text in the DOM.
+The ranges were 1,021–1,068 ms inline and 120–134 ms deferred. Obtaining the exact saved text for
+one file as well took a median 300 ms with deferral. No reads failed. This fixture uses a single DOM
+node for the conversation and excludes the diff renderer, native navigation, and provider work.
+
+```sh
+pnpm exec vp test run packages/runtime/src/http/runtime-sync.test.ts -t 'defers saved checkpoint'
+pnpm exec playwright install chromium
+node scripts/check-saved-file-preview-browser.mjs
+node scripts/check-mobile-review-browser.mjs
 ```
 
 ## Sync, tool activity, and phone resume

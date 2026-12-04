@@ -367,6 +367,7 @@ export function createRuntimeServer(
             ticket.settledLimit,
             ticket.resourceId === 'runtime-sync-6' || ticket.resourceId === 'runtime-sync-7',
             ticket.resourceId === 'runtime-sync-7',
+            ticket.checkpointMetadata,
           )
         })
         return

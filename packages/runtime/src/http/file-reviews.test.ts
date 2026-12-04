@@ -64,6 +64,7 @@ it('reads working and saved review progress without inspecting checkout sources'
   const { runtime, read, request } = await setup()
   const checkout = vi.spyOn(runtime.services.checkouts, 'reviewDirectory')
   const git = vi.spyOn(runtime.services.git, 'command')
+  const loadThread = vi.spyOn(runtime.services.store, 'task')
   const context: ReviewContext = { kind: 'task', taskId: 'task', source: 'working' }
   const progress = await read(context)
   expect(progress.groups).toEqual([])
@@ -71,6 +72,7 @@ it('reads working and saved review progress without inspecting checkout sources'
   await read({ ...context, source: 'turn', turnId: 'turn' })
   expect(checkout).not.toHaveBeenCalled()
   expect(git).not.toHaveBeenCalled()
+  expect(loadThread).not.toHaveBeenCalled()
 })
 async function setup(databasePath = ':memory:') {
   const runtime = await startRuntime({ databasePath, ownerToken: owner, port: 0 })

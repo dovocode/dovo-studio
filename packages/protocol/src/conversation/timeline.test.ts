@@ -3,6 +3,7 @@ import type { Task, TaskTurn } from '../workspace'
 import { recentTools } from '../automation/activity'
 import {
   conversationTurns,
+  createConversationTimeline,
   conversationHarnessHandoffs,
   conversationPresentation,
   conversationMessageTurns,
@@ -54,6 +55,50 @@ const messages: Task['messages'] = [
   },
 ]
 const task = { messages, turns: [turn] }
+
+it('retains the timeline index during streaming and rebuilds it when older messages or tools arrive', () => {
+  const project = createConversationTimeline()
+  const first = project(task)
+  const tools = recentTools([
+    {
+      id: 'tool',
+      kind: 'tool',
+      scope: 'thread',
+      summary: 'Read',
+      time: turn.startedAt,
+      payload: JSON.stringify({ turnId: turn.id, toolId: 'read', status: 'completed' }),
+    },
+  ])
+  const stream = {
+    turns: [...task.turns],
+    messages: [...messages.slice(0, -1), { ...messages.at(-1)!, text: 'Updated final answer.' }],
+  }
+  const second = project(stream)
+  expect(second.index).toBe(first.index)
+  expect(second.groups).toEqual(conversationTurns(stream))
+  expect(second.index.presentation()).toEqual(conversationPresentation(stream))
+  expect(second.index.activity(tools)).toBe(first.index.activity(tools))
+  expect(second.index.activity(tools).byMessage.get('after')).toEqual(tools)
+  const earlier = {
+    ...stream,
+    messages: [{ ...messages[0]!, id: 'older-request' }, ...stream.messages],
+  }
+  const third = project(earlier)
+  expect(third.index).not.toBe(second.index)
+  expect(third.index.activity(tools).byMessage).toEqual(conversationToolsByMessage(earlier, tools))
+  expect(third.index.activity([]).byMessage.size).toBe(0)
+  expect(third.groups).toEqual(conversationTurns(earlier))
+})
+
+it('regroups a legacy answer when it changes between empty and substantive text', () => {
+  const project = createConversationTimeline()
+  const withoutTurn = { messages: [{ ...messages.at(-1)!, text: ' ' }] }
+  const waiting = project(withoutTurn)
+  expect(waiting.groups[0]?.status).toBe('waiting')
+  const answered = project({ messages: [messages.at(-1)!] })
+  expect(answered.index).not.toBe(waiting.index)
+  expect(answered.groups[0]?.status).toBe('completed')
+})
 
 it('places a saved harness handoff before the next request and shows it at the end until then', () => {
   const handoff = {

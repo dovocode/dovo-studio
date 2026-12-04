@@ -1,11 +1,22 @@
 export { conversationTurns, conversationTurnLabel, type ConversationTurn } from '@dovo/protocol'
-import type { ConversationTurn } from '@dovo/protocol'
+import type { createConversationTimeline, ConversationTurn } from '@dovo/protocol'
+
+type TimelineIndex = ReturnType<ReturnType<typeof createConversationTimeline>>['index']
 
 /** Paging can reveal an earlier request in a mounted turn; keep its existing message tree. */
 export function createConversationTurnKeys() {
   let previous = new Map<string, string>()
   let sequence = 0
-  return (groups: ConversationTurn[]) => {
+  let previousTimeline: TimelineIndex | undefined
+  let keyed: (ConversationTurn & { key: string })[] = []
+  return (groups: ConversationTurn[], timeline?: TimelineIndex) => {
+    if (timeline && timeline === previousTimeline && groups.length) {
+      const last = keyed.length - 1
+      const next = keyed.slice()
+      next[last] = { ...groups[last]!, key: keyed[last]!.key }
+      keyed = next
+      return keyed
+    }
     const used = new Set<string>()
     const next = new Map<string, string>()
     // A regrouping preserves the latest visible reply when multiple old groups join or split.
@@ -20,6 +31,8 @@ export function createConversationTurnKeys() {
       return { ...group, key }
     })
     previous = next
-    return result.reverse()
+    previousTimeline = timeline
+    keyed = result.reverse()
+    return keyed
   }
 }

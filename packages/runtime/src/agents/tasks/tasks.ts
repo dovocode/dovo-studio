@@ -81,6 +81,12 @@ import { randomUUID, createHash } from 'node:crypto'
 import type { Task, TaskMetadata, TaskSummary, QuestionPrompt } from '@dovo/protocol'
 import { WorkspaceStore, type QuestionResponseReceipt } from '../../storage/workspace.js'
 import { GitService } from '../../scm/git/git.js'
+import { previewPatch } from '../../scm/git/preview-patch.js'
+import {
+  changedFileFingerprint,
+  savedCheckpointTextPreview,
+  type FilePreview,
+} from '@dovo/protocol'
 import { listBranches } from '../../scm/git/branches.js'
 import { AgentRegistry } from '../configuration/registry.js'
 import { Approvals } from '../execution/approvals.js'
@@ -823,18 +829,30 @@ export class Tasks {
     working = false,
     full = false,
     includePatch = false,
-  ) {
-    const task = this.store.task(id)
-    const saved = task.turns?.find((turn) => turn.id === turnId)?.checkpoint
+    checkpointFingerprint?: string,
+  ): Promise<FilePreview> {
+    const saved = turnId ? this.store.taskTurn(id, turnId)?.checkpoint : undefined
     const linked = checkoutId
       ? saved?.linked?.find((item) => item.checkoutId === checkoutId)
       : undefined
     if (checkoutId && turnId && !linked) throw new HttpError(404, 'Linked checkpoint not found')
+    const checkpoint = checkoutId ? linked : saved
+    if (checkpointFingerprint !== undefined) {
+      if (!turnId) throw new HttpError(400, 'A saved turn is required for this preview.')
+      if (!checkpoint?.after) throw new HttpError(404, 'This turn has no saved snapshot.')
+      const file = checkpoint.files.find((entry) => entry.path === path)
+      if (!file || file.preview || changedFileFingerprint(file) !== checkpointFingerprint)
+        throw new HttpError(409, 'This checkpoint changed. Reopen the diff to get the saved file.')
+      const { before, after } = file
+      return {
+        ...savedCheckpointTextPreview(file),
+        ...(includePatch ? { patch: await previewPatch(path, before, after) } : {}),
+      }
+    }
     const cwd = linked
       ? await this.checkouts.linked.checkpointDirectory(linked)
       : await this.checkouts.selectedDirectory(id, checkoutId)
     if (turnId) {
-      const checkpoint = checkoutId ? linked : saved
       if (!checkpoint?.after) throw new HttpError(404, 'This turn has no saved snapshot.')
       if (
         !checkpoint.files.some((file) => file.path === path) &&

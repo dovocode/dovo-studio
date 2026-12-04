@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { chromium } from './harness.mjs'
@@ -6,6 +8,8 @@ import { checkPinRemoval } from './pin-removal.mjs'
 
 // Real ChatThread, DeferredTurn and studio-ui Conversation: only leaf presentation is stubbed.
 const studioUi = fileURLToPath(new URL('../../packages/studio-ui/', import.meta.url))
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const baseline = process.env.DOVO_THREAD_WINDOW_BASE
 const mocks = {
   '../../task-creation/task-empty-state': `export const TaskEmptyState=()=>null;`,
   './pull-link-actions': `export const PullLinkActions=()=>null;`,
@@ -13,7 +17,7 @@ const mocks = {
   '@dovo/studio-core': `export {useTurnAnnouncements} from '${studioUi}../studio-core/src/use-turn-announcements';export {createTask} from '${studioUi}../studio-core/src/workspace/actions';export {composerRecoveryKey} from '${studioUi}../studio-core/src/workspace/composer-recovery';export {clientScopeKey} from '${studioUi}../client-runtime/src/effects/request-scope';export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;export * from '@dovo/protocol';const store={workspace:{tasks:[]},connected:true,connection:{address:'http://lan-host:4317',token:'paired'},request:async()=>({ok:true})};window.threadStore=store;export const useWorkspaceSelector=select=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));export const useWorkspace=()=>store;export const useStudioHost=()=>({});export const formatDateTime=()=>'';export const useAppPreferences=()=>({responseStreaming:'tokens',themePalette:'dovo',turnAnnouncements:'off'});export const useResolvedTheme=()=> 'dark';export const completedStreamingText=text=>text;`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '@dovo/studio-ui': `export {Tooltip,TooltipContent,TooltipTrigger} from '${studioUi}src/components/ui/tooltip';export * from '${studioUi}src/components/ui/select';export {Checkbox} from '${studioUi}src/components/ui/checkbox';export * from '${studioUi}src/components/ai-elements/conversation.tsx';export {cn} from '${studioUi}src/lib/utils';export * as ContextMenu from '@radix-ui/react-context-menu';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {Dialog,DialogContent,DialogTitle,DialogHeader,DialogDescription} from '${studioUi}src/components/ui/dialog';export {FormField} from '${studioUi}src/components/form-field';export {Textarea} from '${studioUi}src/components/ui/textarea';export {Input} from '${studioUi}src/components/ui/input';export {permissionPolicyUIIssue} from '${studioUi}src/permission-policy-fields';export const HarnessFields=({value,onChange})=><label>Harness model<input value={value.model} onChange={event=>onChange({...value,model:event.target.value})}/></label>;export {FileTypeIcon} from '${studioUi}src/file-tree';export {RepositoryOpenItems} from '${studioUi}src/repository-open-items';const Plain=({children,...props})=><div {...props}>{children}</div>;export const Message=({children,id})=><div id={id}>{children}</div>;export const MessageContent=Plain;export const MessageResponse=({children})=>{window.markdownRenders++;return <p style={{whiteSpace:'pre-wrap',margin:0}}>{children}</p>};export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
-  './task-activity': `export const useTaskActivity=()=>({tools:[],error:''});export const TaskActivity=()=>null;`,
+  './task-activity': `const tools=[];export const useTaskActivity=()=>({tools,error:''});export const TaskActivity=()=>null;`,
 }
 for (const [path, name] of [
   ['./turn-checkpoint', 'TurnCheckpoint'],
@@ -30,7 +34,7 @@ const built = await build({
   stdin: {
     contents: `
 import {createRoot} from 'react-dom/client';import {useState} from 'react';import {ChatThread} from './src/chat/thread/chat-thread.tsx';
-window.markdownRenders=0;
+window.markdownRenders=0;window.turnSectionRenders=0;
 const messages=[];const turns=[];
 for(let index=0;index<300;index++){
   messages.push({id:'u'+index,role:'user',text:'Request '+index});
@@ -61,6 +65,30 @@ createRoot(document.getElementById('app')).render(<App/>);
           resolveDir: studioUi,
           loader: 'tsx',
         }))
+        builder.onLoad({ filter: /chat-thread\.tsx$/ }, async ({ path }) => {
+          if (baseline) return undefined
+          return {
+            contents: (await readFile(path, 'utf8')).replace(
+              '  } = content\n  return (',
+              '  } = content\n  window.turnSectionRenders++\n  return (',
+            ),
+            loader: 'tsx',
+          }
+        })
+        if (baseline)
+          builder.onLoad(
+            {
+              filter:
+                /(?:conversation\/timeline\.ts|(?:chat-thread|deferred-turn)\.tsx|conversation-turns\.ts)$/,
+            },
+            ({ path }) => ({
+              contents: execFileSync('git', ['show', baseline + ':' + path.slice(root.length)], {
+                cwd: root,
+                encoding: 'utf8',
+              }),
+              loader: path.endsWith('.tsx') ? 'tsx' : 'ts',
+            }),
+          )
       },
     },
   ],
@@ -330,9 +358,59 @@ try {
   }, scroller)
   await settle()
   const followBaseline = await state()
+  await page.evaluate(() => {
+    window.previewChecks = 0
+    window.turnSectionRenders = 0
+    const querySelector = Reflect.get(Element.prototype, 'querySelector')
+    Element.prototype.querySelector = function (selector) {
+      if (selector === '[data-preview-overlay="true"]') window.previewChecks++
+      return Reflect.apply(querySelector, this, [selector])
+    }
+  })
+  const streamTimes = []
   for (let index = 0; index < 10; index++) {
-    await page.evaluate(() => window.stream())
+    streamTimes.push(
+      await page.evaluate(
+        (chunks) =>
+          new Promise((resolve, reject) => {
+            const started = performance.now()
+            const observer = new MutationObserver(() => {
+              const text = document.getElementById('message-thread-new-response')?.textContent ?? ''
+              if (text.split('streamed line').length - 1 < chunks) return
+              observer.disconnect()
+              clearTimeout(deadline)
+              resolve(performance.now() - started)
+            })
+            const deadline = setTimeout(() => {
+              observer.disconnect()
+              reject(new Error('The active reply did not render chunk ' + chunks))
+            }, 3000)
+            observer.observe(document.getElementById('app'), {
+              subtree: true,
+              characterData: true,
+              childList: true,
+            })
+            window.stream()
+          }),
+        index + 1,
+      ),
+    )
     await settle()
+  }
+  const previewChecks = await page.evaluate(() => window.previewChecks)
+  const turnSectionRenders = await page.evaluate(() => window.turnSectionRenders)
+  streamTimes.sort((a, b) => a - b)
+  console.log(
+    JSON.stringify({
+      previewChecks,
+      turnSectionRenders: baseline ? undefined : turnSectionRenders,
+      streamToDomMedianMs: streamTimes[5],
+      samples: streamTimes.length,
+    }),
+  )
+  if (!baseline) {
+    assert.equal(previewChecks, 0, 'Unchanged streaming probed detached turn content')
+    assert.equal(turnSectionRenders, streamTimes.length, 'Streaming rendered a settled section')
   }
   const followed = await state()
   assert.ok(followed.bottom < 3, `stream follow left ${followed.bottom}px below`)

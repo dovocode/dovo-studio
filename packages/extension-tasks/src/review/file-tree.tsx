@@ -45,13 +45,14 @@ export function FileTree({
         <ReviewFiles
           files={files.map((file) => {
             const stats = amounts.get(file.path)
+            const limited = file.preview && !file.preview.savedCheckpoint
             return {
               path: file.path,
               viewed: file.viewed,
               changedSinceViewed: file.changedSinceViewed,
-              label: file.preview ? filePreviewLabel(file) : undefined,
-              additions: file.preview ? undefined : (stats?.additions ?? 0),
-              deletions: file.preview ? undefined : (stats?.deletions ?? 0),
+              label: limited ? filePreviewLabel(file) : undefined,
+              additions: limited ? undefined : (stats?.additions ?? 0),
+              deletions: limited ? undefined : (stats?.deletions ?? 0),
             }
           })}
           weightBy={weightBy}

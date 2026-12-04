@@ -390,6 +390,7 @@ export const snapshotSchema = mutableStruct({
   databaseSpaceRecoverySupported: Schema.optional(Schema.Literal(true)),
   selectedWorkingChangeSupported: Schema.optional(Schema.Literal(true)),
   selectedCheckoutDiffSupported: Schema.optional(Schema.Literal(true)),
+  savedCheckpointPreviewSupported: Schema.optional(Schema.Literal(true)),
   checkoutChangesRevisionSupported: Schema.optional(Schema.Literal(true)),
   secretReferenceCheckSupported: Schema.optional(Schema.Literal(true)),
   workspaceReconciliationSupported: Schema.optional(Schema.Boolean),

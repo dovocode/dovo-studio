@@ -65,7 +65,10 @@ export function TurnCheckpoint({
     () => files.filter((file) => !kind || pullFileKind(file) === kind),
     [files, kind],
   )
-  const stats = useMemo(() => files.filter((file) => !file.preview).map(fileStats), [files])
+  const stats = useMemo(
+    () => files.filter((file) => !file.preview || file.preview.savedCheckpoint).map(fileStats),
+    [files],
+  )
   const breakdownFiles = useMemo(() => {
     const amounts = new Map(stats.map((stat) => [stat.path, stat]))
     return files.map((file) => ({ ...file, ...amounts.get(file.path) }))
@@ -77,7 +80,7 @@ export function TurnCheckpoint({
       path: file.path,
       additions: amounts.get(file.path)?.additions,
       deletions: amounts.get(file.path)?.deletions,
-      label: file.preview ? filePreviewLabel(file) : undefined,
+      label: file.preview && !file.preview.savedCheckpoint ? filePreviewLabel(file) : undefined,
     }))
   }, [filtered, stats])
   const checkpoint = turn.checkpoint

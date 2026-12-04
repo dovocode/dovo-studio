@@ -1,11 +1,16 @@
 /// <reference lib="es2024" />
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { once } from 'node:events'
+import { createHash } from 'node:crypto'
 import { WebSocket } from 'ws'
 import {
   applySnapshotDelta,
   artifactReferences,
   decode,
+  filePreviewSchema,
+  changedFileFingerprint,
+  reviewProgressSchema,
+  snapshotSchema,
   syncFrameSchema,
   syncTicketSchema,
   studioExtensionResultSchema,
@@ -46,9 +51,11 @@ async function setup() {
     format = 1,
     taskIds: string[] = [],
     pagedHistory = false,
+    checkpointMetadata = false,
   ) => {
     const query = new URLSearchParams({ format: String(format) })
     if (pagedHistory) query.set('history', 'paged')
+    if (checkpointMetadata) query.set('checkpoints', 'metadata')
     for (const id of taskIds) query.append('task', id)
     const response = await fetch(`${address}/api/sync/ticket?${query}`, {
       method: 'POST',
@@ -72,6 +79,173 @@ async function setup() {
   }
   return { runtime, open, address }
 }
+
+it('defers saved checkpoint text only for opted-in thread snapshots and loads its exact review version', async () => {
+  const { runtime, open, address } = await setup()
+  const files = Array.from({ length: 12 }, (_, index) => {
+    const lines = Array.from(
+      { length: 250 },
+      (_, line) => createHash('sha256').update(`${index}:${line}`).digest('hex') + '\n',
+    )
+    return {
+      path: `file-${index}.txt`,
+      before: lines.join(''),
+      after:
+        lines
+          .slice(0, 50)
+          .map((line) => ` ${line}`)
+          .join('') + lines.slice(50).join(''),
+      viewed: false,
+    }
+  })
+  const primary = files[0]!
+  const linked = { ...files[1]!, path: primary.path }
+  const small = { path: 'short.txt', before: 'old\n', after: 'new\n', viewed: false }
+  runtime.services.store.updateTaskHistory('task', (task) => ({
+    ...task,
+    turns: [
+      {
+        id: 'turn',
+        assistantId: 'reply',
+        agentId: '',
+        provider: 'codex',
+        model: 'fixture',
+        startedAt: '2026-10-01',
+        status: 'completed',
+        checkpoint: {
+          before: 'old-tree',
+          after: 'saved-tree',
+          files: [...files.slice(0, -1), small],
+          omitted: [],
+          linked: [
+            {
+              checkoutId: 'linked',
+              repositoryId: 'linked-repo',
+              directory: '/fixture/checkout-does-not-exist',
+              before: 'linked-old-tree',
+              after: 'linked-saved-tree',
+              files: [linked],
+              omitted: [],
+            },
+          ],
+        },
+      },
+    ],
+  }))
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+    'Accept-Encoding': 'gzip',
+  }
+  const post = (path: string, input: object) =>
+    fetch(address + path, { method: 'POST', headers, body: JSON.stringify(input) })
+  const getSnapshot = async (option: string) => {
+    const response = await fetch(
+      `${address}/api/snapshot?scope=threads&history=paged&task=task${option}`,
+      { headers },
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-encoding')).toBe('gzip')
+    const json = await response.text()
+    return {
+      json,
+      bytes: Number(response.headers.get('content-length')),
+      etag: response.headers.get('etag'),
+      snapshot: decode(snapshotSchema, JSON.parse(json)),
+    }
+  }
+  const current = await open(token, 7, ['task'], true, true)
+  const legacy = await open(token, 7, ['task'], true)
+  for (const client of [current, legacy]) client.socket.send(JSON.stringify({ type: 'resume' }))
+  const baseline = await current.wait('snapshot')
+  const oldBaseline = await legacy.wait('snapshot')
+  const checkpoint = baseline.snapshot.workspace.tasks[0]?.turns?.[0]?.checkpoint
+  const legacyCheckpoint = oldBaseline.snapshot.workspace.tasks[0]?.turns?.[0]?.checkpoint
+  expect(legacyCheckpoint?.files[0]).toEqual(primary)
+  expect(legacyCheckpoint?.linked?.[0]?.files[0]).toEqual(linked)
+  expect(checkpoint?.files.at(-1)).toEqual(small)
+  expect(checkpoint?.files[0]).toMatchObject({
+    before: '',
+    after: '',
+    preview: {
+      kind: 'deferred',
+      savedCheckpoint: { additions: 50, deletions: 50, whitespaceOnly: true },
+    },
+  })
+  expect(baseline.epoch).not.toBe(oldBaseline.epoch)
+
+  const eager = await getSnapshot('')
+  const deferred = await getSnapshot('&checkpoints=metadata')
+  expect(Buffer.byteLength(deferred.json)).toBeLessThan(Buffer.byteLength(eager.json) / 4)
+  expect(deferred.bytes).toBeGreaterThan(0)
+  expect(deferred.bytes).toBeLessThan(eager.bytes / 10)
+  expect(deferred.etag).not.toBe(eager.etag)
+  expect(deferred.snapshot.savedCheckpointPreviewSupported).toBe(true)
+  expect(deferred.snapshot.workspace.tasks[0]?.turns?.[0]?.checkpoint).toEqual(checkpoint)
+  expect(eager.snapshot.workspace.tasks[0]?.turns?.[0]?.checkpoint).toEqual(legacyCheckpoint)
+
+  for (const [file, descriptor, checkoutId] of [
+    [primary, checkpoint!.files[0]!, undefined],
+    [linked, checkpoint!.linked![0]!.files[0]!, 'linked'],
+  ] as const) {
+    const fingerprint = descriptor.preview?.savedCheckpoint?.fingerprint
+    expect(fingerprint).toBe(changedFileFingerprint(file))
+    const input = {
+      id: 'task',
+      turnId: 'turn',
+      checkoutId,
+      path: file.path,
+      patch: true,
+      checkpointFingerprint: fingerprint,
+    }
+    const response = await post('/api/tasks/file/preview', input)
+    expect(response.status).toBe(200)
+    const preview = decode(filePreviewSchema, await response.json())
+    expect(preview.before).toMatchObject({ kind: 'text', truncated: false, text: file.before })
+    expect(preview.after).toMatchObject({ kind: 'text', truncated: false, text: file.after })
+    expect(preview.patch).toContain(`+ ${file.before.slice(0, 65)}`)
+    expect(
+      (
+        await post('/api/tasks/file/preview', {
+          ...input,
+          checkpointFingerprint: '0'.repeat(64),
+        })
+      ).status,
+    ).toBe(409)
+
+    const context = { kind: 'task', taskId: 'task', turnId: 'turn', source: 'turn', checkoutId }
+    const read = async () =>
+      decode(reviewProgressSchema, await (await post('/api/review/read', { context })).json())
+    const mark = (await read()).files.find(({ path }) => path === file.path)
+    expect(mark?.fingerprint).toBe(fingerprint)
+    expect(
+      (
+        await post('/api/review/set', {
+          context,
+          path: file.path,
+          fingerprint,
+          viewed: true,
+          version: mark?.version,
+        })
+      ).status,
+    ).toBe(200)
+    expect((await read()).files.find(({ path }) => path === file.path)?.viewed).toBe(true)
+  }
+
+  current.frames.length = 0
+  runtime.services.store.updateTaskHistory('task', (task) => ({
+    ...task,
+    turns: task.turns?.map((turn) => ({ ...turn, tokens: 123 })),
+  }))
+  const updatedSnapshot = () =>
+    current.frames.reduce(
+      (snapshot, frame) =>
+        frame.type === 'delta' ? applySnapshotDelta(snapshot, frame.delta) : snapshot,
+      baseline.snapshot,
+    )
+  await expect.poll(() => updatedSnapshot().workspace.tasks[0]?.turns?.[0]?.tokens).toBe(123)
+  expect(updatedSnapshot().workspace.tasks[0]?.turns?.[0]?.checkpoint).toBe(checkpoint)
+})
 it('syncs extension revisions and rejects installation from before a draft was replaced', async () => {
   const { address, open } = await setup()
   const client = await open(token, 5, ['task'], true)

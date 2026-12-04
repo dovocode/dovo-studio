@@ -18,7 +18,10 @@ export function fileStats(file: ChangedFile) {
     cached.after === file.after
   )
     return cached.stats
-  if (file.preview) return { path: file.path, additions: 0, deletions: 0 }
+  if (file.preview) {
+    const { additions = 0, deletions = 0 } = file.preview.savedCheckpoint ?? {}
+    return { path: file.path, additions, deletions }
+  }
   const diff = parseDiffFromFile(
     { name: file.path, contents: file.before },
     { name: file.path, contents: file.after },

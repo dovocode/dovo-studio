@@ -1491,8 +1491,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         )
         if (input.turnId) {
           const checkpoint = s.store
-            .task(input.id)
-            .turns?.find((turn) => turn.id === input.turnId)
+            .taskTurn(input.id, input.turnId)
             ?.checkpoint?.linked?.find((item) => item.checkoutId === input.checkoutId)
           if (!checkpoint) throw new HttpError(404, 'Linked checkpoint not found')
           return { files: checkpoint.files }
@@ -1511,6 +1510,9 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             full: Schema.optional(Schema.Boolean),
             patch: Schema.optional(Schema.Boolean),
             branchComparison: Schema.optional(maxValue(Schema.String, 64)),
+            checkpointFingerprint: Schema.optional(
+              Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+            ),
           }),
           yield* serviceResult(body(request)),
         )
@@ -1536,6 +1538,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             input.working,
             input.full,
             input.patch,
+            input.checkpointFingerprint,
           ),
         )
       }

@@ -8,7 +8,13 @@ import { Effect } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import { withFileWrite } from '../scm/repositories/file-writes.js'
 import type { AgentAdapter } from '../agents/execution/types.js'
-import { decode, responses } from '@dovo/protocol'
+import {
+  decode,
+  filePreviewSchema,
+  responses,
+  reviewProgressSchema,
+  snapshotSchema,
+} from '@dovo/protocol'
 
 vi.setConfig(runtimeIntegration)
 const cleanups: Array<() => Promise<void>> = []
@@ -35,12 +41,169 @@ async function setup() {
     fetch(`http://127.0.0.1:${runtime.port}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repositoryId: 'repo', ...input }),
+      body: JSON.stringify(input),
     })
   const request = (operation: string, input: Record<string, unknown>) =>
-    post(`/api/scm/${operation}`, input)
-  return { ...f, s: runtime.services, cwd: await realpath(f.directory), request, post }
+    post(`/api/scm/${operation}`, { repositoryId: 'repo', ...input })
+  const snapshot = async (id: string) => {
+    const query = new URLSearchParams({ scope: 'threads', history: 'paged', task: id })
+    const response = await fetch(`http://127.0.0.1:${runtime.port}/api/snapshot?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(response.status).toBe(200)
+    return decode(snapshotSchema, await response.json())
+  }
+  return { ...f, s: runtime.services, cwd: await realpath(f.directory), request, post, snapshot }
 }
+
+it('opens a completed multi-file thread with metadata and loads only the file selected in Changes', async () => {
+  const f = await setup()
+  const contents = 'A changed line from the agent.\n'.repeat(1000)
+  let writeChanges = true
+  vi.spyOn(f.s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (writeChanges)
+        for (const name of ['hello.txt', 'second.txt', 'third.txt'])
+          await writeFile(join(run.cwd, name), contents + name + '\n')
+      run.onText('Changed three files.')
+    },
+  })
+  const task = f.s.tasks.create({
+    title: 'Review three file changes',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Work',
+    execution: 'main',
+  })
+  const previews = vi.spyOn(f.s.git, 'workingFilePreview')
+  await (
+    await f.s.tasks.start(task.id)
+  ).done
+  const opened = await f.snapshot(task.id)
+  const completed = opened.workspace.tasks.find((item) => item.id === task.id)!
+  expect(completed.status).toBe('review')
+  expect(completed.messages.at(-1)?.text).toBe('Changed three files.')
+  expect(completed.files.map((file) => [file.path, file.preview?.kind, file.after.length])).toEqual(
+    [
+      ['hello.txt', 'deferred', 0],
+      ['second.txt', 'deferred', 0],
+      ['third.txt', 'deferred', 0],
+    ],
+  )
+  const turn = completed.turns?.at(-1)
+  expect(turn?.checkpoint?.files[0]?.after).toBe(contents + 'hello.txt\n')
+  const legacyPreview = await f.post('/api/tasks/file/preview', {
+    id: task.id,
+    turnId: turn?.id,
+    path: 'hello.txt',
+  })
+  expect(legacyPreview.status).toBe(200)
+  expect(decode(filePreviewSchema, await legacyPreview.json()).after?.text).toBe(
+    contents + 'hello.txt\n',
+  )
+  expect(previews).not.toHaveBeenCalled()
+
+  const context = { kind: 'task', source: 'working', taskId: task.id }
+  const readReview = async () => {
+    const response = await f.post('/api/review/read', { context })
+    expect(response.status).toBe(200)
+    return decode(reviewProgressSchema, await response.json())
+  }
+  const organizer = vi.spyOn(f.s.titles, 'organizeReview').mockResolvedValue(
+    JSON.stringify({
+      groups: [
+        {
+          label: 'Review the changes',
+          summary: 'Three changed files',
+          impact: 'Read the new lines',
+          paths: completed.files.map((file) => file.path),
+        },
+      ],
+    }),
+  )
+  const organize = async () => {
+    const progress = await readReview()
+    const response = await f.post('/api/review/organize', {
+      context,
+      selection: { harness: { provider: 'codex', endpoint: '' }, model: 'review', reasoning: '' },
+      files: progress.files.map(({ path, fingerprint }) => ({ path, fingerprint })),
+    })
+    expect(response.status).toBe(200)
+    return JSON.parse(organizer.mock.lastCall![0]).changes
+  }
+  expect(await organize()).toEqual(
+    completed.files.map(({ path }) => ({
+      path,
+      evidence: expect.stringContaining('+A changed line from the agent.'),
+      incomplete: true,
+    })),
+  )
+  expect(
+    f.s.store.taskSummary(task.id).files.every((file) => file.preview?.kind === 'deferred'),
+  ).toBe(true)
+  previews.mockClear()
+
+  const select = { taskId: task.id, includeFiles: false, previewPath: 'hello.txt' }
+  expect(await (await f.request('changes', select)).json()).toEqual({ ok: true })
+  const mark = (await readReview()).files.find((file) => file.path === 'hello.txt')!
+  expect(
+    (
+      await f.post('/api/review/set', {
+        context,
+        path: mark.path,
+        fingerprint: mark.fingerprint,
+        version: mark.version,
+        viewed: true,
+      })
+    ).status,
+  ).toBe(200)
+  const files = f.s.store.taskSummary(task.id).files
+  expect(files[0]).toMatchObject({
+    before: 'original\n',
+    after: contents + 'hello.txt\n',
+    diskContents: contents + 'hello.txt\n',
+    viewed: true,
+  })
+  expect(files.slice(1).map((file) => file.preview?.kind)).toEqual(['deferred', 'deferred'])
+  expect(previews).toHaveBeenCalledTimes(1)
+
+  writeChanges = false
+  await (
+    await f.s.tasks.start(task.id)
+  ).done
+  expect(f.s.store.taskSummary(task.id).files).toBe(files)
+  expect(previews).toHaveBeenCalledTimes(1)
+
+  await writeFile(join(f.cwd, 'third.txt'), 'Changed on disk since the saved revision.\n')
+  expect(await organize()).toContainEqual({ path: 'third.txt', evidence: '', incomplete: true })
+})
+
+it('keeps inline previews for a completed turn with a small Changes list', async () => {
+  const f = await setup()
+  vi.spyOn(f.s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      await writeFile(join(run.cwd, 'hello.txt'), 'edited\n')
+      await writeFile(join(run.cwd, 'second.txt'), 'added\n')
+      run.onText('Changed two files.')
+    },
+  })
+  const task = f.s.tasks.create({
+    title: 'Review two file changes',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Work',
+    execution: 'main',
+  })
+  await (
+    await f.s.tasks.start(task.id)
+  ).done
+  expect(f.s.store.taskSummary(task.id).files.map((file) => file.after)).toEqual([
+    'edited\n',
+    'added\n',
+  ])
+})
 
 it('scans working metadata once for concurrent reads and loads only the selected file', async () => {
   const f = await setup()

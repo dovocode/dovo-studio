@@ -182,6 +182,10 @@ export const conversationTurnLabel = (status: ConversationTurn['status']) =>
 /** Shared presentation metadata lets native virtualized cells fold one logical response. */
 export function conversationPresentation(task: Conversation) {
   const owners = conversationMessageTurns(task)
+  return messagePresentation(groupConversationTurns(task, owners), owners)
+}
+
+function messagePresentation(groups: readonly ConversationTurn[], owners: Map<string, TaskTurn>) {
   const result = new Map<
     string,
     {
@@ -194,7 +198,7 @@ export function conversationPresentation(task: Conversation) {
       groupTurn?: TaskTurn
     }
   >()
-  for (const group of groupConversationTurns(task, owners)) {
+  for (const group of groups) {
     const assistants = group.messages.filter((message) => message.role === 'assistant')
     const final = assistants.at(-1)
     for (const message of group.messages)
@@ -212,16 +216,22 @@ export function conversationPresentation(task: Conversation) {
 }
 
 /** Old events use their start time; new events name their original assistant message. */
-export function conversationToolsByMessage(task: Conversation, tools: Tool[]) {
-  const owners = conversationMessageTurns(task)
-  const assistants = task.messages.filter((message) => message.role === 'assistant')
-  const byTurn = new Map<string, typeof assistants>()
-  for (const message of assistants) {
-    const turn = owners.get(message.id)
-    if (!turn) continue
-    const messages = byTurn.get(turn.id) ?? []
-    messages.push(message)
-    byTurn.set(turn.id, messages)
+export function conversationToolsByMessage(
+  task: Conversation,
+  tools: Tool[],
+  owners = conversationMessageTurns(task),
+) {
+  const byTurn = new Map<string, Conversation['messages']>()
+  if (tools.some((tool) => tool.messageId === undefined && tool.turnId)) {
+    // Modern records already name the message. Only older records need timestamp candidates.
+    for (const message of task.messages) {
+      if (message.role !== 'assistant') continue
+      const turn = owners.get(message.id)
+      if (!turn) continue
+      const messages = byTurn.get(turn.id) ?? []
+      messages.push(message)
+      byTurn.set(turn.id, messages)
+    }
   }
   const result = new Map<string, Tool[]>()
   for (const tool of [...tools].reverse()) {
@@ -249,6 +259,7 @@ export function unassignedConversationTools(
   tools: Tool[],
   byMessage = conversationToolsByMessage(task, tools),
 ) {
+  if (!tools.length) return tools
   const assigned = new Set(task.messages.flatMap((message) => byMessage.get(message.id) ?? []))
   return tools.filter(
     (tool) =>
@@ -256,6 +267,97 @@ export function unassignedConversationTools(
       !artifactReferences(tool.payload).length &&
       !hasToolImages(tool.payload),
   )
+}
+
+function indexConversation(
+  task: Conversation,
+  groups: ConversationTurn[],
+  owners: Map<string, TaskTurn>,
+) {
+  let presentation: ReturnType<typeof messagePresentation> | undefined
+  let previousTools: Tool[] | undefined
+  let previousActivity:
+    | {
+        byMessage: Map<string, Tool[]>
+        byTurn: Map<string, Tool[]>
+        unassigned: Tool[]
+      }
+    | undefined
+  return {
+    owners,
+    orderedTurns: task.turns,
+    presentation: () => (presentation ??= messagePresentation(groups, owners)),
+    activity(tools: Tool[]) {
+      if (tools === previousTools && previousActivity) return previousActivity
+      const byMessage = conversationToolsByMessage(task, tools, owners)
+      const byTurn = new Map<string, Tool[]>()
+      for (const tool of tools) {
+        if (!tool.turnId) continue
+        const group = byTurn.get(tool.turnId) ?? []
+        group.push(tool)
+        byTurn.set(tool.turnId, group)
+      }
+      const activity = {
+        byMessage,
+        byTurn,
+        unassigned: unassignedConversationTools(task, tools, byMessage),
+      }
+      previousTools = tools
+      previousActivity = activity
+      return activity
+    },
+  }
+}
+
+type ConversationTimeline = {
+  groups: ConversationTurn[]
+  index: ReturnType<typeof indexConversation>
+}
+
+/** Reuse turn ownership and activity placement when only the last message's content changes. */
+export function createConversationTimeline() {
+  let previous: Conversation | undefined
+  let timeline: ConversationTimeline | undefined
+  return ({ messages, turns }: Conversation): ConversationTimeline => {
+    const previousTurns = previous?.turns
+    const sameTurns =
+      previousTurns === turns ||
+      (previousTurns?.length === turns?.length &&
+        previousTurns?.every((turn, index) => turn === turns?.[index]))
+    if (previous?.messages === messages && sameTurns && timeline) return timeline
+    const beforeMessages = previous?.messages
+    const before = beforeMessages?.at(-1)
+    const after = messages.at(-1)
+    if (
+      timeline &&
+      sameTurns &&
+      beforeMessages?.length === messages.length &&
+      before &&
+      after &&
+      before.role === 'assistant' &&
+      after.role === before.role &&
+      after.id === before.id &&
+      after.createdAt === before.createdAt &&
+      after.turnId === before.turnId &&
+      (timeline.index.owners.has(after.id) || !!after.text.trim() === !!before.text.trim()) &&
+      beforeMessages.every(
+        (message, index) => index === messages.length - 1 || message === messages[index],
+      )
+    ) {
+      const groups = timeline.groups.slice()
+      const last = groups.length - 1
+      const group = groups[last]!
+      groups[last] = { ...group, messages: [...group.messages.slice(0, -1), after] }
+      timeline = { groups, index: timeline.index }
+    } else {
+      const task = { messages, turns }
+      const owners = conversationMessageTurns(task)
+      const groups = groupConversationTurns(task, owners)
+      timeline = { groups, index: indexConversation(task, groups, owners) }
+    }
+    previous = { messages, turns }
+    return timeline
+  }
 }
 
 export type ThreadBlock =

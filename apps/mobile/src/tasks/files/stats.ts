@@ -8,7 +8,10 @@ export function fileStats(file: ChangedFile) {
   const cached = statsCache.get(file)
   if (!file.preview && cached?.before === file.before && cached.after === file.after)
     return cached.stats
-  if (file.preview) return { additions: 0, deletions: 0 }
+  if (file.preview) {
+    const { additions = 0, deletions = 0 } = file.preview.savedCheckpoint ?? {}
+    return { additions, deletions }
+  }
   const stats = diffLines(file.before, file.after).reduce(
     (sum, change) => ({
       additions: sum.additions + (change.added ? change.count : 0),

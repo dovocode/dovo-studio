@@ -23,7 +23,9 @@ export function CheckpointFiles({
         .map((file) => ({
           changeKind: pullFileKind(file),
           path: file.path,
-          ...(file.preview ? { label: filePreviewLabel(file) } : fileStats(file)),
+          ...(file.preview && !file.preview.savedCheckpoint
+            ? { label: filePreviewLabel(file) }
+            : fileStats(file)),
         })),
     [files, omitted, kind],
   )

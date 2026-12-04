@@ -174,6 +174,7 @@ export function TaskConversation({
   )
   useEffect(() => {
     setPending((items) => {
+      if (!items.length) return items
       const accepted = new Set([...messages, ...(queue ?? [])].map((item) => item.id))
       const next = items.filter(
         (item) => item.scope !== pendingScope || !accepted.has(item.message.id),
@@ -192,11 +193,14 @@ export function TaskConversation({
   const displayedTask = useMemo(
     () => ({
       id,
-      messages: [
-        ...messages,
-        ...(startingMessage ? [startingMessage] : []),
-        ...threadPending.map((item) => item.message),
-      ],
+      messages:
+        startingMessage || threadPending.length
+          ? [
+              ...messages,
+              ...(startingMessage ? [startingMessage] : []),
+              ...threadPending.map((item) => item.message),
+            ]
+          : messages,
       queue,
       turns,
       status,
@@ -356,7 +360,7 @@ export function TaskConversation({
                 onPullLink={onPullLink}
                 revealMessage={revealMessage}
                 onRevealHandled={onRevealHandled}
-                pending={threadPending}
+                pending={threadPending.length ? threadPending : undefined}
               />
             </ArtifactOpenContext>
           )}

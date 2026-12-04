@@ -2,12 +2,15 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { DiffView } from '../preview/diff-view'
 import { useEffect, useMemo, useState } from 'react'
 import { Image, Pressable, ScrollView, View } from 'react-native'
+import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
 import {
   changedFileFingerprint,
   filePreviewIdentity,
   filePreviewLabel,
   filePreviewSchema,
   fileSizeLabel,
+  readSavedCheckpointPreview,
+  savedCheckpointPreviewKey,
   type FilePreview,
   type ChangedFile,
 } from '@dovo/protocol'
@@ -26,6 +29,8 @@ export function SavedFilePreview({
   working = false,
   sideThreadSnapshot,
   branchComparison,
+  wrapLines,
+  focusedLine,
 }: {
   file: ChangedFile
   taskId: string
@@ -35,12 +40,14 @@ export function SavedFilePreview({
   branchComparison?: string
   working?: boolean
   sideThreadSnapshot?: { before: string; after: string }
+  wrapLines?: boolean
+  focusedLine?: number
 }) {
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
 
-  const { read, connection } = useRuntime()
+  const { read, connection, connected, readCache } = useRuntime()
   const [fullKey, setFullKey] = useState('')
   const [attempt, setAttempt] = useState(0)
   const ownerKey = JSON.stringify([
@@ -58,6 +65,11 @@ export function SavedFilePreview({
   ])
   const full = fullKey === ownerKey
   const { path, before, after } = file
+  const checkpointFingerprint = file.preview?.savedCheckpoint?.fingerprint
+  const checkpointKey =
+    checkpointFingerprint && turnId
+      ? savedCheckpointPreviewKey(taskId, turnId, checkoutId, path, checkpointFingerprint)
+      : undefined
   const contentKey = useMemo(
     () => changedFileFingerprint({ path, before, after, viewed: false }),
     [path, before, after],
@@ -71,11 +83,13 @@ export function SavedFilePreview({
   const key = JSON.stringify([scope, full, attempt])
   const [result, setResult] = useState<{
     key: string
+    cache: typeof readCache
     preview: FilePreview | null
     error: string
   } | null>(null)
   const [compact, setCompact] = useState<{ scope: string; preview: FilePreview } | null>(null)
-  const current = result?.key === key ? result : null
+  const current =
+    result?.key === key && (!checkpointKey || result.cache === readCache) ? result : null
   const preview = current?.preview ?? (full && compact?.scope === scope ? compact.preview : null)
   const completeText =
     preview &&
@@ -97,41 +111,50 @@ export function SavedFilePreview({
   const error = current?.error ?? ''
   useEffect(() => {
     let active = true
-    void read(
-      sideThreadSnapshot
-        ? '/api/tasks/side-thread/file-preview'
-        : commitSha
-          ? '/api/tasks/commits/file-preview'
-          : '/api/tasks/file/preview',
-      sideThreadSnapshot
-        ? {
-            id: taskId,
-            path,
-            ...sideThreadSnapshot,
-            full,
-          }
-        : {
-            id: taskId,
-            path,
-            turnId,
-            checkoutId,
-            working,
-            branchComparison,
-            full,
-            patch: true,
-            sha: commitSha,
-          },
-      filePreviewSchema,
-    ).then(
+    const load = async () => {
+      if (!active) return null
+      return read(
+        sideThreadSnapshot
+          ? '/api/tasks/side-thread/file-preview'
+          : commitSha
+            ? '/api/tasks/commits/file-preview'
+            : '/api/tasks/file/preview',
+        sideThreadSnapshot
+          ? {
+              id: taskId,
+              path,
+              ...sideThreadSnapshot,
+              full,
+            }
+          : {
+              id: taskId,
+              path,
+              turnId,
+              checkoutId,
+              working,
+              branchComparison,
+              full,
+              patch: true,
+              sha: commitSha,
+              checkpointFingerprint: checkpointKey ? checkpointFingerprint : undefined,
+            },
+        filePreviewSchema,
+      )
+    }
+    const pending = checkpointKey
+      ? readSavedCheckpointPreview(readCache, checkpointKey, connected ? load : undefined)
+      : load()
+    void pending.then(
       (result) => {
         if (!active) return
-        if (!full) setCompact({ scope, preview: result })
-        setResult({ key, preview: result, error: '' })
+        if (!full && result && !checkpointKey) setCompact({ scope, preview: result })
+        setResult({ key, cache: readCache, preview: result, error: '' })
       },
       (cause: unknown) => {
         if (active)
           setResult({
             key,
+            cache: readCache,
             preview: null,
             error: cause instanceof Error ? cause.message : String(cause),
           })
@@ -142,6 +165,10 @@ export function SavedFilePreview({
     }
   }, [
     read,
+    readCache,
+    connected,
+    checkpointFingerprint,
+    checkpointKey,
     taskId,
     turnId,
     commitSha,
@@ -153,10 +180,60 @@ export function SavedFilePreview({
     full,
     branchComparison,
   ])
-  const patch = preview?.patch
+  const patch = useMemo(() => {
+    if (preview?.patch || !checkpointKey || !diff) return preview?.patch
+    // Older cached checkpoints have both text sides but never stored a patch.
+    return createTwoFilesPatch(
+      diff.path,
+      diff.path,
+      diff.before,
+      diff.after,
+      undefined,
+      undefined,
+      {
+        headerOptions: FILE_HEADERS_ONLY,
+        timeout: 100,
+      },
+    )
+  }, [preview?.patch, checkpointKey, diff])
   const displayDiff = current?.preview && diff && patch && patch.length <= 512 * 1024
   if (displayDiff)
-    return <DiffView path={diff.path} before={diff.before} after={diff.after} patch={patch} />
+    return (
+      <DiffView
+        path={diff.path}
+        before={diff.before}
+        after={diff.after}
+        patch={patch}
+        wrapLines={wrapLines}
+        focusedLine={focusedLine}
+      />
+    )
+  if (checkpointKey && !preview) {
+    return (
+      <View style={styles.content}>
+        {error ? (
+          <>
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setAttempt((value) => value + 1)}
+              style={styles.card}
+            >
+              <Text>{uiText('Retry full diff')}</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Text accessibilityLiveRegion="polite" style={styles.muted}>
+            {current && !connected
+              ? uiText('Reconnect to open this file.')
+              : uiText('Loading full diff…')}
+          </Text>
+        )}
+      </View>
+    )
+  }
   return (
     <ScrollView contentContainerStyle={[styles.content, { gap: 12 }]}>
       <Text style={styles.muted}>
@@ -191,7 +268,7 @@ export function SavedFilePreview({
         [current.preview.before, current.preview.after].some(
           (side) => side?.kind === 'text' && side.truncated,
         )) ||
-        (diff && !full && !patch) ||
+        (!checkpointKey && diff && !full && !patch) ||
         error) && (
         <Pressable
           accessibilityRole="button"

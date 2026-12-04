@@ -108,6 +108,7 @@ export function runtimeSnapshot(
   taskIds?: readonly string[],
   pagedHistory = false,
   settledLimit?: number,
+  checkpointMetadata = false,
 ) {
   return Effect.gen(function* () {
     const defaults = s.defaults.get()
@@ -140,6 +141,7 @@ export function runtimeSnapshot(
         overview,
         taskIds,
         pagedHistory,
+        checkpointMetadata,
       },
     )
     const page =
@@ -321,6 +323,7 @@ export function runtimeSnapshot(
       databaseSpaceRecoverySupported: true,
       selectedWorkingChangeSupported: true,
       selectedCheckoutDiffSupported: true,
+      savedCheckpointPreviewSupported: true,
       checkoutChangesRevisionSupported: true,
       workspaceReconciliationSupported: true,
       taskListUndoSupported: true,

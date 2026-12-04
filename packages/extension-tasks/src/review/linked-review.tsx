@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import {
-  changedFileFingerprint,
+  reviewFileFingerprint,
   checkpointFiles,
   createReviewFileLookup,
   orderReviewFiles,
@@ -55,7 +55,7 @@ export function LinkedReview({ task, checkoutId }: { task: Task; checkoutId: str
     [commit, commitDiff, turnId, history, live],
   )
   const fingerprints = useMemo(
-    () => new Map(sourceFiles.map((file) => [file.path, changedFileFingerprint(file)])),
+    () => new Map(sourceFiles.map((file) => [file.path, reviewFileFingerprint(file)])),
     [sourceFiles],
   )
   const reviewVersion = useMemo(() => JSON.stringify([...fingerprints]), [fingerprints])

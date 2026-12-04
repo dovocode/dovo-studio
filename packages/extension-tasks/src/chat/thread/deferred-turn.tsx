@@ -78,14 +78,20 @@ export function DeferredTurn({
   const [held, setHeld] = useState(false)
   // Removing a focused control fires no blur, so check that it is still the active element.
   const focused = useRef<EventTarget | null>(null)
+  const rendered = useRef(pinned)
   const hasFocus = () => !!focused.current && focused.current === document.activeElement
   const hasInteraction = (target: Element) =>
     hasFocus() || selectionWithin(target) || !!target.querySelector('[data-preview-overlay="true"]')
   // A pin can be removed before the observer runs. Preserve interaction during that commit;
   // the effect below then records the hold before any focused or selected content disappears.
-  const interacting = !pinned && !near && !!element.current && hasInteraction(element.current)
+  const interacting =
+    !pinned &&
+    !near &&
+    !held &&
+    rendered.current &&
+    !!element.current &&
+    hasInteraction(element.current)
   const mounted = pinned || near || held || interacting
-  const rendered = useRef(mounted)
   useLayoutEffect(() => {
     rendered.current = mounted
     turns?.setMounted(id, mounted)

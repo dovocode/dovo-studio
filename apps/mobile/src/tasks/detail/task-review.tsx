@@ -8,6 +8,7 @@ import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { pendingReviewComments } from '@dovo/protocol'
 import {
   changedFileFingerprint,
+  reviewFileFingerprint,
   createReviewFileLookup,
   orderReviewFiles,
   pullFileKind,
@@ -226,7 +227,7 @@ export function TaskReview({
     ],
   )
   const fingerprints = useMemo(
-    () => new Map(sourceFiles.map((file) => [file.path, changedFileFingerprint(file)])),
+    () => new Map(sourceFiles.map((file) => [file.path, reviewFileFingerprint(file)])),
     [sourceFiles],
   )
   const reviewVersion = useMemo(() => JSON.stringify([...fingerprints]), [fingerprints])
@@ -709,14 +710,15 @@ export function TaskReview({
             <MobileFileReview
               files={files.map((file) => {
                 const amounts = stats.get(file.path)
+                const limited = file.preview && !file.preview.savedCheckpoint
                 return {
                   path: file.path,
                   changeKind: pullFileKind(file),
                   viewed: file.viewed,
                   changedSinceViewed: file.changedSinceViewed,
-                  label: file.preview ? filePreviewLabel(file) : undefined,
-                  additions: file.preview ? undefined : (amounts?.additions ?? 0),
-                  deletions: file.preview ? undefined : (amounts?.deletions ?? 0),
+                  label: limited ? filePreviewLabel(file) : undefined,
+                  additions: limited ? undefined : (amounts?.additions ?? 0),
+                  deletions: limited ? undefined : (amounts?.deletions ?? 0),
                 }
               })}
               groups={review.progress?.groups ?? []}
@@ -735,7 +737,9 @@ export function TaskReview({
               disabled={!review.ready || !!edit || !!task.example || !file || !fileState(file)}
               busy={review.busy}
               navigationDisabled={!!edit}
-              wrapLines={!file?.preview && !edit ? wrapLines : undefined}
+              wrapLines={
+                !edit && (!file?.preview || file.preview.savedCheckpoint) ? wrapLines : undefined
+              }
               onWrapLinesChange={setWrapLines}
               error={review.error}
               onRetry={review.reload}
@@ -835,6 +839,8 @@ export function TaskReview({
             }
             working={!checkpoint && !commit && (!!checkoutId || scope === 'working')}
             checkoutId={checkoutId || undefined}
+            wrapLines={file.preview.savedCheckpoint ? wrapLines : undefined}
+            focusedLine={focusedLine}
           />
         ) : (
           <DiffView

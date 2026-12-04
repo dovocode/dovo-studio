@@ -16,6 +16,11 @@ import { decode, decodeResult } from '../../shared/schema.js'
 import { snapshotSchema } from '../connection/runtime.js'
 import type { Task } from '../../workspace.js'
 import { taskBudgetUsage } from '../../tasks/task-budget.js'
+import { changedFileFingerprint } from '../../scm/review.js'
+import {
+  readSavedCheckpointPreview,
+  savedCheckpointPreviewKey,
+} from './checkpoint-preview-cache.js'
 const task = (id: string): Task => ({
   id,
   title: id,
@@ -162,6 +167,92 @@ it('bounds persisted thread details while preserving metadata and prioritizing t
   )
   expect(huge.detailTaskIds).toEqual([])
   expect(huge.workspace.tasks[0]?.title).toBe('large')
+})
+
+it('preserves matching inline checkpoint text when a paired runtime starts sending descriptors', async () => {
+  const entries = new Map<string, string>()
+  const storage: CacheStorage = {
+    async getItem(key) {
+      return entries.get(key) ?? null
+    },
+    async setItem(key, value) {
+      entries.set(key, value)
+    },
+    async removeItem(key) {
+      entries.delete(key)
+    },
+    async removePrefix(prefix) {
+      for (const key of entries.keys()) if (key.startsWith(prefix)) entries.delete(key)
+    },
+  }
+  const connection = { address: 'http://host', token: 'paired' }
+  const cache = createRuntimeReadCache(connection, storage, async (value) => value)
+  const inline = { path: 'source.ts', before: 'old\n', after: 'new\n', viewed: false }
+  const stale = { ...inline, path: 'stale.ts' }
+  const fingerprint = changedFileFingerprint(inline)
+  const descriptor = {
+    ...inline,
+    before: '',
+    after: '',
+    preview: {
+      kind: 'deferred' as const,
+      savedCheckpoint: { fingerprint, additions: 1, deletions: 1, whitespaceOnly: false },
+    },
+  }
+  const withFiles = (files: Task['files']): Task => ({
+    ...task('task'),
+    turns: [
+      {
+        id: 'turn',
+        assistantId: 'reply',
+        agentId: '',
+        provider: 'codex',
+        model: '',
+        status: 'completed',
+        startedAt: '2026-10-02',
+        checkpoint: { before: 'old', after: 'new', files, omitted: [] },
+      },
+    ],
+  })
+  await Effect.runPromise(
+    writeRuntimeSnapshotCache(cache, {
+      snapshot: snapshot([withFiles([inline, stale])], ['task']),
+      lastSeen: null,
+      pulls: null,
+    }),
+  )
+  const compact = snapshot([withFiles([descriptor, { ...descriptor, path: stale.path }])], ['task'])
+  await Effect.runPromise(
+    writeRuntimeSnapshotCache(cache, {
+      snapshot: { ...compact, savedCheckpointPreviewSupported: true },
+      lastSeen: null,
+      pulls: null,
+    }),
+  )
+  await cache.close()
+  const reopened = createRuntimeReadCache(connection, storage, async (value) => value)
+  try {
+    const saved = await reopened.read('snapshot', runtimeSnapshotCacheSchema)
+    expect(saved?.value.snapshot.workspace.tasks[0]?.turns?.[0]?.checkpoint?.files[0]).toEqual(
+      descriptor,
+    )
+    expect(
+      await readSavedCheckpointPreview(
+        reopened,
+        savedCheckpointPreviewKey('task', 'turn', undefined, inline.path, fingerprint),
+        undefined,
+      ),
+    ).toMatchObject({ before: { text: inline.before }, after: { text: inline.after } })
+    expect(
+      await readSavedCheckpointPreview(
+        reopened,
+        savedCheckpointPreviewKey('task', 'turn', undefined, stale.path, fingerprint),
+        undefined,
+      ),
+    ).toBeNull()
+  } finally {
+    await reopened.close()
+  }
 })
 it('retains cached history without restoring deleted tasks or overwriting fresh drafts and status', () => {
   const old = snapshot([{ ...task('a'), historyBefore: 'm60' }, task('deleted')])

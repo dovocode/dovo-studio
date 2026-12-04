@@ -11,6 +11,7 @@ export class SocketTickets {
       syncTasks?: string[]
       pagedHistory?: boolean
       settledLimit?: number
+      checkpointMetadata?: boolean
     }
   >()
   issue(
@@ -20,6 +21,7 @@ export class SocketTickets {
     syncTasks?: string[],
     pagedHistory = false,
     settledLimit?: number,
+    checkpointMetadata = false,
   ) {
     for (const [key, value] of this.tickets)
       if (value.expires < Date.now()) this.tickets.delete(key)
@@ -31,6 +33,7 @@ export class SocketTickets {
       syncTasks,
       pagedHistory,
       settledLimit,
+      checkpointMetadata,
       expires: Date.now() + 30000,
     })
     return ticket

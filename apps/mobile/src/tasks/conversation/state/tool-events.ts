@@ -73,6 +73,14 @@ export function createTaskToolEvents() {
   const project = createRecentTools()
   const interrupted = new WeakMap<TaskToolEvent, { status: string; tool: TaskToolEvent }>()
   let filtered: { id: string; input: ToolEvents; events: ToolEvents } | undefined
+  let previous:
+    | {
+        raw: TaskToolEvent[]
+        turns: Task['turns']
+        status: Task['status']
+        tools: TaskToolEvent[]
+      }
+    | undefined
   return (task: Pick<Task, 'id' | 'status' | 'turns'>, events: ToolEvents) => {
     if (filtered?.id !== task.id || filtered.input !== events)
       filtered = {
@@ -81,12 +89,14 @@ export function createTaskToolEvents() {
         events: events.filter((event) => event.scope === task.id),
       }
     const raw = project(filtered.events)
+    if (previous?.raw === raw && previous.turns === task.turns && previous.status === task.status)
+      return previous.tools
     const turns = new Map(task.turns?.map((turn) => [turn.id, turn]))
     const activeTurnId =
       task.status === 'running'
         ? [...(task.turns ?? [])].reverse().find((turn) => turn.status === 'running')?.id
         : undefined
-    return raw.map((source) => {
+    const next = raw.map((source) => {
       const turn = source.turnId ? turns.get(source.turnId) : undefined
       const status = toolEventStatus(source, turn, task.status, activeTurnId)
       if (status === source.status) return source
@@ -96,6 +106,13 @@ export function createTaskToolEvents() {
       interrupted.set(source, { status, tool })
       return tool
     })
+    const retained = previous?.tools
+    const tools =
+      retained?.length === next.length && next.every((tool, index) => tool === retained[index])
+        ? retained
+        : next
+    previous = { raw, turns: task.turns, status: task.status, tools }
+    return tools
   }
 }
 

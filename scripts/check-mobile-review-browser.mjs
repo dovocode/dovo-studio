@@ -15,13 +15,21 @@ const built = await bundleBrowser(
       resolveDir: mobile,
       loader: 'tsx',
       contents: `import {createRoot} from 'react-dom/client';
+        import {createRuntimeReadCache} from '@dovo/protocol';
         import {DiffView} from './src/tasks/preview/diff-view.ios';
         import {CodeBlock} from './src/ui/content/code-block';
         import {SavedFilePreview} from './src/tasks/files/saved-file-preview';
         const root=createRoot(document.getElementById('app'));
         window.renderDiff=()=>root.render(<DiffView {...window.diffOptions}/>);
-        window.renderSaved=()=>root.render(<SavedFilePreview taskId="task" turnId="turn" checkoutId="link" file={{path:'large.txt',before:'',after:'',viewed:false,preview:{kind:'large'}}}/>);
-        window.previewCalls=[];window.previewCall=async(path,input)=>{window.previewCalls.push({path,input});if(window.failFull&&input.full)throw Error('Full diff unavailable');const prefix='same line\\n'.repeat(12000);return {before:{kind:'text',size:prefix.length+10,text:input.full?prefix+'old tail\\n':prefix.slice(0,65536),truncated:!input.full},after:{kind:'text',size:prefix.length+10,text:input.full?prefix+'new tail\\n':prefix.slice(0,65536),truncated:!input.full},...(input.full&&input.patch?{patch:'--- a/large.txt\\n+++ b/large.txt\\n@@ -12001 +12001 @@\\n-old tail\\n+new tail\\n'}:{})}};
+        const entries=new Map();
+        window.readCache=createRuntimeReadCache({address:'http://computer.test',token:'paired-token'},{getItem:async key=>entries.get(key)??null,setItem:async (key,value)=>entries.set(key,value),removeItem:async key=>entries.delete(key),removePrefix:async()=>{}},async value=>value);
+        window.renderSaved=()=>root.render(<SavedFilePreview taskId="task" turnId="turn" checkoutId="link" file={{path:'large.txt',before:'',after:'',viewed:false,preview:window.checkpointFingerprint?{kind:'deferred',savedCheckpoint:{fingerprint:window.checkpointFingerprint,additions:1,deletions:1}}:{kind:'large'}}}/>);
+        const gitPreview=async(path,input)=>{window.previewCalls.push({path,input});if(window.failFull&&input.full)throw Error('Full diff unavailable');const prefix='same line\\n'.repeat(12000);return {before:{kind:'text',size:prefix.length+10,text:input.full?prefix+'old tail\\n':prefix.slice(0,65536),truncated:!input.full},after:{kind:'text',size:prefix.length+10,text:input.full?prefix+'new tail\\n':prefix.slice(0,65536),truncated:!input.full},...(input.full&&input.patch?{patch:'--- a/large.txt\\n+++ b/large.txt\\n@@ -12001 +12001 @@\\n-old tail\\n+new tail\\n'}:{})}};
+        window.previewCalls=[];window.previewCall=(path,input)=>{
+          if(!input.checkpointFingerprint)return gitPreview(path,input);
+          window.previewCalls.push({path,input});
+          return Promise.resolve({before:{kind:'text',size:9,text:'old saved',truncated:false},after:{kind:'text',size:9,text:'new saved',truncated:false},patch:'--- a/large.txt\\n+++ b/large.txt\\n@@ -1 +1 @@\\n-old saved\\n+new saved\\n'});
+        };
         window.renderCode=()=>root.render(<CodeBlock content={window.source} language={window.language}/>);
         window.diffOptions={path:'Card.tsx',patch:'--- a/file\\n+++ b/file\\n@@ -1,2 +1,2 @@\\n-export const old = <span title="old" />;\\n+export const next = <span title="new" />;\\n context\\n',focusedLine:1,onLinePress:(line,side)=>window.comment={line,side},annotations:[{line:1,side:'additions',text:'Check persistence'}]};
         window.renderDiff();`,
@@ -42,7 +50,7 @@ const built = await bundleBrowser(
       path: '../../runtime/connection/provider',
       importer: mobile,
       contents:
-        'export const useRuntime=()=>({call:window.previewCall,read:window.previewCall,connection:{address:"http://computer.test",token:"paired-token"}});',
+        'export const useRuntime=()=>({call:window.previewCall,read:window.previewCall,connection:{address:"http://computer.test",token:"paired-token"},connected:!window.offline,readCache:window.readCache});',
     },
     {
       path: './syntax-engine',
@@ -341,6 +349,38 @@ try {
     window.renderDiff()
   })
   await page.waitForFunction(() => document.body.textContent.includes('recoveredLargeDiff'))
+  const calls = await page.evaluate(() => window.previewCalls.length)
+  await page.evaluate(() => {
+    window.checkpointFingerprint = 'a'.repeat(64)
+    window.offline = true
+    window.renderSaved()
+  })
+  await page.getByText('Reconnect to open this file.', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.previewCalls.length), calls)
+  await page.evaluate(() => {
+    window.offline = false
+    window.renderSaved()
+  })
+  await page.waitForFunction(() => document.body.textContent.includes('+new saved'))
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const { patch, checkoutId, checkpointFingerprint } = window.previewCalls.at(-1).input
+      return { patch, checkoutId, checkpointFingerprint }
+    }),
+    { patch: true, checkoutId: 'link', checkpointFingerprint: 'a'.repeat(64) },
+  )
+  await page.evaluate(() => {
+    window.offline = true
+    window.checkpointFingerprint = 'b'.repeat(64)
+    window.renderSaved()
+  })
+  await page.getByText('Reconnect to open this file.', { exact: true }).waitFor()
+  await page.evaluate(() => {
+    window.checkpointFingerprint = 'a'.repeat(64)
+    window.renderSaved()
+  })
+  await page.waitForFunction(() => document.body.textContent.includes('−old saved'))
+  assert.equal(await page.evaluate(() => window.previewCalls.length), calls + 1)
   assert.deepEqual(errors, [])
   console.log(
     'Mobile diff/code: real Shiki tokens, full themes/styles, Unicode/CRLF, wrapping, comments, annotations, scaling, renames, stale results and readable failure fallback passed.',

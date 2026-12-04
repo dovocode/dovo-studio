@@ -1183,7 +1183,7 @@ it('reference counts thread subscriptions and drops the old cursor when the scop
   second.onopen?.()
   expect(JSON.parse(second.sent[0]!)).toEqual({ type: 'resume' })
   expect(runtimeSnapshotPath(connection)).toBe(
-    '/api/snapshot?scope=threads&history=paged&task=thread-a',
+    '/api/snapshot?scope=threads&history=paged&checkpoints=metadata&task=thread-a',
   )
   a()
   expect(second.readyState).toBe(1)
@@ -1192,7 +1192,9 @@ it('reference counts thread subscriptions and drops the old cursor when the scop
   live.stop()
   expect(runtimeSnapshotPath(connection)).toContain('task=thread-a')
   shared()
-  expect(runtimeSnapshotPath(connection)).toBe('/api/snapshot?scope=threads&history=paged')
+  expect(runtimeSnapshotPath(connection)).toBe(
+    '/api/snapshot?scope=threads&history=paged&checkpoints=metadata',
+  )
 })
 
 it.each([401, 403, 404])(

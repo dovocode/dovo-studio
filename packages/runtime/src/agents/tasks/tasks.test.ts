@@ -2267,7 +2267,11 @@ it('acknowledges retried removed submissions without resurrecting them or starti
 
 it('keeps provider success when finalization storage fails and retries capture without another prompt', async () => {
   const s = await setup()
-  const run = vi.fn<AgentAdapter['run']>(async (context) => context.onText('Done'))
+  const paths = ['hello.txt', 'second.txt', 'third.txt']
+  const run = vi.fn<AgentAdapter['run']>(async (context) => {
+    for (const path of paths) await writeFile(join(context.cwd, path), 'Finished edit\n')
+    context.onText('Done')
+  })
   vi.spyOn(s.agents, 'get').mockResolvedValue({ probe: vi.fn<AgentAdapter['probe']>(), run })
   const task = s.tasks.create({
     title: 'Capture failure',
@@ -2302,6 +2306,9 @@ it('keeps provider success when finalization storage fails and retries capture w
   expect(run).toHaveBeenCalledTimes(1)
   expect(s.store.task(task.id).turns?.at(-1)?.finishedAt).toBe(completed?.finishedAt)
   expect(s.store.task(task.id).turns?.at(-1)?.checkpoint?.after).toBeTruthy()
+  expect(s.store.task(task.id).files.map((file) => [file.path, file.preview?.kind])).toEqual(
+    paths.map((path) => [path, 'deferred']),
+  )
   expect(s.store.task(task.id).runPhase).toBeUndefined()
   expect(s.store.task(task.id).error).toBeUndefined()
 })

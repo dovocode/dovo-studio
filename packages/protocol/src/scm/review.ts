@@ -134,6 +134,7 @@ export function filePreviewIdentity(preview: ChangedFile['preview']) {
           ...[preview.before, preview.after].map((side) =>
             side ? [side.hash, side.size, side.mode] : null,
           ),
+          ...(preview.savedCheckpoint ? [preview.savedCheckpoint.fingerprint] : []),
         ]
       : null,
   )
@@ -173,6 +174,11 @@ export function changedFileFingerprint(file: ChangedFile) {
     fingerprint,
   })
   return fingerprint
+}
+
+/** A client can review an unloaded checkpoint using the fingerprint of its saved text. */
+export function reviewFileFingerprint(file: ChangedFile) {
+  return file.preview?.savedCheckpoint?.fingerprint ?? changedFileFingerprint(file)
 }
 export function pullFileFingerprint(
   file: PullDetail['files'][number],

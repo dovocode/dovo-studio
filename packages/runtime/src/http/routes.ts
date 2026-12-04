@@ -1792,6 +1792,7 @@ export function route(
             tasks,
             url.searchParams.get('history') === 'paged',
             settledLimit(),
+            !!tasks && url.searchParams.get('checkpoints') === 'metadata',
           ),
           // The initial resume always ends with an ordered heartbeat for its final cursor.
           resumeHeartbeat: true,
@@ -1883,6 +1884,7 @@ export function route(
           url.searchParams.get('scope') === 'threads' ? syncTasks(url) : undefined,
           url.searchParams.get('history') === 'paged',
           settledLimit(),
+          url.searchParams.get('checkpoints') === 'metadata',
         )
       }
       if (method === 'POST' && path === '/api/runtime/prepare-restart') {

@@ -599,7 +599,9 @@ it('does not reuse a live snapshot after its saved address changes', async () =>
   }
   await Effect.runPromise(loadRuntimeOverviewEffect(moved, overview, undefined, false, true))
   expect(fetch.mock.calls[0]![0]).toEqual(
-    new URL('http://moved.local:8787/api/snapshot?scope=threads&history=paged'),
+    new URL(
+      'http://moved.local:8787/api/snapshot?scope=threads&history=paged&checkpoints=metadata',
+    ),
   )
 })
 

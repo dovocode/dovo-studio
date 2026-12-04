@@ -1,19 +1,20 @@
+import { whitespaceOnlyTextChange, type FilePreviewMetadata } from '@dovo/protocol'
+
 /** Preserve additions, deletions, renames and unavailable/binary previews. */
 export function whitespaceOnlyFile(file: {
   before?: string | null
   after?: string | null
   status?: string
   previousPath?: string
-  preview?: unknown
+  preview?: FilePreviewMetadata
 }) {
+  if (file.previousPath || (file.status !== undefined && file.status !== 'modified')) return false
+  if (file.preview) return file.preview.savedCheckpoint?.whitespaceOnly ?? false
   return (
     (file.status === 'modified' || (file.status === undefined && !!file.before && !!file.after)) &&
-    !file.previousPath &&
-    !file.preview &&
     typeof file.before === 'string' &&
     typeof file.after === 'string' &&
-    file.before !== file.after &&
-    file.before.replace(/\s/g, '') === file.after.replace(/\s/g, '')
+    whitespaceOnlyTextChange(file.before, file.after)
   )
 }
 /** Compare each patch hunk independently; never treat truncated/unavailable patches as equal. */

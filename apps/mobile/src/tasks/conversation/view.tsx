@@ -181,7 +181,10 @@ function CheckpointRow({
         ? [
             ...checkpointFiles(turn.checkpoint),
             ...(turn.checkpoint.linked ?? []).flatMap(checkpointFiles),
-          ].map((file) => ({ ...file, ...(file.preview ? {} : fileStats(file)) }))
+          ].map((file) => ({
+            ...file,
+            ...(!file.preview || file.preview.savedCheckpoint ? fileStats(file) : {}),
+          }))
         : [],
     [turn?.checkpoint],
   )

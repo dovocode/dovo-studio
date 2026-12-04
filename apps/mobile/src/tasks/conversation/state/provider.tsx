@@ -17,7 +17,7 @@ import { AssistantRuntimeProvider } from '@assistant-ui/react-native'
 import { useExternalStoreRuntime } from '@assistant-ui/core/react'
 import {
   startingConversationMessage,
-  unassignedConversationTools,
+  createConversationTimeline,
   conversationPresentation,
   type PendingMessage,
   type Task,
@@ -31,7 +31,7 @@ import { useMobilePreferences } from '../../../runtime/preferences/app-preferenc
 import { AppState, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import { useRef } from 'react'
-import { taskToolEvents, type ToolEvents } from './tool-events'
+import { createTaskToolEvents, type taskToolEvents, type ToolEvents } from './tool-events'
 type Conversation = {
   visible: boolean
   recentReady: boolean
@@ -59,7 +59,8 @@ type Conversation = {
 const Context = createContext<ReturnType<typeof applicationState<Conversation>>['atom'] | null>(
   null,
 )
-const PendingContext = createContext<readonly PendingMessage[]>([])
+const noPendingMessages: readonly PendingMessage[] = []
+const PendingContext = createContext(noPendingMessages)
 type ConversationControls = Pick<Conversation, 'actions' | 'send' | 'stop'>
 const ControlsContext = createContext<ConversationControls | null>(null)
 const wholeConversation = (value: Conversation) => value
@@ -128,6 +129,8 @@ export function ConversationProvider({
   const onRecentLayout = useCallback(() => setRecentReady(true), [])
   const history = useConversationHistory(liveTask, visible && recentReady)
   const task = history.task
+  const projectTimeline = useMemo(createConversationTimeline, [task.id])
+  const timeline = projectTimeline(task)
   const childResultIds = useMemo(
     () =>
       new Set(
@@ -170,8 +173,8 @@ export function ConversationProvider({
     }
   }, [])
   const presentation = useMemo(
-    () => retainPresentation(conversationPresentation(task)),
-    [task.messages, task.turns, retainPresentation],
+    () => retainPresentation(new Map(timeline.index.presentation())),
+    [timeline.index, retainPresentation],
   )
   const { carMode, readRepliesAloud, speechLanguage, speechVoice, speechRate } =
     useMobilePreferences()
@@ -248,31 +251,36 @@ export function ConversationProvider({
     task.status === 'running',
     task.bot?.conversationArchivedAt,
   )
-  const pendingMessages = useMemo(
-    () => actions.pendingMessages.filter((pending) => pending.destination === 'thread'),
-    [actions.pendingMessages],
-  )
-  const projectMessages = useMemo(() => createConversationMessages(), [])
+  const pendingMessages = useMemo(() => {
+    const thread = actions.pendingMessages.filter((pending) => pending.destination === 'thread')
+    return thread.length ? thread : noPendingMessages
+  }, [actions.pendingMessages])
+  const projectTools = useMemo(createTaskToolEvents, [task.id])
+  const projectMessages = useMemo(() => createConversationMessages(projectTools), [projectTools])
   const { id, status, turns, compactions, messages: taskMessages } = task
   const announcementSteps = useMemo(
-    () => taskToolEvents({ id, status, turns }, activity.events),
-    [id, status, turns, activity.events],
+    () => projectTools({ id, status, turns }, activity.events),
+    [projectTools, id, status, turns, activity.events],
   )
   const startingMessage = startingConversationMessage(task)
   const messages = useMemo(() => {
+    const optimistic = startingMessage || pendingMessages.length
     return projectMessages(
       {
         id,
         status,
         turns,
         compactions,
-        messages: [
-          ...taskMessages,
-          ...(startingMessage ? [startingMessage] : []),
-          ...pendingMessages.map((pending) => pending.message),
-        ],
+        messages: optimistic
+          ? [
+              ...taskMessages,
+              ...(startingMessage ? [startingMessage] : []),
+              ...pendingMessages.map((pending) => pending.message),
+            ]
+          : taskMessages,
       },
       activity.events,
+      optimistic ? undefined : timeline,
     )
   }, [
     projectMessages,
@@ -284,10 +292,9 @@ export function ConversationProvider({
     startingMessage,
     activity.events,
     pendingMessages,
+    timeline,
   ])
-  const legacyEvents = useMemo(() => {
-    return unassignedConversationTools(task, taskToolEvents(task, activity.events))
-  }, [activity.events, task.id, task.status, task.turns, task.messages])
+  const legacyEvents = timeline.index.activity(announcementSteps).unassigned
   const runtime = useExternalStoreRuntime({
     messages,
     convertMessage: convertConversationMessage,
@@ -307,8 +314,8 @@ export function ConversationProvider({
       await actions.stop()
     },
   })
-  const currentTask = useRef(task)
-  currentTask.current = task
+  const currentPresentation = useRef(presentation)
+  currentPresentation.current = presentation
   const navigation = useRef({ openCheckpoint, openTerminal })
   navigation.current = { openCheckpoint, openTerminal }
   const showCheckpoint = useCallback(
@@ -326,9 +333,8 @@ export function ConversationProvider({
         ...previous,
         [turnId]: !(
           previous[turnId] ??
-          [...conversationPresentation(currentTask.current).values()].find(
-            (item) => item.groupId === turnId,
-          )?.groupTurn?.status === 'completed'
+          [...currentPresentation.current.values()].find((item) => item.groupId === turnId)
+            ?.groupTurn?.status === 'completed'
         ),
       })),
     [setCollapsedTurns],
