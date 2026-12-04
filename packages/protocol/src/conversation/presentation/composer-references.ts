@@ -2,13 +2,19 @@ import { explicitFileMentions, maskFileMentions } from './file-mentions.js'
 import { parseModelMention } from './model-mentions.js'
 import { parseStudioReference } from '../../runtime/studio-reference.js'
 import { fromMarkdown } from 'mdast-util-from-markdown'
-import { providerSchema, type Agent, type TaskHarness } from '../../workspace.js'
+import { providerSchema, type Agent } from '../../workspace.js'
+import {
+  harnessIconProvider,
+  isAntigravityAcp,
+  type HarnessBrandTarget,
+} from '../../tasks/acp-harness.js'
+import type { HarnessIconProvider } from '../../tasks/harness-icon-data.js'
 import { fileIconKind } from '../../scm/repositories/file-tree.js'
 
 export type ComposerReferenceResources = {
   skills: readonly { name: string }[]
   mcpServers: readonly { name: string; enabled: boolean }[]
-  agents?: readonly Pick<Agent, 'id' | 'provider'>[]
+  agents?: readonly (Pick<Agent, 'id'> & HarnessBrandTarget)[]
 }
 
 export type ComposerReference = {
@@ -16,7 +22,7 @@ export type ComposerReference = {
   end: number
   kind: 'file' | 'model' | 'skill' | 'mcp' | 'bot' | 'agent'
   label: string
-  provider?: TaskHarness['provider']
+  provider?: HarnessIconProvider
 }
 
 export type ComposerReferenceIcon =
@@ -43,7 +49,8 @@ export function composerAgentReferenceProvider(
   if (!encodedId || !agents?.length) return
   try {
     const id = decodeURIComponent(encodedId)
-    return agents.find((agent) => agent.id === id)?.provider
+    const agent = agents.find((entry) => entry.id === id)
+    return agent ? harnessIconProvider(agent) : undefined
   } catch {
     return
   }
@@ -111,10 +118,15 @@ export function composerModelReference(
   const reference = parseModelMention(text)
   if (!reference) return
   const { harness, model } = reference
-  const provider = harness.startsWith('acp:')
-    ? 'acp'
+  const provider: HarnessIconProvider | undefined = harness.startsWith('acp:')
+    ? isAntigravityAcp(harness.slice(4), '', [])
+      ? 'antigravity'
+      : 'acp'
     : harness.startsWith('agent:')
-      ? agents.find((agent) => agent.id === harness.slice(6))?.provider
+      ? (() => {
+          const agent = agents.find((entry) => entry.id === harness.slice(6))
+          return agent ? harnessIconProvider(agent) : undefined
+        })()
       : providerSchema.literals.find((provider) => harness === `harness:${provider}`)
   return {
     start: 0,

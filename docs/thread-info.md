@@ -10,7 +10,8 @@ checkout type, labels an offline computer, and links directly to changed files f
 The desktop panel is 352 pixels wide and opens by default. It uses the left sidebar background and
 has no outer border. A saved closed state still applies. Agent lineage also appears in the desktop
 summary when related threads or agents exist. Use the Thread info toggle in the thread header or
-press Escape to close the panel.
+press Escape to close the panel. On narrow iPhone layouts, open **More actions** in the thread
+header to find **Thread info** and **Changes**.
 
 Select **More details** to show sharing, access and workspace settings, the checkout path, Git
 actions, scripts, editor actions, servers, linked projects, watches and related threads. Select the

@@ -4,7 +4,7 @@ import {
   composerReferences,
   composerTextReferences,
   harnessIconData,
-  providerSchema,
+  type HarnessIconProvider,
   composerReferenceIcon,
   composerIconMasks,
   type ComposerReference,
@@ -172,7 +172,9 @@ export function referenceNodeView(node: Node) {
   dom.contentEditable = 'false'
   dom.title = node.textContent
   dom.setAttribute('aria-label', `${node.attrs.kind}: ${node.textContent}`)
-  const provider = providerSchema.literals.find((provider) => provider === node.attrs.provider)
+  const provider = (Object.keys(harnessIconData) as HarnessIconProvider[]).find(
+    (entry) => entry === node.attrs.provider,
+  )
   if (provider) {
     const data = harnessIconData[provider]
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')

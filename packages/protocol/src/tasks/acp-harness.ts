@@ -5,7 +5,9 @@ import type { HarnessIconProvider } from './harness-icon-data.js'
 export const acpHarnessChoiceId = (id: string) => `acp:${id}`
 
 export type HarnessBrandTarget = Pick<TaskHarness, 'provider'> &
-  Partial<Pick<TaskHarness, 'acpInstallationId' | 'endpoint' | 'executablePath' | 'args'>>
+  Partial<Pick<TaskHarness, 'acpInstallationId' | 'endpoint' | 'executablePath' | 'args'>> & {
+    id?: string
+  }
 
 export function isAntigravityAcp(
   installationId: string | undefined,
@@ -21,11 +23,12 @@ export function isAntigravityAcp(
 export function isAntigravityHarness(harness: HarnessBrandTarget | undefined) {
   return (
     harness?.provider === 'acp' &&
-    isAntigravityAcp(
-      harness.acpInstallationId,
-      harness.executablePath || harness.endpoint || '',
-      harness.args ?? [],
-    )
+    (harness.id === 'dovo:antigravity' ||
+      isAntigravityAcp(
+        harness.acpInstallationId,
+        harness.executablePath || harness.endpoint || '',
+        harness.args ?? [],
+      ))
   )
 }
 

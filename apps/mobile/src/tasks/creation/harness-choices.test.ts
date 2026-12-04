@@ -470,3 +470,30 @@ it('offers available Pi and named ACP configurations without changing their laun
     taskHarnessChoices(sent, [antigravity], [], {}, new Set(['agent:dovo:antigravity'])),
   ).toEqual([])
 })
+
+it('brands a direct Antigravity launch in the harness picker and preserves the command on selection', () => {
+  const task = {
+    ...draft,
+    harness: { ...defaultTaskHarness('acp'), endpoint: '/opt/bin/agy', args: ['acp'] },
+  }
+  const available = new Set<string>()
+  const selection = taskHarnessSelection(task)
+  expect(taskHarnessChoices(task, agents, [], {}, available, true)).toEqual([
+    {
+      id: selection,
+      name: 'Antigravity',
+      provider: 'acp',
+      iconProvider: 'antigravity',
+    },
+  ])
+  expect(selectedTaskHarness(task, agents, selection)).toMatchObject({
+    endpoint: '/opt/bin/agy',
+    args: ['acp'],
+  })
+  expect(taskHarnessChoices(draft, agents).find((choice) => choice.id === selection)).toMatchObject(
+    {
+      name: 'ACP',
+      iconProvider: 'acp',
+    },
+  )
+})

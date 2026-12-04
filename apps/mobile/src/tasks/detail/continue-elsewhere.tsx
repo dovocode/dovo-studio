@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
   acpHarnessChoiceId,
+  acpHarnessName,
   continueHarnessSchema,
   agentSchema,
   decode,
@@ -126,7 +127,7 @@ export function ContinueElsewhere({
     !!policyIssue ||
     !supportsAccess(agent.provider, agent.permission) ||
     !choices.some((choice) => choice.id === selection)
-  const name = harnessNames[agent.provider]
+  const name = acpHarnessName(agent, snapshot?.acpInstallations) ?? harnessNames[agent.provider]
   const submit = async () => {
     if (blocked) return
     const key = JSON.stringify([harness, stop])

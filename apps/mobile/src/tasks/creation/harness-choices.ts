@@ -66,13 +66,19 @@ export function taskHarnessChoices(
   const unlocked = canChangeTaskProvider(task)
   const provider = lockedTaskProvider(task, agents)
   const installationId = lockedAcpInstallationId(task, agents)
+  const currentSelection = taskHarnessSelection(task)
+  const directAntigravity =
+    currentSelection === 'harness:acp' && isAntigravityHarness(resolveTaskAgent(task, agents))
   return [
-    ...providerSchema.literals.map((provider) => ({
-      id: `harness:${provider}`,
-      name: harnessNames[provider],
-      provider,
-      iconProvider: provider as HarnessIconProvider,
-    })),
+    ...providerSchema.literals.map((provider) => {
+      const antigravity = provider === 'acp' && directAntigravity
+      return {
+        id: `harness:${provider}`,
+        name: antigravity ? 'Antigravity' : harnessNames[provider],
+        provider,
+        iconProvider: (antigravity ? 'antigravity' : provider) as HarnessIconProvider,
+      }
+    }),
     ...installations.map((installation) => ({
       id: acpHarnessChoiceId(installation.id),
       name: acpInstallationLabel(installation),
@@ -96,7 +102,7 @@ export function taskHarnessChoices(
       if (
         available &&
         !available.has(choice.id) &&
-        !(retainCurrent && choice.id === taskHarnessSelection(task))
+        !(retainCurrent && choice.id === currentSelection)
       )
         return false
       if (unlocked) return true

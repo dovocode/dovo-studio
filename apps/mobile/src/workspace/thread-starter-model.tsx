@@ -11,7 +11,11 @@ import {
 import { useRuntime } from '../runtime/connection/provider'
 import { HarnessModelPicker } from '../agents/harness-model-picker'
 import { useHarnessAvailability } from '../agents/use-harness-availability'
-import { taskHarnessChoices, taskHarnessSelection } from '../tasks/creation/harness-choices'
+import {
+  taskHarnessChoices,
+  taskHarnessLabel,
+  taskHarnessSelection,
+} from '../tasks/creation/harness-choices'
 import { Action } from '../ui/controls/action'
 import { Sheet } from '../ui/layout/sheet'
 
@@ -48,7 +52,9 @@ export function ThreadStarterModel({
     <>
       <Action
         secondary
-        label={uiText('Model · {value0}', { value0: agent.model || agent.name })}
+        label={uiText('Model · {value0}', {
+          value0: taskHarnessLabel(task, agent, snapshot?.acpInstallations),
+        })}
         disabled={disabled}
         onPress={() => setOpen(true)}
       />

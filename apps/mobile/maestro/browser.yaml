@@ -109,6 +109,11 @@
     id: Task browser-task
 - assertVisible: Review the folder picker and changed-file navigation.
 - takeScreenshot: dovo-mobile-walkthrough-chat
+- runFlow:
+    when:
+      notVisible: Changes (14)
+    commands:
+      - tapOn: More actions
 - tapOn: Changes (14)
 - tapOn:
     id: Changed file

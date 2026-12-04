@@ -5,6 +5,7 @@ import {
   selectPermissionPreset,
   permissionPolicyLabel,
   modelDisplayName,
+  isAntigravityHarness,
 } from '@dovo/protocol'
 import { Pressable, View } from 'react-native'
 import { Sheet } from '../../ui/layout/sheet'
@@ -45,6 +46,13 @@ export function TaskLauncherPicker(
   const [open, setOpen] = useState(false)
   const { colors } = useTheme()
   const { selection, disabled } = props
+  const brand = {
+    ...selection.harness,
+    provider: selection.provider,
+    acpInstallationId: selection.harness?.acpInstallationId ?? selection.acpInstallationId,
+    id: selection.agentId,
+  }
+  const name = isAntigravityHarness(brand) ? 'Antigravity' : selection.name
   const model =
     selection.modelSelection === 'auto'
       ? 'Tune'
@@ -103,7 +111,7 @@ export function TaskLauncherPicker(
         ) : (
           <HarnessIcon
             provider={selection.provider}
-            harness={selection.harness}
+            harness={brand}
             size={props.compact ? 15 : 18}
           />
         )}
@@ -116,7 +124,7 @@ export function TaskLauncherPicker(
               fontSize: props.compact ? 13 : undefined,
             }}
           >
-            {props.compact ? model : `${selection.name} · ${model}`}
+            {props.compact ? model : `${name} · ${model}`}
           </Text>
         )}
         {props.compact && <Text style={{ color: colors.muted, fontSize: 11 }}>{effort}</Text>}

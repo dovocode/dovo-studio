@@ -178,6 +178,18 @@ it('resolves built-in and scoped agent model references with the same settings a
   })
   const agents = resolveScopedAgents(defaults, project, [])
   expect(composerModelReference('model:agent%3Adovo%3Acodex/gpt', agents)?.provider).toBe('codex')
+  expect(composerModelReference('model:agent%3Adovo%3Aantigravity/gemini', agents)?.provider).toBe(
+    'antigravity',
+  )
+  expect(composerModelReference('model:acp%3Aantigravity-acp/gemini', agents)?.provider).toBe(
+    'antigravity',
+  )
+  expect(
+    messageReferences('@Antigravity (`agent:mac/project/dovo%3Aantigravity`)', {
+      ...resources,
+      agents,
+    })[0]?.provider,
+  ).toBe('antigravity')
   expect(composerModelReference('model:agent%3Awork/gpt', agents)?.provider).toBe('codex')
   const overridden = resolveScopedAgents(
     defaults,

@@ -6,6 +6,7 @@ import { useOptionalMobileAccount } from '../../runtime/connection/account-conte
 import { BotAvatar } from '../../bots/bot-avatar'
 import { HarnessIcon } from '../../agents/harness-icon'
 import { RuntimeIcon } from '../../ui/content/runtime-icon'
+import { threadHeaderHarness } from './thread-header-harness'
 import { TaskPipelineProgress } from './task-pipeline-progress'
 import { ThreadSharing, InlineThreadSuggestions } from './thread-sharing'
 import { useTaskPanes } from '../../shell/task-panes'
@@ -23,10 +24,6 @@ import {
   taskDisplayProject,
   taskThreadInputSummary,
   runtimeComputerName,
-  providerDisplayName,
-  acpHarnessName,
-  resolveTaskAgent,
-  resolveScopedAgents,
   resolveThreadRuntime,
   runtimeSyncOnline,
   conversationPageSchema,
@@ -46,7 +43,6 @@ import {
   mutableStruct,
   type Task,
   type RuntimeIcon as RuntimeIconName,
-  type RuntimeSnapshot,
   type Subagent,
 } from '@dovo/protocol'
 import { CodeReviewCard } from '../../scm/review/code-review-card'
@@ -156,22 +152,11 @@ function threadHasChanges(task: Task, localRepository: boolean) {
   )
 }
 
-function threadHeaderHarness(task: Task, snapshot: RuntimeSnapshot | null) {
-  const repository = snapshot?.workspace.repositories.find((item) => item.id === task.repositoryId)
-  const agent = resolveTaskAgent(
-    task,
-    resolveScopedAgents(
-      snapshot?.defaults,
-      task.bot ? undefined : repository,
-      snapshot?.workspace.agents ?? [],
-    ),
-  )
-  const provider = task.harnessHandoff?.provider ?? task.turns?.at(-1)?.provider ?? agent?.provider
-  if (!provider) return
-  const name =
-    (agent?.provider === provider && acpHarnessName(agent, snapshot?.acpInstallations ?? [])) ||
-    providerDisplayName(provider)
-  return { provider, name }
+const compactThreadToolbarWidth = 480
+
+function threadHeaderTitleWidth(width: number, directActions: number) {
+  // Reserve room for the back button, More, the title chevron and the bar's insets.
+  return Math.max(0, Math.min(420, width - 160 - directActions * 48))
 }
 
 /** Keep the title and context at the same size before and after history arrives. */
@@ -205,7 +190,8 @@ function ThreadHeaderTitle({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        width: Math.max(80, Math.min(420, width)),
+        width,
+        flexShrink: 1,
         minWidth: 0,
       }}
     >
@@ -215,7 +201,7 @@ function ThreadHeaderTitle({
           {title}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          {harness && <HarnessIcon provider={harness.provider} harness={harness} size={12} />}
+          {harness && <HarnessIcon provider={harness.iconProvider} size={12} />}
           <RuntimeIcon icon={computerIcon} size={12} color={colors.muted} />
           <Text
             testID="Task device subtitle"
@@ -316,6 +302,8 @@ export function TaskDetail({
 
   const { profile, overviews, connection, snapshot, connected, refresh, readCache } = useRuntime()
   const panes = useTaskPanes()
+  const detailWidth = inspector?.width ?? (panes.detailWidth || width)
+  const compactToolbar = Platform.OS === 'ios' && detailWidth < compactThreadToolbarWidth
   const car = useCarMode()
   const recoveryScope = JSON.stringify([
     profile?.id,
@@ -422,7 +410,7 @@ export function TaskDetail({
                   {
                     label: uiText('Changes ({value0})', { value0: task.files.length }),
                     icon: 'changes' as const,
-                    overflow: car,
+                    overflow: compactToolbar || !!task.bot || car,
                     disabled: true,
                     onPress: () => {},
                   },
@@ -431,7 +419,7 @@ export function TaskDetail({
             {
               label: uiText('Thread info'),
               icon: 'info',
-              overflow: car || !hasProject,
+              overflow: compactToolbar || car || !hasProject,
               disabled: true,
               onPress: () => {},
             },
@@ -445,11 +433,10 @@ export function TaskDetail({
               computer={runtimeHost}
               computerIcon={snapshot?.runtimeIcon}
               status={connected ? 'Loading conversation…' : 'Offline'}
-              width={Math.max(
-                80,
-                (inspector?.width ?? (panes.expanded ? panes.detailWidth : width)) -
-                  180 -
-                  (hasProject ? 44 : 0),
+              width={threadHeaderTitleWidth(
+                detailWidth,
+                Number(!compactToolbar && !car && hasProject) +
+                  Number(!compactToolbar && !car && !task.bot && hasDiff),
               )}
             />
           }
@@ -985,6 +972,7 @@ function TaskDetailContent({
   }, [pane, hasDiff])
   const [expandedPreview, setExpandedPreview] = useApplicationState(false)
   const detailWidth = inspector?.width ?? (panes.detailWidth || width)
+  const compactToolbar = Platform.OS === 'ios' && detailWidth < compactThreadToolbarWidth
   const inspectorWidth =
     !inspector && Platform.OS === 'android' && !car && detailWidth >= 760 * Math.max(1, fontScale)
       ? Math.min(520, Math.round(detailWidth * 0.46))
@@ -1101,7 +1089,12 @@ function TaskDetailContent({
               computer={runtimeHost}
               computerIcon={snapshot?.runtimeIcon}
               status={status}
-              width={Math.max(80, detailWidth - 180 - (hasProject ? 44 : 0))}
+              width={threadHeaderTitleWidth(
+                detailWidth,
+                Number(!!task.bot) +
+                  Number(!compactToolbar && !car && hasProject) +
+                  Number(!compactToolbar && !car && !task.bot && hasDiff),
+              )}
             />
           )
         }
@@ -1175,7 +1168,7 @@ function TaskDetailContent({
                   group: tab === 'agents' || tab === 'devices' ? 'Tools' : 'Navigate',
                   selected: pane === tab,
                   // Bots keep the header for identity; all tools stay in More.
-                  overflow: !!task.bot || car || tab !== 'diff',
+                  overflow: compactToolbar || !!task.bot || car || tab !== 'diff',
                   onPress: () => {
                     Keyboard.dismiss()
                     setAsking(false)
@@ -1220,7 +1213,7 @@ function TaskDetailContent({
                       label: uiText('Thread info'),
                       group: 'Project',
                       icon: 'info',
-                      overflow: car || !hasProject,
+                      overflow: compactToolbar || car || !hasProject,
                       selected: projectInfo,
                       onPress: () => {
                         Keyboard.dismiss()

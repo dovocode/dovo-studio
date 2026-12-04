@@ -20,6 +20,10 @@ it('displays agy acp and antigravity-acp as Antigravity with its own icon', () =
   expect(harnessIconProvider(registryAntigravity)).toBe('antigravity')
   expect(acpInstallationLabel({ id: 'antigravity-acp', name: 'Antigravity' })).toBe('Antigravity')
 
+  const idOnlyAntigravity = { id: 'dovo:antigravity', provider: 'acp' as const }
+  expect(acpHarnessName(idOnlyAntigravity, [])).toBe('Antigravity')
+  expect(harnessIconProvider(idOnlyAntigravity)).toBe('antigravity')
+
   const kiro = { provider: 'acp' as const, acpInstallationId: 'kiro' }
   expect(acpHarnessName(kiro, [{ id: 'kiro', name: 'Kiro' } as never])).toBe('Kiro')
   expect(harnessIconProvider(kiro)).toBe('acp')
