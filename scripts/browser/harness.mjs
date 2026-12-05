@@ -7,6 +7,25 @@ export const GestureHandlerRootView=({children})=>children,GestureDetector=({chi
 export const Gesture={Native:()=>({}),Pan:()=>{const pan={};for(const key of ['maxPointers','minDistance','activateAfterLongPress','blocksExternalGesture','runOnJS','onStart','onUpdate','onFinalize'])pan[key]=()=>pan;return pan}};
 `
 
+function withSelectorStubExports(contents) {
+  let out = contents
+  if (
+    /\bexport\s+(?:const|function)\s+useWorkspace\b/.test(out) &&
+    !/\buseWorkspaceSelector\b/.test(out)
+  ) {
+    out +=
+      '\nexport const useWorkspaceSelector = (select) => select(useWorkspace());\nexport const sameWorkspaceFields = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => Object.is(a[k], b[k]));\n'
+  }
+  if (
+    /\bexport\s+(?:const|function)\s+useRuntime\b/.test(out) &&
+    !/\buseRuntimeSelector\b/.test(out)
+  ) {
+    out +=
+      '\nexport const useRuntimeSelector = (select) => select(useRuntime());\nexport const sameRuntimeFields = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => Object.is(a[k], b[k]));\n'
+  }
+  return out
+}
+
 /** Resolve relative stubs by importer, and reject stale fixtures before launching a browser. */
 export async function bundleBrowser(options, stubs) {
   for (const stub of stubs) {
@@ -27,7 +46,7 @@ export async function bundleBrowser(options, stubs) {
         return { path: String(stubs.indexOf(stub)), namespace: 'browser-fixture' }
       })
       builder.onLoad({ filter: /.*/, namespace: 'browser-fixture' }, ({ path }) => ({
-        contents: stubs[Number(path)].contents,
+        contents: withSelectorStubExports(stubs[Number(path)].contents),
         loader: 'tsx',
         resolveDir: options.stdin?.resolveDir ?? options.absWorkingDir,
       }))

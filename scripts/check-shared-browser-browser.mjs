@@ -150,6 +150,8 @@ setWorkspace:update=>{workspace.workspace=typeof update==='function'?update(work
 window.fixtureStore=workspace;window.remoteDraft=()=>otherSnapshot.workspace.tasks[0].draft;
 const WorkspaceContext=createContext(null);
 export const useWorkspace=()=>useContext(WorkspaceContext)||workspace;
+export const useWorkspaceSelector=(select)=>select(useWorkspace());
+export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 export const WorkspaceScope=({profile,children})=>{
   const source=sources.find(entry=>entry.profile.id===profile.id&&entry.profile.connection.address===profile.connection.address&&entry.profile.connection.token===profile.connection.token);
   if(!source)return null;
