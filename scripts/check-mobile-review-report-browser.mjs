@@ -30,7 +30,7 @@ window.reviewsEnabled=false;function App(){const [enabled,setEnabled]=useState(f
   [
     {
       path: 'react-native',
-      contents: `const flat=s=>Array.isArray(s)?Object.assign({},...s.map(flat)):s;export const View=({children,style})=><div style={{display:'flex',flexDirection:'column',...flat(style)}}>{children}</div>;export const ScrollView=View;`,
+      contents: `const flat=s=>Array.isArray(s)?Object.assign({},...s.map(flat)):s;export const Platform={OS:'ios'};export const StyleSheet={hairlineWidth:1};export const View=({children,style})=><div style={{display:'flex',flexDirection:'column',...flat(style)}}>{children}</div>;export const ScrollView=({children,style,contentContainerStyle})=><div style={{display:'flex',flexDirection:'column',...flat(style),...flat(contentContainerStyle)}}>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,style})=><button type="button" disabled={disabled} aria-label={accessibilityLabel} onClick={onPress} style={flat(typeof style==='function'?style({pressed:false}):style)}>{children}</button>;`,
     },
     { path: 'expo-crypto', contents: `export const randomUUID=()=>crypto.randomUUID();` },
     {

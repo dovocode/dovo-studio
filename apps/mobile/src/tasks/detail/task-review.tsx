@@ -24,7 +24,7 @@ import { nativeEffect, mobileWorkflow } from '../../runtime/state/native-effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Choice } from '../../ui/controls/choice'
 import { useMemo, useEffect, useState, useRef } from 'react'
-import { Alert, ScrollView, View } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Text } from '../../ui/content/text'
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
 import { responses, type Task } from '@dovo/protocol'
@@ -60,7 +60,7 @@ export function TaskReview({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles, code } = useTheme()
+  const { styles, colors, code } = useTheme()
 
   const task = useConversationSelector((value) => value.task)
   const { call, read, connected, callEffect, snapshot, connection } = useRuntime(),
@@ -505,6 +505,7 @@ export function TaskReview({
             </View>
             <Action
               secondary
+              icon="refresh"
               label={uiText('Refresh changes')}
               disabled={!connected || busy || task.example || !!edit || !!checkpoint || !!commit}
               onPress={() =>
@@ -539,21 +540,59 @@ export function TaskReview({
               />
             )}
           </View>
-          <LocalCommitPicker
-            taskId={task.id}
-            checkoutId={checkoutId || undefined}
-            disabled={!!edit || !!task.example}
-            onSelect={(selected) => {
-              setCommit({ sha: selected.sha, subject: selected.subject })
-              setScope('working')
-              setSince(null)
-              setCheckpoint('')
-              setPath('')
-              setFocusedFinding(undefined)
-              setFocusedLine(undefined)
-              setTab('diff')
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+              paddingBottom: 2,
             }}
-          />
+          >
+            <LocalCommitPicker
+              taskId={task.id}
+              checkoutId={checkoutId || undefined}
+              disabled={!!edit || !!task.example}
+              onSelect={(selected) => {
+                setCommit({ sha: selected.sha, subject: selected.subject })
+                setScope('working')
+                setSince(null)
+                setCheckpoint('')
+                setPath('')
+                setFocusedFinding(undefined)
+                setFocusedLine(undefined)
+                setTab('diff')
+              }}
+            />
+            {hasTests && (!hideTests || !!files.length) && (
+              <Pressable
+                testID={uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                accessibilityRole="button"
+                accessibilityLabel={uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                accessibilityState={{ disabled: !!edit, selected: hideTests }}
+                disabled={!!edit}
+                unstable_pressDelay={0}
+                onPress={() => setHideTests((value) => !value)}
+                style={({ pressed }) => ({
+                  minHeight: 32,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: hideTests ? colors.accent : colors.border,
+                  backgroundColor: hideTests || pressed ? colors.selection : colors.surface,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: edit ? 0.45 : pressed ? 0.8 : 1,
+                  transform: [{ scale: !edit && pressed ? 0.98 : 1 }],
+                })}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
+                  {uiText(hideTests ? 'Show test files' : 'Hide test files')}
+                </Text>
+              </Pressable>
+            )}
+          </View>
           {commit && (
             <Text style={styles.muted}>
               <InterfaceText values={{ value0: commit.subject }}>
@@ -692,14 +731,6 @@ export function TaskReview({
             </Sheet>
           )}
         </View>
-        {hasTests && (!hideTests || !!files.length) && (
-          <Action
-            secondary
-            disabled={!!edit}
-            label={uiText(hideTests ? 'Show test files' : 'Hide test files')}
-            onPress={() => setHideTests((value) => !value)}
-          />
-        )}
         {!!files.length && (
           <View
             style={{

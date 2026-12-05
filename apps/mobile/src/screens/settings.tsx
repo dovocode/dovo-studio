@@ -15,7 +15,7 @@ import { useRuntime } from '../runtime/connection/provider'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { backToCollection } from '../shell/source-route'
 import { SettingsAction as Action } from './settings-controls'
-import { useEffect } from 'react'
+import { useDeferredValue, useEffect } from 'react'
 import { clearLastCrash, readLastCrash, type CrashRecord } from '../runtime/diagnostics/crash-log'
 
 const inheritedPages = new Set([
@@ -381,7 +381,8 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
   }
   const resolvedSlug = categorySlug ? (categoryAliases[categorySlug] ?? categorySlug) : undefined
   const category = groups.find((group) => group.path === `/settings/${resolvedSlug}`)
-  const needle = query.trim().toLocaleLowerCase(locale)
+  const deferredQuery = useDeferredValue(query)
+  const needle = deferredQuery.trim().toLocaleLowerCase(locale)
   const matches = (category ? [category] : groups)
     .map((group) => ({
       ...group,

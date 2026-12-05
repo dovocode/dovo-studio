@@ -104,6 +104,11 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
       accessibilityRole="button"
       accessibilityState={{ disabled: props.disabled }}
       disabled={props.disabled}
+      unstable_pressDelay={0}
+      hitSlop={4}
+      android_ripple={
+        Platform.OS === 'android' ? { color: colors.selection, borderless: false } : undefined
+      }
       onPress={props.onPress}
       style={({ pressed }) => ({
         minHeight: 44,
@@ -125,7 +130,8 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
               ? colors.selection
               : colors.background
             : 'transparent',
-        opacity: props.disabled ? 0.4 : pressed ? 0.6 : 1,
+        opacity: props.disabled ? 0.4 : pressed ? 0.78 : 1,
+        transform: [{ scale: !props.disabled && pressed ? 0.98 : 1 }],
       })}
     >
       <Text

@@ -5,13 +5,14 @@ import {
   Children,
   createContext,
   isValidElement,
+  memo,
   useContext,
   useEffect,
   useState,
   type ComponentProps,
   type ReactNode,
 } from 'react'
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { Text } from '../ui/content/text'
 import { Switch } from '../ui/controls/switch'
 import { Icon } from '../ui/controls/icon'
@@ -75,18 +76,22 @@ export function SettingsGroup({
             style={[
               styles.muted,
               {
-                paddingHorizontal: 2,
-                fontSize: 13,
-                lineHeight: 18,
+                paddingHorizontal: 14,
+                fontSize: 12,
+                lineHeight: 16,
                 fontWeight: '600',
-                color: colors.text,
+                letterSpacing: 0.4,
+                textTransform: 'uppercase',
+                color: colors.muted,
               },
             ]}
           >
             {title}
           </Text>
         )}
-        {description && <Text style={[styles.muted, { paddingHorizontal: 2 }]}>{description}</Text>}
+        {description && (
+          <Text style={[styles.muted, { paddingHorizontal: 14 }]}>{description}</Text>
+        )}
         {open && (
           <View
             testID="Settings group"
@@ -105,6 +110,7 @@ export function SettingsGroup({
                     <View
                       style={{
                         height: StyleSheet.hairlineWidth,
+                        marginLeft: 16,
                         backgroundColor: colors.border,
                       }}
                     />
@@ -115,13 +121,13 @@ export function SettingsGroup({
             </GroupContext.Provider>
           </View>
         )}
-        {footer && <Text style={[styles.muted, { paddingHorizontal: 2 }]}>{footer}</Text>}
+        {footer && <Text style={[styles.muted, { paddingHorizontal: 14 }]}>{footer}</Text>}
       </View>
     </SettingsAnchor>
   )
 }
 
-export function SettingsRow({
+export const SettingsRow = memo(function SettingsRow({
   title,
   subtitle,
   value,
@@ -162,6 +168,7 @@ export function SettingsRow({
   const { width, fontScale } = useWindowDimensions()
   const [contentWidth, setContentWidth] = useState<number | null>(null)
   const stacked = (!compact || fontScale >= 1.5) && (contentWidth ?? width) / fontScale < 360
+  const iconColor = tint ?? (selected ? colors.accent : colors.muted)
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', position: 'relative' }}>
       <Pressable
@@ -171,32 +178,34 @@ export function SettingsRow({
         accessibilityValue={{ text: [value, subtitle, mark?.label].filter(Boolean).join('. ') }}
         accessibilityState={{ disabled, selected }}
         disabled={disabled}
+        unstable_pressDelay={0}
+        android_ripple={Platform.OS === 'android' ? { color: colors.selection } : undefined}
         onPress={onPress}
         style={({ pressed }) => ({
           flex: 1,
           minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
-          paddingLeft: 16,
+          paddingLeft: 14,
           gap: 12,
-          minHeight: subtitle && !compact ? 60 : 48,
+          minHeight: subtitle && !compact ? 58 : 48,
           opacity: disabled ? 0.45 : 1,
           backgroundColor: pressed || selected ? colors.selection : 'transparent',
         })}
       >
         <View
           style={{
-            width: compact ? 20 : 28,
-            height: compact ? 24 : 28,
-            borderRadius: 8,
-            backgroundColor: compact ? 'transparent' : colors.background,
-            borderWidth: compact ? 0 : StyleSheet.hairlineWidth,
+            width: 28,
+            height: 28,
+            borderRadius: 7,
+            backgroundColor: tint ? `${tint}1a` : colors.background,
+            borderWidth: tint ? 0 : StyleSheet.hairlineWidth,
             borderColor: selected ? colors.accent : colors.border,
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Icon name={icon} size={17} color={tint ?? (selected ? colors.accent : colors.muted)} />
+          <Icon name={icon} size={16} color={iconColor} />
         </View>
         <View
           style={{
@@ -205,9 +214,9 @@ export function SettingsRow({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 8,
-            minHeight: subtitle && !compact ? 60 : 48,
-            paddingVertical: compact ? 10 : 12,
-            marginRight: 16,
+            minHeight: subtitle && !compact ? 58 : 48,
+            paddingVertical: compact ? 10 : 11,
+            marginRight: 14,
           }}
         >
           <View
@@ -254,10 +263,11 @@ export function SettingsRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={mark.label}
+          unstable_pressDelay={0}
           onPress={mark.onPress}
           style={{
             position: 'absolute',
-            right: 39,
+            right: 37,
             top: 0,
             bottom: 0,
             width: 44,
@@ -275,7 +285,7 @@ export function SettingsRow({
           style={{
             position: 'absolute',
             bottom: 0,
-            left: 0,
+            left: 54,
             right: 0,
             height: StyleSheet.hairlineWidth,
             backgroundColor: colors.border,
@@ -284,7 +294,7 @@ export function SettingsRow({
       )}
     </View>
   )
-}
+})
 
 /** Native on/off control with room for larger text and a 44pt minimum touch target. */
 export function SettingsSwitchRow(props: ComponentProps<typeof SettingsSwitchControl>) {
@@ -311,35 +321,42 @@ function SettingsSwitchControl({
   const { fontScale } = useWindowDimensions()
   const grouped = useContext(GroupContext)
   return (
-    <View
-      style={{
+    <Pressable
+      disabled={disabled}
+      unstable_pressDelay={0}
+      android_ripple={Platform.OS === 'android' ? { color: colors.selection } : undefined}
+      onPress={() => onValueChange(!value)}
+      style={({ pressed }) => ({
         flexDirection: fontScale >= 1.5 ? 'column' : 'row',
         alignItems: fontScale >= 1.5 ? 'stretch' : 'center',
         gap: 12,
         paddingHorizontal: 16,
         paddingVertical: 12,
         minHeight: 48,
-      }}
+        backgroundColor: pressed && !disabled ? colors.selection : 'transparent',
+      })}
     >
       {!first && !grouped && (
         <View
           style={{
             position: 'absolute',
             top: 0,
-            left: 0,
+            left: 16,
             right: 0,
             height: StyleSheet.hairlineWidth,
             backgroundColor: colors.border,
           }}
         />
       )}
-      <Text style={[styles.text, { flexShrink: 1, flexGrow: 1 }]}>{label}</Text>
+      <Text style={[styles.text, { flexShrink: 1, flexGrow: 1, opacity: disabled ? 0.5 : 1 }]}>
+        {label}
+      </Text>
       <Switch
         accessibilityLabel={label}
         value={value}
         disabled={disabled}
         onValueChange={onValueChange}
       />
-    </View>
+    </Pressable>
   )
 }

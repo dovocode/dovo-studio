@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { responses, type LocalCommit } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Action } from '../../ui/controls/action'
@@ -22,7 +22,7 @@ export function LocalCommitPicker({
   const uiText = useInterfaceText()
 
   const { read, connected, connection } = useRuntime()
-  const { styles } = useTheme()
+  const { styles, colors } = useTheme()
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState<string>()
   const [retry, setRetry] = useState(0)
@@ -68,16 +68,36 @@ export function LocalCommitPicker({
   }, [open, connected, read, owner, taskId, checkoutId, cursor])
   return (
     <>
-      <Action
-        secondary
-        label={uiText('Local commits')}
+      <Pressable
+        testID={uiText('Local commits')}
+        accessibilityRole="button"
+        accessibilityLabel={uiText('Local commits')}
+        accessibilityState={{ disabled: disabled || !connected }}
         disabled={disabled || !connected}
+        unstable_pressDelay={0}
         onPress={() => {
           setCursor(undefined)
           setRetry((value) => value + 1)
           setOpen(true)
         }}
-      />
+        style={({ pressed }) => ({
+          minHeight: 32,
+          paddingHorizontal: 10,
+          paddingVertical: 5,
+          borderRadius: 8,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+          backgroundColor: pressed ? colors.selection : colors.surface,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: disabled || !connected ? 0.45 : pressed ? 0.8 : 1,
+          transform: [{ scale: !disabled && connected && pressed ? 0.98 : 1 }],
+        })}
+      >
+        <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
+          {uiText('Local commits')}
+        </Text>
+      </Pressable>
       {open && (
         <Sheet title={uiText('Review a local commit')} onClose={() => setOpen(false)}>
           <Text style={styles.muted}>

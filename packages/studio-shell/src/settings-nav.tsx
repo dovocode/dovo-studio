@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useId, useRef, useState } from 'react'
 import {
   useSettingsTarget,
   type SettingsSection,
@@ -236,7 +236,8 @@ export function SettingsNav({
     const accepted = id === activeId || (await onSelect(id)) !== false
     return accepted && attempt === selectionAttempt.current
   }
-  const needle = query.trim().toLowerCase()
+  const deferredQuery = useDeferredValue(query)
+  const needle = deferredQuery.trim().toLowerCase()
   const terms = needle.split(/\s+/)
   const sectionFor = (view: StudioView): NavigationSection => {
     return view.settingsSection ?? (view.settingsScope === 'device' ? 'app' : 'more')
@@ -324,6 +325,26 @@ export function SettingsNav({
       region.removeEventListener('scroll', updateEdges)
     }
   }, [query, sidebarVisible, views])
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      )
+        return
+      if (!input.current) return
+      event.preventDefault()
+      input.current.focus()
+      input.current.select()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   return (
     <nav
       ref={navigation}
@@ -408,7 +429,7 @@ export function SettingsNav({
               }}
               className="h-9 rounded-lg border-border/60 bg-background/60 pl-8 pr-8"
             />
-            {query && (
+            {query ? (
               <button
                 type="button"
                 aria-label="Clear settings search"
@@ -417,6 +438,13 @@ export function SettingsNav({
               >
                 <X className="size-3.5" />
               </button>
+            ) : (
+              <kbd
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border/60 bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground md:inline-block"
+              >
+                /
+              </kbd>
             )}
           </div>
         </div>
@@ -444,7 +472,7 @@ export function SettingsNav({
             if (!items.length) return null
             return (
               <div key={section} className="text-sm">
-                <h2 className="flex min-h-10 items-center px-2 pt-2 text-[0.6875rem] font-medium text-muted-foreground">
+                <h2 className="flex items-center px-2 pt-3 pb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground/80">
                   {label}
                 </h2>
                 <div className="space-y-0.5">

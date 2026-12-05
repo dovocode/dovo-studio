@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Pressable } from 'react-native'
+import { Platform, Pressable } from 'react-native'
 import { Text } from '../content/text'
 import { IconButton } from './icon-button'
 import type { IconName } from './icon'
@@ -63,6 +63,11 @@ function TextAction({
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
+      unstable_pressDelay={0}
+      hitSlop={4}
+      android_ripple={
+        Platform.OS === 'android' ? { color: colors.selection, borderless: false } : undefined
+      }
       onPress={onPress}
       style={({ pressed }) => ({
         minWidth: 44,
@@ -87,7 +92,8 @@ function TextAction({
               ? colors.selection
               : colors.background
             : 'transparent',
-        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+        opacity: disabled ? 0.4 : pressed ? 0.78 : 1,
+        transform: [{ scale: !disabled && pressed ? 0.98 : 1 }],
       })}
     >
       <Text

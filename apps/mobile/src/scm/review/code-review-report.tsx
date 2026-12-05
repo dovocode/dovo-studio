@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
   compareCodeReviews,
@@ -67,40 +67,258 @@ export function CodeReviewReport({
     editing ||
     task.status === 'running' ||
     latest?.status === 'running'
+  const chipStyle = (pressed: boolean, active = false, primary = false, isDisabled = false) => ({
+    minHeight: 34,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: primary ? 0 : StyleSheet.hairlineWidth,
+    borderColor: active ? colors.accent : colors.border,
+    backgroundColor: primary
+      ? colors.action
+      : active || pressed
+        ? colors.selection
+        : colors.surface,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    opacity: isDisabled ? 0.45 : pressed ? 0.8 : 1,
+    transform: [{ scale: !isDisabled && pressed ? 0.98 : 1 }],
+  })
   const controls = (
-    <View style={{ gap: 8, paddingHorizontal: 16, paddingVertical: 10 }}>
-      <View style={[styles.row, { flexWrap: 'wrap' }]}>
-        {(['diff', 'findings', 'verification'] as const).map((value) => (
-          <Action
-            key={value}
-            label={
-              value === 'diff'
-                ? uiText('Diff & comments')
-                : value === 'findings'
-                  ? uiText('Findings{value0}', { value0: selected ? ` (${open.length})` : '' })
-                  : uiText('Verification')
-            }
-            secondary={tab !== value}
-            disabled={editing}
-            onPress={() => onTab(value)}
-          />
-        ))}
+    <View style={{ gap: 8, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: colors.surface,
+          borderRadius: 10,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.border,
+          padding: 3,
+          gap: 2,
+        }}
+      >
+        {(['diff', 'findings', 'verification'] as const).map((value) => {
+          const active = tab === value
+          const label =
+            value === 'diff'
+              ? uiText('Diff & comments')
+              : value === 'findings'
+                ? uiText('Findings{value0}', { value0: selected ? ` (${open.length})` : '' })
+                : uiText('Verification')
+          return (
+            <Pressable
+              key={value}
+              testID={label}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ selected: active, disabled: editing }}
+              disabled={editing}
+              unstable_pressDelay={0}
+              android_ripple={Platform.OS === 'android' ? { color: colors.selection } : undefined}
+              onPress={() => onTab(value)}
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 34,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                borderRadius: 7,
+                backgroundColor: active
+                  ? colors.background
+                  : pressed
+                    ? colors.selection
+                    : 'transparent',
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: editing ? 0.45 : 1,
+              })}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 13,
+                  fontWeight: active ? '600' : '500',
+                  color: active ? colors.text : colors.muted,
+                }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          )
+        })}
       </View>
-      <View style={[styles.row, { flexWrap: 'wrap' }]}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+      >
         {onScope && (
-          <Action
-            secondary
-            label={scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
+          <Pressable
+            testID={scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
+            accessibilityRole="button"
+            accessibilityLabel={
+              scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')
+            }
+            accessibilityState={{ disabled: editing || review.busy, selected: scope === 'branch' }}
             disabled={editing || review.busy}
+            unstable_pressDelay={0}
             onPress={() => onScope(scope === 'working' ? 'branch' : 'working')}
-          />
+            style={({ pressed }) =>
+              chipStyle(pressed, scope === 'branch', false, editing || review.busy)
+            }
+          >
+            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+              {scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
+            </Text>
+          </Pressable>
         )}
-        <Action
-          secondary
-          label={optionsOpen ? uiText('Hide review options') : uiText('Review options')}
+        <Pressable
+          testID={
+            latest?.status === 'running'
+              ? uiText('Reviewing…')
+              : latest
+                ? uiText('Re-review')
+                : uiText('Independent review')
+          }
+          accessibilityRole="button"
+          accessibilityLabel={
+            latest?.status === 'running'
+              ? uiText('Reviewing…')
+              : latest
+                ? uiText('Re-review')
+                : uiText('Independent review')
+          }
+          accessibilityState={{ disabled: disabled || (scope === 'working' && !task.files.length) }}
+          disabled={disabled || (scope === 'working' && !task.files.length)}
+          unstable_pressDelay={0}
+          onPress={() => {
+            onTab('findings')
+            void review.run('start', {
+              requestId: randomUUID(),
+              agentId: agentId || undefined,
+              scope,
+            })
+          }}
+          style={({ pressed }) =>
+            chipStyle(pressed, false, true, disabled || (scope === 'working' && !task.files.length))
+          }
+        >
+          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.onAccent }}>
+            {latest?.status === 'running'
+              ? uiText('Reviewing…')
+              : latest
+                ? uiText('Re-review')
+                : uiText('Independent review')}
+          </Text>
+        </Pressable>
+        <Pressable
+          testID={optionsOpen ? uiText('Hide review options') : uiText('Review options')}
+          accessibilityRole="button"
+          accessibilityLabel={
+            optionsOpen ? uiText('Hide review options') : uiText('Review options')
+          }
+          accessibilityState={{ expanded: optionsOpen }}
+          unstable_pressDelay={0}
           onPress={() => setOptionsOpen(!optionsOpen)}
-        />
-      </View>
+          style={({ pressed }) => chipStyle(pressed, optionsOpen, false, false)}
+        >
+          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+            {optionsOpen ? uiText('Hide review options') : uiText('Review options')}
+          </Text>
+        </Pressable>
+        {latest?.status === 'running' && (
+          <Pressable
+            testID={uiText('Stop review')}
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Stop review')}
+            accessibilityState={{ disabled: review.busy || !connected }}
+            disabled={review.busy || !connected}
+            unstable_pressDelay={0}
+            onPress={() => void review.run('stop', { reviewId: latest.id })}
+            style={({ pressed }) => chipStyle(pressed, false, false, review.busy || !connected)}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.error }}>
+              {uiText('Stop review')}
+            </Text>
+          </Pressable>
+        )}
+        {selected && (
+          <Pressable
+            testID={selected === latest ? uiText('Since last review') : uiText('Since this review')}
+            accessibilityRole="button"
+            accessibilityLabel={
+              selected === latest ? uiText('Since last review') : uiText('Since this review')
+            }
+            accessibilityState={{ disabled: editing || review.busy }}
+            disabled={editing || review.busy}
+            unstable_pressDelay={0}
+            onPress={() => onSince(selected.id)}
+            style={({ pressed }) => chipStyle(pressed, false, false, editing || review.busy)}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+              {selected === latest ? uiText('Since last review') : uiText('Since this review')}
+            </Text>
+          </Pressable>
+        )}
+        {selected?.status === 'completed' &&
+          (approvalIsCurrent(selected) ? (
+            <Pressable
+              testID={uiText('Approved · Undo')}
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Approved · Undo')}
+              accessibilityState={{ disabled: review.busy || !connected || editing }}
+              disabled={review.busy || !connected || editing}
+              unstable_pressDelay={0}
+              onPress={() => void review.run('approve', { reviewId: selected.id, approved: false })}
+              style={({ pressed }) =>
+                chipStyle(pressed, true, false, review.busy || !connected || editing)
+              }
+            >
+              <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+                {uiText('Approved · Undo')}
+              </Text>
+            </Pressable>
+          ) : (
+            <Pressable
+              testID={uiText('Approve changes')}
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Approve changes')}
+              accessibilityState={{
+                disabled:
+                  review.busy ||
+                  !connected ||
+                  editing ||
+                  !!open.length ||
+                  !(selected === latest && review.report?.current),
+              }}
+              disabled={
+                review.busy ||
+                !connected ||
+                editing ||
+                !!open.length ||
+                !(selected === latest && review.report?.current)
+              }
+              unstable_pressDelay={0}
+              onPress={() => void review.run('approve', { reviewId: selected.id, approved: true })}
+              style={({ pressed }) =>
+                chipStyle(
+                  pressed,
+                  false,
+                  true,
+                  review.busy ||
+                    !connected ||
+                    editing ||
+                    !!open.length ||
+                    !(selected === latest && review.report?.current),
+                )
+              }
+            >
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.onAccent }}>
+                {uiText('Approve changes')}
+              </Text>
+            </Pressable>
+          ))}
+      </ScrollView>
       {optionsOpen && (
         <Choice
           label={uiText('Reviewer configuration')}
@@ -118,63 +336,6 @@ export function CodeReviewReport({
           onChange={setAgentId}
         />
       )}
-      <View style={[styles.row, { flexWrap: 'wrap' }]}>
-        <Action
-          label={
-            latest?.status === 'running'
-              ? uiText('Reviewing…')
-              : latest
-                ? uiText('Re-review')
-                : uiText('Independent review')
-          }
-          disabled={disabled || (scope === 'working' && !task.files.length)}
-          onPress={() => {
-            onTab('findings')
-            void review.run('start', {
-              requestId: randomUUID(),
-              agentId: agentId || undefined,
-              scope,
-            })
-          }}
-        />
-        {latest?.status === 'running' && (
-          <Action
-            secondary
-            label={uiText('Stop review')}
-            disabled={review.busy || !connected}
-            onPress={() => void review.run('stop', { reviewId: latest.id })}
-          />
-        )}
-        {selected && (
-          <Action
-            secondary
-            label={selected === latest ? uiText('Since last review') : uiText('Since this review')}
-            disabled={editing || review.busy}
-            onPress={() => onSince(selected.id)}
-          />
-        )}
-        {selected?.status === 'completed' &&
-          (approvalIsCurrent(selected) ? (
-            <Action
-              secondary
-              label={uiText('Approved · Undo')}
-              disabled={review.busy || !connected || editing}
-              onPress={() => void review.run('approve', { reviewId: selected.id, approved: false })}
-            />
-          ) : (
-            <Action
-              label={uiText('Approve changes')}
-              disabled={
-                review.busy ||
-                !connected ||
-                editing ||
-                !!open.length ||
-                !(selected === latest && review.report?.current)
-              }
-              onPress={() => void review.run('approve', { reviewId: selected.id, approved: true })}
-            />
-          ))}
-      </View>
       {selected?.status === 'completed' &&
         (approvalIsCurrent(selected) ? (
           <Text accessibilityRole="summary" style={styles.muted}>
