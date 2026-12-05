@@ -616,6 +616,7 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
                 'export const ThreadSharing=()=>null;export const InlineThreadSuggestions=()=>null'
             else {
               const names = {
+                'bot-mentions-strip': 'BotMentionsStrip',
                 'composer-activity': 'ComposerActivity',
                 'task-questions': 'TaskQuestions',
                 // Private input is covered by the secure-input and mobile continuity suites.

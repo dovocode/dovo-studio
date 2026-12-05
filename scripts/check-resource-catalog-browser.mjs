@@ -10,7 +10,7 @@ async function bundle(mobile) {
   const mocks = {
     '@dovo/studio-core': `export * from '@dovo/protocol';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));${preference}`,
     '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-    '@dovo/studio-ui/resource-editors': `export {CatalogPicker} from '${root}/packages/studio-ui/src/resources/catalog-picker.tsx';export {resourceError} from '${root}/packages/studio-ui/src/resources/error.ts';`,
+    '@dovo/studio-ui/resource-editors': `export {CatalogPicker} from '${root}/packages/studio-ui/src/resources/catalog-picker.tsx';export {resourceError} from '${root}/packages/studio-ui/src/resources/error.ts';export const McpPresetPicker=()=>null;`,
     '../runtime/preferences/app-preferences': preference,
     '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
     '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,

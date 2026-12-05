@@ -7,7 +7,7 @@ import { chromium } from './browser/harness.mjs'
 
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
-  '@dovo/studio-ui/resource-editors': `export const CatalogPicker=()=>null;export const McpEditor=()=>null;export const SkillEditor=({onSave})=><button onClick={()=>onSave({name:'bot-skill',description:'Test',content:'Test body',enabled:true})}>Save fixture Bot skill</button>;`,
+  '@dovo/studio-ui/resource-editors': `export const CatalogPicker=()=>null;export const McpPresetPicker=()=>null;export const McpEditor=()=>null;export const SkillEditor=({onSave})=><button onClick={()=>onSave({name:'bot-skill',description:'Test',content:'Test body',enabled:true})}>Save fixture Bot skill</button>;`,
   '@dovo/extension-scm/pull-detail': `export const PullDetail=({number,initialTab,linkedThread})=>{window.askInThread=linkedThread?.onAsk;return <aside aria-label="Pull request details" data-pull-preview={number} data-tab={initialTab}>PR {number} {linkedThread?.task.title}</aside>};`,
   './detail/side-thread-changes': `export const ReviewSideThreadChangesButton=({task})=><button data-review-side-changes={task.id}>Review changes</button>;`,
   '../../detail/side-thread-changes': `export const ReviewSideThreadChangesButton=({task})=><button data-review-side-changes={task.id}>Review changes</button>;`,

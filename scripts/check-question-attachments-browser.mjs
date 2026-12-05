@@ -18,7 +18,7 @@ const browser = await chromium.launch()
 try {
   for (const mobile of [false, true]) {
     const mocks = {
-      '@dovo/studio-core': `export {useWorkspace} from '${root}packages/studio-core/src/workspace/context.ts';export {useQuestionRecovery} from '${root}packages/studio-core/src/workspace/question-recovery.ts';export const useSecretReferenceCheck=()=>({});export {responses,attachmentPreparedSchema,attachmentUploadResultSchema,attachmentReadSchema,attachmentMutationSchema,MAX_ATTACHMENT_BYTES,MAX_ATTACHMENTS} from '@dovo/protocol';`,
+      '@dovo/studio-core': `import {useWorkspace as _useWorkspace} from '${root}packages/studio-core/src/workspace/context.ts';export const useWorkspace=_useWorkspace;export const useWorkspaceSelector=(select)=>select(_useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export {useQuestionRecovery} from '${root}packages/studio-core/src/workspace/question-recovery.ts';export const useSecretReferenceCheck=()=>({});export {responses,attachmentPreparedSchema,attachmentUploadResultSchema,attachmentReadSchema,attachmentMutationSchema,MAX_ATTACHMENT_BYTES,MAX_ATTACHMENTS} from '@dovo/protocol';`,
       '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
       '@dovo/studio-ui': `export const SecretReferenceFields=()=>null;export {QuestionForm} from '${root}packages/studio-ui/src/question-form.tsx';export {Button} from '${root}packages/studio-ui/src/components/ui/button.tsx';`,
       '@dovo/client-runtime': `import {Effect} from 'effect';export const runClientEffect=effect=>Effect.runPromise(effect);`,
