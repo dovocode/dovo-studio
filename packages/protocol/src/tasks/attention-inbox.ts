@@ -67,10 +67,10 @@ export function buildAttentionInbox(
     if (!snapshot) continue
     const runtimeId = entry.profile.id
     const runtimeName = entry.profile.name
-    const tasks = snapshot.workspace.tasks
+    const tasks = snapshot.workspace?.tasks ?? []
     const byId = new Map(tasks.map((task) => [task.id, task]))
 
-    for (const approval of snapshot.approvals) {
+    for (const approval of snapshot.approvals ?? []) {
       const ownerId = taskInputOwner(tasks, approval.taskId)
       const task = byId.get(ownerId)
       if (!task || task.archivedAt || isSnoozed(task, now)) continue
@@ -89,12 +89,12 @@ export function buildAttentionInbox(
       })
     }
 
-    for (const question of snapshot.questions) {
+    for (const question of snapshot.questions ?? []) {
       if (question.routing === 'parent') continue
       const ownerId = taskInputOwner(tasks, question.taskId)
       const task = byId.get(ownerId)
       if (!task || task.archivedAt || isSnoozed(task, now)) continue
-      const firstQuestion = question.prompt.questions[0]?.question
+      const firstQuestion = question.prompt?.questions?.[0]?.question
       items.push({
         id: `question:${runtimeId}:${question.id}`,
         kind: 'question',
@@ -103,7 +103,8 @@ export function buildAttentionInbox(
         runtimeName,
         taskId: ownerId,
         title: task.title,
-        summary: question.prompt.title || firstQuestion || 'Agent question waiting for your answer',
+        summary:
+          question.prompt?.title || firstQuestion || 'Agent question waiting for your answer',
         updatedAt: question.createdAt ?? taskTimestamp(task),
         requestId: question.id,
         isBot: !!task.bot,
