@@ -29,6 +29,7 @@ for (const [path, name] of [
   ['../chat/composer/composer-activity', 'ComposerActivity'],
   ['../chat/thread/task-questions', 'TaskQuestions'],
   ['../chat/thread/review-comments-tray', 'ReviewCommentsTray'],
+  ['../chat/thread/bot-mentions-strip', 'BotMentionsStrip'],
   ['../chat/thread/plan-approval', 'PlanApproval'],
   ['../chat/thread/native-todos', 'NativeTodos'],
   ['../chat/thread/review-findings', 'ReviewFindings'],

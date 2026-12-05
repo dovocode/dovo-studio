@@ -21,7 +21,9 @@ export const useTheme=()=>({styles:{screen:{position:'relative',width:'100%',hei
 export const taskImageReadSchema={};
 export const EditChatImage=()=>null;
 const readEffect=(path,input)=>Effect.tryPromise({try:signal=>window.call(path,input,signal),catch:reason=>reason});
-export const useRuntime=()=>{const [connected,setConnected]=useState(true);export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));window.setConnected=setConnected;return {connected,connection:{address:'http://paired-runtime',token:'paired-token'},readEffect,callEffect:()=>{throw Error('Image reads must not refresh the workspace')}}};
+export const useRuntime=()=>{const [connected,setConnected]=useState(true);window.setConnected=setConnected;return {connected,connection:{address:'http://paired-runtime',token:'paired-token'},readEffect,callEffect:()=>{throw Error('Image reads must not refresh the workspace')}}};
+export const useRuntimeSelector=(select)=>select(useRuntime());
+export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 `
 const built = await build({
   stdin: {

@@ -3,7 +3,7 @@ import { Bot, ExternalLink, Play } from 'lucide-react'
 import { latestTaskTurn, randomUUID, responses, taskIsWorking, type Task } from '@dovo/protocol'
 import { useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, cn } from '@dovo/studio-ui'
+import { Button } from '@dovo/studio-ui'
 
 export function BotMentionsStrip({ task }: { task: Task }) {
   const uiText = useInterfaceText()
@@ -13,16 +13,16 @@ export function BotMentionsStrip({ task }: { task: Task }) {
 
   const children = useMemo(
     () =>
-      workspace.tasks.filter(
+      (workspace?.tasks ?? []).filter(
         (candidate) => !candidate.archivedAt && candidate.botMention?.sourceTaskId === task.id,
       ),
-    [workspace.tasks, task.id],
+    [workspace?.tasks, task.id],
   )
 
   if (!children.length) return null
 
   const botName = (botId: string) =>
-    workspace.tasks.find((candidate) => candidate.id === botId)?.title ?? uiText('Bot')
+    (workspace?.tasks ?? []).find((candidate) => candidate.id === botId)?.title ?? uiText('Bot')
 
   const runChild = (childId: string) => {
     if (!connected || runningId) return
@@ -60,10 +60,11 @@ export function BotMentionsStrip({ task }: { task: Task }) {
           >
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <Bot
-                className={cn(
-                  'h-3.5 w-3.5 shrink-0',
-                  working ? 'text-[var(--studio-accent)]' : 'text-[var(--studio-muted)]',
-                )}
+                className={
+                  working
+                    ? 'h-3.5 w-3.5 shrink-0 text-[var(--studio-accent)]'
+                    : 'h-3.5 w-3.5 shrink-0 text-[var(--studio-muted)]'
+                }
               />
               <span className="truncate font-medium text-[var(--studio-text)]">
                 @{botName(child.botMention!.botId)}
