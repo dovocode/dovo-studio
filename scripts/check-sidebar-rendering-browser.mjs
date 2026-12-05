@@ -825,7 +825,10 @@ try {
     '',
   )
   await page.evaluate(() => window.setListPreferences({ workingSection: false }))
-  assert.match(await workingRow.locator('.studio-thread-status').innerText(), /^\d+s$/)
+  await workingRow
+    .locator('.studio-thread-status')
+    .filter({ hasText: /^\d+s$/ })
+    .waitFor()
   assert.equal(await waitingRow.locator('.studio-thread-status').innerText(), 'now')
 
   // A provider shell is activity, but is not an agent. Keep it in Open and expose its icon.
