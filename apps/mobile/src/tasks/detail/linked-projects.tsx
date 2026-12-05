@@ -3,12 +3,27 @@ import { useState, useRef, useLayoutEffect } from 'react'
 import { View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { responses, worktreeChoicesSchema, type LinkedCheckout, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import {
+  sameRuntimeFields,
+  useRuntime,
+  useRuntimeSelector,
+} from '../../runtime/connection/provider'
 import { Choice } from '../../ui/controls/choice'
 import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
+
+type RuntimeValue = ReturnType<typeof useRuntime>
+const selectRepositories = (runtime: RuntimeValue) => runtime.snapshot?.workspace.repositories
+const selectRepositoriesAndCall = (runtime: RuntimeValue) => ({
+  repositories: runtime.snapshot?.workspace.repositories,
+  call: runtime.call,
+})
+const selectCallConnected = (runtime: RuntimeValue) => ({
+  call: runtime.call,
+  connected: runtime.connected,
+})
 
 export function LinkedCheckoutEditor({
   value,
@@ -31,8 +46,8 @@ export function LinkedCheckoutEditor({
     const current = latest.current
     current.onChange(current.value.map((item) => (item.id === id ? next : item)))
   }
-  const { snapshot } = useRuntime()
-  const projects = snapshot?.workspace.repositories.filter((repo) => repo.kind !== 'scratch') ?? []
+  const repositories = useRuntimeSelector(selectRepositories)
+  const projects = repositories?.filter((repo) => repo.kind !== 'scratch') ?? []
   return (
     <View style={{ gap: 12 }}>
       <Text>
@@ -86,8 +101,8 @@ function LinkedFields({
 
   const { styles } = useTheme()
 
-  const { snapshot, call } = useRuntime()
-  const projects = snapshot?.workspace.repositories.filter((repo) => repo.kind !== 'scratch') ?? []
+  const { repositories, call } = useRuntimeSelector(selectRepositoriesAndCall, sameRuntimeFields)
+  const projects = repositories?.filter((repo) => repo.kind !== 'scratch') ?? []
   const [worktrees, setWorktrees] = useState<Array<{ path: string; branch: string }>>([])
   const generation = useRef(0)
   useLayoutEffect(() => {
@@ -239,7 +254,7 @@ export function LinkedProjects({ task }: { task: Task }) {
 
   const { styles } = useTheme()
 
-  const { call, connected } = useRuntime()
+  const { call, connected } = useRuntimeSelector(selectCallConnected, sameRuntimeFields)
   const [links, setLinks] = useState(task.pendingLinkedCheckouts ?? task.linkedCheckouts ?? [])
   const [before, setBefore] = useState(task.pendingLinkedCheckouts ?? task.linkedCheckouts ?? [])
   const [busy, setBusy] = useState(false)

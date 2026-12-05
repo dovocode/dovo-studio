@@ -7,7 +7,12 @@ import {
   type QuestionAttachments as AnswerFiles,
 } from '@dovo/protocol'
 import { taskInputVisible } from '@dovo/protocol'
-import { responses, useWorkspace } from '@dovo/studio-core'
+import {
+  responses,
+  sameWorkspaceFields,
+  useWorkspace,
+  useWorkspaceSelector,
+} from '@dovo/studio-core'
 import { QuestionForm } from '@dovo/studio-ui'
 import { Schema } from 'effect'
 import { mutableStruct, questionRecoveryDraft } from '@dovo/protocol'
@@ -134,8 +139,16 @@ export function TaskQuestions({
   )
 }
 
+const selectQuestionCardTransport = (value: ReturnType<typeof useWorkspace>) => ({
+  request: value.request,
+  connected: value.connected,
+})
+
 function QuestionCard({ pending }: { pending: PendingQuestion }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useWorkspaceSelector(
+    selectQuestionCardTransport,
+    sameWorkspaceFields,
+  )
   const { scope, store } = useQuestionRecovery()
   const saved = store
     .entries(scope)
@@ -242,6 +255,12 @@ function QuestionCard({ pending }: { pending: PendingQuestion }) {
   )
 }
 
+const selectRecoveredAnswersState = (value: ReturnType<typeof useWorkspace>) => ({
+  request: value.request,
+  connected: value.connected,
+  questionDraftReuseSupported: Boolean(value.snapshot?.questionDraftReuseSupported),
+})
+
 function RecoveredAnswers({
   taskId,
   pendingIds,
@@ -252,7 +271,10 @@ function RecoveredAnswers({
   onUseDraft: (text: string, done: () => void) => void
 }) {
   const { scope, store } = useQuestionRecovery()
-  const { request, connected, snapshot } = useWorkspace()
+  const { request, connected, questionDraftReuseSupported } = useWorkspaceSelector(
+    selectRecoveredAnswersState,
+    sameWorkspaceFields,
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const entries = store
@@ -312,7 +334,7 @@ function RecoveredAnswers({
             disabled={
               busy ||
               !connected ||
-              (!!questionRecoveryDraft(entry).ids.length && !snapshot?.questionDraftReuseSupported)
+              (!!questionRecoveryDraft(entry).ids.length && !questionDraftReuseSupported)
             }
             onClick={async () => {
               setBusy(true)
@@ -343,7 +365,7 @@ function RecoveredAnswers({
           >
             Use in draft
           </button>
-          {!!questionRecoveryDraft(entry).ids.length && !snapshot?.questionDraftReuseSupported && (
+          {!!questionRecoveryDraft(entry).ids.length && !questionDraftReuseSupported && (
             <p className="text-xs text-muted-foreground">
               Update this computer to reuse saved files.
             </p>

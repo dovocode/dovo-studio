@@ -26,7 +26,9 @@ import {
 } from '@dovo/studio-core/links'
 import { configuredTaskHarness, decodeWorkTarget, encodeWorkTarget } from '@dovo/protocol'
 import { useLinkChooser } from './link-chooser'
-import { PipelineLinkDialog } from './pipeline-link-dialog'
+const PipelineLinkDialog = lazy(() =>
+  import('./pipeline-link-dialog').then((module) => ({ default: module.PipelineLinkDialog })),
+)
 import { ApplicationStateProvider, useApplicationState } from '@dovo/studio-core/state'
 import {
   lazy,
@@ -76,8 +78,12 @@ import { createExtensionCatalog } from './extension-catalog'
 import { navigationViewVisible, paletteCommands } from './navigation-commands'
 import { ActivityBar, visibleWorkspaceTarget, workspaceModeVisible } from './activity-bar'
 import type { InputPreviewBridge, DesktopUpdateBridge, DesktopUpdateState } from '@dovo/protocol'
-import { CommandPalette } from './command-palette'
-import { TaskLauncher } from './task-launcher'
+const CommandPalette = lazy(() =>
+  import('./command-palette').then((module) => ({ default: module.CommandPalette })),
+)
+const TaskLauncher = lazy(() =>
+  import('./task-launcher').then((module) => ({ default: module.TaskLauncher })),
+)
 import { ReportProblem } from './report-problem/report-problem'
 import { TitleBar, type DesktopPlatform } from './title-bar'
 import { workbenchDiagnosticContext } from './workbench-diagnostics'
@@ -1333,21 +1339,23 @@ function WorkbenchContent({
             >
               {linkDialog}
               {pipelinePreview?.kind === 'pipeline' && (
-                <PipelineLinkDialog
-                  key={JSON.stringify([
-                    pipelinePreview.runtimeId,
-                    pipelinePreview.repositoryId,
-                    pipelinePreview.itemId,
-                  ])}
-                  target={pipelinePreview}
-                  View={views.get('pipelines')}
-                  onClose={() => setPipelinePreview(null)}
-                  onDetails={() => {
-                    setPipelinePreview(null)
-                    navigateLinkTarget(pipelinePreview)
-                  }}
-                  onExternal={openExternalLink}
-                />
+                <Suspense fallback={null}>
+                  <PipelineLinkDialog
+                    key={JSON.stringify([
+                      pipelinePreview.runtimeId,
+                      pipelinePreview.repositoryId,
+                      pipelinePreview.itemId,
+                    ])}
+                    target={pipelinePreview}
+                    View={views.get('pipelines')}
+                    onClose={() => setPipelinePreview(null)}
+                    onDetails={() => {
+                      setPipelinePreview(null)
+                      navigateLinkTarget(pipelinePreview)
+                    }}
+                    onExternal={openExternalLink}
+                  />
+                </Suspense>
               )}
               {browser && onOpenLink && (
                 <ExternalBrowserLinkChooser
@@ -1515,85 +1523,93 @@ function WorkbenchContent({
               )}
             </main>
           </div>
-          {taskLauncher && <TaskLauncher bridge={taskLauncher} />}
+          {taskLauncher && (
+            <Suspense fallback={null}>
+              <TaskLauncher bridge={taskLauncher} />
+            </Suspense>
+          )}
           <ReportProblem />
-          <CommandPalette
-            open={palette}
-            onOpenChange={setPalette}
-            commands={paletteCommands({
-              views: catalog.views,
-              availability: navigationAvailability,
-              openSection: navigateSection,
-              threadCommands: Object.values(threadCommands).map((command) => ({
-                ...command,
-                title: uiText(command.title),
-              })),
-              openThreadCommand: (id) =>
-                void runViewCommand(
-                  {
-                    viewId: 'tasks',
-                    entityId:
-                      id === threadCommands.newThread.id
-                        ? undefined
-                        : threadSelections.current.get(runtimeRegistry.activeId),
-                  },
-                  id,
-                ),
-              extra: [
-                ...readAppPreferences().savedFilterViews.map((view) => ({
-                  id: `saved-view.${view.id}`,
-                  title: `Open saved ${view.kind} view: ${view.name}`,
-                  run: () => navigate({ viewId: view.kind, entityId: `saved-view:${view.id}` }),
-                })),
-                ...(snapshot?.harnessPluginsSupported
-                  ? [
+          {palette && (
+            <Suspense fallback={null}>
+              <CommandPalette
+                open={palette}
+                onOpenChange={setPalette}
+                commands={paletteCommands({
+                  views: catalog.views,
+                  availability: navigationAvailability,
+                  openSection: navigateSection,
+                  threadCommands: Object.values(threadCommands).map((command) => ({
+                    ...command,
+                    title: uiText(command.title),
+                  })),
+                  openThreadCommand: (id) =>
+                    void runViewCommand(
                       {
-                        id: 'agent-plugin-marketplaces',
-                        title: 'Browse agent plugin marketplaces',
-                        run: () =>
-                          navigate({ viewId: 'studio-extensions', entityId: 'agent-plugins' }),
+                        viewId: 'tasks',
+                        entityId:
+                          id === threadCommands.newThread.id
+                            ? undefined
+                            : threadSelections.current.get(runtimeRegistry.activeId),
                       },
-                    ]
-                  : []),
-                ...(snapshot?.studioExtensionMarketplaceSupported
-                  ? [
-                      {
-                        id: 'studio-extension-marketplace',
-                        title: 'Browse extension marketplace',
-                        run: () =>
-                          navigate({ viewId: 'studio-extensions', entityId: 'marketplace' }),
-                      },
-                    ]
-                  : []),
-                ...(palette && connected && snapshot?.studioExtensionsSupported === true
-                  ? extensionPalette.entries.flatMap((entry) =>
-                      entry.enabled
-                        ? (entry.installed?.contributions ?? []).map((contribution) => ({
-                            id: `studio-extension.${entry.id}/${contribution.id}`,
-                            title: `${entry.installed?.name}: ${contribution.title}`,
+                      id,
+                    ),
+                  extra: [
+                    ...readAppPreferences().savedFilterViews.map((view) => ({
+                      id: `saved-view.${view.id}`,
+                      title: `Open saved ${view.kind} view: ${view.name}`,
+                      run: () => navigate({ viewId: view.kind, entityId: `saved-view:${view.id}` }),
+                    })),
+                    ...(snapshot?.harnessPluginsSupported
+                      ? [
+                          {
+                            id: 'agent-plugin-marketplaces',
+                            title: 'Browse agent plugin marketplaces',
                             run: () =>
-                              navigate(
-                                pageRuntimeId &&
-                                  contribution.kind === 'view' &&
-                                  contribution.placement === 'page'
-                                  ? studioExtensionPageTarget(
-                                      pageRuntimeId,
-                                      entry.id,
-                                      contribution.id,
-                                    )
-                                  : {
-                                      viewId: 'studio-extensions',
-                                      entityId: `${entry.id}/${contribution.id}`,
-                                    },
-                              ),
-                          }))
-                        : [],
-                    )
-                  : []),
-              ],
-              registered: commands.current.values(),
-            })}
-          />
+                              navigate({ viewId: 'studio-extensions', entityId: 'agent-plugins' }),
+                          },
+                        ]
+                      : []),
+                    ...(snapshot?.studioExtensionMarketplaceSupported
+                      ? [
+                          {
+                            id: 'studio-extension-marketplace',
+                            title: 'Browse extension marketplace',
+                            run: () =>
+                              navigate({ viewId: 'studio-extensions', entityId: 'marketplace' }),
+                          },
+                        ]
+                      : []),
+                    ...(palette && connected && snapshot?.studioExtensionsSupported === true
+                      ? extensionPalette.entries.flatMap((entry) =>
+                          entry.enabled
+                            ? (entry.installed?.contributions ?? []).map((contribution) => ({
+                                id: `studio-extension.${entry.id}/${contribution.id}`,
+                                title: `${entry.installed?.name}: ${contribution.title}`,
+                                run: () =>
+                                  navigate(
+                                    pageRuntimeId &&
+                                      contribution.kind === 'view' &&
+                                      contribution.placement === 'page'
+                                      ? studioExtensionPageTarget(
+                                          pageRuntimeId,
+                                          entry.id,
+                                          contribution.id,
+                                        )
+                                      : {
+                                          viewId: 'studio-extensions',
+                                          entityId: `${entry.id}/${contribution.id}`,
+                                        },
+                                  ),
+                              }))
+                            : [],
+                        )
+                      : []),
+                  ],
+                  registered: commands.current.values(),
+                })}
+              />
+            </Suspense>
+          )}
         </div>
       </SidebarHeaderLayout>
     </StudioHostProvider>

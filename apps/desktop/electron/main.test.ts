@@ -17,6 +17,7 @@ const fixture = vi.hoisted(() => {
     handlers,
     appHandlers: new Map<string, (...args: unknown[]) => void>(),
     windows: 0,
+    windowOptions: [] as Electron.BrowserWindowConstructorOptions[],
     closedWindows: false,
     ipc: vi.fn<
       (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => void
@@ -115,8 +116,10 @@ vi.mock('./window-unload.js', () => ({
 vi.mock('./studio-window.js', async () => {
   const { BrowserWindow } = await import('electron')
   return {
-    createStudioWindow: (options: Electron.BrowserWindowConstructorOptions) =>
-      new BrowserWindow(options),
+    createStudioWindow: (options: Electron.BrowserWindowConstructorOptions) => {
+      fixture.windowOptions.push(options)
+      return new BrowserWindow(options)
+    },
     studioContents: (window: Electron.BrowserWindow) =>
       Object.assign(window.webContents, {
         loadFile: window.loadFile.bind(window),
@@ -553,4 +556,15 @@ it('reads clipboard text only for a trusted Studio renderer', () => {
   expect(() =>
     read({ senderFrame: { url: 'https://website.test' }, sender: { mainFrame: {} } }),
   ).toThrow('Untrusted')
+})
+
+it('enables sandbox, contextIsolation, and disables nodeIntegration on the main Studio window', () => {
+  expect(fixture.windowOptions.length).toBeGreaterThan(0)
+  for (const options of fixture.windowOptions) {
+    expect(options.webPreferences).toMatchObject({
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    })
+  }
 })

@@ -3,10 +3,16 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { chromium } from './harness.mjs'
 
-const css = await readFile(
-  new URL('../../packages/studio-ui/src/styles.css', import.meta.url),
-  'utf8',
-)
+const stylesUrl = new URL('../../packages/studio-ui/src/styles.css', import.meta.url)
+const rawCss = await readFile(stylesUrl, 'utf8')
+const css = (
+  await Promise.all(
+    rawCss.split('\n').map(async (line) => {
+      const match = /^@import\s+['"](\.\/[^'"]+)['"];\s*$/.exec(line)
+      return match ? readFile(new URL(match[1], stylesUrl), 'utf8') : line
+    }),
+  )
+).join('\n')
 
 for (const side of ['left', 'right'])
   for (const hasTouch of [false, true])

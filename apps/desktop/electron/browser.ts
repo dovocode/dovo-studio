@@ -1,4 +1,5 @@
 import { dismissNativeTooltip } from './native-tooltip.js'
+import { browserViewBounds, isAborted, openableUrl, postNavigation } from './browser-navigation.js'
 import { studioContents, raiseStudioOverlay } from './studio-window.js'
 import { configureBrowserIdentity } from './browser-user-agent.js'
 import {
@@ -68,21 +69,6 @@ const { createBrowserFaviconLoader, observeBrowserFavicons } = loadBrowserFavico
   app.isPackaged ? process.resourcesPath : undefined,
 )
 
-/** Renderer rectangles are CSS pixels; native sibling views use window DIPs. */
-function browserViewBounds(window: BrowserWindow, requested: Electron.Rectangle) {
-  const zoom = studioContents(window).getZoomFactor()
-  const [width, height] = window.getContentSize()
-  const x = Math.round(requested.x * zoom),
-    y = Math.round(requested.y * zoom)
-  if (x >= width || y >= height) return
-  return {
-    x,
-    y,
-    width: Math.min(Math.max(1, Math.round(requested.width * zoom)), width - x),
-    height: Math.min(Math.max(1, Math.round(requested.height * zoom)), height - y),
-  }
-}
-
 type Entry = {
   windowId: number
   window: BrowserWindow
@@ -145,23 +131,6 @@ const MAX_OPENED_LINKS = 20
 const MAX_POPUPS = 2
 const MAX_EXTENSION_TAB_EVENTS = 20
 const SELECTION_TIMEOUT = 3000
-/** Absolute HTTP(S) only, without credentials; other schemes never reach a tab or popup. */
-function openableUrl(input: string) {
-  if (input.length > 4096) return
-  try {
-    const url = new URL(input)
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
-    return url.href
-  } catch {
-    return
-  }
-}
-/** A newer navigation replaced this one; that is not a failure to report. */
-const isAborted = (error: unknown) =>
-  error instanceof Error &&
-  (('code' in error && error.code === 'ERR_ABORTED') ||
-    ('errno' in error && error.errno === -3) ||
-    /^\(-3\) loading ['"]/.test(error.message))
 /** A live renderer can be shown while images or other subresources are still loading. */
 async function loadUntilReady(entry: Entry, url: string) {
   const cookiesReady = entry.cookiesReady?.()
@@ -230,33 +199,6 @@ const syncMenuShortcuts = (contents: Electron.WebContents, input: Electron.Input
   const menu =
     primaryModifier(input) && ['a', 'c', 'v', 'x', 'z', 'y', 'q'].includes(input.key.toLowerCase())
   contents.setIgnoreMenuShortcuts(!menu)
-}
-const MAX_POST_BYTES = 1024 * 1024
-const POST_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain']
-/** Form POSTs keep their body in the same tab; file parts, large bodies and odd headers are refused. */
-function postNavigation(details: Electron.HandlerDetails): Electron.LoadURLOptions | undefined {
-  const body = details.postBody
-  if (!body) return
-  const type = body.contentType.trim().toLowerCase()
-  if (!POST_TYPES.includes(type)) return
-  const multipart = type === 'multipart/form-data'
-  if (multipart !== !!body.boundary) return
-  if (
-    body.boundary &&
-    !/^[\w'()+,./:=?-][\w'()+,./:=? -]{0,68}[\w'()+,./:=?-]$/.test(body.boundary)
-  )
-    return
-  let size = 0
-  for (const part of body.data) {
-    if (part.type !== 'rawData') return
-    size += part.bytes.length
-    if (size > MAX_POST_BYTES) return
-  }
-  return {
-    postData: body.data,
-    extraHeaders: `Content-Type: ${type}${multipart ? `; boundary=${body.boundary}` : ''}\n`,
-    ...(openableUrl(details.referrer.url) ? { httpReferrer: details.referrer } : {}),
-  }
 }
 export function registerBrowser(
   indexPath: string,

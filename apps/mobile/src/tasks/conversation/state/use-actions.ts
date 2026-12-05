@@ -1,7 +1,7 @@
 import { permissionPolicyUIIssue } from '../../../agents/permission-policy'
 import { sendingDraft, sendDestination, type MobilePendingSend } from '../../composer/pending-send'
 import { mobileWorkflow } from '../../../runtime/state/native-effect'
-import { runClientEffect } from '@dovo/client-runtime'
+import { isFinishedTurnSteerError, runClientEffect } from '@dovo/client-runtime'
 import { useApplicationState } from '../../../runtime/state/application-state'
 import { mutableStruct } from '@dovo/protocol'
 import { Alert } from 'react-native'
@@ -773,36 +773,48 @@ export function useConversationActions(task: Task) {
       return yield* mobileWorkflow(function* () {
         let messageAcknowledged = false
         if (stop) yield* nativeEffect(() => stop)
-        const request = callEffect(
-          mode === 'steer' ? '/api/tasks/steer' : '/api/tasks/message',
-          {
-            id: task.id,
-            messageId: attempt.id,
-            ...(snapshot?.messageDraftIdentitySupported && attempt.draftIdentity
-              ? { draftIdentity: attempt.draftIdentity }
-              : {}),
-            ...(firstMessage && !task.bot && snapshot?.messageSetupSupported
-              ? {
-                  initialTitle: { before: task.title, after: attempt.title },
-                  ...(task.autoProject ? { selectProject: true } : {}),
-                }
-              : {}),
-            ...(mode === 'stage' ? { queueOnly: true } : {}),
-            ...(mode === 'direct' ? { sendNow: true } : {}),
-            ...(attempt.resumeStoppedChild !== undefined
-              ? { resumeStoppedChild: attempt.resumeStoppedChild }
-              : {}),
-            ...(attempt.preserveQueuePause ? { preserveQueuePause: true } : {}),
-            runId: attempt.runId,
-            turnSettings: attempt.turnSettings,
-            ...(attempt.plan ? { plan: true } : {}),
-            text,
-            attachmentIds,
-          },
-          responses.ok,
-          undefined,
-          { defer: deferSend },
-        ).pipe(
+        const basePayload = {
+          id: task.id,
+          messageId: attempt.id,
+          ...(snapshot?.messageDraftIdentitySupported && attempt.draftIdentity
+            ? { draftIdentity: attempt.draftIdentity }
+            : {}),
+          ...(firstMessage && !task.bot && snapshot?.messageSetupSupported
+            ? {
+                initialTitle: { before: task.title, after: attempt.title },
+                ...(task.autoProject ? { selectProject: true } : {}),
+              }
+            : {}),
+          ...(mode === 'stage' ? { queueOnly: true } : {}),
+          ...(mode === 'direct' ? { sendNow: true } : {}),
+          ...(attempt.resumeStoppedChild !== undefined
+            ? { resumeStoppedChild: attempt.resumeStoppedChild }
+            : {}),
+          ...(attempt.preserveQueuePause ? { preserveQueuePause: true } : {}),
+          turnSettings: attempt.turnSettings,
+          ...(attempt.plan ? { plan: true } : {}),
+          text,
+          attachmentIds,
+        }
+        const sendRequest =
+          mode === 'steer'
+            ? callEffect(
+                '/api/tasks/steer',
+                { ...basePayload, runId: attempt.runId },
+                responses.ok,
+                undefined,
+                { defer: deferSend },
+              ).pipe(
+                Effect.catchIf(isFinishedTurnSteerError, () =>
+                  callEffect('/api/tasks/message', basePayload, responses.ok, undefined, {
+                    defer: deferSend,
+                  }),
+                ),
+              )
+            : callEffect('/api/tasks/message', basePayload, responses.ok, undefined, {
+                defer: deferSend,
+              })
+        const request = sendRequest.pipe(
           Effect.tap((result) =>
             Effect.sync(() => {
               messageAcknowledged = !result.pending

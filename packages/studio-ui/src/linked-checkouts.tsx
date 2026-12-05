@@ -5,11 +5,14 @@ import {
   type LinkedCheckout,
   type Repository,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useWorkspaceSelector, type useWorkspace } from '@dovo/studio-core'
 import { ChoicePicker } from './choice-picker'
 import { Button } from './components/ui/button'
 import { Input } from './components/ui/input'
 import { FolderSymlink } from 'lucide-react'
+
+const selectRepositories = (value: ReturnType<typeof useWorkspace>) => value.workspace.repositories
+const selectRequest = (value: ReturnType<typeof useWorkspace>) => value.request
 
 export function LinkedCheckoutEditor({
   value,
@@ -32,8 +35,8 @@ export function LinkedCheckoutEditor({
     const current = latest.current
     current.onChange(current.value.map((item) => (item.id === id ? next : item)))
   }
-  const { workspace } = useWorkspace()
-  const projects = workspace.repositories.filter((repo) => repo.kind !== 'scratch')
+  const repositories = useWorkspaceSelector(selectRepositories)
+  const projects = repositories.filter((repo) => repo.kind !== 'scratch')
   return (
     <section className="min-w-0 space-y-3" aria-label="Linked projects">
       <div
@@ -103,7 +106,7 @@ function LinkedCheckoutFields({
   onChange: (link: LinkedCheckout) => void
   onRemove: () => void
 }) {
-  const { request } = useWorkspace()
+  const request = useWorkspaceSelector(selectRequest)
   const [worktrees, setWorktrees] = useState<Array<{ path: string; branch: string }>>([])
   const [error, setError] = useState('')
   const generation = useRef(0)

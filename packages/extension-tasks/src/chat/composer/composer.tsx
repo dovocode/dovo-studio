@@ -1,3 +1,4 @@
+import { isFinishedTurnSteerError } from '@dovo/client-runtime'
 import { browserSnapshotPaste } from '../../browser/browser-snapshot-clipboard'
 import { pasteAttachmentFiles } from './attachment-paste'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -670,12 +671,14 @@ export function Composer({
         }
       }
     }
+    if (awaitingQueuedSubmission && observedIds.has(awaitingQueuedSubmission))
+      setAwaitingQueuedSubmission(null)
     const id = pendingSubmission.current
     if (!id || !observedIds.has(id)) return
     pendingSubmission.current = null
     setAwaitingQueuedSubmission(null)
     onPending(null)
-  }, [task.messages, task.queue, acceptDraft, onPending])
+  }, [task.messages, task.queue, awaitingQueuedSubmission, acceptDraft, onPending])
   const firstMessage =
     !stagingGapActive && task.messages.length === 0 && !task.queue?.length && !task.turns?.length
   const threadAgent = resolveTaskAgent(task, workspace.agents)
@@ -1036,35 +1039,43 @@ export function Composer({
       let acknowledged = false
       if (connection) {
         await cancellation?.catch(() => undefined)
-        const result = await request(
-          mode === 'steer' ? '/api/tasks/steer' : '/api/tasks/message',
-          {
-            id: task.id,
-            messageId: attempt.current.id,
-            ...(attempt.current.draftIdentity
-              ? { draftIdentity: attempt.current.draftIdentity }
-              : {}),
-            ...(firstMessage && !task.bot && snapshot?.messageSetupSupported
-              ? {
-                  initialTitle: { before: task.title, after: attempt.current.title },
-                  ...(task.autoProject ? { selectProject: true } : {}),
-                }
-              : {}),
-            runId: attempt.current.runId,
-            turnSettings: attempt.current.turnSettings,
-            ...(attempt.current.plan ? { plan: true } : {}),
-            text,
-            attachmentIds,
-            ...(mode === 'stage' ? { queueOnly: true } : {}),
-            ...(mode === 'direct' ? { sendNow: true } : {}),
-            ...(attempt.current.resumeStoppedChild !== undefined
-              ? { resumeStoppedChild: attempt.current.resumeStoppedChild }
-              : {}),
-            ...(attempt.current.preserveQueuePause ? { preserveQueuePause: true } : {}),
-          },
-          responses.ok,
-        )
-        if (result.pending) onPending({ ...pending, state: 'saved' })
+        const basePayload = {
+          id: task.id,
+          messageId: attempt.current.id,
+          ...(attempt.current.draftIdentity
+            ? { draftIdentity: attempt.current.draftIdentity }
+            : {}),
+          ...(firstMessage && !task.bot && snapshot?.messageSetupSupported
+            ? {
+                initialTitle: { before: task.title, after: attempt.current.title },
+                ...(task.autoProject ? { selectProject: true } : {}),
+              }
+            : {}),
+          turnSettings: attempt.current.turnSettings,
+          ...(attempt.current.plan ? { plan: true } : {}),
+          text,
+          attachmentIds,
+          ...(mode === 'stage' ? { queueOnly: true } : {}),
+          ...(mode === 'direct' ? { sendNow: true } : {}),
+          ...(attempt.current.resumeStoppedChild !== undefined
+            ? { resumeStoppedChild: attempt.current.resumeStoppedChild }
+            : {}),
+          ...(attempt.current.preserveQueuePause ? { preserveQueuePause: true } : {}),
+        }
+        const result = await (mode === 'steer'
+          ? request(
+              '/api/tasks/steer',
+              { ...basePayload, runId: attempt.current.runId },
+              responses.ok,
+            ).catch((cause: unknown) => {
+              if (!isFinishedTurnSteerError(cause)) throw cause
+              return request('/api/tasks/message', basePayload, responses.ok)
+            })
+          : request('/api/tasks/message', basePayload, responses.ok))
+        if (result.pending) {
+          onPending({ ...pending, state: 'saved' })
+          setAwaitingQueuedSubmission(null)
+        }
         acknowledged = !result.pending
         if (mode === 'stage' && !result.pending) {
           setStagingGap((current) => ({
@@ -1073,7 +1084,10 @@ export function Composer({
             runId: current?.runId ?? task.activeRunId,
           }))
           if (!attachmentIds.length) setAwaitingQueuedSubmission(null)
-        } else if (mode === 'queue' && !result.pending) setStagingGap(null)
+        } else if (mode === 'queue' && !result.pending) {
+          setStagingGap(null)
+          if (!attachmentIds.length) setAwaitingQueuedSubmission(null)
+        }
         if (firstMessage && !task.bot && !snapshot?.messageSetupSupported)
           void request(
             '/api/tasks/title',

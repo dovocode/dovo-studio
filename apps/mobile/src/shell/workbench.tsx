@@ -5,6 +5,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useSoftwareKeyboard } from './use-software-keyboard'
 import { PreferenceStorageNotice } from '../runtime/preferences/storage-notice'
 import { LinkBrowser } from '../ui/content/open-link'
+import { openQuickOpen, QuickOpenSheet } from './quick-open'
 import { iconAssets } from '../ui/controls/icon-assets'
 import { nativeEffect, mobileWorkflow } from '../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -405,18 +406,21 @@ export function Workbench() {
   const searchAvailable = useKeyboardSearchAvailable()
   const keyboardCommands = useMemo<KeyboardCommand[]>(() => {
     const commands: KeyboardCommand[] = []
-    if (pathname === '/' && !car && searchAvailable) commands.push('search')
+    if (!car && ((pathname === '/' && searchAvailable) || pathname !== '/')) commands.push('search')
     if (hasOnlineComputer && pathname !== '/new') commands.push('newThread')
     if (router.canGoBack()) commands.push('back')
     return commands
   }, [pathname, car, searchAvailable, hasOnlineComputer])
   const onKeyboardCommand = useCallback(
     (command: KeyboardCommand) => {
-      if (command === 'search' && pathname === '/' && !car) dispatchKeyboardSearch()
+      if (command === 'search' && !car) {
+        if (pathname === '/' && searchAvailable) dispatchKeyboardSearch()
+        else openQuickOpen()
+      }
       if (command === 'newThread' && pathname !== '/new') newThread()
       if (command === 'back' && router.canGoBack()) router.back()
     },
-    [pathname, car, newThread],
+    [pathname, car, searchAvailable, newThread],
   )
   useEffect(() => {
     if (!hasOnlineComputer || !shortcuts.input || routedShortcut.current === shortcuts.input.id)
@@ -756,6 +760,7 @@ export function Workbench() {
                 {/* Link previews can open from any tab and need its navigation host. */}
                 <NavigationContext.Provider value={navigations[active]}>
                   <LinkBrowser />
+                  <QuickOpenSheet />
                 </NavigationContext.Provider>
               </SceneContext.Provider>
             </TaskListViewProvider>

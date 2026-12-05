@@ -1,0 +1,67 @@
+import type { BrowserWindow } from 'electron'
+import { studioContents } from './studio-window.js'
+
+/** Renderer rectangles are CSS pixels; native sibling views use window DIPs. */
+export function browserViewBounds(window: BrowserWindow, requested: Electron.Rectangle) {
+  const zoom = studioContents(window).getZoomFactor()
+  const [width, height] = window.getContentSize()
+  const x = Math.round(requested.x * zoom),
+    y = Math.round(requested.y * zoom)
+  if (x >= width || y >= height) return
+  return {
+    x,
+    y,
+    width: Math.min(Math.max(1, Math.round(requested.width * zoom)), width - x),
+    height: Math.min(Math.max(1, Math.round(requested.height * zoom)), height - y),
+  }
+}
+
+/** Absolute HTTP(S) only, without credentials; other schemes never reach a tab or popup. */
+export function openableUrl(input: string) {
+  if (input.length > 4096) return
+  try {
+    const url = new URL(input)
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
+    return url.href
+  } catch {
+    return
+  }
+}
+
+/** A newer navigation replaced this one; that is not a failure to report. */
+export const isAborted = (error: unknown) =>
+  error instanceof Error &&
+  (('code' in error && error.code === 'ERR_ABORTED') ||
+    ('errno' in error && error.errno === -3) ||
+    /^\(-3\) loading ['"]/.test(error.message))
+
+const MAX_POST_BYTES = 1024 * 1024
+const POST_TYPES = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain']
+
+/** Form POSTs keep their body in the same tab; file parts, large bodies and odd headers are refused. */
+export function postNavigation(
+  details: Electron.HandlerDetails,
+): Electron.LoadURLOptions | undefined {
+  const body = details.postBody
+  if (!body) return
+  const type = body.contentType.trim().toLowerCase()
+  if (!POST_TYPES.includes(type)) return
+  const multipart = type === 'multipart/form-data'
+  if (multipart !== !!body.boundary) return
+  if (
+    body.boundary &&
+    !/^[\w'()+,./:=?-][\w'()+,./:=? -]{0,68}[\w'()+,./:=?-]$/.test(body.boundary)
+  )
+    return
+  let size = 0
+  for (const part of body.data) {
+    if (part.type !== 'rawData') return
+    size += part.bytes.length
+    if (size > MAX_POST_BYTES) return
+  }
+  return {
+    postData: body.data,
+    extraHeaders: `Content-Type: ${type}${multipart ? `; boundary=${body.boundary}` : ''}\n`,
+    ...(openableUrl(details.referrer.url) ? { httpReferrer: details.referrer } : {}),
+  }
+}

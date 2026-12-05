@@ -111,6 +111,7 @@ import {
   startPolling,
   runClientEffect,
   clientTaskScope,
+  sameShallowFields,
 } from '@dovo/client-runtime'
 import { retainOverviewSnapshot, shouldPublishOverview } from './overview-state'
 import { registryKey, restoreRegistry } from '../state/restore-registry'
@@ -2082,13 +2083,7 @@ export function useRuntimeSelector<A>(
   return useAtomValue(selected)
 }
 /** Compare selected records field by field, for action and identity slices. */
-export function sameRuntimeFields<A extends object>(previous: A, next: A) {
-  const keys = Object.keys(next) as (keyof A)[]
-  return (
-    Object.keys(previous).length === keys.length &&
-    keys.every((key) => Object.is(previous[key], next[key]))
-  )
-}
+export const sameRuntimeFields = sameShallowFields
 
 /** Host-scoped controls never borrow the globally active computer's workspace or credentials. */
 export function RuntimeScope({ runtimeId, children }: { runtimeId: string; children: ReactNode }) {

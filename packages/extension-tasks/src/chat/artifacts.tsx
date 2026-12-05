@@ -23,7 +23,7 @@ import {
   type ArtifactReference,
   type ArtifactLink,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { sameWorkspaceFields, useWorkspaceSelector, type useWorkspace } from '@dovo/studio-core'
 import {
   Button,
   Dialog,
@@ -66,15 +66,30 @@ import { useArtifactPreviewTheme } from './preview-theme'
 import { ArtifactOpenContext } from './artifact-open-context'
 import { ArtifactSharing } from './artifact-sharing'
 
+type WorkspaceValue = ReturnType<typeof useWorkspace>
+
+const selectArtifactCardState = (value: WorkspaceValue) => ({
+  activeRuntimeId: value.activeRuntimeId,
+  artifactsEnabled: Boolean(value.snapshot?.artifactsEnabled),
+})
+const selectArtifactsEnabled = (value: WorkspaceValue) => Boolean(value.snapshot?.artifactsEnabled)
+const selectArtifactBrowserTransport = (value: WorkspaceValue) => ({
+  request: value.request,
+  connected: value.connected,
+})
+
 export const ArtifactCard = memo(function ArtifactCard({
   reference,
 }: {
   reference: ArtifactReference
 }) {
-  const { activeRuntimeId, snapshot } = useWorkspace()
+  const { activeRuntimeId, artifactsEnabled } = useWorkspaceSelector(
+    selectArtifactCardState,
+    sameWorkspaceFields,
+  )
   const openInThread = useContext(ArtifactOpenContext)
   const [open, setOpen] = useState(false)
-  if (!snapshot?.artifactsEnabled) return null
+  if (!artifactsEnabled) return null
   return (
     <>
       <InlineArtifact
@@ -103,8 +118,8 @@ export function ThreadArtifacts({
   initialId?: string
   onClose?: () => void
 }) {
-  const { snapshot } = useWorkspace()
-  if (!snapshot?.artifactsEnabled) return null
+  const artifactsEnabled = useWorkspaceSelector(selectArtifactsEnabled)
+  if (!artifactsEnabled) return null
   return <ArtifactBrowser taskId={taskId} initialId={initialId} onClose={onClose} embedded />
 }
 
@@ -121,7 +136,10 @@ export function ArtifactBrowser({
 } & ({ embedded: true; onClose?: () => void } | { embedded?: false; onClose: () => void })) {
   const uiText = useInterfaceText()
 
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useWorkspaceSelector(
+    selectArtifactBrowserTransport,
+    sameWorkspaceFields,
+  )
   const previewTheme = useArtifactPreviewTheme()
   const [items, setItems] = useState<ArtifactMetadata[]>()
   const [links, setLinks] = useState<ArtifactLink[]>([])

@@ -20,7 +20,11 @@ import {
   type RuntimeSnapshot,
   type Repository,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import {
+  sameRuntimeFields,
+  useRuntime,
+  useRuntimeSelector,
+} from '../../../runtime/connection/provider'
 import {
   computerDraftKey,
   createDetailDrafts,
@@ -45,6 +49,12 @@ export function mobileThreadActions(task: Task, messageId?: string) {
     return anchor === messageId && action.state !== 'dismissed'
   })
 }
+type RuntimeValue = ReturnType<typeof useRuntime>
+const selectThreadActionsGate = (runtime: RuntimeValue) => ({
+  supported: Boolean(runtime.snapshot?.threadActionsSupported),
+  profile: runtime.profile,
+})
+
 export function ThreadActionCards({
   task,
   messageId,
@@ -54,8 +64,8 @@ export function ThreadActionCards({
   messageId?: string
   onTerminal?: (id: string) => void
 }) {
-  const { snapshot, profile } = useRuntime()
-  if (!snapshot?.threadActionsSupported) return null
+  const { supported, profile } = useRuntimeSelector(selectThreadActionsGate, sameRuntimeFields)
+  if (!supported) return null
   return (
     <>
       {mobileThreadActions(task, messageId).map((action) =>

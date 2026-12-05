@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Effect } from 'effect'
 import { startPolling } from '@dovo/client-runtime'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, useWorkspaceSelector, type useWorkspace } from '@dovo/studio-core'
 import { decode, threadWindowTargetSchema, mutableArray, runtimeComputerName } from '@dovo/protocol'
 import type { BrowserCommand, BrowserMediaRequest, BrowserCapture } from '@dovo/protocol'
 import {
@@ -26,6 +26,8 @@ const sourceTypes = [
 ] as const
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
+const selectRuntimes = (value: ReturnType<typeof useWorkspace>) => value.runtimes
+
 /** Outside the Browser view: sharing remains visible when the user switches to a thread. */
 export function BrowserMediaControls({
   onIndicatorChange,
@@ -33,7 +35,7 @@ export function BrowserMediaControls({
   onIndicatorChange?: (indicator: 'unread' | 'attention' | undefined) => void
 }) {
   const { browser, onBrowserMediaChange } = useStudioHost()
-  const { runtimes } = useWorkspace()
+  const runtimes = useWorkspaceSelector(selectRuntimes)
   const threads = useMemo(
     () =>
       runtimes.flatMap((entry) =>

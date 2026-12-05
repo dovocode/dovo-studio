@@ -311,6 +311,7 @@ function createWindow(): void {
           autoHideMenuBar: true,
         }),
     webPreferences: {
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
       preload: join(__dirname, 'preload.mjs'),

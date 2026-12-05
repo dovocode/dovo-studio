@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { sameShallowFields } from '@dovo/client-runtime'
 import { WorkspaceContext, type WorkspaceContextValue } from './context'
 
 const WorkspaceStateContext = createContext<Atom.Writable<WorkspaceContextValue> | null>(null)
@@ -60,10 +61,4 @@ export function useWorkspaceSelector<A>(
 }
 
 /** Compare selected records field by field, for action and identity slices. */
-export function sameWorkspaceFields<A extends object>(previous: A, next: A) {
-  const keys = Object.keys(next) as (keyof A)[]
-  return (
-    Object.keys(previous).length === keys.length &&
-    keys.every((key) => Object.is(previous[key], next[key]))
-  )
-}
+export const sameWorkspaceFields = sameShallowFields

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { workspacePatchResultSchema, type Task } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../../runtime/connection/provider'
+import { useRuntime, useRuntimeSelector } from '../../runtime/connection/provider'
 import { useTheme } from '../../ui/theme'
 import { Field } from '../../ui/controls/field'
 import { Action } from '../../ui/controls/action'
@@ -13,8 +13,10 @@ type Props = {
   runtimeId: string | null
   runtimeIdentity?: string
 }
+const selectProfile = (runtime: ReturnType<typeof useRuntime>) => runtime.profile
+
 export function ChildThreadName(props: Props) {
-  const { profile } = useRuntime()
+  const profile = useRuntimeSelector(selectProfile)
   return (
     <ChildThreadNameEditor
       key={JSON.stringify([

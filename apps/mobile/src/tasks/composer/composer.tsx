@@ -101,9 +101,20 @@ import { HarnessSettings } from '../detail/harness-settings'
 import { taskHarnessLabel } from '../creation/harness-choices'
 import { CarComposer } from './car-composer'
 import { FileMentions, type ComposerCommandId } from '../conversation/components/file-mentions'
-import { useRuntime } from '../../runtime/connection/provider'
+import {
+  sameRuntimeFields,
+  useRuntimeSelector,
+  type useRuntime,
+} from '../../runtime/connection/provider'
 import { useAction } from '../../ui/controls/use-action'
 import { useCarMode, useMobilePreferences } from '../../runtime/preferences/app-preferences'
+const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
+  call: runtime.call,
+  commandCall: runtime.callEffect,
+  activeId: runtime.activeId,
+  legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+})
+
 export function Composer({
   task,
   onAsk,
@@ -221,7 +232,11 @@ export function Composer({
       reasoning)
     : 'Default'
   const fastMode = isFastServiceTier(serviceTierValue(composerAgent?.serviceTier))
-  const { activeId: stashRuntimeId } = useRuntime()
+  const { call, commandCall, activeId, legacyDraftRuntimeId } = useRuntimeSelector(
+    selectComposerRuntime,
+    sameRuntimeFields,
+  )
+  const stashRuntimeId = activeId
   const checkoutEditable = !task.bot && engineCheckoutEditable
   const checkoutAction = useAction()
   const [turnModelOpen, setTurnModelOpen] = useApplicationState(false)
@@ -336,7 +351,6 @@ export function Composer({
   )
   const type = useCallback((text: string) => draft.update(text, 'keyboard'), [draft.update])
   const meter = contextMeter(task)
-  const { call, callEffect: commandCall, activeId, legacyDraftRuntimeId } = useRuntime()
   const nextPrompt = useNextPrompt({
     task,
     enabled:

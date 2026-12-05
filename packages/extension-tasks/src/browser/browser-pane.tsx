@@ -2,6 +2,7 @@ import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout
 import { DensityMenu } from '../unified/density-menu'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { BrowserLayout, BrowserOwner, BrowserTabGroup } from './browser-layout'
 import { BrowserStarter } from './browser-starter'
 import { BrowserAddressInput } from './browser-address-input'
 import { BrowserErrorNotice } from './browser-error-notice'
@@ -13,7 +14,6 @@ import { createPortal, flushSync } from 'react-dom'
 import {
   nativeBrowserBounds,
   observeNativeBrowserLayout,
-  onNativeBrowserBackgroundClick,
   nativeBrowserHole,
 } from './native-browser-layout'
 import { BrowserTabRow } from './browser-tab-row'
@@ -81,7 +81,6 @@ import {
   type FormHTMLAttributes,
   type SetStateAction,
   type ReactNode,
-  type RefObject,
 } from 'react'
 import {
   Globe2,
@@ -127,7 +126,6 @@ import {
   useAppPreferences,
   updateAppPreferences,
   useRemoteBrowserProfiles,
-  WorkspaceScope,
 } from '@dovo/studio-core'
 import {
   browserSelectionSchema,
@@ -160,7 +158,6 @@ import {
   Toggle,
   cn,
   useCompactLayout,
-  useNavigationSidebar,
 } from '@dovo/studio-ui'
 import { copyBrowserSnapshot } from './browser-snapshot-clipboard'
 import { useScreenshotAttachment } from './screenshot-attachment'
@@ -169,7 +166,7 @@ import { DeviceList } from './device-list'
 import { PhysicalControls } from './physical-controls'
 import { DeviceDeployment } from './device-deployment'
 import { BrowserFindBar } from './browser-find-bar'
-import { FloatingPreview, type PreviewPlacement } from '../detail/floating-preview'
+import type { PreviewPlacement } from '../detail/floating-preview'
 import { deviceHostSettingsResultSchema } from '@dovo/protocol'
 // A popped-out thread has its own renderer and must never share main-window tabs.
 const threadBrowserWindowId = randomUUID()
@@ -4766,199 +4763,5 @@ function BrowserContent({
         </div>
       ) : null}
     </BrowserLayout>
-  )
-}
-
-function BrowserOwner({
-  shared,
-  runtimeId,
-  children,
-}: {
-  shared: boolean
-  runtimeId?: string
-  children: React.ReactNode
-}) {
-  const { runtimes } = useWorkspace()
-  if (!shared) return children
-  const owner = runtimes.find((entry) => entry.profile.id === runtimeId)
-  if (!owner)
-    return (
-      <p role="status" className="p-4 text-sm text-muted-foreground">
-        This tab’s computer is no longer paired.
-      </p>
-    )
-  return <WorkspaceScope profile={owner.profile}>{children}</WorkspaceScope>
-}
-
-function BrowserTabGroup({
-  category,
-  count,
-  open,
-  bottom,
-  onToggle,
-  children,
-}: {
-  category: BrowserTabCategory
-  count: number
-  open: boolean
-  bottom: boolean
-  onToggle: () => void
-  children: ReactNode
-}) {
-  if (category === 'active')
-    return (
-      <div aria-label="Active browser tabs" className="studio-browser-active-tabs shrink-0 py-1">
-        {children}
-      </div>
-    )
-  return (
-    <details
-      className={`group studio-browser-tab-group studio-list-section mb-1 shrink-0 ${bottom ? 'mt-auto' : ''}`}
-      data-section={category}
-      open={open}
-    >
-      <summary
-        className="studio-list-section-header"
-        onClick={(event) => {
-          event.preventDefault()
-          onToggle()
-        }}
-      >
-        <ChevronDown size={11} className="studio-list-section-chevron" aria-hidden="true" />
-        <span className="studio-thread-section-dot" aria-hidden="true" />
-        <span className="min-w-0 truncate">{category === 'snoozed' ? 'Snoozed' : 'Settled'}</span>
-        <span className="tabular-nums opacity-60">{count}</span>
-      </summary>
-      {open && <div className="pt-1">{children}</div>}
-    </details>
-  )
-}
-function BrowserLayout({
-  standalone,
-  header,
-  sidebar,
-  devices,
-  hasPage,
-  children,
-  preview,
-  threadPanel,
-  editor,
-}: {
-  standalone: boolean
-  header: React.ReactNode
-  sidebar: React.ReactNode
-  threadPanel?: React.ReactNode
-  editor?: React.ReactNode
-  devices: boolean
-  hasPage: boolean
-  children: React.ReactNode
-  preview?: {
-    key: string
-    title: string
-    placement: PreviewPlacement
-    background: BrowserPreviewBackground | null
-    backgroundRef: RefObject<HTMLButtonElement | null>
-    onPlacementChange: (placement: PreviewPlacement) => void
-    onClose: () => void
-    onReturnToOpener: () => void
-    onPromote: () => void
-    promoteLabel: string
-  }
-}) {
-  const sidebarState = useNavigationSidebar()
-  const { onBrowserPreviewInput } = useStudioHost()
-  const currentPreview = useRef(preview)
-  currentPreview.current = preview
-  const previewKey = preview?.key
-  useEffect(() => {
-    const slot = currentPreview.current?.backgroundRef.current
-    if (slot && previewKey)
-      return onNativeBrowserBackgroundClick(
-        slot,
-        () => {
-          if (currentPreview.current?.key === previewKey) currentPreview.current.onReturnToOpener()
-        },
-        previewKey,
-        onBrowserPreviewInput,
-      )
-  }, [previewKey, onBrowserPreviewInput])
-  return (
-    <section
-      className="@container/browser relative flex h-full min-h-0 min-w-0"
-      data-browser-workspace={standalone || undefined}
-      aria-label={devices ? 'Device previews' : 'Browser previews'}
-    >
-      {!sidebarState?.collapsed && sidebar}
-      <div
-        data-native-browser-layout
-        className="@container/browser flex min-h-0 min-w-0 flex-1 flex-col"
-      >
-        {header}
-        <div
-          className="studio-browser-work-pane @container/browser relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
-          data-browser-viewport
-          data-browser-page={hasPage || undefined}
-        >
-          {preview && (
-            <button
-              ref={preview.backgroundRef}
-              type="button"
-              data-browser-preview-background
-              aria-label="Return to opener"
-              title={preview.background?.url || preview.background?.title}
-              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background text-left focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              {preview.background?.image && (
-                <img
-                  alt=""
-                  src={preview.background.image}
-                  className="min-h-0 w-full flex-1 object-fill"
-                />
-              )}
-            </button>
-          )}
-          <FloatingPreview
-            title={preview ? 'Link' : 'Browser'}
-            displayTitle={preview?.title}
-            minimalFrame={!!preview}
-            placement={preview?.placement ?? 'inline'}
-            onPlacementChange={(placement) => preview?.onPlacementChange(placement)}
-            onClose={preview?.onClose}
-            expandedReturnPlacement={preview ? 'floating' : 'inline'}
-            returnLabel="Back to tab"
-            inlineClassName="min-w-0 flex-1"
-            hideInlineHeader
-            startCentered={!!preview}
-            contained
-            actions={
-              preview && (
-                <IconButton
-                  label={preview.promoteLabel}
-                  className="size-7 shrink-0"
-                  onClick={preview.onPromote}
-                >
-                  <ArrowUpRight size={14} />
-                </IconButton>
-              )
-            }
-          >
-            {children}
-          </FloatingPreview>
-        </div>
-      </div>
-      {threadPanel && (
-        <ResizableSidebar
-          preference="toolsSidebarWidth"
-          side="right"
-          label="Browser tab thread"
-          maxFraction={0.6}
-          maxWidth={640}
-          className="z-20 @max-[800px]/browser:absolute @max-[800px]/browser:inset-0 @max-[800px]/browser:!w-full @max-[800px]/browser:!max-w-full"
-        >
-          {threadPanel}
-        </ResizableSidebar>
-      )}
-      {editor}
-    </section>
   )
 }

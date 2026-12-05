@@ -47,6 +47,6 @@ export function TaskQuickActions() {
       current = false
       subscription.remove()
     }
-  }, [])
+  }, [uiText])
   return null
 }

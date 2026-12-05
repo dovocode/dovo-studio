@@ -25,7 +25,9 @@ import {
 import {
   formatDateTime,
   responses,
+  sameWorkspaceFields,
   useWorkspace,
+  useWorkspaceSelector,
   useStudioHost,
   type Task,
 } from '@dovo/studio-core'
@@ -52,9 +54,19 @@ const statusLabels: Record<Task['status'], string> = {
   cancelled: 'Stopped',
 }
 
+type WorkspaceValue = ReturnType<typeof useWorkspace>
+const selectSideThreadTransport = (value: WorkspaceValue) => ({
+  request: value.request,
+  connected: value.connected,
+  activeRuntimeId: value.activeRuntimeId,
+})
+
 /** Creates a draft agent side chat. A retry after an uncertain response reuses the same child id. */
 export function useCreateSideThread(parentId: string) {
-  const { request, connected, activeRuntimeId } = useWorkspace()
+  const { request, connected, activeRuntimeId } = useWorkspaceSelector(
+    selectSideThreadTransport,
+    sameWorkspaceFields,
+  )
   const scope = JSON.stringify([activeRuntimeId, parentId])
   const current = useSideThreadSource(scope)
   const attempt = useRef<{ key: string; childId: string } | null>(null)
@@ -98,7 +110,10 @@ export function useCreateSideThread(parentId: string) {
  * automatically; the caller appends it once through the parent composer.
  */
 export function useBringBack(scope: string) {
-  const { request, connected, activeRuntimeId } = useWorkspace()
+  const { request, connected, activeRuntimeId } = useWorkspaceSelector(
+    selectSideThreadTransport,
+    sameWorkspaceFields,
+  )
   const current = useSideThreadSource(JSON.stringify([activeRuntimeId, scope]))
   const pending = useRef(false)
   const [busy, setBusy] = useState('')
@@ -306,7 +321,10 @@ export function DiscardSideDraft({
   child: Task
   onDiscarded?: (childId: string) => void
 }) {
-  const { request, connected, activeRuntimeId } = useWorkspace()
+  const { request, connected, activeRuntimeId } = useWorkspaceSelector(
+    selectSideThreadTransport,
+    sameWorkspaceFields,
+  )
   const current = useSideThreadSource(JSON.stringify([activeRuntimeId, child.id]))
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
