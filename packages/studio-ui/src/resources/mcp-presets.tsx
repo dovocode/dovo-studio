@@ -21,6 +21,7 @@ const authLabels: Record<McpPreset['authMode'], string> = {
   oauth: 'Built-in OAuth',
   'local-oauth': 'Local OAuth',
   token: 'Token / Env',
+  cli: 'Official CLI',
 }
 
 export function McpPresetPicker({
@@ -36,6 +37,8 @@ export function McpPresetPicker({
 }) {
   const [category, setCategory] = useState<'all' | McpPresetCategory>('all')
   const [query, setQuery] = useState('')
+  const [expandedCliId, setExpandedCliId] = useState<string | null>(null)
+  const [copiedCommand, setCopiedCommand] = useState('')
   const needle = query.trim().toLowerCase()
   const visible = mcpPresets.filter(
     (preset) =>
@@ -90,24 +93,71 @@ export function McpPresetPicker({
             ))}
           </div>
           <div className="grid gap-2">
-            {visible.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => onSelect(mcpPresetServer(preset, existingNames), preset.setupNotes)}
-                className="flex flex-col gap-1.5 rounded-xl bg-muted/40 p-3 text-left transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-foreground">{preset.name}</span>
-                  <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.6875rem] font-medium text-secondary-foreground">
-                    {authLabels[preset.authMode]}
-                  </span>
+            {visible.map((preset) => {
+              const expanded = preset.authMode === 'cli' && expandedCliId === preset.id
+              return (
+                <div
+                  key={preset.id}
+                  className="flex flex-col gap-2 rounded-xl bg-muted/40 p-3 text-left"
+                >
+                  <button
+                    type="button"
+                    aria-expanded={preset.authMode === 'cli' ? expanded : undefined}
+                    onClick={() => {
+                      if (preset.authMode === 'cli') {
+                        setExpandedCliId((current) => (current === preset.id ? null : preset.id))
+                        return
+                      }
+                      onSelect(mcpPresetServer(preset, existingNames), preset.setupNotes)
+                    }}
+                    className="flex flex-col gap-1.5 text-left transition-colors hover:opacity-85 focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-foreground">{preset.name}</span>
+                      <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.6875rem] font-medium text-secondary-foreground">
+                        {authLabels[preset.authMode]}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {preset.description}
+                    </p>
+                  </button>
+                  {expanded && preset.authMode === 'cli' && (
+                    <div className="grid gap-2 border-t border-border/60 pt-2 text-xs">
+                      {preset.setupNotes.map((note) => (
+                        <p key={note} className="leading-relaxed text-muted-foreground">
+                          {note}
+                        </p>
+                      ))}
+                      {preset.commands.map((step) => (
+                        <div
+                          key={step.label}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-background/80 px-2.5 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground">{step.label}</div>
+                            <code className="block truncate text-[0.6875rem] text-muted-foreground">
+                              {step.command}
+                            </code>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(step.command).then(() => {
+                                setCopiedCommand(step.command)
+                              })
+                            }}
+                          >
+                            {copiedCommand === step.command ? 'Copied' : 'Copy'}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {preset.description}
-                </p>
-              </button>
-            ))}
+              )
+            })}
             {!visible.length && (
               <p className="py-6 text-center text-xs text-muted-foreground">No matching presets.</p>
             )}

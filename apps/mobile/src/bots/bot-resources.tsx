@@ -110,7 +110,7 @@ export function BotResources({
                   : uiText('This Bot')}{' '}
               · {item.enabled ? uiText('Enabled') : uiText('Disabled')}
             </Text>
-            {item.source === 'inherited' && (
+            {item.source === 'inherited' && (item.enabled || item.disabledForBot) && (
               <Action
                 label={uiText('{value0} inherited {value1} {value2}', {
                   value0: item.disabledForBot ? 'Restore' : 'Disable',

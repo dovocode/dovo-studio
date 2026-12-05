@@ -467,20 +467,21 @@ export function BotSettings({
                 setBusy(true)
                 setError('')
                 try {
+                  const baseRevision = hostBot.revision
                   const result = await client.request(
                     '/api/bots/update',
                     {
                       id: task.id,
-                      expectedRevision: value.revision,
+                      expectedRevision: baseRevision,
                       resources,
                     },
                     botResultSchema,
                   )
-                  setAck({ before: task.bot?.revision ?? hostBot.revision, bot: result.bot })
+                  setAck({ before: task.bot?.revision ?? baseRevision, bot: result.bot })
                   // Only this confirmed write can advance a draft based on the same revision.
                   if (
                     draft &&
-                    draft.revision === value.revision &&
+                    draft.revision === baseRevision &&
                     drafts.get(scope) === draft &&
                     result.bot.role === draft.originalRole &&
                     result.bot.responsibilities === draft.originalResponsibilities &&

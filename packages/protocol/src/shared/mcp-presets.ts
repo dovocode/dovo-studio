@@ -2,17 +2,30 @@ import { decode } from './schema.js'
 import { mcpServerSchema, type McpServer } from './resources.js'
 
 export type McpPresetCategory = 'email-calendar' | 'productivity' | 'engineering'
-export type McpPresetAuthMode = 'oauth' | 'local-oauth' | 'token'
+export type McpPresetAuthMode = 'oauth' | 'local-oauth' | 'token' | 'cli'
 
-export type McpPreset = {
+export type McpServerPreset = {
   id: string
   name: string
   category: McpPresetCategory
   description: string
-  authMode: McpPresetAuthMode
+  authMode: 'oauth' | 'local-oauth' | 'token'
   server: McpServer
   setupNotes: string[]
 }
+
+export type CliIntegrationPreset = {
+  id: string
+  name: string
+  category: McpPresetCategory
+  description: string
+  authMode: 'cli'
+  commands: ReadonlyArray<{ label: string; command: string }>
+  docsUrl: string
+  setupNotes: string[]
+}
+
+export type McpPreset = McpServerPreset | CliIntegrationPreset
 
 export const mcpPresetCategories: ReadonlyArray<{ id: McpPresetCategory; label: string }> = [
   { id: 'email-calendar', label: 'Email & Calendar' },
@@ -89,25 +102,33 @@ export const mcpPresets: ReadonlyArray<McpPreset> = [
   },
   {
     id: 'google-workspace',
-    name: 'Google Workspace',
+    name: 'Google Workspace (gwscli)',
     category: 'email-calendar',
     description:
-      'Unified Gmail, Google Calendar, Drive, Docs, and Sheets via Google Workspace CLI.',
-    authMode: 'local-oauth',
-    server: {
-      name: 'google-workspace',
-      enabled: true,
-      transport: 'stdio',
-      command: 'npx',
-      args: ['-y', '@googleworkspace/cli', 'mcp'],
-      url: '',
-      env: {},
-      headerEnv: {},
-      bearerTokenEnv: '',
-    },
+      'Google’s official Workspace CLI (gwscli) for Gmail, Calendar, Drive, Docs, Sheets, Slides, Chat, and Tasks — CLI + agent skills, no MCP server needed.',
+    authMode: 'cli',
+    docsUrl: 'https://developers.google.com/workspace/guides/workspace-cli',
+    commands: [
+      {
+        label: 'Install gwscli (macOS / Linux)',
+        command: 'curl -fsSLO https://dl.google.com/workspace-cli/install.sh && bash install.sh',
+      },
+      {
+        label: 'Install Google agent skills',
+        command: 'gwscli skills install --dir ~/.agents/skills',
+      },
+      {
+        label: 'Configure OAuth client',
+        command: 'gwscli auth setup',
+      },
+      {
+        label: 'Sign in interactively',
+        command: 'gwscli auth login',
+      },
+    ],
     setupNotes: [
-      'Uses @googleworkspace/cli MCP server over local stdio.',
-      'Run `npx @googleworkspace/cli auth login` once on this computer to link your Google account.',
+      'Uses Google’s official Workspace CLI (gwscli) directly from the shell with bundled agent skills — no MCP server entry is required (the community @googleworkspace/cli mcp command is unsupported).',
+      'Create a personal-mode Google Cloud OAuth client at https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true, download client_secret.json, then run `gwscli auth setup` and `gwscli auth login` interactively.',
     ],
   },
   {
@@ -227,7 +248,7 @@ export const mcpPresets: ReadonlyArray<McpPreset> = [
 ]
 
 export function mcpPresetServer(
-  preset: McpPreset,
+  preset: McpServerPreset,
   existingNames: Iterable<string> = [],
 ): McpServer {
   const taken = new Set(Array.from(existingNames, (name) => name.trim().toLowerCase()))

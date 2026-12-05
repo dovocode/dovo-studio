@@ -8,6 +8,7 @@ import {
   type McpPreset,
   type McpPresetCategory,
 } from '@dovo/protocol'
+import { copyText } from '../ui/content/clipboard'
 import { Text } from '../ui/content/text'
 import { Field } from '../ui/controls/field'
 import { Sheet } from '../ui/layout/sheet'
@@ -18,6 +19,7 @@ const authLabels: Record<McpPreset['authMode'], string> = {
   oauth: 'Built-in OAuth',
   'local-oauth': 'Local OAuth',
   token: 'Token / Env',
+  cli: 'Official CLI',
 }
 
 export function McpPresetPicker({
@@ -35,6 +37,8 @@ export function McpPresetPicker({
   const { colors, styles, highContrast } = useTheme()
   const [category, setCategory] = useState<'all' | McpPresetCategory>('all')
   const [query, setQuery] = useState('')
+  const [expandedCliId, setExpandedCliId] = useState<string | null>(null)
+  const [copiedCommand, setCopiedCommand] = useState('')
   const needle = query.trim().toLowerCase()
   const visible = mcpPresets.filter(
     (preset) =>
@@ -101,48 +105,98 @@ export function McpPresetPicker({
         })}
       </ScrollView>
       <View style={{ gap: 8 }}>
-        {visible.map((preset) => (
-          <Pressable
-            key={preset.id}
-            accessibilityRole="button"
-            onPress={() =>
-              onSelect({
-                kind: 'mcp',
-                value: mcpPresetServer(preset, existingNames),
-                notes: preset.setupNotes,
-              })
-            }
-            style={({ pressed }) => [
-              styles.card,
-              {
-                minHeight: 56,
-                backgroundColor: pressed ? colors.selection : colors.surface,
-              },
-            ]}
-          >
+        {visible.map((preset) => {
+          const expanded = preset.authMode === 'cli' && expandedCliId === preset.id
+          return (
             <View
-              style={[
-                styles.row,
-                { justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap' },
-              ]}
+              key={preset.id}
+              style={[styles.card, { backgroundColor: colors.surface, gap: 8 }]}
             >
-              <Text style={[styles.text, { fontWeight: '600', flexShrink: 1 }]}>{preset.name}</Text>
-              <View
-                style={{
-                  borderRadius: 999,
-                  backgroundColor: colors.selection,
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={preset.authMode === 'cli' ? { expanded } : undefined}
+                onPress={() => {
+                  if (preset.authMode === 'cli') {
+                    setExpandedCliId((current) => (current === preset.id ? null : preset.id))
+                    return
+                  }
+                  onSelect({
+                    kind: 'mcp',
+                    value: mcpPresetServer(preset, existingNames),
+                    notes: preset.setupNotes,
+                  })
                 }}
+                style={({ pressed }) => ({
+                  minHeight: 44,
+                  gap: 4,
+                  opacity: pressed ? 0.72 : 1,
+                })}
               >
-                <Text style={[styles.muted, { fontSize: 11, color: colors.text }]}>
-                  {authLabels[preset.authMode]}
-                </Text>
-              </View>
+                <View
+                  style={[
+                    styles.row,
+                    { justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap' },
+                  ]}
+                >
+                  <Text style={[styles.text, { fontWeight: '600', flexShrink: 1 }]}>
+                    {preset.name}
+                  </Text>
+                  <View
+                    style={{
+                      borderRadius: 999,
+                      backgroundColor: colors.selection,
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                    }}
+                  >
+                    <Text style={[styles.muted, { fontSize: 11, color: colors.text }]}>
+                      {authLabels[preset.authMode]}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.muted}>{preset.description}</Text>
+              </Pressable>
+              {expanded && preset.authMode === 'cli' && (
+                <View
+                  style={{
+                    gap: 8,
+                    paddingTop: 6,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.border,
+                  }}
+                >
+                  {preset.setupNotes.map((note) => (
+                    <Text key={note} style={styles.muted}>
+                      {note}
+                    </Text>
+                  ))}
+                  {preset.commands.map((step) => (
+                    <Pressable
+                      key={step.label}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        void copyText(step.command).then(() => setCopiedCommand(step.command))
+                      }}
+                      style={({ pressed }) => ({
+                        borderRadius: 10,
+                        backgroundColor: pressed ? colors.selection : colors.background,
+                        paddingHorizontal: 10,
+                        paddingVertical: 8,
+                        gap: 2,
+                      })}
+                    >
+                      <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
+                        {step.label} ·{' '}
+                        {copiedCommand === step.command ? uiText('Copied') : uiText('Copy')}
+                      </Text>
+                      <Text style={[styles.muted, { fontSize: 12 }]}>{step.command}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
             </View>
-            <Text style={styles.muted}>{preset.description}</Text>
-          </Pressable>
-        ))}
+          )
+        })}
         {!visible.length && (
           <View style={{ paddingVertical: 24, alignItems: 'center' }}>
             <Text style={styles.muted}>{uiText('No matching presets.')}</Text>
