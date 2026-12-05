@@ -19,7 +19,7 @@ function App(){const[draft,setDraft]=useState('Unsent work');const[user,setUser]
         ? [
             {
               path: '@dovo/studio-core',
-              contents: `export * from '@dovo/protocol';export {completedStreamingText} from './packages/studio-core/src/streaming-text';export const formatDateTime=value=>value;export const useAppPreferences=()=>({});`,
+              contents: `export * from '@dovo/protocol';export {completedStreamingText} from './packages/studio-core/src/streaming-text';export const formatDateTime=value=>value;export const useAppPreferences=()=>({});export const useWorkspace=()=>({workspace:{tasks:[]},activeRuntimeId:''});`,
             },
             {
               path: '@dovo/studio-ui',

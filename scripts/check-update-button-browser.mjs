@@ -42,7 +42,8 @@ const built = await bundleBrowser(
   [
     {
       path: '@dovo/studio-core',
-      contents: 'export const useStudioHost=()=>window.host;',
+      contents:
+        'export const useStudioHost=()=>window.host;export const useAppPreferences=()=>({});',
     },
     {
       path: './layout',

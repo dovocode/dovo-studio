@@ -52,6 +52,16 @@ const stubs = [
     contents: `export const requireOptionalNativeModule=()=>({setStringAsync:async text=>{(window.copiedStudioIds??=[]).push(text);return true}});`,
   },
   {
+    path: '../tasks/list/needs-you-inbox',
+    importer: mobile,
+    contents: 'export const NeedsYouInboxBar=()=>null;',
+  },
+  {
+    path: './quick-open',
+    importer: mobile + 'shell/',
+    contents: 'export const openQuickOpen=()=>{};export const QuickOpenSheet=()=>null;',
+  },
+  {
     path: '../bots/bot-create',
     importer: mobile,
     contents:
@@ -277,7 +287,7 @@ import {InterfaceLanguageProvider} from './packages/studio-core/src/interface-la
 import {accessibleThemeColors,statusColors} from './packages/studio-core/src/accessibility.ts';window.botStatusColors={light:statusColors('light'),dark:statusColors('dark')};
 window.titlePalettes=Object.entries(studioThemes).flatMap(([name,theme])=>['light','dark'].map(mode=>({name:name+'/'+mode,...accessibleThemeColors(theme[mode],mode,false)})));
 import {ApplicationStateProvider} from './packages/studio-core/src/runtime/application-state.ts';
-import {RuntimeProvider,RuntimeContext,useRuntime} from './apps/mobile/src/runtime/connection/provider.tsx';
+import {RuntimeProvider,RuntimeValueProvider,useRuntime} from './apps/mobile/src/runtime/connection/provider.tsx';
 import {TaskListViewProvider,useTaskListView} from './apps/mobile/src/tasks/list/task-list-view.tsx';
 import {updateMobilePreferences,readMobilePreferences,preferencesReady} from '${mobile}runtime/preferences/app-preferences.ts';window.setListPreferences=updateMobilePreferences;Object.defineProperty(window,'listPreferences',{get:readMobilePreferences});window.preferencesReady=preferencesReady;
 import TasksScreen from './apps/mobile/src/screens/tasks.tsx';
@@ -308,7 +318,7 @@ window.publish=changes=>flushSync(()=>{
   window.pushSnapshot(window.snapshot);
 });
 function Probe(){window.runtime=useRuntime();window.messageReveal=useMessageReveal();return null}
-function PaneProbe({children}){const runtime=useRuntime();const {setView}=useTaskListView();window.resetThreadList=()=>setView({project:'',search:'',filter:'active',source:'all',sort:'newest'});const[sources,setSources]=useState(null);window.setListSources=value=>flushSync(()=>setSources(value));const[showDevice,setShowDevice]=useState(false);window.showDevices=value=>flushSync(()=>setShowDevice(value));const [panes,setPanes]=useState({expanded:false,detailWidth:390});window.setPanes=value=>flushSync(()=>setPanes(value));return <RuntimeContext.Provider value={sources?{...runtime,activeId:'shared-peer',overviews:sources,profiles:sources.map(source=>source.profile),selectRuntimeEffect:id=>window.holdSelection?Effect.promise(()=>new Promise(resolve=>window.releaseSelection=resolve)):runtime.selectRuntimeEffect(id)}:showDevice?{...runtime,profiles:[...runtime.profiles,{...runtime.profiles[0],id:'other-device'}]}:runtime}><TaskPanesContext.Provider value={panes}>{children}</TaskPanesContext.Provider></RuntimeContext.Provider>}
+function PaneProbe({children}){const runtime=useRuntime();const {setView}=useTaskListView();window.resetThreadList=()=>setView({project:'',search:'',filter:'active',source:'all',sort:'newest'});const[sources,setSources]=useState(null);window.setListSources=value=>flushSync(()=>setSources(value));const[showDevice,setShowDevice]=useState(false);window.showDevices=value=>flushSync(()=>setShowDevice(value));const [panes,setPanes]=useState({expanded:false,detailWidth:390});window.setPanes=value=>flushSync(()=>setPanes(value));return <RuntimeValueProvider value={sources?{...runtime,activeId:'shared-peer',overviews:sources,profiles:sources.map(source=>source.profile),selectRuntimeEffect:id=>window.holdSelection?Effect.promise(()=>new Promise(resolve=>window.releaseSelection=resolve)):runtime.selectRuntimeEffect(id)}:showDevice?{...runtime,profiles:[...runtime.profiles,{...runtime.profiles[0],id:'other-device'}]}:runtime}><TaskPanesContext.Provider value={panes}>{children}</TaskPanesContext.Provider></RuntimeValueProvider>}
 function Screen(){const[focused,setFocused]=useState(true);window.focusThreads=value=>flushSync(()=>setFocused(value));window.navigation.focused=focused;const[lifecycle,setLifecycle]=useState(null);window.showBotLifecycle=setLifecycle;const[overview,setOverview]=useState(false);window.showOverview=()=>setOverview(true);window.showThreads=()=>setOverview(false);return lifecycle?<LifecycleActions task={lifecycle}/>:overview?<WorkspaceViewProvider><WorkspaceOverview unified/></WorkspaceViewProvider>:<TasksScreen/>}
 function Language({children}){const[language,setLanguage]=useState('en-US');window.setInterfaceLanguage=setLanguage;return <InterfaceLanguageProvider language={language}>{children}</InterfaceLanguageProvider>}
 createRoot(document.getElementById('app')).render(<Language><ApplicationStateProvider><RuntimeProvider><Probe/><TaskListViewProvider><PaneProbe><BrowserWorkspaceProvider><Screen/></BrowserWorkspaceProvider></PaneProbe></TaskListViewProvider></RuntimeProvider></ApplicationStateProvider></Language>);

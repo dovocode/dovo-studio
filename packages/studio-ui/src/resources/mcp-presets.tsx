@@ -8,7 +8,6 @@ import {
   type McpServer,
 } from '@dovo/protocol'
 import {
-  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -100,9 +99,9 @@ export function McpPresetPicker({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium text-foreground">{preset.name}</span>
-                  <Badge variant="secondary" className="rounded-full border-0 text-[0.6875rem]">
+                  <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.6875rem] font-medium text-secondary-foreground">
                     {authLabels[preset.authMode]}
-                  </Badge>
+                  </span>
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {preset.description}
