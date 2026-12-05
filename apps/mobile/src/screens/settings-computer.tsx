@@ -74,7 +74,7 @@ function ComputerSettingsPage({
 export function TaskBehaviorSettingsScreen() {
   const uiText = useInterfaceText()
 
-  return <ComputerSettingsPage title={uiText('Running tasks')} section="tasks" />
+  return <ComputerSettingsPage title={uiText('Running threads')} section="tasks" />
 }
 export function PullSettingsScreen() {
   const uiText = useInterfaceText()

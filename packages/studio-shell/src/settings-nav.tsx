@@ -91,12 +91,12 @@ const icons: Record<string, typeof Search> = {
   'archived-tasks': Archive,
 }
 
-type NavigationSection = SettingsSection | 'more' | 'tasks'
+type NavigationSection = SettingsSection | 'more'
 const headings: readonly [NavigationSection, string][] = [
-  ['app', 'App preferences'],
-  ['tasks', 'Thread defaults & behavior'],
+  ['app', 'App'],
+  ['tasks', 'Threads'],
   ['agents', 'Agents & tools'],
-  ['coding', 'Repositories & workspaces'],
+  ['coding', 'Git & reviews'],
   ['computers', 'Computers'],
   ['archived', 'History'],
   ['more', 'More'],
@@ -239,15 +239,7 @@ export function SettingsNav({
   const needle = query.trim().toLowerCase()
   const terms = needle.split(/\s+/)
   const sectionFor = (view: StudioView): NavigationSection => {
-    if (view.id === 'task-defaults') return 'tasks'
-    if (
-      view.id === 'task-behavior' ||
-      view.id === 'running-tasks' ||
-      view.id === 'pull-request-monitoring-settings'
-    )
-      return 'tasks'
-    if (view.settingsScope === 'device') return 'app'
-    return view.settingsSection ?? 'more'
+    return view.settingsSection ?? (view.settingsScope === 'device' ? 'app' : 'more')
   }
   const ordered = headings.flatMap(([section]) =>
     views.filter((view) => sectionFor(view) === section).sort((a, b) => a.order - b.order),

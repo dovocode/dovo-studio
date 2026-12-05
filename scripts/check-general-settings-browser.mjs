@@ -480,11 +480,23 @@ try {
   await settingsSidebar.getByRole('button', { name: 'Agents', exact: true }).waitFor()
   await page.evaluate(() => window.changeView('general'))
   for (const [category, titles] of [
-    ['App preferences', ['General', 'Conversation', 'Browser', 'Thread list & projects']],
-    ['Thread defaults & behavior', ['Thread defaults', 'Running threads', 'Thread lifecycle']],
-    ['Agents & tools', ['Agents', 'CLI commands & shell', 'Studio Tools', 'Memory']],
-    ['Repositories & workspaces', ['Source control', 'Worktrees', 'Artifacts']],
-    ['Computers', ['Devices & runtime', 'Device previews']],
+    ['App', ['General', 'Conversation', 'Browser']],
+    [
+      'Threads',
+      [
+        'Thread defaults',
+        'Running threads',
+        'Thread lifecycle',
+        'Thread list & projects',
+        'Artifacts',
+      ],
+    ],
+    ['Agents & tools', ['Agents', 'Studio Tools', 'Memory']],
+    [
+      'Git & reviews',
+      ['Source control', 'Pull requests & pipelines', 'Review & diffs', 'Worktrees'],
+    ],
+    ['Computers', ['Devices & runtime', 'CLI commands & shell', 'Device previews']],
     ['History', ['Activity & message history', 'Archived threads']],
   ]) {
     const group = settingsSidebar
@@ -1330,9 +1342,10 @@ try {
   await page.getByRole('combobox', { name: 'Settings section', exact: true }).click()
   const sectionChoices = page.getByRole('listbox')
   for (const [category, title] of [
-    ['App preferences', 'General'],
+    ['App', 'General'],
+    ['Threads', 'Thread defaults'],
     ['Agents & tools', 'Agents'],
-    ['Thread defaults & behavior', 'Thread defaults'],
+    ['Git & reviews', 'Source control'],
     ['Computers', 'Devices & runtime'],
     ['History', 'Archived threads'],
   ]) {

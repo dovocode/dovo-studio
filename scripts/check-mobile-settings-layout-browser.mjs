@@ -271,7 +271,7 @@ try {
           window.navigate('/settings')
           window.setInterfaceLanguage(language)
         }, language)
-        await page.getByText(text['App preferences'], { exact: true }).waitFor()
+        await page.getByText(text['Agents & tools'], { exact: true }).waitFor()
         assert.equal(
           await page.locator('#app>div').evaluate((element) => getComputedStyle(element).direction),
           language.startsWith('ar') ? 'rtl' : 'ltr',
@@ -595,9 +595,10 @@ try {
     // Exercise the actual settings index, section route and moved controls.
     await page.evaluate(() => window.showNavigation())
     for (const category of [
-      'App preferences',
+      'App',
+      'Threads',
       'Agents & tools',
-      'Threads & projects',
+      'Git & reviews',
       'Computers',
       'History',
     ])
@@ -606,9 +607,11 @@ try {
     const search = page.getByLabel('Search settings', { exact: true })
     const row = (name) => page.getByRole('button', { name, exact: true })
     const categories = [
-      ['App preferences', 'app-preferences'],
+      ['App', 'app-preferences'],
+      ['Threads', 'thread-settings'],
+      ['Threads', 'task-settings'],
       ['Agents & tools', 'agent-settings'],
-      ['Threads & projects', 'task-settings'],
+      ['Git & reviews', 'git-settings'],
       ['Computers', 'computer-settings'],
       ['History', 'history-settings'],
     ]
@@ -616,7 +619,7 @@ try {
       'General',
       'Conversation',
       'Agents',
-      'Task defaults',
+      'Thread defaults',
       'Manage computers',
       'Archived threads',
     ])
@@ -742,7 +745,7 @@ try {
     await search.fill('general memory')
     await row('Memory').waitFor()
     await page.getByText('Agents & tools', { exact: true }).waitFor()
-    assert.equal(await row('Threads & projects').count(), 0, 'Memory lives with agent tools')
+    assert.equal(await row('Threads').count(), 0, 'Memory lives with agent tools')
     await page.getByRole('button', { name: 'Clear search', exact: true }).click()
     assert.equal(await row('Memory').count(), 1, 'Clearing search keeps every submenu expanded')
     for (const [query, destination, section] of [
@@ -760,12 +763,12 @@ try {
       ['standalone relay', 'Notifications', 'notifications'],
       ['live activities', 'Notifications', 'notifications'],
       ['widgets refresh', 'Battery & background', 'battery'],
-      ['maximum child agents', 'Running tasks', 'task-behavior'],
-      ['interrupted restart', 'Running tasks', 'task-behavior'],
-      ['tune maestro', 'Running tasks', 'task-behavior'],
-      ['scope model', 'Running tasks', 'task-behavior'],
-      ['supervised web requests', 'Running tasks', 'task-behavior'],
-      ['code reviews', 'Running tasks', 'task-behavior'],
+      ['maximum child agents', 'Running threads', 'task-behavior'],
+      ['interrupted restart', 'Running threads', 'task-behavior'],
+      ['tune maestro', 'Running threads', 'task-behavior'],
+      ['scope model', 'Running threads', 'task-behavior'],
+      ['supervised web requests', 'Running threads', 'task-behavior'],
+      ['code reviews', 'Running threads', 'task-behavior'],
       ['smart pr linking', 'Pull requests & pipelines', 'pull-requests'],
       ['feedback watcher', 'Pull requests & pipelines', 'pull-requests'],
       ['last thread', 'Worktrees', 'worktrees'],
@@ -934,8 +937,8 @@ try {
       window.navigate('/settings')
     })
     await search.fill('task behavior')
-    await page.getByRole('button', { name: 'Running tasks', exact: true }).click()
-    await page.getByRole('heading', { name: 'Running tasks', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Running threads', exact: true }).click()
+    await page.getByRole('heading', { name: 'Running threads', exact: true }).waitFor()
     assert.equal(await page.getByText('Memory', { exact: true }).count(), 0)
     assert.equal(await page.getByText('Pull requests & pipelines', { exact: true }).count(), 0)
     assert.equal(
@@ -1202,7 +1205,7 @@ try {
         name + ' works without a computer',
       )
     assert.equal(await row('Thread & PR preferences').isDisabled(), false)
-    assert.equal(await row('Task defaults').isDisabled(), true)
+    assert.equal(await row('Thread defaults').isDisabled(), true)
     assert.equal(await row('Agents').isDisabled(), true)
     await page.screenshot({ path: '/tmp/dovo-settings-organized-mobile-' + platform + '.png' })
     await page.evaluate(() => {

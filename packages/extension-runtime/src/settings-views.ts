@@ -36,7 +36,7 @@ export const runtimeSettings: readonly StudioView[] = [
     title: 'Thread defaults',
     icon: 'runtime',
     order: 3,
-    settingsSection: 'coding',
+    settingsSection: 'tasks',
     keywords:
       'agent model harness reasoning new task default server project computer working directory local checkout worktree start from origin fetch remote default branch base setup command install',
     load: () => import('./task-defaults-view'),
@@ -47,8 +47,8 @@ export const runtimeSettings: readonly StudioView[] = [
     settingsScope: 'inherited',
     title: 'Thread lifecycle',
     icon: 'runtime',
-    order: 3.05,
-    settingsSection: 'coding',
+    order: 3.15,
+    settingsSection: 'tasks',
     keywords:
       'running tasks behavior quota limited resume snooze settle merged closed inactive archive restart lifecycle',
     settingsFields: [
@@ -74,8 +74,8 @@ export const runtimeSettings: readonly StudioView[] = [
     settingsScope: 'computer',
     title: 'CLI commands & shell',
     icon: 'runtime',
-    order: 2.7,
-    settingsSection: 'agents',
+    order: 4.05,
+    settingsSection: 'computers',
     keywords: 'codex claude gh git az path executable shell login terminal',
     load: () => import('./commands-view'),
   },
@@ -164,8 +164,8 @@ export const runtimeSettings: readonly StudioView[] = [
     settingsScope: 'computer',
     title: 'Artifacts',
     icon: 'artifacts',
-    order: 3.9,
-    settingsSection: 'coding',
+    order: 3.3,
+    settingsSection: 'tasks',
     keywords:
       'artifacts documents diagrams previews retention settled archived versions storage delete',
     load: () => import('./artifacts-settings-view'),
@@ -219,7 +219,7 @@ export const runtimeSettings: readonly StudioView[] = [
     title: 'Running threads',
     icon: 'runtime',
     order: 3.1,
-    settingsSection: 'coding',
+    settingsSection: 'tasks',
     keywords:
       'tab completion autocomplete suggest next prompt suggestions resume continue interrupted restart startup general scope tune maestro auto project selection model experimental archive inactive keep awake sleep caffeinate child agents subagent concurrent parallel limit',
     load: () => import('./running-tasks-view'),

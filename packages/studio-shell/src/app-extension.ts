@@ -57,8 +57,8 @@ export const appSettingsExtension = defineStudioExtension(
       settingsScope: 'device',
       title: 'Thread list & projects',
       icon: 'tasks',
-      order: 2.9,
-      settingsSection: 'coding',
+      order: 3.2,
+      settingsSection: 'tasks',
       keywords:
         'organization grouping sort order project picker folder add project starts directory confirmation archive stop unpin delete snooze snoozing durations minutes hours days weeks',
       load: () => import('./app-settings/task-list'),
@@ -173,7 +173,7 @@ export const appSettingsExtension = defineStudioExtension(
       settingsScope: 'device',
       title: 'Review & diffs',
       icon: 'runtime',
-      order: 3.2,
+      order: 3.6,
       settingsSection: 'coding',
       keywords:
         'diff review split unified wrap scroll line numbers word character highlight changes',

@@ -21,7 +21,7 @@ export default function TaskLifecycleScreen() {
   }, [runtimeId, setTarget])
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Task lifecycle')} />
+      <ScreenHeader title={uiText('Thread lifecycle')} />
       <ScopedSettings scrollable>
         {({ scope, repository }) => <TaskLifecycleSettings scope={scope} repository={repository} />}
       </ScopedSettings>

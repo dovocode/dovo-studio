@@ -77,19 +77,9 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
   )
   const groups = [
     {
-      title: uiText('App preferences'),
+      title: uiText('App'),
       path: '/settings/app-preferences',
       items: [
-        {
-          title: uiText('Appearance'),
-          subtitle: uiText('Colors, accessibility, density and fonts'),
-          icon: 'preview',
-          path: '/settings/appearance',
-          group: 'Look & feel',
-          local: true,
-          keywords:
-            'theme system light dark colors palette display terminal font density code syntax accessibility colorblind color blindness contrast motion animation reduce blue orange',
-        },
         {
           title: uiText('General'),
           subtitle: uiText('Startup page and time format'),
@@ -99,6 +89,16 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
           local: true,
           keywords:
             'startup launch date time clock format automatic 12-hour 24-hour experimental browser tabs web',
+        },
+        {
+          title: uiText('Appearance'),
+          subtitle: uiText('Colors, accessibility, density and fonts'),
+          icon: 'preview',
+          path: '/settings/appearance',
+          group: 'Look & feel',
+          local: true,
+          keywords:
+            'theme system light dark colors palette display terminal font density code syntax accessibility colorblind color blindness contrast motion animation reduce blue orange',
         },
         {
           title: uiText('Conversation'),
@@ -150,6 +150,48 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
           keywords: 'version build testflight google play release install upgrade',
         },
         {
+          title: uiText('Report a problem'),
+          subtitle: uiText('Preview app diagnostics or start a triage thread'),
+          icon: 'info',
+          path: '/settings/report-problem',
+          group: 'Help',
+          local: true,
+          keywords: 'bug issue feedback triage diagnostics logs support crash help',
+        },
+      ],
+    },
+    {
+      title: uiText('Threads'),
+      path: '/settings/thread-settings',
+      items: [
+        {
+          title: uiText('Thread defaults'),
+          subtitle: uiText('Agent, workspace and prompts'),
+          icon: 'settings',
+          path: '/settings/task-defaults',
+          group: 'Shared defaults',
+          keywords:
+            'task defaults inherit global computer project checkout worktree setup submodules quota resume settle restart',
+        },
+        {
+          title: uiText('Running threads'),
+          subtitle: uiText('Running tasks, child agents, approvals and reviews'),
+          icon: 'tasks',
+          path: '/settings/task-behavior',
+          group: 'Task workflow',
+          keywords:
+            'running tasks behavior tab completion autocomplete suggest next prompt suggestions restart resume interrupted sleep awake auto archive inactive maximum concurrent child agents limit experimental models tune maestro scope project supervised allow web requests approvals code reviews verification',
+        },
+        {
+          title: uiText('Thread lifecycle'),
+          subtitle: uiText('Recovery, settling and archiving across scopes'),
+          icon: 'tasks',
+          path: '/settings/task-lifecycle',
+          group: 'Task workflow',
+          keywords:
+            'task lifecycle inherit quota limited resume snooze settle merged closed inactive archive restart lifecycle',
+        },
+        {
           title: uiText('Thread & PR preferences'),
           subtitle: uiText('Task list, confirmations and merge preferences'),
           icon: 'tasks',
@@ -159,53 +201,22 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
           keywords:
             'sort group working section organization archive stop confirm pull requests draft squash rebase merge snooze snoozing durations minutes hours days weeks',
         },
-      ],
-    },
-    {
-      title: uiText('New thread defaults'),
-      path: '/settings/new-task-defaults',
-      items: [
         {
-          title: uiText('Task defaults'),
-          subtitle: uiText('Agent, workspace and prompts'),
-          icon: 'settings',
-          path: '/settings/task-defaults',
-          group: 'Shared defaults',
+          title: uiText('Artifacts'),
+          subtitle: uiText('Documents, previews and retention'),
+          icon: 'preview',
+          path: '/settings/artifacts',
+          group: 'Files & outputs',
           keywords:
-            'inherit global computer project checkout worktree setup submodules quota resume settle restart',
-        },
-      ],
-    },
-    {
-      title: uiText('Running task behavior'),
-      path: '/settings/running-task-settings',
-      items: [
-        {
-          title: uiText('Task lifecycle'),
-          subtitle: uiText('Recovery, settling and archiving across scopes'),
-          icon: 'tasks',
-          path: '/settings/task-lifecycle',
-          group: 'Task workflow',
-          keywords:
-            'inherit quota limited resume snooze settle merged closed inactive archive restart lifecycle',
+            'enable storage retention settled archived documents diagrams code interactive previews versions delete forever days',
         },
         {
-          title: uiText('Running tasks'),
-          subtitle: uiText('Running tasks, child agents, approvals and reviews'),
-          icon: 'tasks',
-          path: '/settings/task-behavior',
+          title: uiText('Automations'),
+          subtitle: uiText('Scheduled workflows and runs'),
+          icon: 'jobs',
+          path: '/settings/automations',
           group: 'Task workflow',
-          keywords:
-            'tab completion autocomplete suggest next prompt suggestions restart resume interrupted sleep awake auto archive inactive maximum concurrent child agents limit experimental models tune maestro scope project supervised allow web requests approvals code reviews verification',
-        },
-        {
-          title: uiText('Pull requests & pipelines'),
-          subtitle: uiText('PR linking, lifecycle and feedback watchers'),
-          icon: 'changes',
-          path: '/settings/pull-requests',
-          group: 'Task workflow',
-          keywords:
-            'smart linking settle merge closed archive watcher monitoring checks pipeline pr pull requests feedback babysitting update branch target approvals',
+          keywords: 'jobs cron webhooks',
         },
       ],
     },
@@ -222,18 +233,6 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
           group: 'Agent setup',
           keywords: 'models providers permissions access accounts login reasoning',
         },
-        ...(overviews.some((entry) => entry.snapshot?.studioExtensionsSupported)
-          ? [
-              {
-                title: uiText('Studio extensions'),
-                subtitle: uiText('Install and configure extension contributions'),
-                icon: 'jobs' as const,
-                path: '/settings/studio-extensions',
-                group: 'Agent setup',
-                keywords: 'extensions manifest tiles tools',
-              },
-            ]
-          : []),
         {
           title: uiText('MCP, skills & hooks'),
           subtitle: uiText('Shared tools and project or agent overrides'),
@@ -252,6 +251,18 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
           group: 'Knowledge',
           keywords: 'notes memory project system-wide general threads scopes enable disable',
         },
+        ...(overviews.some((entry) => entry.snapshot?.studioExtensionsSupported)
+          ? [
+              {
+                title: uiText('Studio extensions'),
+                subtitle: uiText('Install and configure extension contributions'),
+                icon: 'jobs' as const,
+                path: '/settings/studio-extensions',
+                group: 'Agent setup',
+                keywords: 'extensions manifest tiles tools',
+              },
+            ]
+          : []),
         {
           title: uiText('Usage & limits'),
           subtitle: uiText('Provider quotas, time and tokens across computers'),
@@ -264,27 +275,9 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
       ],
     },
     {
-      title: uiText('Threads & projects'),
-      path: '/settings/task-settings',
+      title: uiText('Git & reviews'),
+      path: '/settings/git-settings',
       items: [
-        {
-          title: uiText('Worktrees'),
-          subtitle: uiText('Branch names and checkout cleanup'),
-          icon: 'changes',
-          path: '/settings/worktrees',
-          group: 'Files & outputs',
-          keywords:
-            'git prefix branch remove delete deleting worktree archived cleanup last thread checkout',
-        },
-        {
-          title: uiText('Artifacts'),
-          subtitle: uiText('Documents, previews and retention'),
-          icon: 'preview',
-          path: '/settings/artifacts',
-          group: 'Files & outputs',
-          keywords:
-            'enable storage retention settled archived documents diagrams code interactive previews versions delete forever days',
-        },
         {
           title: uiText('Source control'),
           subtitle: uiText('Accounts and linked projects across your computers'),
@@ -295,12 +288,22 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
             'git accounts forge tokens repositories github bitbucket forgejo gitea azure devops linear api key',
         },
         {
-          title: uiText('Automations'),
-          subtitle: uiText('Scheduled workflows and runs'),
-          icon: 'jobs',
-          path: '/settings/automations',
+          title: uiText('Pull requests & pipelines'),
+          subtitle: uiText('PR linking, lifecycle and feedback watchers'),
+          icon: 'changes',
+          path: '/settings/pull-requests',
           group: 'Task workflow',
-          keywords: 'jobs cron webhooks',
+          keywords:
+            'smart linking settle merge closed archive watcher monitoring checks pipeline pr pull requests feedback babysitting update branch target approvals',
+        },
+        {
+          title: uiText('Worktrees'),
+          subtitle: uiText('Branch names and checkout cleanup'),
+          icon: 'changes',
+          path: '/settings/worktrees',
+          group: 'Files & outputs',
+          keywords:
+            'git prefix branch remove delete deleting worktree archived cleanup last thread checkout',
         },
       ],
     },
@@ -369,23 +372,15 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         },
       ],
     },
-    {
-      title: uiText('Help'),
-      path: '/settings/help-settings',
-      items: [
-        {
-          title: uiText('Report a problem'),
-          subtitle: uiText('Preview app diagnostics or start a triage thread'),
-          icon: 'info',
-          path: '/settings/report-problem',
-          group: 'Help',
-          local: true,
-          keywords: 'bug issue feedback triage diagnostics logs support crash',
-        },
-      ],
-    },
   ] as const
-  const category = groups.find((group) => group.path === `/settings/${categorySlug}`)
+  const categoryAliases: Readonly<Record<string, string>> = {
+    'new-task-defaults': 'thread-settings',
+    'running-task-settings': 'thread-settings',
+    'task-settings': 'thread-settings',
+    'help-settings': 'app-preferences',
+  }
+  const resolvedSlug = categorySlug ? (categoryAliases[categorySlug] ?? categorySlug) : undefined
+  const category = groups.find((group) => group.path === `/settings/${resolvedSlug}`)
   const needle = query.trim().toLocaleLowerCase(locale)
   const matches = (category ? [category] : groups)
     .map((group) => ({

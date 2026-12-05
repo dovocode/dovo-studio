@@ -155,8 +155,9 @@ export function buildAttentionInbox(
       }
 
       const unviewed = hasUnviewedTaskCompletion(task)
+      const isBotThread = !!(task.bot || task.botJob || task.botMention || task.botConversation)
       const botWakeupFired = !!task.bot?.wakeups?.some((wakeup) => wakeup.lastFiredAt)
-      if (task.bot && botWakeupFired && (unviewed || task.status === 'failed')) {
+      if (task.bot && botWakeupFired && (task.status === 'failed' || task.waitingForFeedback)) {
         items.push({
           id: `bot_wakeup:${runtimeId}:${task.id}`,
           kind: 'bot_wakeup',
@@ -168,14 +169,18 @@ export function buildAttentionInbox(
           summary:
             task.status === 'failed'
               ? 'Scheduled Bot wake-up failed'
-              : 'Bot wake-up report ready to review',
+              : 'Bot wake-up waiting for your feedback',
           updatedAt: taskTimestamp(task),
           isBot: true,
         })
         continue
       }
 
-      if (task.status === 'failed' || (task.status === 'review' && unviewed)) {
+      if (
+        task.status === 'failed' ||
+        task.waitingForFeedback ||
+        (!isBotThread && task.status === 'review' && unviewed)
+      ) {
         items.push({
           id: `review:${runtimeId}:${task.id}`,
           kind: 'review',
@@ -184,9 +189,14 @@ export function buildAttentionInbox(
           runtimeName,
           taskId: task.id,
           title: task.title,
-          summary: task.status === 'failed' ? 'Run failed' : 'Ready for review',
+          summary:
+            task.status === 'failed'
+              ? 'Run failed'
+              : task.waitingForFeedback
+                ? 'Waiting for your feedback'
+                : 'Ready for review',
           updatedAt: taskTimestamp(task),
-          isBot: !!task.bot,
+          isBot: isBotThread,
         })
       }
     }

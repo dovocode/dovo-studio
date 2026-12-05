@@ -69,8 +69,8 @@ export interface StudioViewProps {
   /** Changes for explicit navigation, including reopening the same destination. */
   navigationKey?: number
 }
-/** Settings sidebar headings, grouped the way Codex and T3 Code organize theirs. */
-export type SettingsSection = 'app' | 'agents' | 'coding' | 'computers' | 'archived'
+/** Settings sidebar headings shared across desktop, web and mobile. */
+export type SettingsSection = 'app' | 'tasks' | 'agents' | 'coding' | 'computers' | 'archived'
 export type SettingsStorage = 'device' | 'computer' | 'inherited'
 export interface StudioView {
   navigationGroup?: 'settings' | 'hidden'

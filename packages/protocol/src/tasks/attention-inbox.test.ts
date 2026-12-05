@@ -90,13 +90,13 @@ describe('attention-inbox', () => {
           {
             id: 't-bot',
             title: 'Inbox Assistant',
-            status: 'review',
+            status: 'failed',
             createdAt: '2026-12-05T16:00:00.000Z',
             lastActivityAt: '2026-12-05T17:58:00.000Z',
             history: {
               latestTurn: {
                 id: 'turn-bot-1',
-                status: 'completed',
+                status: 'failed',
                 completedAt: '2026-12-05T17:58:00.000Z',
               },
             },
@@ -117,6 +117,55 @@ describe('attention-inbox', () => {
                   createdAt: '2026-12-05T16:00:00.000Z',
                   updatedAt: '2026-12-05T16:00:00.000Z',
                   lastFiredAt: '2026-12-05T17:57:00.000Z',
+                },
+              ],
+            },
+          },
+          {
+            id: 't-bot-done',
+            title: 'Finished Bot automation worker',
+            status: 'review',
+            createdAt: '2026-12-05T16:00:00.000Z',
+            lastActivityAt: '2026-12-05T17:59:00.000Z',
+            history: {
+              latestTurn: {
+                id: 'turn-bot-done',
+                status: 'completed',
+                completedAt: '2026-12-05T17:59:00.000Z',
+              },
+            },
+            botJob: { botId: 't-bot', runId: 'run-1' },
+          },
+          {
+            id: 't-bot-coord-done',
+            title: 'Finished Bot coordinator',
+            status: 'review',
+            createdAt: '2026-12-05T16:00:00.000Z',
+            lastActivityAt: '2026-12-05T17:59:00.000Z',
+            history: {
+              latestTurn: {
+                id: 'turn-bot-coord-done',
+                status: 'completed',
+                completedAt: '2026-12-05T17:59:00.000Z',
+              },
+            },
+            bot: {
+              role: 'Reporter',
+              responsibilities: '',
+              state: 'active',
+              revision: '00000000-0000-4000-8000-000000000002',
+              createdAt: '2026-12-05T16:00:00.000Z',
+              updatedAt: '2026-12-05T16:00:00.000Z',
+              wakeups: [
+                {
+                  id: 'w-2',
+                  name: 'Hourly digest',
+                  prompt: 'Summarize',
+                  schedule: { kind: 'cron', expression: '0 * * * *', timeZone: 'UTC' },
+                  enabled: true,
+                  createdAt: '2026-12-05T16:00:00.000Z',
+                  updatedAt: '2026-12-05T16:00:00.000Z',
+                  lastFiredAt: '2026-12-05T17:58:00.000Z',
                 },
               ],
             },

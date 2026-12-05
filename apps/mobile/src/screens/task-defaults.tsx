@@ -9,7 +9,7 @@ export default function TaskDefaultsScreen() {
 
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Task defaults')} />
+      <ScreenHeader title={uiText('Thread defaults')} />
       <ScopedSettings scrollable>
         {({ scope, repository }) => (
           <TaskDefaultSettings inline scope={scope} repository={repository} />
