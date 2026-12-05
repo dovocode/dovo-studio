@@ -907,12 +907,17 @@ export class TaskTurnRunner {
         const textOffset = () =>
           (this.store.taskMessage(id, assistantId)?.text.length ?? 0) + buffer.length
         const reasoningOffsets = new Map<string, { offset: number; messageId: string }>()
+        let markTextBoundary: (() => void) | undefined
         const reasoning = new ReasoningEvents(agent.provider, (row) => {
-          const position = reasoningOffsets.get(row.toolId) ?? {
-            offset: textOffset(),
-            messageId: assistantId,
+          let position = reasoningOffsets.get(row.toolId)
+          if (!position) {
+            if (textOffset() > 0) markTextBoundary?.()
+            position = {
+              offset: textOffset(),
+              messageId: assistantId,
+            }
+            reasoningOffsets.set(row.toolId, position)
           }
-          reasoningOffsets.set(row.toolId, position)
           this.activity?.add(
             'reasoning',
             id,
@@ -1108,6 +1113,24 @@ export class TaskTurnRunner {
             ),
           }))
           buffer = ''
+        }
+        markTextBoundary = () => {
+          flush()
+          this.store.updateTaskHistory(id, (task) => ({
+            ...task,
+            messages: task.messages.map((message) => {
+              if (
+                message.id !== assistantId ||
+                !message.text.length ||
+                message.textBreaks?.at(-1) === message.text.length
+              )
+                return message
+              return {
+                ...message,
+                textBreaks: [...(message.textBreaks ?? []), message.text.length],
+              }
+            }),
+          }))
         }
         const finishSearchIndex = this.store.deferHistorySearch(id)
         yield* Effect.gen({ self: this }, function* () {
@@ -1766,22 +1789,7 @@ export class TaskTurnRunner {
                 },
                 onTextBoundary: () => {
                   if (!acceptsProviderEvents()) return
-                  flush()
-                  this.store.updateTaskHistory(id, (task) => ({
-                    ...task,
-                    messages: task.messages.map((message) => {
-                      if (
-                        message.id !== assistantId ||
-                        !message.text.length ||
-                        message.textBreaks?.at(-1) === message.text.length
-                      )
-                        return message
-                      return {
-                        ...message,
-                        textBreaks: [...(message.textBreaks ?? []), message.text.length],
-                      }
-                    }),
-                  }))
+                  markTextBoundary?.()
                 },
                 onEvent: (name, payload, retainedOutput) => {
                   if (!acceptsProviderEvents()) return

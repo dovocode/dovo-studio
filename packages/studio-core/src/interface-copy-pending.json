@@ -747,5 +747,18 @@
   "Time zone: {value0}",
   "Update this computer’s runtime to schedule Bot wake-ups.",
   "Wake-ups",
-  "What should this Bot check when it wakes up?"
+  "What should this Bot check when it wakes up?",
+  "Auto project",
+  "Auto-run on @mention: Off",
+  "Auto-run on @mention: On",
+  "Blocking",
+  "Bots & threads",
+  "CI & PRs",
+  "Capture a task, idea, or note…",
+  "Connect a computer to start a thread.",
+  "Needs you",
+  "Nothing waiting on you right now.",
+  "Quick capture",
+  "Saved",
+  "{value0} blocking"
 ]

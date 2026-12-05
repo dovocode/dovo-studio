@@ -105,7 +105,7 @@ export function CommitBar({ task }: { task: Task }) {
               idle
             ) {
               event.preventDefault()
-              commit(false)
+              commit(event.shiftKey)
             }
           }}
           className="min-h-14 pr-9 text-xs"
@@ -159,6 +159,7 @@ export function CommitBar({ task }: { task: Task }) {
           size="sm"
           className="h-7 text-xs"
           disabled={!idle || !message.trim() || !task.files.length}
+          title="Stages every change, commits, and pushes (⌘/Ctrl+Shift+Enter)"
           onClick={() => commit(true)}
         >
           Commit &amp; push

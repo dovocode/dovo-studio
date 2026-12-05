@@ -20,6 +20,7 @@ import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { useNavigation } from './navigation'
 import { taskHref } from './task-route'
+import { openQuickCapture, QuickCaptureSheet } from '../tasks/creation/quick-capture'
 import {
   buildQuickOpenProjects,
   buildQuickOpenTerminals,
@@ -78,8 +79,13 @@ export function QuickOpenSheet() {
       listeners.delete(show)
     }
   }, [])
-  if (!open) return null
-  return <QuickOpenContent onClose={() => setOpen(false)} />
+  if (!open) return <QuickCaptureSheet />
+  return (
+    <>
+      <QuickCaptureSheet />
+      <QuickOpenContent onClose={() => setOpen(false)} />
+    </>
+  )
 }
 
 function QuickOpenContent({ onClose }: { onClose: () => void }) {
@@ -97,6 +103,12 @@ function QuickOpenContent({ onClose }: { onClose: () => void }) {
     const actions: QuickOpenItem[] = [
       ...(hasOnlineComputer
         ? [
+            {
+              id: 'action:quick-capture',
+              kind: 'action' as const,
+              title: uiText('Quick capture'),
+              destination: '/quick-capture',
+            },
             {
               id: 'action:new-thread',
               kind: 'action' as const,
@@ -206,6 +218,10 @@ function QuickOpenContent({ onClose }: { onClose: () => void }) {
       })
     }
     sheet.current?.dismiss(() => {
+      if (item.id === 'action:quick-capture') {
+        openQuickCapture()
+        return
+      }
       if (item.kind === 'thread' && item.runtimeId && item.taskId) {
         router.navigate(taskHref(item.runtimeId, item.taskId), { withAnchor: true })
         return

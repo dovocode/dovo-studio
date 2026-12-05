@@ -41,6 +41,8 @@ export const botUpdateSchema = strictStruct({
   backupAgentId: Schema.optional(Schema.NullOr(id)),
   /** Replaces this Bot's own resources. Stored-secret references keep saved values. */
   resources: Schema.optional(botResourcesSchema),
+  /** Toggle whether @mentioning this Bot automatically runs its isolated child thread. */
+  autoRunOnMention: Schema.optional(Schema.Boolean),
 })
 export type BotUpdate = Schema.Schema.Type<typeof botUpdateSchema>
 export const botAvatarPreviewSchema = mutableStruct({ avatar: botAvatarSchema })

@@ -246,6 +246,35 @@ function BotSettingsEditor({
                 </Text>
               </>
             )}
+            {snapshot?.botMentionAutoRunSupported && (
+              <Action
+                label={
+                  bot.autoRunOnMention
+                    ? uiText('Auto-run on @mention: On')
+                    : uiText('Auto-run on @mention: Off')
+                }
+                secondary
+                disabled={!connected || busy}
+                onPress={() =>
+                  act(async () => {
+                    const result = await runClientEffect(
+                      callEffect(
+                        '/api/bots/update',
+                        {
+                          id: task.id,
+                          expectedRevision: bot.revision,
+                          autoRunOnMention: !bot.autoRunOnMention,
+                        },
+                        botResultSchema,
+                      ),
+                    )
+                    currentRevision.current = result.bot.revision
+                    baseline.current = result.bot
+                    retain({ expectedRevision: result.bot.revision })
+                  })
+                }
+              />
+            )}
             <Action label={uiText('Avatar')} secondary onPress={() => setAvatar(true)} />
             <Action
               label={uiText('Harness, model and tool permissions')}

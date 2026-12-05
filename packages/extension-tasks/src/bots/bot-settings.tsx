@@ -273,6 +273,48 @@ export function BotSettings({
                 </p>
               </FormField>
             )}
+            {store.snapshot?.botMentionAutoRunSupported && (
+              <div className="flex items-start justify-between gap-3 rounded-md border border-[var(--studio-border)] px-3 py-2">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-medium text-[var(--studio-text)]">
+                    {uiText('Auto-run on @mention')}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {uiText(
+                      'Start an isolated child thread automatically when this Bot is mentioned in a message.',
+                    )}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={hostBot.autoRunOnMention ? 'secondary' : 'outline'}
+                  disabled={disabled}
+                  onClick={() => {
+                    void run(async () => {
+                      const result = await client.request(
+                        '/api/bots/update',
+                        {
+                          id: task.id,
+                          expectedRevision: hostBot.revision,
+                          autoRunOnMention: !hostBot.autoRunOnMention,
+                        },
+                        botResultSchema,
+                      )
+                      setAck({ before: task.bot?.revision ?? hostBot.revision, bot: result.bot })
+                      setNotice(
+                        result.bot.autoRunOnMention
+                          ? uiText('Auto-run on @mention enabled.')
+                          : uiText('Auto-run on @mention disabled.'),
+                      )
+                      await refresh()
+                    })
+                  }}
+                >
+                  {hostBot.autoRunOnMention ? uiText('On') : uiText('Off')}
+                </Button>
+              </div>
+            )}
             <FormField label={uiText('Name')}>
               <Input
                 aria-label="Bot name"

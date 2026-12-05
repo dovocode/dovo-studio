@@ -35,6 +35,7 @@ import type { SelectRemoteProject } from '../chat/composer/composer-project'
 import { TaskEmptyState } from '../task-creation/task-empty-state'
 import { PreparationProgress } from '../chat/thread/preparation-progress'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
+import { BotMentionsStrip } from '../chat/thread/bot-mentions-strip'
 import { PlanApproval } from '../chat/thread/plan-approval'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
@@ -436,6 +437,7 @@ export function TaskConversation({
           {onCodeReview && <CodeReviewCard task={task} onOpen={onCodeReview} visible={visible} />}
           <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
           <ReviewCommentsTray task={task} className="px-5 pb-2" />
+          <BotMentionsStrip task={task} />
           <div
             ref={composer}
             className={welcome ? 'mb-auto w-full shrink-0 pb-8' : undefined}

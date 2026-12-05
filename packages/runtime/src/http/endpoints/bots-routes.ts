@@ -53,6 +53,7 @@ type BotFields = Pick<Bot, 'role' | 'responsibilities' | 'state'> & {
   resources?: BotResources | undefined
   avatar?: string | undefined
   backupAgentId?: string | undefined
+  autoRunOnMention?: boolean | undefined
 }
 
 /** Change one Bot under compare-and-set. A replay whose outcome already holds succeeds. */
@@ -65,13 +66,18 @@ function change(
   s.store.transaction(() => {
     const bot = s.store.get().tasks.find((task) => task.id === id)?.bot
     if (!bot) throw new HttpError(404, 'Bot not found', { mutationRejected: true })
-    const wanted = { backupAgentId: bot.backupAgentId, ...next(bot) }
+    const wanted = {
+      backupAgentId: bot.backupAgentId,
+      autoRunOnMention: bot.autoRunOnMention,
+      ...next(bot),
+    }
     if (
       wanted.role === bot.role &&
       wanted.responsibilities === bot.responsibilities &&
       wanted.state === bot.state &&
       wanted.avatar === bot.avatar &&
       wanted.backupAgentId === bot.backupAgentId &&
+      Boolean(wanted.autoRunOnMention) === Boolean(bot.autoRunOnMention) &&
       isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
     )
       return
@@ -372,6 +378,10 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             responsibilities: input.responsibilities ?? bot.responsibilities,
             state: bot.state,
             avatar: avatar === null ? undefined : (avatar ?? bot.avatar),
+            autoRunOnMention:
+              input.autoRunOnMention !== undefined
+                ? input.autoRunOnMention || undefined
+                : bot.autoRunOnMention,
             resources: input.resources
               ? isEmpty(input.resources)
                 ? undefined

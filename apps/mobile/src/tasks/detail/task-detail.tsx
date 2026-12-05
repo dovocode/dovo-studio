@@ -8,6 +8,7 @@ import { HarnessIcon } from '../../agents/harness-icon'
 import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { threadHeaderHarness } from './thread-header-harness'
 import { TaskPipelineProgress } from './task-pipeline-progress'
+import { BotMentionsStrip } from '../conversation/components/bot-mentions-strip'
 import { ThreadSharing, InlineThreadSuggestions } from './thread-sharing'
 import { useTaskPanes } from '../../shell/task-panes'
 import { useSoftwareKeyboard } from '../../shell/use-software-keyboard'
@@ -1613,6 +1614,7 @@ function TaskDetailContent({
                   startModes={startModes}
                   showFailure={!preparation?.failed}
                 >
+                  <BotMentionsStrip task={task} />
                   {!!task.watchCounts?.pipelines && (
                     <View style={{ paddingHorizontal: 20 }}>
                       <TaskPipelineProgress

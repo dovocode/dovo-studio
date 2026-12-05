@@ -1,6 +1,8 @@
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
+import { NeedsYouInbox } from './needs-you-inbox'
+import { QuickCaptureDialog } from '../task-creation/quick-capture-dialog'
 import { DensityMenu } from '../unified/density-menu'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
@@ -1045,6 +1047,8 @@ export function TaskList({
           className="studio-sidebar-list flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5"
           aria-busy={busy || search.loading}
         >
+          <NeedsYouInbox sources={sources} entries={allEntries} onSelect={onSelect} />
+          <QuickCaptureDialog />
           <BotStrip
             entries={allEntries.filter(
               (entry) =>

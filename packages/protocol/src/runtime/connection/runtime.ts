@@ -448,6 +448,7 @@ export const snapshotSchema = mutableStruct({
   botsSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/bots/wakeup/*`, `Bot.wakeups` and the `bot_wakeup` agent tool. */
   botWakeupsSupported: Schema.optional(Schema.Literal(true)),
+  botMentionAutoRunSupported: Schema.optional(Schema.Literal(true)),
   projectFilePagingSupported: Schema.optional(Schema.Literal(true)),
   projectRtfPreviewSupported: Schema.optional(Schema.Literal(true)),
   studioDataSourcesSupported: Schema.optional(Schema.Literal(true)),

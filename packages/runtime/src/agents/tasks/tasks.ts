@@ -1739,9 +1739,12 @@ export class Tasks {
     targets: readonly { runtimeId: string; botId: string }[],
     head?: string,
     turnSettings?: TurnSettings,
-  ) {
+    mentionRuntimeId?: string,
+    allowAutoRun = false,
+  ): string[] {
     const agent = resolveTaskAgent(parent, this.store.get().agents)
     if (!agent) throw new HttpError(400, 'Select an agent before mentioning a Bot.')
+    const autoRunChildIds: string[] = []
     for (const target of targets) {
       const childId = mentionChildId(parent.id, input.id, target)
       if (
@@ -1749,12 +1752,25 @@ export class Tasks {
         this.store.get().tasks.some((task) => task.id === childId)
       )
         continue
+      const targetBot =
+        allowAutoRun && mentionRuntimeId && target.runtimeId === mentionRuntimeId
+          ? this.store.get().tasks.find((task) => task.id === target.botId)?.bot
+          : undefined
+      const autoRun = !!(targetBot?.autoRunOnMention && targetBot.state === 'active')
+      const history = botContextMessages(parent.messages, parent.bot).filter(
+        (message) => message.role === 'assistant' || !message.file,
+      )
       const messages = this.attachments.copyHistory(
         childId,
-        [...botContextMessages(parent.messages, parent.bot), input].filter(
-          (message) => message.role === 'assistant' || !message.file,
-        ),
+        autoRun ? history : [...history, input],
       )
+      const queuedInput: NonNullable<Task['queue']> | undefined = autoRun
+        ? this.attachments.copyHistory(childId, [input]).map((entry) => ({
+            ...entry,
+            role: 'user' as const,
+            createdAt: entry.createdAt ?? new Date().toISOString(),
+          }))
+        : undefined
       const child: Task = {
         id: childId,
         title: parent.title,
@@ -1783,9 +1799,10 @@ export class Tasks {
         submodules: parent.submodules,
         forkedFrom: { taskId: parent.id, title: parent.title, head },
         botMention: { ...target, sourceTaskId: parent.id, sourceMessageId: input.id },
-        status: 'review',
+        status: autoRun ? 'draft' : 'review',
         createdAt: input.createdAt ?? new Date().toISOString(),
         messages,
+        ...(queuedInput?.length ? { queue: queuedInput } : {}),
         consumedMessageIds: messages.map((message) => message.id),
         files: [],
         draft: '',
@@ -1795,7 +1812,9 @@ export class Tasks {
         ...workspace,
         tasks: [...workspace.tasks, child],
       }))
+      if (autoRun) autoRunChildIds.push(childId)
     }
+    return autoRunChildIds
   }
 
   /** Explicit sends can resume an idle queue; Send now runs only its own input with the queue paused. */
@@ -1868,11 +1887,13 @@ export class Tasks {
                 resumeStoppedChild !== undefined &&
                 stoppedChildVersion(current) === resumeStoppedChild
               if (this.queue.accepted(id, messageId, text, attachments, turnSettings, plan))
-                return (
-                  resume &&
-                  !this.running.has(id) &&
-                  !!current.queue?.some(({ id }) => id === messageId)
-                )
+                return {
+                  start:
+                    resume &&
+                    !this.running.has(id) &&
+                    !!current.queue?.some(({ id }) => id === messageId),
+                  autoRunChildIds: [] as string[],
+                }
               if (resumeStoppedChild !== undefined && !resume)
                 throw new HttpError(409, 'The stopped child changed. Refresh before sending.', {
                   mutationRejected: true,
@@ -1919,30 +1940,56 @@ export class Tasks {
               running.followUpsAfterStop ??= new Set()
               running.followUpsAfterStop.add(messageId)
             }
+            let autoRunChildIds: string[] = []
             if (added && parent) {
               const current = this.store.taskSummary(id)
               const input = current.queue?.find((message) => message.id === messageId)
               if (!input) throw new HttpError(409, 'The sent message is no longer available.')
-              this.saveMentionCopies(
+              autoRunChildIds = this.saveMentionCopies(
                 { ...parent, title: current.title },
                 input,
                 targets,
                 head,
                 turnSettings,
+                mentionRuntimeId,
+                !queueOnly,
               )
             }
             const task = this.store.taskSummary(id)
-            return (
-              !queueOnly &&
-              !botPaused(task) &&
-              task.queue?.some((message) => message.id === messageId) &&
-              !this.running.has(id) &&
-              (direct || (!task.queuePaused && (!preserveQueuePause || !task.queue[0]?.paused)))
-            )
+            return {
+              start:
+                !queueOnly &&
+                !botPaused(task) &&
+                task.queue?.some((message) => message.id === messageId) &&
+                !this.running.has(id) &&
+                (direct || (!task.queuePaused && (!preserveQueuePause || !task.queue[0]?.paused))),
+              autoRunChildIds,
+            }
           }),
         ),
       ),
-      Effect.flatMap((start) =>
+      Effect.tap(({ autoRunChildIds }) =>
+        Effect.sync(() => {
+          for (const childId of autoRunChildIds) {
+            Effect.runFork(
+              this.startEffect(
+                childId,
+                false,
+                undefined,
+                undefined,
+                false,
+                undefined,
+                'accepted',
+              ).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning('Could not auto-run mentioned Bot child', error),
+                ),
+              ),
+            )
+          }
+        }),
+      ),
+      Effect.flatMap(({ start }) =>
         start
           ? this.startEffect(
               id,

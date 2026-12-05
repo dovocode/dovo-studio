@@ -1,0 +1,204 @@
+import { hasUnviewedTaskCompletion, latestTaskTurn, type Task } from '../workspace.js'
+import type { TaskSummary } from './task-summary.js'
+import { isSnoozed } from './task-priority.js'
+import { taskInputOwner } from './delegation.js'
+import type { RuntimeOverview } from '../runtime/connection/runtime-fleet.js'
+
+export type AttentionInboxKind =
+  | 'approval'
+  | 'question'
+  | 'ci_failure'
+  | 'bot_wakeup'
+  | 'pr_ready'
+  | 'review'
+
+export type AttentionInboxFilter = 'all' | 'blocking' | 'ci_pr' | 'bots_threads'
+
+export type AttentionInboxItem = {
+  id: string
+  kind: AttentionInboxKind
+  priority: number
+  runtimeId: string
+  runtimeName: string
+  taskId: string
+  title: string
+  summary: string
+  updatedAt: string
+  requestId?: string
+  pullNumber?: number
+  isBot?: boolean
+}
+
+const PRIORITY: Record<AttentionInboxKind, number> = {
+  approval: 1,
+  question: 2,
+  ci_failure: 3,
+  bot_wakeup: 4,
+  pr_ready: 5,
+  review: 6,
+}
+
+function taskTimestamp(task: Task | TaskSummary): string {
+  const latest = latestTaskTurn(task)
+  return latest?.finishedAt ?? latest?.startedAt ?? task.createdAt
+}
+
+function compareDesc(a: string, b: string): number {
+  return a === b ? 0 : a > b ? -1 : 1
+}
+
+export function buildAttentionInbox(
+  overviews: readonly RuntimeOverview[],
+  now = Date.now(),
+): AttentionInboxItem[] {
+  const items: AttentionInboxItem[] = []
+  for (const entry of overviews) {
+    const snapshot = entry.snapshot
+    if (!snapshot) continue
+    const runtimeId = entry.profile.id
+    const runtimeName = entry.profile.name
+    const tasks = snapshot.workspace.tasks
+    const byId = new Map(tasks.map((task) => [task.id, task]))
+
+    for (const approval of snapshot.approvals) {
+      const ownerId = taskInputOwner(tasks, approval.taskId)
+      const task = byId.get(ownerId)
+      if (!task || task.archivedAt || isSnoozed(task, now)) continue
+      items.push({
+        id: `approval:${runtimeId}:${approval.id}`,
+        kind: 'approval',
+        priority: PRIORITY.approval,
+        runtimeId,
+        runtimeName,
+        taskId: ownerId,
+        title: task.title,
+        summary: approval.title || approval.detail || 'Permission approval requested',
+        updatedAt: approval.createdAt ?? taskTimestamp(task),
+        requestId: approval.id,
+        isBot: !!task.bot,
+      })
+    }
+
+    for (const question of snapshot.questions) {
+      if (question.routing === 'parent') continue
+      const ownerId = taskInputOwner(tasks, question.taskId)
+      const task = byId.get(ownerId)
+      if (!task || task.archivedAt || isSnoozed(task, now)) continue
+      const firstQuestion = question.prompt.questions[0]?.question
+      items.push({
+        id: `question:${runtimeId}:${question.id}`,
+        kind: 'question',
+        priority: PRIORITY.question,
+        runtimeId,
+        runtimeName,
+        taskId: ownerId,
+        title: task.title,
+        summary: question.prompt.title || firstQuestion || 'Agent question waiting for your answer',
+        updatedAt: question.createdAt ?? taskTimestamp(task),
+        requestId: question.id,
+        isBot: !!task.bot,
+      })
+    }
+
+    for (const task of tasks) {
+      if (task.archivedAt || isSnoozed(task, now)) continue
+      if (task.delegation || task.spawnParent) continue
+
+      const pull = task.pullStatus
+      if (pull?.state === 'open' && pull.checks === 'failed') {
+        items.push({
+          id: `ci_failure:${runtimeId}:${task.id}`,
+          kind: 'ci_failure',
+          priority: PRIORITY.ci_failure,
+          runtimeId,
+          runtimeName,
+          taskId: task.id,
+          title: task.title,
+          summary: pull.number ? `PR #${pull.number} checks failed` : 'CI checks failed',
+          updatedAt: taskTimestamp(task),
+          pullNumber: pull.number,
+          isBot: !!task.bot,
+        })
+      } else if (pull?.state === 'open' && pull.checks === 'passed' && !pull.draft) {
+        items.push({
+          id: `pr_ready:${runtimeId}:${task.id}`,
+          kind: 'pr_ready',
+          priority: PRIORITY.pr_ready,
+          runtimeId,
+          runtimeName,
+          taskId: task.id,
+          title: task.title,
+          summary: pull.number ? `PR #${pull.number} checks passed` : 'Pull request checks passed',
+          updatedAt: taskTimestamp(task),
+          pullNumber: pull.number,
+          isBot: !!task.bot,
+        })
+      }
+
+      const unviewed = hasUnviewedTaskCompletion(task)
+      const botWakeupFired = !!task.bot?.wakeups?.some((wakeup) => wakeup.lastFiredAt)
+      if (task.bot && botWakeupFired && (unviewed || task.status === 'failed')) {
+        items.push({
+          id: `bot_wakeup:${runtimeId}:${task.id}`,
+          kind: 'bot_wakeup',
+          priority: PRIORITY.bot_wakeup,
+          runtimeId,
+          runtimeName,
+          taskId: task.id,
+          title: task.title,
+          summary:
+            task.status === 'failed'
+              ? 'Scheduled Bot wake-up failed'
+              : 'Bot wake-up report ready to review',
+          updatedAt: taskTimestamp(task),
+          isBot: true,
+        })
+        continue
+      }
+
+      if (task.status === 'failed' || (task.status === 'review' && unviewed)) {
+        items.push({
+          id: `review:${runtimeId}:${task.id}`,
+          kind: 'review',
+          priority: PRIORITY.review,
+          runtimeId,
+          runtimeName,
+          taskId: task.id,
+          title: task.title,
+          summary: task.status === 'failed' ? 'Run failed' : 'Ready for review',
+          updatedAt: taskTimestamp(task),
+          isBot: !!task.bot,
+        })
+      }
+    }
+  }
+
+  return items.sort(
+    (a, b) =>
+      a.priority - b.priority || compareDesc(a.updatedAt, b.updatedAt) || a.id.localeCompare(b.id),
+  )
+}
+
+export function filterAttentionInbox(
+  items: readonly AttentionInboxItem[],
+  filter: AttentionInboxFilter,
+): AttentionInboxItem[] {
+  if (filter === 'all') return [...items]
+  if (filter === 'blocking')
+    return items.filter((item) => item.kind === 'approval' || item.kind === 'question')
+  if (filter === 'ci_pr')
+    return items.filter((item) => item.kind === 'ci_failure' || item.kind === 'pr_ready')
+  return items.filter((item) => item.kind === 'bot_wakeup' || item.kind === 'review')
+}
+
+export function attentionInboxCounts(items: readonly AttentionInboxItem[]) {
+  let blocking = 0
+  let ciPr = 0
+  let botsThreads = 0
+  for (const item of items) {
+    if (item.kind === 'approval' || item.kind === 'question') blocking += 1
+    else if (item.kind === 'ci_failure' || item.kind === 'pr_ready') ciPr += 1
+    else botsThreads += 1
+  }
+  return { total: items.length, blocking, ciPr, botsThreads }
+}

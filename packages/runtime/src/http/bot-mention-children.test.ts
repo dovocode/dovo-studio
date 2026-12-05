@@ -386,3 +386,35 @@ it('sends a first message that mentions a Bot in a new worktree thread', async (
     await project.cleanup()
   }
 })
+
+it('auto-runs a local Bot mention child when autoRunOnMention is enabled on the Bot', async () => {
+  const f = await setupBotRuntime()
+  const { task: bot } = await f.create()
+  const s = f.runtime.services
+  const update = await f.request('/api/bots/update', {
+    id: bot.id,
+    expectedRevision: s.store.taskSummary(bot.id).bot!.revision,
+    autoRunOnMention: true,
+  })
+  expect(update.status).toBe(200)
+  expect(s.store.taskSummary(bot.id).bot?.autoRunOnMention).toBe(true)
+
+  const source = { ...f.draft(), title: 'Feature thread' }
+  s.store.update((workspace) => ({ ...workspace, tasks: [...workspace.tasks, source] }))
+  const text = `Please review @Release helper (\`studio:local:thread:${bot.id}\`)`
+  const sent = await f.request('/api/tasks/message', {
+    id: source.id,
+    messageId: randomUUID(),
+    text,
+    attachmentIds: [],
+  })
+  expect(sent.status).toBe(200)
+  await waitForRuntime(() => {
+    const child = s.store.get().tasks.find((task) => task.botMention)
+    expect(child).toBeDefined()
+    expect(child?.status).toBe('review')
+    expect(f.inputs.some((input) => input.taskId === child!.id)).toBe(true)
+  })
+  const child = s.store.task(s.store.get().tasks.find((task) => task.botMention)!.id)
+  expect(child.messages.some((message) => message.role === 'assistant')).toBe(true)
+})

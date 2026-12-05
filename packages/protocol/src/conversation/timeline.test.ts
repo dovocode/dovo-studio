@@ -532,3 +532,25 @@ it('places events at the first completed message boundary across duplicate and o
       .join(''),
   ).toBe('x'.repeat(40))
 })
+
+it('keeps reasoning traces above streaming text instead of pushing them to the bottom', () => {
+  const streamingText = 'Streaming response that continues after reasoning.'
+  const reasoning = {
+    id: 'reason-1',
+    turnId: 'turn-1',
+    kind: 'reasoning' as const,
+    scope: 'task',
+    time: '2026-12-05T18:00:01.000Z',
+    summary: 'Reasoning',
+    payload: JSON.stringify({ kind: 'reasoning', output: 'Checking the layout.' }),
+    status: 'completed',
+    textOffset: 8,
+  }
+  const withoutBreaks = threadTimeline(streamingText, [reasoning], [], [])
+  expect(withoutBreaks.map((block) => block.kind)).toEqual(['activity', 'text'])
+  expect(withoutBreaks[0]).toMatchObject({ kind: 'activity', offset: 0 })
+
+  const withBreak = threadTimeline(streamingText, [reasoning], [], [8])
+  expect(withBreak.map((block) => block.kind)).toEqual(['text', 'activity', 'text'])
+  expect(withBreak[1]).toMatchObject({ kind: 'activity', offset: 8 })
+})

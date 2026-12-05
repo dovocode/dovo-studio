@@ -438,6 +438,43 @@ function PrimaryReviewPane({
     <section
       className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
       aria-label="Diff"
+      onKeyDown={(event) => {
+        if (editing || event.metaKey || event.ctrlKey || event.altKey) return
+        const target = event.target as HTMLElement | null
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        )
+          return
+        if (event.key === 'j' || event.key === 'k') {
+          if (!files.length) return
+          const index = files.findIndex((entry) => entry.path === file?.path)
+          const nextIndex =
+            event.key === 'j'
+              ? index < 0
+                ? 0
+                : Math.min(files.length - 1, index + 1)
+              : index <= 0
+                ? 0
+                : index - 1
+          const next = files[nextIndex]
+          if (next && next.path !== file?.path) {
+            event.preventDefault()
+            chooseFile(next.path)
+          }
+          return
+        }
+        if (event.key === 'v' && review.ready && file && !task.example) {
+          const mark = fileState(file)
+          if (mark) {
+            event.preventDefault()
+            review.setViewed(file.path, mark.fingerprint, !mark.viewed)
+          }
+        }
+      }}
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <DropdownMenu.Root>
@@ -578,6 +615,18 @@ function PrimaryReviewPane({
         >
           <RefreshCw size={14} className={refreshBusy ? 'animate-spin' : undefined} />
         </IconButton>
+        {file && onReference && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            title="Ask the agent to update this file"
+            onClick={() => onReference(`Please update \`${file.path}\`: `)}
+          >
+            {uiText('Ask agent')}
+          </Button>
+        )}
         <IconButton
           label={actionsOpen ? 'Hide diff actions' : 'Show diff actions'}
           className="size-7"

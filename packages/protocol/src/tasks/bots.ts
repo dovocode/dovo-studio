@@ -102,6 +102,8 @@ export const botSchema = mutableStruct({
   resources: Schema.optional(botResourcesSchema),
   /** Scheduled one-time or recurring wake-ups owned by this Bot. */
   wakeups: Schema.optional(maxValue(mutableArray(botWakeupSchema), BOT_WAKEUP_MAX_PER_BOT)),
+  /** When enabled, @mentioning this Bot automatically starts its isolated child thread. */
+  autoRunOnMention: Schema.optional(Schema.Boolean),
 })
 export type Bot = Schema.Schema.Type<typeof botSchema>
 export type BotState = Schema.Schema.Type<typeof botStateSchema>

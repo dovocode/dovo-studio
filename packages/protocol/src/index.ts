@@ -151,6 +151,7 @@ export * from './runtime/connection/runtime-target.js'
 
 export * from './tasks/task-machine-draft.js'
 export * from './tasks/thread-handoff.js'
+export * from './tasks/attention-inbox.js'
 
 export {
   hydrateOfflineOverview,

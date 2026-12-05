@@ -1,0 +1,202 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  GitPullRequest,
+  HelpCircle,
+  Inbox,
+  ShieldAlert,
+  Zap,
+} from 'lucide-react'
+import {
+  attentionInboxCounts,
+  buildAttentionInbox,
+  filterAttentionInbox,
+  type AttentionInboxFilter,
+  type AttentionInboxItem,
+  type AttentionInboxKind,
+  type RuntimeOverview,
+} from '@dovo/protocol'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { Button, Dialog, DialogContent, DialogTitle, cn } from '@dovo/studio-ui'
+import type { TaskEntry, TaskSource } from './task-collection'
+
+const KIND_ICON: Record<AttentionInboxKind, typeof ShieldAlert> = {
+  approval: ShieldAlert,
+  question: HelpCircle,
+  ci_failure: AlertTriangle,
+  bot_wakeup: Bot,
+  pr_ready: GitPullRequest,
+  review: CheckCircle2,
+}
+
+const KIND_LABEL: Record<AttentionInboxKind, string> = {
+  approval: 'Approval',
+  question: 'Question',
+  ci_failure: 'CI failed',
+  bot_wakeup: 'Bot wake-up',
+  pr_ready: 'PR ready',
+  review: 'Review',
+}
+
+export function NeedsYouInbox({
+  sources,
+  entries,
+  onSelect,
+}: {
+  sources: readonly TaskSource[]
+  entries: readonly TaskEntry[]
+  onSelect: (entry: TaskEntry) => void
+}) {
+  const uiText = useInterfaceText()
+  const [open, setOpen] = useState(false)
+  const [filter, setFilter] = useState<AttentionInboxFilter>('all')
+
+  const overviews = useMemo<RuntimeOverview[]>(
+    () =>
+      sources.map(
+        (source) =>
+          ({
+            profile: { id: source.runtimeId ?? 'local', name: source.name },
+            connected: source.online,
+            snapshot: source.snapshot,
+          }) as RuntimeOverview,
+      ),
+    [sources],
+  )
+  const items = useMemo(() => buildAttentionInbox(overviews), [overviews])
+  const counts = useMemo(() => attentionInboxCounts(items), [items])
+  const visible = useMemo(() => filterAttentionInbox(items, filter), [items, filter])
+
+  useEffect(() => {
+    const handleOpen = () => setOpen(true)
+    window.addEventListener('dovo:open-needs-you', handleOpen)
+    return () => window.removeEventListener('dovo:open-needs-you', handleOpen)
+  }, [])
+
+  const openItem = (item: AttentionInboxItem) => {
+    setOpen(false)
+    const entry = entries.find(
+      (candidate) =>
+        candidate.task.id === item.taskId &&
+        (candidate.source.runtimeId ?? 'local') === item.runtimeId,
+    )
+    if (entry) onSelect(entry)
+  }
+
+  return (
+    <>
+      <div className="mb-1 flex items-center gap-1">
+        {items.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--studio-surface-hover)]"
+          >
+            <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--studio-text)]">
+              <Inbox className="h-3.5 w-3.5 shrink-0 text-[var(--studio-accent)]" />
+              <span className="truncate">{uiText('Needs you')}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--studio-muted)]">
+              {counts.blocking > 0 && (
+                <span className="rounded-full bg-[var(--studio-accent-soft)] px-1.5 py-0.5 font-medium text-[var(--studio-accent)]">
+                  {uiText('{value0} blocking', { value0: String(counts.blocking) })}
+                </span>
+              )}
+              <span className="tabular-nums font-medium">{counts.total}</span>
+            </span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('dovo:open-quick-capture'))}
+          title={uiText('Quick capture')}
+          aria-label={uiText('Quick capture')}
+          className={cn(
+            'flex items-center justify-center gap-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] px-2 py-1.5 text-xs text-[var(--studio-text)] transition-colors hover:bg-[var(--studio-surface-hover)]',
+            !items.length && 'flex-1 justify-start px-2.5',
+          )}
+        >
+          <Zap className="h-3.5 w-3.5 shrink-0 text-[var(--studio-accent)]" />
+          {!items.length && <span>{uiText('Quick capture')}</span>}
+        </button>
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogTitle className="flex items-center gap-2 text-sm font-medium">
+            <Inbox className="h-4 w-4 text-[var(--studio-accent)]" />
+            {uiText('Needs you')}
+            <span className="text-xs font-normal text-[var(--studio-muted)]">({counts.total})</span>
+          </DialogTitle>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {(
+              [
+                ['all', uiText('All'), counts.total],
+                ['blocking', uiText('Blocking'), counts.blocking],
+                ['ci_pr', uiText('CI & PRs'), counts.ciPr],
+                ['bots_threads', uiText('Bots & threads'), counts.botsThreads],
+              ] as const
+            ).map(([key, label, count]) => (
+              <Button
+                key={key}
+                type="button"
+                size="sm"
+                variant={filter === key ? 'secondary' : 'ghost'}
+                onClick={() => setFilter(key)}
+                className="h-7 gap-1 px-2 text-xs"
+              >
+                <span>{label}</span>
+                <span className="text-[11px] opacity-70">{count}</span>
+              </Button>
+            ))}
+          </div>
+          <div className="mt-2 flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
+            {!visible.length ? (
+              <p className="py-6 text-center text-xs text-[var(--studio-muted)]">
+                {uiText('Nothing waiting on you right now.')}
+              </p>
+            ) : (
+              visible.map((item) => {
+                const Icon = KIND_ICON[item.kind]
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openItem(item)}
+                    className="flex w-full items-start gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-left transition-colors hover:border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]"
+                  >
+                    <Icon
+                      className={cn(
+                        'mt-0.5 h-4 w-4 shrink-0',
+                        item.kind === 'approval' || item.kind === 'question'
+                          ? 'text-[var(--studio-accent)]'
+                          : item.kind === 'ci_failure'
+                            ? 'text-[var(--studio-danger)]'
+                            : 'text-[var(--studio-muted)]',
+                      )}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-[var(--studio-text)]">
+                          {item.title}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-[var(--studio-muted)]">
+                          {uiText(KIND_LABEL[item.kind])}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-[var(--studio-muted)]">
+                        {item.summary}
+                      </span>
+                    </span>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

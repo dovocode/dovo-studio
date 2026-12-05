@@ -1538,6 +1538,29 @@ export class RuntimeMutations {
         }),
       )
     }
+    if (item.path === '/api/tasks/cancel') {
+      return send.pipe(
+        Effect.catch((error) => {
+          const alreadyStopped =
+            error instanceof RuntimeRequestError &&
+            (error.status === 404 ||
+              (error.status === 409 &&
+                /not running|no active run|already stopped|turn finished|run has ended/i.test(
+                  error.message,
+                )))
+          return alreadyStopped ? Effect.succeed({ ok: true }) : Effect.fail(error)
+        }),
+      )
+    }
+    if (item.path === '/api/tasks/viewed') {
+      return send.pipe(
+        Effect.catch((error) => {
+          const obsolete =
+            error instanceof RuntimeRequestError && (error.status === 404 || error.status === 409)
+          return obsolete ? Effect.succeed({ ok: true }) : Effect.fail(error)
+        }),
+      )
+    }
     if (item.path !== '/api/tasks/queue') return send
     const state = this.state(connection)
     return this.supports(connection, state).pipe(

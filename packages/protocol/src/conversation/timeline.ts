@@ -387,12 +387,26 @@ export function threadTimeline(
     }
     return boundaries[low] ?? text.length
   }
+  const precedingBoundary = (raw: number) => {
+    let low = 0,
+      high = boundaries.length
+    while (low < high) {
+      const middle = low + Math.floor((high - low) / 2)
+      if (boundaries[middle]! <= raw) low = middle + 1
+      else high = middle
+    }
+    return boundaries[Math.max(0, low - 1)] ?? 0
+  }
   const at = new Map<
     number,
     Array<{ kind: 'tool'; tool: Tool } | { kind: 'compaction'; event: Compaction }>
   >()
   for (const tool of tools) {
-    const offset = boundary(Math.max(0, tool.textOffset ?? text.length))
+    const raw = Math.max(0, tool.textOffset ?? text.length)
+    const offset =
+      tool.kind === 'reasoning' && tool.textOffset !== undefined && raw < text.length
+        ? precedingBoundary(raw)
+        : boundary(raw)
     const entries = at.get(offset) ?? []
     entries.push({ kind: 'tool', tool })
     at.set(offset, entries)
