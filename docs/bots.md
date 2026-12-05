@@ -114,10 +114,10 @@ Bots can wake up on a one-time or recurring schedule—either configured by a pe
 tool.
 
 - **Manual wake-up:** Select **Wake now** to wake an active Bot immediately.
-- **Scheduled wake-ups:** Pick a preset (15 minutes, 1 hour, daily or weekdays at 09:00, hourly) or a
-  custom cron expression in your IANA time zone. Toggle any wake-up off or delete it at any time.
-- **Reliability and safety:** Wake-ups persist in the runtime database, use deterministic message IDs
-  so restarts never double-fire a slot, respect **Pause** (paused Bots never fire wake-ups), and
+- **Scheduled wake-ups:** Pick a preset (15 minutes, 1 hour, daily or weekdays at 09:00, hourly) or
+  a custom cron expression in your IANA time zone. Toggle any wake-up off or delete it at any time.
+- **Reliability and safety:** Wake-ups persist in the runtime database, use deterministic message
+  IDs so restarts never double-fire a slot, respect **Pause** (paused Bots never fire wake-ups), and
   are gated behind the `botWakeupsSupported` runtime capability flag.
 
 The optional unattended spend limit can also hold a Bot. It counts the estimated cost of the Bot,

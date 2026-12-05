@@ -9,9 +9,9 @@ servers that agents use. To let another AI app use Dovo as an MCP server, see
 In **Settings → MCP, skills & hooks** or a Bot's **MCP servers** panel on desktop, web, and mobile,
 select **Presets** (or **MCP presets**) to quickly add ready-to-configure servers for **Gmail**,
 **Google Calendar**, **Outlook & Microsoft 365**, **Google Workspace**, **Notion**, **Slack**,
-**Linear**, **GitHub**, and **Jira & Confluence**. Hosted HTTP presets enable built-in OAuth
-sign-in automatically; local stdio presets prefill the command and show one-time setup notes so you
-can authorize and test the connection before saving.
+**Linear**, **GitHub**, and **Jira & Confluence**. Hosted HTTP presets enable built-in OAuth sign-in
+automatically; local stdio presets prefill the command and show one-time setup notes so you can
+authorize and test the connection before saving.
 
 ## Connect
 
