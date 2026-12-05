@@ -6,7 +6,6 @@ const root = fileURLToPath(new URL('../packages/extension-tasks/', import.meta.u
 const mocks = {
   './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
   './needs-you-inbox': 'export const NeedsYouInbox=()=>null;',
-  '../task-creation/quick-capture-dialog': 'export const QuickCaptureDialog=()=>null;',
   './task-list-view-state': `export const readTaskListViewState=()=>({environment:JSON.stringify('removed-computer')});export const saveTaskListViewState=()=>{};`,
   './section-order-dialog': 'export const SectionOrderDialog=()=>null;',
   '@dovo/studio-core/state': `import {useState,useRef} from 'react'; export function useApplicationState(initial){const [value,setValue]=useState(initial);const ref=useRef(value);ref.current=value;return [value,setValue,ref];}`,

@@ -35,6 +35,7 @@ import { ForkMessage } from '../actions/fork-message'
 import { SuggestRoutine } from '../actions/suggest-routine'
 import { RetryTurn } from '../actions/retry-turn'
 import { TaskActivity } from './task-activity'
+import { ProofReceiptCard } from './proof-receipt-card'
 import { QuoteSelection } from './quote-selection'
 
 const hasReasoning = (tool: ReturnType<typeof recentTools>[number]) => {
@@ -378,6 +379,7 @@ export const ChatMessage = memo(function ChatMessage({
           {turn.error}
         </p>
       )}
+      {ownsFooter && turn && <ProofReceiptCard taskId={taskId} turn={turn} tools={summaryTools} />}
       {ownsFooter && turn && (
         <TurnCheckpoint
           turn={turn}

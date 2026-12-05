@@ -76,3 +76,39 @@ it('resumes a waiting deployment once with the same request and preserves confir
   expect(deploy).toHaveBeenCalledTimes(2)
   expect(deploy.mock.calls[0]?.[0]).toEqual(deploy.mock.calls[1]?.[0])
 })
+
+it('persists completed deployment receipts across runtime restarts', async () => {
+  let saved: import('./device-deploy-jobs.js').PersistedDeviceDeployReceipt[] = []
+  const store = {
+    load: () => saved,
+    save: (receipts: import('./device-deploy-jobs.js').PersistedDeviceDeployReceipt[]) => {
+      saved = receipts
+    },
+  }
+  const first = new DeviceDeployJobs(store)
+  const deploy = vi
+    .fn<(target: DeviceDeployTarget, signal: AbortSignal) => Promise<DeviceDeployResult>>()
+    .mockResolvedValue(launched)
+  first.start(input, 'run-a', undefined, 'mac', deploy)
+  await expect(first.follow(status, 'run-a')).resolves.toMatchObject({
+    status: 'succeeded',
+    installed: true,
+    launched: true,
+  })
+  expect(saved).toHaveLength(1)
+
+  const restarted = new DeviceDeployJobs(store)
+  await expect(restarted.follow(status, 'run-a')).resolves.toMatchObject({
+    status: 'succeeded',
+    revision: input.revision,
+    installed: true,
+    launched: true,
+  })
+  const replay =
+    vi.fn<(target: DeviceDeployTarget, signal: AbortSignal) => Promise<DeviceDeployResult>>()
+  expect(restarted.start(input, 'run-a', undefined, 'mac', replay)).toMatchObject({
+    status: 'succeeded',
+    installed: true,
+  })
+  expect(replay).not.toHaveBeenCalled()
+})

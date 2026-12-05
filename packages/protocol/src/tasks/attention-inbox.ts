@@ -1,6 +1,7 @@
 import { hasUnviewedTaskCompletion, latestTaskTurn, type Task } from '../workspace.js'
 import type { TaskSummary } from './task-summary.js'
 import { isSnoozed } from './task-priority.js'
+import { taskIsWorking } from './task-working.js'
 import { taskInputOwner } from './delegation.js'
 import type { RuntimeOverview } from '../runtime/connection/runtime-fleet.js'
 
@@ -27,6 +28,15 @@ export type AttentionInboxItem = {
   requestId?: string
   pullNumber?: number
   isBot?: boolean
+}
+
+export const ATTENTION_INBOX_LABELS: Record<AttentionInboxKind, string> = {
+  approval: 'Approval',
+  question: 'Question',
+  ci_failure: 'CI failed',
+  bot_wakeup: 'Bot wake-up',
+  pr_ready: 'Checks passed',
+  review: 'Review',
 }
 
 const PRIORITY: Record<AttentionInboxKind, number> = {
@@ -105,7 +115,9 @@ export function buildAttentionInbox(
       if (task.delegation || task.spawnParent) continue
 
       const pull = task.pullStatus
-      if (pull?.state === 'open' && pull.checks === 'failed') {
+      const working = taskIsWorking(task)
+      if (pull?.state === 'open' && pull.checks === 'failed' && !working) {
+        const failedNames = pull.failedChecks?.filter(Boolean).slice(0, 2).join(', ')
         items.push({
           id: `ci_failure:${runtimeId}:${task.id}`,
           kind: 'ci_failure',
@@ -114,12 +126,18 @@ export function buildAttentionInbox(
           runtimeName,
           taskId: task.id,
           title: task.title,
-          summary: pull.number ? `PR #${pull.number} checks failed` : 'CI checks failed',
+          summary: failedNames
+            ? pull.number
+              ? `PR #${pull.number} failed: ${failedNames}`
+              : `CI failed: ${failedNames}`
+            : pull.number
+              ? `PR #${pull.number} checks failed`
+              : 'CI checks failed',
           updatedAt: taskTimestamp(task),
           pullNumber: pull.number,
           isBot: !!task.bot,
         })
-      } else if (pull?.state === 'open' && pull.checks === 'passed' && !pull.draft) {
+      } else if (pull?.state === 'open' && pull.checks === 'passed' && !pull.draft && !working) {
         items.push({
           id: `pr_ready:${runtimeId}:${task.id}`,
           kind: 'pr_ready',

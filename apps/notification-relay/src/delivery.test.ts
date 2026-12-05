@@ -136,6 +136,9 @@ it('includes the answer action, question identity, project, and owning thread in
   })
   expect(
     appleNotificationPayload({ ...message, data: { ...message.data, inputType: 'approval' } }).aps,
+  ).toHaveProperty('category', 'dovo-approval')
+  expect(
+    appleNotificationPayload({ ...message, data: { ...message.data, kind: 'done' } }).aps,
   ).not.toHaveProperty('category')
 })
 

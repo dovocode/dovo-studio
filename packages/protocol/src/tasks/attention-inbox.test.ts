@@ -75,6 +75,19 @@ describe('attention-inbox', () => {
             pullStatus: { state: 'open', checks: 'failed', number: 42 },
           },
           {
+            id: 't-ci',
+            title: 'Broken CI thread',
+            status: 'review',
+            createdAt: '2026-12-05T17:00:00.000Z',
+            lastActivityAt: '2026-12-05T17:45:00.000Z',
+            pullStatus: {
+              state: 'open',
+              checks: 'failed',
+              failedChecks: ['check', 'browser (0)'],
+              number: 43,
+            },
+          },
+          {
             id: 't-bot',
             title: 'Inbox Assistant',
             status: 'review',

@@ -29,7 +29,7 @@ import { installNative } from './device-host-install.js'
 import { stageDeviceArtifact } from './device-artifact-staging.js'
 import { HttpError } from '../errors.js'
 import type { NativeSimulator } from './simulator-native.js'
-import { DeviceDeployJobs } from './device-deploy-jobs.js'
+import { DeviceDeployJobs, type PersistedDeviceDeployReceipt } from './device-deploy-jobs.js'
 import { iosDeployDevices, IosDeviceDeploy } from './ios-device-deploy.js'
 function remoteDeviceId(hostId: string, id: string) {
   return `remote:${hostId}:${id}`
@@ -92,7 +92,7 @@ export class DeviceHosts {
   readonly settings: DeviceHostSettings
   readonly client = new DeviceHostClient()
   readonly iosDeploy = new IosDeviceDeploy()
-  private deployments = new DeviceDeployJobs()
+  private deployments: DeviceDeployJobs
   private forwards = new Map<string, Forward>()
   private pendingForwards = new Map<string, PendingForward>()
   private installs = new Map<
@@ -110,6 +110,28 @@ export class DeviceHosts {
     private cancelIncomingInstalls: () => void = () => {},
   ) {
     this.settings = new DeviceHostSettings(db)
+    this.deployments = new DeviceDeployJobs({
+      load: () => {
+        try {
+          const row = db
+            .prepare('SELECT value FROM documents WHERE id=?')
+            .get('device-deploy-receipts')
+          if (row && typeof row === 'object' && 'value' in row && typeof row.value === 'string') {
+            const parsed: unknown = JSON.parse(row.value)
+            if (Array.isArray(parsed)) return parsed as PersistedDeviceDeployReceipt[]
+          }
+        } catch {
+          // Ignore corrupt or missing receipt document on startup.
+        }
+        return []
+      },
+      save: (receipts) => {
+        db.prepare('INSERT OR REPLACE INTO documents (id, value) VALUES (?, ?)').run(
+          'device-deploy-receipts',
+          JSON.stringify(receipts),
+        )
+      },
+    })
   }
   assertEnabled() {
     if (!this.settings.get().enabled)

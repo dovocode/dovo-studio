@@ -1554,6 +1554,15 @@ function WorkbenchContent({
                       id,
                     ),
                   extra: [
+                    {
+                      id: 'dovo.open.needs-you',
+                      title: uiText('Needs you'),
+                      aliases: ['inbox', 'triage', 'approvals', 'attention'],
+                      run: () => {
+                        navigateSection('tasks')
+                        queueMicrotask(() => window.dispatchEvent(new Event('dovo:open-needs-you')))
+                      },
+                    },
                     ...readAppPreferences().savedFilterViews.map((view) => ({
                       id: `saved-view.${view.id}`,
                       title: `Open saved ${view.kind} view: ${view.name}`,

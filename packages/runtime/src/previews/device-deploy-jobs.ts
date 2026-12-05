@@ -14,16 +14,82 @@ type Job = {
   finishedAt?: number
 }
 
+export type PersistedDeviceDeployReceipt = {
+  key: string
+  input: Start
+  hostId?: string
+  result: DeviceDeployResult
+  finishedAt: number
+}
+
+export type DeviceDeployReceiptStore = {
+  load: () => PersistedDeviceDeployReceipt[]
+  save: (receipts: PersistedDeviceDeployReceipt[]) => void
+}
+
+const MAX_PERSISTED_RECEIPTS = 50
+
 export class DeviceDeployJobs {
   private jobs = new Map<string, Job>()
+  private persisted = new Map<string, PersistedDeviceDeployReceipt>()
+
+  constructor(private receiptStore?: DeviceDeployReceiptStore) {
+    if (receiptStore) {
+      for (const receipt of receiptStore.load()) {
+        this.persisted.set(receipt.key, receipt)
+      }
+    }
+  }
+
+  private persistJob(key: string, job: Job) {
+    if (!this.receiptStore || !job.result || job.finishedAt === undefined) return
+    this.persisted.set(key, {
+      key,
+      input: job.input,
+      hostId: job.hostId,
+      result: job.result,
+      finishedAt: job.finishedAt,
+    })
+    const sorted = [...this.persisted.values()]
+      .sort((a, b) => b.finishedAt - a.finishedAt)
+      .slice(0, MAX_PERSISTED_RECEIPTS)
+    this.persisted = new Map(sorted.map((item) => [item.key, item]))
+    try {
+      this.receiptStore.save(sorted)
+    } catch {
+      // Persistence is best-effort; never fail an active deploy on receipt write error.
+    }
+  }
+
+  private persistedStatus(receipt: PersistedDeviceDeployReceipt) {
+    const { requestId, id, revision, buildNumber } = receipt.input
+    return {
+      requestId,
+      id,
+      revision,
+      buildNumber,
+      status: receipt.result.launched
+        ? 'succeeded'
+        : receipt.result.blocker === 'locked'
+          ? 'waiting_for_unlock'
+          : receipt.result.blocker
+            ? 'waiting_for_device'
+            : 'failed',
+      ...receipt.result,
+    }
+  }
 
   async follow(input: Exclude<DeviceDeployCommand, Start>, owner: string) {
     const key = JSON.stringify([owner, input.taskId, input.requestId])
     const job = this.jobs.get(key)
-    if (!job) throw new HttpError(404, 'This deployment request is no longer available.')
+    if (!job) {
+      const saved = this.persisted.get(key)
+      if (saved && input.action === 'status') return this.persistedStatus(saved)
+      throw new HttpError(404, 'This deployment request is no longer available.')
+    }
     if (input.action === 'cancel' && (!job.finishedAt || job.result?.blocker))
       job.controller.abort()
-    if (input.action === 'resume' && job.result?.blocker && !job.signal.aborted) this.run(job)
+    if (input.action === 'resume' && job.result?.blocker && !job.signal.aborted) this.run(key, job)
     if (input.action === 'status' && input.waitMs && !job.finishedAt) {
       const timer = new AbortController()
       try {
@@ -54,6 +120,17 @@ export class DeviceDeployJobs {
         throw new HttpError(409, 'This request ID already belongs to a different deployment.')
       return this.status(previous)
     }
+    const saved = this.persisted.get(key)
+    if (saved) {
+      const target = saved.input
+      if (
+        target.id !== input.id ||
+        target.revision !== input.revision ||
+        target.buildNumber !== input.buildNumber
+      )
+        throw new HttpError(409, 'This request ID already belongs to a different deployment.')
+      return this.persistedStatus(saved)
+    }
     for (const [id, job] of this.jobs)
       if (job.finishedAt !== undefined && Date.now() - job.finishedAt > 60 * 60 * 1000)
         this.jobs.delete(id)
@@ -71,11 +148,11 @@ export class DeviceDeployJobs {
       deploy,
     }
     this.jobs.set(key, job)
-    this.run(job)
+    this.run(key, job)
     return this.status(job)
   }
 
-  private run(job: Job) {
+  private run(key: string, job: Job) {
     job.result = undefined
     job.finishedAt = undefined
     job.done = Promise.resolve().then(async () => {
@@ -95,6 +172,7 @@ export class DeviceDeployJobs {
         }
       } finally {
         job.finishedAt = Date.now()
+        this.persistJob(key, job)
       }
     })
   }

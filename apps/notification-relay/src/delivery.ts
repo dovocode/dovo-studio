@@ -23,7 +23,9 @@ export function appleNotificationPayload(value: RelayNotification) {
       sound: 'default',
       ...(value.data.kind === 'input' && value.data.inputType === 'question'
         ? { category: question ? notificationQuestionCategory(question) : 'dovo-question' }
-        : {}),
+        : value.data.kind === 'input' && value.data.inputType === 'approval'
+          ? { category: 'dovo-approval' }
+          : {}),
       'thread-id': `${value.data.runtimeId}:${value.data.taskId}`,
     },
     ...value.data,

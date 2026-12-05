@@ -9,7 +9,8 @@ import Constants from 'expo-constants'
 import type { NotificationResponse } from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, useRootNavigationState } from 'expo-router'
-import { pushStatusSchema, responses } from '@dovo/protocol'
+import { createRuntimeClient, pushStatusSchema, responses } from '@dovo/protocol'
+import { runClientEffect } from '@dovo/client-runtime'
 import { notificationHref, notificationRemoteInput, notificationTarget } from './target'
 import { useRuntime } from '../runtime/connection/provider'
 import { useApplicationState } from '../runtime/state/application-state'
@@ -118,6 +119,22 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
           options: { opensAppToForeground: true },
         },
       ])
+      await Notifications.setNotificationCategoryAsync('dovo-approval', [
+        {
+          identifier: 'approve-once',
+          buttonTitle: 'Allow once',
+          options: { opensAppToForeground: false, isAuthenticationRequired: true },
+        },
+        {
+          identifier: 'deny-approval',
+          buttonTitle: 'Deny',
+          options: {
+            opensAppToForeground: false,
+            isAuthenticationRequired: true,
+            isDestructive: true,
+          },
+        },
+      ])
       if (disposed) return
       Notifications.setNotificationHandler({
         handleNotification: async (notification) => {
@@ -180,6 +197,26 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
       let received = false
       const handleResponse = (response: NotificationResponse) => {
         received = true
+        if (
+          response.actionIdentifier === 'approve-once' ||
+          response.actionIdentifier === 'deny-approval'
+        ) {
+          const decision = response.actionIdentifier === 'approve-once' ? 'once' : 'deny'
+          const target = notificationTarget(response.notification.request.content.data)
+          const profile =
+            target && latest.current.profiles.find((entry) => entry.id === target.runtimeId)
+          const requestId = target?.inputType === 'approval' ? target.inputId : undefined
+          if (profile && requestId) {
+            void runClientEffect(
+              createRuntimeClient(profile.connection).requestEffect(
+                '/api/approvals',
+                { id: requestId, allow: decision !== 'deny', decision },
+                responses.ok,
+              ),
+            ).catch(() => consumer.handle(response))
+            return
+          }
+        }
         consumer.handle(response)
       }
       subscriptions.push(Notifications.addNotificationResponseReceivedListener(handleResponse))
