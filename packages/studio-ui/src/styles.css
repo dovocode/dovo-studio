@@ -8,3 +8,13 @@
 @import './styles/browser.css';
 @import './styles/workbench.css';
 @import './styles/settings-and-views.css';
+@source '../../web-ui/src';
+@source './';
+@source '../../extension-tasks/src';
+@source '../../extension-scm/src';
+@source '../../extension-agents/src';
+@source '../../extension-jobs/src';
+@source '../../extension-runtime/src';
+@source '../../studio-shell/src';
+@source '../node_modules/streamdown/dist/*.js';
+@custom-variant dark (&:is(.dark *));
