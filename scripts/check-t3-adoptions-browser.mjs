@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { chromium } from './browser/harness.mjs'
 const root = new URL('../', import.meta.url).pathname.replace(/\/$/, '')
 const ui = root + '/packages/studio-ui/src'
-const native = `export const View=({children})=><div>{children}</div>;export const ScrollView=View;`
+const native = `export const View=({children})=><div>{children}</div>;export const ScrollView=View;export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{typeof children==='function'?children({pressed:false}):children}</button>;export const StyleSheet={hairlineWidth:1,create:s=>s};`
 const state = `export {useState as useApplicationState} from 'react';`
 const mocks = {
   '@dovo/studio-core': `export {useSecretReferenceCheck} from '${root}/packages/studio-core/src/use-secret-reference-check';const request=(...args)=>window.request(...args);export const useWorkspace=()=>({request,connected:true,activeRuntimeId:window.owner,connection:{address:'http://runtime.local',token:window.owner}});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export {responses} from '@dovo/protocol';`,
@@ -15,7 +15,7 @@ const mocks = {
   '../ui/controls/choice': `export const Choice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;`,
   '../ui/controls/action': `export const Action=({label,onPress,disabled})=><button onClick={onPress} disabled={disabled}>{label}</button>;`,
   '../ui/content/text': `export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;`,
-  '../ui/theme': `export const useTheme=()=>({styles:{}});`,
+  '../ui/theme': `export const useTheme=()=>({colors:{},styles:{}});`,
   '../../ui/layout/sheet': `export const Sheet=({title,children,onClose})=><div role="dialog" aria-label={title}><button onClick={onClose}>Close</button>{children}</div>;`,
 }
 mocks['../runtime/connection/provider'] = mocks['../../runtime/connection/provider']

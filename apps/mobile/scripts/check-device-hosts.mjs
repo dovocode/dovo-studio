@@ -15,7 +15,7 @@ const mocks = {
     export const View=({children,testID,style})=><div data-testid={testID} style={{display:'flex',flexDirection:'column',flexShrink:0,boxSizing:'border-box',...css(style)}}>{children}</div>;
     export const StyleSheet={hairlineWidth:1,create:styles=>styles};
     export const useWindowDimensions=()=>({width:innerWidth,fontScale:window.fontScale??1});
-    export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button disabled={disabled} aria-label={accessibilityLabel} onClick={onPress}>{children}</button>;
+    export const Pressable=({children,onPress,disabled,accessibilityLabel,style})=><button disabled={disabled} aria-label={accessibilityLabel} onClick={onPress} style={{display:'flex',flexDirection:'column',flexShrink:0,boxSizing:'border-box',border:0,padding:0,background:'transparent',textAlign:'left',...css(typeof style==='function'?style({pressed:false}):style)}}>{typeof children==='function'?children({pressed:false}):children}</button>;
     export const Image=View;export const Platform={OS:"web"};
     export const ScrollView=View;
     export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};

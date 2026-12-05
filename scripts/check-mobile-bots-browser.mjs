@@ -9,6 +9,7 @@ import {useImperativeHandle} from 'react';
 export const Keyboard={dismiss(){}};export const Alert={alert(){}};export const Platform={OS:'web'};export const StyleSheet={flatten:style=>style};export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});
 export const FlatList=({data,renderItem,keyExtractor,ListEmptyComponent})=><main>{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>;
 export const View=({children,testID})=><div data-testid={testID}>{children}</div>;
+export const ScrollView=View;
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
 export const TextInput=({ref,accessibilityLabel,accessibilityHint,value,onChangeText,editable,multiline,testID})=>{useImperativeHandle(ref,()=>({focus(){}}));const props={'aria-label':accessibilityLabel,'aria-description':accessibilityHint,'data-testid':testID,value,disabled:editable===false,onChange:event=>onChangeText?.(event.target.value)};return multiline?<textarea {...props}/>:<input {...props}/>};
 export const Pressable=({children,onPress,accessibilityLabel,disabled})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
@@ -87,6 +88,11 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       contents: 'export const CatalogPicker=()=>null;',
     },
     {
+      path: '../resources/mcp-presets',
+      importer: mobile + 'bots/',
+      contents: 'export const McpPresetPicker=()=>null;',
+    },
+    {
       path: '../ui/content/clipboard',
       importer: mobile + 'bots/',
       contents:
@@ -111,6 +117,12 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       path: '../ui/controls/icon',
       importer: mobile + 'bots/',
       contents: 'export const Icon=()=>null;',
+    },
+    {
+      path: '../ui/controls/switch',
+      importer: mobile + 'bots/',
+      contents:
+        'export const Switch=({value,onValueChange,disabled,accessibilityLabel})=><input type="checkbox" aria-label={accessibilityLabel} checked={!!value} disabled={disabled} onChange={event=>onValueChange?.(event.target.checked)}/>;',
     },
     {
       path: '../tasks/list/task-list-row',

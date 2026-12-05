@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useDeferredValue, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   useSettingsTarget,
   type SettingsSection,
@@ -236,8 +236,7 @@ export function SettingsNav({
     const accepted = id === activeId || (await onSelect(id)) !== false
     return accepted && attempt === selectionAttempt.current
   }
-  const deferredQuery = useDeferredValue(query)
-  const needle = deferredQuery.trim().toLowerCase()
+  const needle = query.trim().toLowerCase()
   const terms = needle.split(/\s+/)
   const sectionFor = (view: StudioView): NavigationSection => {
     return view.settingsSection ?? (view.settingsScope === 'device' ? 'app' : 'more')
