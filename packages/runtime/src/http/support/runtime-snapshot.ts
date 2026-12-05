@@ -362,6 +362,7 @@ export function runtimeSnapshot(
       threadStartSupported: true,
       taskSearchScopeSupported: true,
       botsSupported: true,
+      botWakeupsSupported: true,
       projectFilePagingSupported: true,
       projectRtfPreviewSupported: true,
       studioDataSourcesSupported: true,

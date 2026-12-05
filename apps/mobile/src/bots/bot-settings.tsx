@@ -32,6 +32,7 @@ import { Text } from '../ui/content/text'
 import { BotEditor } from './bot-editor'
 import { BotResources } from './bot-resources'
 import { BotMemory } from './bot-memory'
+import { BotWakeupsSection } from './bot-wakeups'
 import { useAction } from '../ui/controls/use-action'
 
 export type BotSection = 'settings' | 'mcp' | 'skill' | 'memory' | 'routines'
@@ -431,7 +432,8 @@ function BotRoutines({ taskId }: { taskId: string }) {
     : []
   const routines = botRoutines(taskId, snapshot?.workspace.automations ?? [], snapshot?.runs ?? [])
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: 12 }}>
+      {task && <BotWakeupsSection task={task} />}
       <Text>
         <InterfaceText>{'Work inbox'}</InterfaceText>
       </Text>

@@ -1,4 +1,8 @@
-import { studioExtensionCommandSchema, studioSourcePolicyRequestSchema } from '@dovo/protocol'
+import {
+  botWakeupToolInputSchema,
+  studioExtensionCommandSchema,
+  studioSourcePolicyRequestSchema,
+} from '@dovo/protocol'
 import { checkCodeAccess } from '../agent-tools/code-access.js'
 import { visionTool } from '../vision/tool.js'
 import { attachmentOcr } from '../vision/attachment-ocr.js'
@@ -493,6 +497,47 @@ export function route(
       if (method === 'POST' && path === '/api/agent/skill-proposal') {
         if (!run) throw new HttpError(403, 'Skill proposals require an active agent run.')
         return proposeBotSkill(s, run.taskId, yield* serviceResult(body(request, 32000)))
+      }
+      if (method === 'POST' && path === '/api/agent/bot-wakeup') {
+        if (!run) throw new HttpError(403, 'Bot wake-ups require an active agent run.')
+        const task = s.store.taskSummary(run.taskId)
+        if (!task.bot || task.archivedAt)
+          throw new HttpError(403, 'Only Bot coordinators can schedule wake-ups.')
+        const raw = yield* serviceResult(body(request, 16 * 1024))
+        const command =
+          raw && typeof raw === 'object' && 'command' in raw
+            ? decode(botWakeupToolInputSchema, (raw as { command: unknown }).command)
+            : decode(botWakeupToolInputSchema, raw)
+        if (command.action === 'list') return { wakeups: s.botWakeups.list(run.taskId) }
+        if (command.action === 'cancel') {
+          if (!command.wakeupId) throw new HttpError(400, 'Provide wakeupId to cancel a wake-up.')
+          s.botWakeups.remove(run.taskId, command.wakeupId)
+          return { cancelled: command.wakeupId, wakeups: s.botWakeups.list(run.taskId) }
+        }
+        if (command.action === 'toggle') {
+          if (!command.wakeupId || command.enabled === undefined)
+            throw new HttpError(400, 'Provide wakeupId and enabled to toggle a wake-up.')
+          const wakeup = s.botWakeups.toggle(run.taskId, command.wakeupId, command.enabled)
+          return { wakeup }
+        }
+        if (!command.label || !command.prompt)
+          throw new HttpError(400, 'Provide label and prompt to schedule a wake-up.')
+        const wakeup = s.botWakeups.upsert(
+          run.taskId,
+          {
+            wakeupId: command.wakeupId,
+            label: command.label,
+            prompt: command.prompt,
+            kind: command.kind ?? (command.schedule ? 'recurring' : 'once'),
+            delayMinutes: command.delayMinutes,
+            wakeAt: command.wakeAt,
+            schedule: command.schedule,
+            timezone: command.timezone,
+            enabled: command.enabled ?? true,
+          },
+          'bot',
+        )
+        return { wakeup }
       }
       if (method === 'POST' && path === '/api/agent/skill') {
         if (!run) throw new HttpError(403, 'Skill reads require an active agent run')
@@ -1134,6 +1179,9 @@ export function route(
               '/api/bots/create',
               '/api/bots/update',
               '/api/bots/lifecycle',
+              '/api/bots/wakeup/upsert',
+              '/api/bots/wakeup/delete',
+              '/api/bots/wakeup/trigger',
               '/api/thread-actions/send',
               '/api/thread-actions/dismiss',
               '/api/runtime/preferences/save',

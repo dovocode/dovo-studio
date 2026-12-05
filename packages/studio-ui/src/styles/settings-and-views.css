@@ -425,8 +425,8 @@
   align-items: start;
   column-gap: 16px;
   border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 8px 12px;
+  border-radius: 12px;
+  padding: 10px 12px;
 }
 .studio-work-list > .studio-collection-row {
   border-radius: 0;

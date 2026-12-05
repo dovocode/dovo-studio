@@ -10,7 +10,12 @@ import {
   type ResourceSettings,
 } from '@dovo/protocol'
 import { Button, Switch } from '@dovo/studio-ui'
-import { CatalogPicker, McpEditor, SkillEditor } from '@dovo/studio-ui/resource-editors'
+import {
+  CatalogPicker,
+  McpEditor,
+  McpPresetPicker,
+  SkillEditor,
+} from '@dovo/studio-ui/resource-editors'
 
 type Editing =
   | { kind: 'mcp'; value?: McpServer; notes?: string[] }
@@ -35,6 +40,7 @@ export function BotResourceEditor({
   const [editing, setEditing] = useState<Editing | null>(null)
   const [error, setError] = useState('')
   const [catalog, setCatalog] = useState<'mcp' | 'skill' | null>(null)
+  const [presetsOpen, setPresetsOpen] = useState(false)
   const change = async (next: BotResources) => {
     setError('')
     try {
@@ -68,9 +74,24 @@ export function BotResourceEditor({
       {kind !== 'skill' && (
         <>
           <h3 className="font-medium">{uiText('MCP servers')}</h3>
-          <Button size="sm" variant="outline" disabled={disabled} onClick={() => setCatalog('mcp')}>
-            Browse MCP Registry
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => setPresetsOpen(true)}
+            >
+              MCP presets
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => setCatalog('mcp')}
+            >
+              Browse MCP Registry
+            </Button>
+          </div>
           {effective.mcpServers.map((server) => {
             const own = value.mcpServers.some((item) => item.name === server.name)
             const overrides = inherited.mcpServers.some((item) => item.name === server.name)
@@ -262,6 +283,17 @@ export function BotResourceEditor({
               ],
             })
             setEditing(null)
+          }}
+        />
+      )}
+      {presetsOpen && (
+        <McpPresetPicker
+          scope="This Bot only"
+          existingNames={value.mcpServers.map((item) => item.name)}
+          onClose={() => setPresetsOpen(false)}
+          onSelect={(server, notes) => {
+            setPresetsOpen(false)
+            setEditing({ kind: 'mcp', value: server, notes })
           }}
         />
       )}

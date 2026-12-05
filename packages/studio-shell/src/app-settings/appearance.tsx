@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { botLayouts } from '@dovo/protocol'
+import { botLayouts, moveNavItem, orderNavItems } from '@dovo/protocol'
 import {
   fontStack,
   systemAppFont,
@@ -11,7 +11,16 @@ import {
   useAppPreferences,
   type StudioThemeColors,
 } from '@dovo/studio-core'
-import { Check, CircleCheck, CircleX, MessageCircleQuestion, Minus, Plus } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  CircleCheck,
+  CircleX,
+  MessageCircleQuestion,
+  Minus,
+  Plus,
+} from 'lucide-react'
 import { useId, useState } from 'react'
 import { Button, Disclosure, Input } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
@@ -26,6 +35,8 @@ export default function AppearanceSettings() {
     botLayout,
     botsInThreads,
     botsOverviewEnabled,
+    hiddenNavSections,
+    navSectionOrder,
     threadDensity,
     theme,
     themePalette,
@@ -105,6 +116,95 @@ export default function AppearanceSettings() {
             onChange={(threadDensity) => updateAppPreferences({ threadDensity })}
           />
         </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup
+        title="Navigation entries"
+        description="Hide or reorder navigation entries on this device and restore defaults anytime."
+      >
+        {(() => {
+          const allEntries = orderNavItems(
+            [
+              { id: 'tasks', label: 'Threads', alwaysVisible: true },
+              { id: 'browser', label: 'Browser', alwaysVisible: false },
+              { id: 'terminals', label: 'Terminals', alwaysVisible: false },
+              { id: 'pulls', label: 'Pull requests', alwaysVisible: false },
+              { id: 'issues', label: 'Issues', alwaysVisible: false },
+              { id: 'pipelines', label: 'Pipelines', alwaysVisible: false },
+              { id: 'jobs', label: 'Automations', alwaysVisible: false },
+              { id: 'artifacts', label: 'Artifacts', alwaysVisible: false },
+              { id: 'dashboards', label: 'Dashboards', alwaysVisible: false },
+            ],
+            navSectionOrder,
+          )
+          const currentIds = allEntries.map((entry) => entry.id)
+          return (
+            <>
+              {allEntries.map((entry, index) => {
+                const visible = entry.alwaysVisible || !hiddenNavSections.includes(entry.id)
+                return (
+                  <SettingRow key={entry.id} label={entry.label}>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-7"
+                        aria-label={`Move ${entry.label} up`}
+                        disabled={index === 0}
+                        onClick={() =>
+                          updateAppPreferences({
+                            navSectionOrder: moveNavItem(currentIds, entry.id, 'up'),
+                          })
+                        }
+                      >
+                        <ArrowUp className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-7"
+                        aria-label={`Move ${entry.label} down`}
+                        disabled={index === allEntries.length - 1}
+                        onClick={() =>
+                          updateAppPreferences({
+                            navSectionOrder: moveNavItem(currentIds, entry.id, 'down'),
+                          })
+                        }
+                      >
+                        <ArrowDown className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      {!entry.alwaysVisible && (
+                        <Toggle
+                          label={`Show ${entry.label}`}
+                          checked={visible}
+                          onChange={(checked) =>
+                            updateAppPreferences({
+                              hiddenNavSections: checked
+                                ? hiddenNavSections.filter((item) => item !== entry.id)
+                                : [...new Set([...hiddenNavSections, entry.id])],
+                            })
+                          }
+                        />
+                      )}
+                    </div>
+                  </SettingRow>
+                )
+              })}
+              {(navSectionOrder.length > 0 || hiddenNavSections.length > 0) && (
+                <SettingRow label="Reset navigation">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      updateAppPreferences({ navSectionOrder: [], hiddenNavSections: [] })
+                    }
+                  >
+                    Reset defaults
+                  </Button>
+                </SettingRow>
+              )}
+            </>
+          )
+        })()}
       </SettingsGroup>
       <SettingsGroup
         title={uiText('Theme')}

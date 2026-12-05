@@ -98,13 +98,27 @@ Retrying a delete for a Bot that is already gone is safe.
 **Pause** holds all new work:
 
 - Dovo accepts and queues messages that you send to a paused Bot. They do not start.
-- Queue continuations, child-agent results, scheduled messages and routines do not start a turn.
+- Queue continuations, child-agent results, scheduled messages, wake-ups and routines do not start a
+  turn.
 - The current turn can finish. Use **Stop** to cancel it.
 - A routine step for a paused Bot fails with "This Bot is paused." It does not count as success and
   is not retried automatically. Resume the Bot, then **Retry** the run.
 
 **Resume** starts the next held message when the thread is idle. A queue that you paused yourself
 stays paused. Pause state survives restarts.
+
+## Wake-ups
+
+Bots can wake up on a one-time or recurring schedule—either configured by a person in the Bot's
+**Routines** panel on desktop, web, or mobile, or self-scheduled by the Bot via the `bot_wakeup`
+tool.
+
+- **Manual wake-up:** Select **Wake now** to wake an active Bot immediately.
+- **Scheduled wake-ups:** Pick a preset (15 minutes, 1 hour, daily or weekdays at 09:00, hourly) or a
+  custom cron expression in your IANA time zone. Toggle any wake-up off or delete it at any time.
+- **Reliability and safety:** Wake-ups persist in the runtime database, use deterministic message IDs
+  so restarts never double-fire a slot, respect **Pause** (paused Bots never fire wake-ups), and
+  are gated behind the `botWakeupsSupported` runtime capability flag.
 
 The optional unattended spend limit can also hold a Bot. It counts the estimated cost of the Bot,
 its child agents and its routine workers since your last message to any of them. At the limit, new

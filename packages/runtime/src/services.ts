@@ -87,6 +87,7 @@ import { Questions } from './agents/execution/questions.js'
 import { SecureInputs } from './agent-tools/secure-input.js'
 import { Tasks } from './agents/tasks/tasks.js'
 import { Jobs } from './jobs/jobs.js'
+import { BotWakeups } from './jobs/bot-wakeups.js'
 import { SocketTickets } from './http/support/socket-tickets.js'
 import { SimulatorPreviews } from './previews/simulators.js'
 import { RemoteBrowsers } from './previews/browser.js'
@@ -373,6 +374,7 @@ export function createServices(
   tasks.workerLimit = () =>
     Math.max(2, preferences.get().maxConcurrentWorkers || automaticWorkerLimit())
   const botMemoryReview = new BotMemoryReview(db, { store, memory, titles, tasks, activity })
+  const botWakeups = new BotWakeups({ store, tasks, activity })
   const botAvatars = new BotAvatars({
     store,
     agents,
@@ -731,6 +733,7 @@ export function createServices(
     titles,
     botAvatars,
     botMemoryReview,
+    botWakeups,
     activity,
     commands,
     pulls,
@@ -832,6 +835,7 @@ export interface Services {
   defaults: RuntimeDefaults
   titles: TitleGeneration
   botMemoryReview: BotMemoryReview
+  botWakeups: BotWakeups
   botAvatars: BotAvatars
   activity: Activity
   taskReviews: TaskReviews

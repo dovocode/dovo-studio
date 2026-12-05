@@ -1,14 +1,20 @@
+import { addRecentSearch } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, View } from 'react-native'
+import { FlatList, Pressable, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import {
   sameRuntimeFields,
   useRuntimeSelector,
   type useRuntime,
 } from '../runtime/connection/provider'
-import { useCarMode, useMobilePreferences } from '../runtime/preferences/app-preferences'
+import {
+  updateMobilePreferences,
+  useCarMode,
+  useMobilePreferences,
+} from '../runtime/preferences/app-preferences'
 import { Field } from '../ui/controls/field'
+import { Icon, type IconName } from '../ui/controls/icon'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
@@ -27,6 +33,35 @@ const listeners = new Set<Listener>()
 
 export function openQuickOpen() {
   for (const listener of listeners) listener()
+}
+
+function quickOpenIcon(item: QuickOpenItem): IconName {
+  if (item.kind === 'action') return 'newChat'
+  if (item.kind === 'thread') return 'chat'
+  if (item.kind === 'terminal') return 'terminal'
+  if (item.kind === 'project') return 'projects'
+  switch (item.destination) {
+    case 'tasks':
+      return 'tasks'
+    case 'pulls':
+      return 'pulls'
+    case 'terminal':
+      return 'terminal'
+    case 'browser':
+      return 'web'
+    case 'issues':
+      return 'issues'
+    case 'bots':
+      return 'bot'
+    case 'artifacts':
+      return 'artifactList'
+    case 'dashboards':
+      return 'stack'
+    case 'settings':
+      return 'settings'
+    default:
+      return 'search'
+  }
 }
 
 type RuntimeValue = ReturnType<typeof useRuntime>
@@ -52,7 +87,7 @@ function QuickOpenContent({ onClose }: { onClose: () => void }) {
   const { colors, styles } = useTheme()
   const { navigate } = useNavigation()
   const car = useCarMode()
-  const { botsOverviewEnabled } = useMobilePreferences()
+  const { botsOverviewEnabled, recentThreadSearches } = useMobilePreferences()
   const { overviews } = useRuntimeSelector(selectQuickOpenRuntime, sameRuntimeFields)
   const [query, setQuery] = useState('')
   const sheet = useRef<SheetHandle>(null)
@@ -165,6 +200,11 @@ function QuickOpenContent({ onClose }: { onClose: () => void }) {
   const filtered = useMemo(() => filterQuickOpenItems(items, query), [items, query])
 
   const run = (item: QuickOpenItem) => {
+    if (query.trim().length >= 2) {
+      updateMobilePreferences({
+        recentThreadSearches: addRecentSearch(recentThreadSearches, query),
+      })
+    }
     sheet.current?.dismiss(() => {
       if (item.kind === 'thread' && item.runtimeId && item.taskId) {
         router.navigate(taskHref(item.runtimeId, item.taskId), { withAnchor: true })
@@ -201,32 +241,93 @@ function QuickOpenContent({ onClose }: { onClose: () => void }) {
           placeholder={uiText('Search')}
           autoFocus
         />
+        {!query.trim() && recentThreadSearches.length > 0 && (
+          <View style={{ gap: 6 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text style={styles.muted}>Recent searches</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => updateMobilePreferences({ recentThreadSearches: [] })}
+                style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 6 }}
+              >
+                <Text style={[styles.muted, { color: colors.accent }]}>Clear</Text>
+              </Pressable>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6 }}
+            >
+              {recentThreadSearches.map((recent) => (
+                <Pressable
+                  key={recent}
+                  accessibilityRole="button"
+                  onPress={() => setQuery(recent)}
+                  style={({ pressed }) => ({
+                    minHeight: 36,
+                    paddingHorizontal: 12,
+                    justifyContent: 'center',
+                    borderRadius: 999,
+                    backgroundColor: pressed ? colors.selection : colors.surface,
+                  })}
+                >
+                  <Text numberOfLines={1} style={[styles.muted, { color: colors.text }]}>
+                    {recent}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        )}
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled"
           initialNumToRender={16}
           windowSize={7}
+          contentContainerStyle={{ gap: 2 }}
+          ListEmptyComponent={
+            <View style={{ paddingVertical: 32, alignItems: 'center' }}>
+              <Text style={styles.muted}>{uiText('No matching results')}</Text>
+            </View>
+          }
           renderItem={({ item }) => (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={item.subtitle ? `${item.title}, ${item.subtitle}` : item.title}
               onPress={() => run(item)}
               style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                minHeight: 44,
                 paddingVertical: 10,
                 paddingHorizontal: 12,
-                borderRadius: 10,
-                backgroundColor: pressed ? colors.surface : 'transparent',
+                borderRadius: 12,
+                backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
-              <Text numberOfLines={1} style={styles.text}>
-                {item.title}
-              </Text>
-              {item.subtitle ? (
-                <Text numberOfLines={1} style={styles.muted}>
-                  {item.subtitle}
+              <Icon
+                name={quickOpenIcon(item)}
+                size={18}
+                color={item.kind === 'action' ? colors.accent : colors.muted}
+              />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text numberOfLines={1} style={styles.text}>
+                  {item.title}
                 </Text>
-              ) : null}
+                {item.subtitle ? (
+                  <Text numberOfLines={1} style={styles.muted}>
+                    {item.subtitle}
+                  </Text>
+                ) : null}
+              </View>
             </Pressable>
           )}
         />

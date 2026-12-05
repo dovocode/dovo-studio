@@ -604,7 +604,7 @@ export function useConversationActions(task: Task) {
     startInBackground?: (attemptId: string) => BackgroundStart,
   ) => {
     const stop = pendingStop.current
-    if ((stop || stopping) && mode === 'steer') mode = 'queue'
+    if ((stop || stopping || !connected) && mode === 'steer') mode = 'queue'
     let submittedId: string | undefined
     let background: BackgroundStart | undefined
     let backgroundOutcome: Parameters<BackgroundStart['settled']>[0] = 'failed'

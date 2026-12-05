@@ -49,6 +49,7 @@ import {
   type SettingOrigin,
 } from '@dovo/studio-ui'
 import { McpEditor } from './mcp-editor'
+import { McpPresetPicker } from '@dovo/studio-ui/resource-editors'
 import { CatalogPicker } from './catalog-picker'
 import { SkillEditor } from './skill-editor'
 export default function ResourcesView() {
@@ -341,6 +342,7 @@ function ResourceScopeView({
     | null
   >(null)
   const [catalog, setCatalog] = useApplicationState<'mcp' | 'skill' | null>(null)
+  const [presetsOpen, setPresetsOpen] = useApplicationState(false)
   const [busy, setBusy] = useApplicationState(false)
   const [instructions, setInstructions] = useApplicationState<string | null>(null)
   const [error, setError] = useApplicationState('')
@@ -486,6 +488,14 @@ function ResourceScopeView({
             description="Tool servers the agent can call: local commands or Streamable HTTP endpoints."
             actions={
               <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => setPresetsOpen(true)}
+                >
+                  Presets
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -706,6 +716,17 @@ function ResourceScopeView({
               ],
             }))
             setCatalog(null)
+          }}
+        />
+      )}
+      {presetsOpen && (
+        <McpPresetPicker
+          scope={scope?.label ?? ''}
+          existingNames={settings.mcpServers.map((item) => item.name)}
+          onClose={() => setPresetsOpen(false)}
+          onSelect={(server, notes) => {
+            setPresetsOpen(false)
+            setEditing({ kind: 'mcp', value: server, notes, imported: true })
           }}
         />
       )}

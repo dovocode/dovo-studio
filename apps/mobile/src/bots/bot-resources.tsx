@@ -12,6 +12,7 @@ import {
 } from '@dovo/protocol'
 import { ResourceEditor, type ResourceSelection } from '../resources/editor'
 import { CatalogPicker } from '../resources/catalog-picker'
+import { McpPresetPicker } from '../resources/mcp-presets'
 import { Action } from '../ui/controls/action'
 import { Text } from '../ui/content/text'
 import { Sheet } from '../ui/layout/sheet'
@@ -46,6 +47,7 @@ export function BotResources({
   const { act, busy, error } = useAction()
   const [editing, setEditing] = useState<Editing>()
   const [catalog, setCatalog] = useState<'mcp' | 'skill'>()
+  const [presetsOpen, setPresetsOpen] = useState(false)
   const blocked = disabled || busy
   const update = (change: (current: BotResourceSettings) => BotResourceSettings) => {
     if (disabled) return Promise.reject(new Error('Reconnect the owning computer before saving.'))
@@ -137,6 +139,12 @@ export function BotResources({
       {kind !== 'skill' && (
         <>
           <Text style={styles.title}>{uiText('MCP servers')}</Text>
+          <Action
+            label="MCP presets"
+            secondary
+            disabled={blocked}
+            onPress={() => setPresetsOpen(true)}
+          />
           <Action
             label={uiText('Browse MCP Registry')}
             secondary
@@ -278,6 +286,17 @@ export function BotResources({
             </View>
           ))}
         </>
+      )}
+      {presetsOpen && (
+        <McpPresetPicker
+          scope="This Bot only"
+          existingNames={value.mcpServers.map((item) => item.name)}
+          onClose={() => setPresetsOpen(false)}
+          onSelect={(entry) => {
+            setPresetsOpen(false)
+            setEditing(entry)
+          }}
+        />
       )}
       {catalog && (
         <CatalogPicker

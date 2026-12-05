@@ -311,6 +311,9 @@ export function registerBrowser(
     const selectionChanged = entry.foreground !== foreground
     entry.foreground = foreground
     syncBackgroundThrottling(entry)
+    if (!entry.workspace && !entry.contents.isDestroyed()) {
+      entry.contents.setAudioMuted(!visible && !occluded)
+    }
     if (changed) entry.view.setVisible(visible)
     if (changed || selectionChanged) reportVisibility(entry)
   }

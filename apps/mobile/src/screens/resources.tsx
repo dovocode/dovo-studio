@@ -41,6 +41,7 @@ import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
 import { useAction } from '../ui/controls/use-action'
 import { ResourceEditor } from '../resources/editor'
 import { CatalogPicker } from '../resources/catalog-picker'
+import { McpPresetPicker } from '../resources/mcp-presets'
 import { SettingSource } from '../runtime/preferences/setting-source'
 import { CreateOrganization } from '../scm/connections/create-organization'
 export default function ResourcesScreen() {
@@ -268,6 +269,7 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
   const { snapshot, connected, callEffect } = useRuntime(),
     { act, busy, error } = useAction()
   const [catalog, setCatalog] = useApplicationState<'mcp' | 'skill' | null>(null)
+  const [presetsOpen, setPresetsOpen] = useApplicationState(false)
   const [saved, setSaved] = useApplicationState(false)
   const [instructions, setInstructions] = useApplicationState<string | null>(null)
   const [editing, setEditing] = useApplicationState<
@@ -442,6 +444,12 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
           <View style={styles.card}>
             <Text style={styles.title}>{uiText('MCP servers')}</Text>
             <View style={styles.row}>
+              <Action
+                label="Presets"
+                secondary
+                disabled={!connected || busy}
+                onPress={() => setPresetsOpen(true)}
+              />
               <Action
                 label={uiText('Add MCP server')}
                 disabled={!connected || busy}
@@ -757,6 +765,17 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
                 setEditing(null)
               }),
             )
+          }}
+        />
+      )}
+      {presetsOpen && (
+        <McpPresetPicker
+          scope={scope ? `${scope.label} · ${scope.item.name}` : ''}
+          existingNames={resources.mcpServers.map((item) => item.name)}
+          onClose={() => setPresetsOpen(false)}
+          onSelect={(entry) => {
+            setPresetsOpen(false)
+            setEditing(entry)
           }}
         />
       )}

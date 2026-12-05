@@ -13,6 +13,9 @@ import {
   taskSubagents,
   botLifecycleSchema,
   botUpdateSchema,
+  botWakeupDeleteSchema,
+  botWakeupTriggerSchema,
+  botWakeupUpsertSchema,
   decode,
   SCRATCH_PROJECT_ID,
   type Bot,
@@ -391,6 +394,28 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
           if (input.action === 'resume') s.tasks.releaseBotHold(input.id)
           return result(s, input.id)
         })
+      }
+      if (path === '/api/bots/wakeup/upsert') {
+        const input = decode(botWakeupUpsertSchema, value)
+        return yield* runtimeOperation(() => {
+          const { id, ...rest } = input
+          s.botWakeups.upsert(id, rest, 'human')
+          return result(s, id)
+        })
+      }
+      if (path === '/api/bots/wakeup/delete') {
+        const input = decode(botWakeupDeleteSchema, value)
+        return yield* runtimeOperation(() => {
+          s.botWakeups.remove(input.id, input.wakeupId)
+          return result(s, input.id)
+        })
+      }
+      if (path === '/api/bots/wakeup/trigger') {
+        const input = decode(botWakeupTriggerSchema, value)
+        yield* serviceResult(
+          s.botWakeups.trigger(input.id, { wakeupId: input.wakeupId, prompt: input.prompt }),
+        )
+        return yield* runtimeOperation(() => result(s, input.id))
       }
       throw new HttpError(404, 'Unknown Bot action')
     }),

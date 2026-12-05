@@ -141,7 +141,7 @@ export function PullRow({
   return (
     <div className="@container/pr-row relative">
       <div
-        className={`group flex min-w-0 items-center rounded-xl border motion-safe:transition-colors ${selected ? 'studio-nav-selected forced-colors:outline forced-colors:outline-1' : 'border-transparent hover:bg-accent/60'}`}
+        className={`group flex min-w-0 items-center rounded-xl border motion-safe:transition-colors ${selected ? 'studio-nav-selected forced-colors:outline forced-colors:outline-1' : 'border-transparent hover:bg-accent/50'}`}
       >
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>
@@ -214,7 +214,7 @@ export function PullRow({
                     </span>
                     {pull.stack && (
                       <span
-                        className="inline-flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-border px-2 py-1 [overflow-wrap:anywhere]"
+                        className="inline-flex min-w-0 flex-wrap items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 [overflow-wrap:anywhere]"
                         title={
                           pull.stack.nativeId
                             ? 'Native GitHub stack'
@@ -363,7 +363,7 @@ export function PullRow({
             <button
               type="button"
               aria-label={`Actions for PR #${pull.number}`}
-              className="mr-2 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+              className="mr-2 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:opacity-100"
             >
               <MoreHorizontal aria-hidden className="size-3.5" />
             </button>

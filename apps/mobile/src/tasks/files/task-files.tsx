@@ -17,6 +17,7 @@ import { Field } from '../../ui/controls/field'
 import { useTheme } from '../../ui/theme'
 import type { DraftPersistence } from '../../runtime/state/detail-drafts'
 import { DraftStorageNotice } from '../../ui/content/draft-storage-notice'
+import { appendRuntimeDraft } from '../draft/runtime-drafts'
 
 export type ThreadFileDraft = {
   path: string
@@ -54,10 +55,12 @@ export function TaskFiles({
 }) {
   const uiText = useInterfaceText()
 
-  const { call, connected, snapshot, connection } = useRuntime()
+  const { call, connected, snapshot, connection, activeId } = useRuntime()
   const { styles, colors } = useTheme()
+  const [addedToDraft, setAddedToDraft] = useState(false)
   const [checkoutId, setCheckoutId] = useState(draft?.checkoutId ?? '')
   const [selected, setSelected] = useState(draft?.path ?? '')
+  useEffect(() => setAddedToDraft(false), [selected])
   const [folder, setFolder] = useState('')
   const { width } = useWindowDimensions()
   const splitPreview = !!folder && !!selected && width >= 760
@@ -383,6 +386,17 @@ export function TaskFiles({
                 secondary
                 label={formatted ? uiText('Show source') : uiText('Show formatted preview')}
                 onPress={() => setTextPreview({ key: tableKey, enabled: !formatted })}
+              />
+            )}
+            {!!selected && !!activeId && (
+              <Action
+                secondary
+                label={addedToDraft ? 'Added to draft' : 'Add to draft'}
+                onPress={() => {
+                  void appendRuntimeDraft(activeId, task.id, `@${selected}`).then(() =>
+                    setAddedToDraft(true),
+                  )
+                }}
               />
             )}
             {!!file?.error && (

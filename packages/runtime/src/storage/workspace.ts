@@ -1413,8 +1413,16 @@ export class WorkspaceStore {
               .map((task) => task.id),
           )
         : undefined
+    const ordered = taskSearchOrder(tasks)
+    // Keep subagents and Bot routine workers behind primary threads so they never flood global search hits.
+    const ranked = id
+      ? ordered
+      : [
+          ...ordered.filter((task) => !task.delegation?.parentTaskId && !task.botJob),
+          ...ordered.filter((task) => !!task.delegation?.parentTaskId || !!task.botJob),
+        ]
     const result = this.conversations.search(
-      taskSearchOrder(tasks).map((task) => task.id),
+      ranked.map((task) => task.id),
       taskSearchNeedle(query),
       id ? taskSearchHitLimit + 1 : taskSearchHitLimit,
       before,

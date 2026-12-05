@@ -4,6 +4,7 @@ import { BotStrip } from '../bots/bot-strip'
 import { DensityMenu } from '../unified/density-menu'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
+  addRecentSearch,
   taskSnoozeMenuChoices,
   taskIsWorking,
   watchRuntimeSettled,
@@ -888,6 +889,20 @@ export function TaskList({
   visibleGroups.forEach((group, index) => {
     if (group.open) bottomSectionIndex = index + 1
   })
+  const { recentThreadSearches } = useAppPreferences()
+  const [searchFocused, setSearchFocused] = useState(false)
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed.length < 2) return
+    const timer = setTimeout(() => {
+      const current = readAppPreferences().recentThreadSearches
+      const next = addRecentSearch(current, trimmed)
+      if (next.length !== current.length || next[0] !== current[0]) {
+        updateAppPreferences({ recentThreadSearches: next })
+      }
+    }, 1200)
+    return () => clearTimeout(timer)
+  }, [query])
   return (
     <aside
       className="studio-task-sidebar flex h-full w-full min-w-0 flex-col bg-background"
@@ -902,6 +917,8 @@ export function TaskList({
               aria-label="Search threads"
               value={query}
               onValueChange={setQuery}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
               placeholder={uiText('Search')}
               containerClassName="studio-thread-search flex-1"
               className="h-8 rounded-lg border-border/50 bg-background/40 text-xs shadow-none transition-colors placeholder:text-muted-foreground/70 hover:border-border focus-visible:border-ring md:text-xs"
@@ -927,6 +944,33 @@ export function TaskList({
               <SquarePen className="size-4" aria-hidden="true" />
             </Button>
           </div>
+          {searchFocused && !query.trim() && recentThreadSearches.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 pt-0.5" aria-label="Recent searches">
+              {recentThreadSearches.slice(0, 6).map((recent) => (
+                <button
+                  key={recent}
+                  type="button"
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    setQuery(recent)
+                  }}
+                  className="max-w-36 truncate rounded-full bg-muted/60 px-2 py-0.5 text-[0.6875rem] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  {recent}
+                </button>
+              ))}
+              <button
+                type="button"
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  updateAppPreferences({ recentThreadSearches: [] })
+                }}
+                className="ml-auto px-1 text-[0.6875rem] text-muted-foreground hover:text-foreground"
+              >
+                Clear
+              </button>
+            </div>
+          )}
           <div
             className="flex min-w-0 items-center gap-1"
             role="group"

@@ -22,6 +22,8 @@ export type QuickOpenThreadSource = {
     archived?: boolean
     archivedAt?: string | number | null
     updatedAt?: string | number | null
+    delegation?: { parentTaskId?: string } | null
+    botJob?: unknown
   }[]
 }
 
@@ -58,6 +60,7 @@ export function buildQuickOpenThreads(
   for (const source of sources) {
     for (const task of source.tasks) {
       if (task.archived || task.archivedAt) continue
+      if (task.delegation?.parentTaskId || task.botJob) continue
       const title = task.title.trim()
       if (!title) continue
       threads.push({

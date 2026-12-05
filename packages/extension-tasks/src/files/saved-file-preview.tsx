@@ -41,6 +41,8 @@ export function SavedFilePreview({
   const { repositoryId, terminalId } = workspaceCheckout ?? {}
   const [fullKey, setFullKey] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [addedToDraft, setAddedToDraft] = useState(false)
+  useEffect(() => setAddedToDraft(false), [file.path, taskId])
   const ownerKey = JSON.stringify([
     activeRuntimeId,
     connection?.address,
@@ -204,16 +206,34 @@ export function SavedFilePreview({
   }
   return (
     <div className="space-y-3 p-4 text-xs">
-      <p className="text-muted-foreground">
-        {filePreviewLabel(file)} ·{' '}
-        {working
-          ? 'Current working checkout · preview only.'
-          : file.preview?.kind === 'submodule' ||
-              preview?.before?.kind === 'submodule' ||
-              preview?.after?.kind === 'submodule'
-            ? 'Submodule commit references saved in Git.'
-            : 'Full contents saved in Git.'}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-muted-foreground">
+          {filePreviewLabel(file)} ·{' '}
+          {working
+            ? 'Current working checkout · preview only.'
+            : file.preview?.kind === 'submodule' ||
+                preview?.before?.kind === 'submodule' ||
+                preview?.after?.kind === 'submodule'
+              ? 'Submodule commit references saved in Git.'
+              : 'Full contents saved in Git.'}
+        </p>
+        {taskId && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('dovo:append-draft', {
+                  detail: { taskId, text: `@${path}` },
+                }),
+              )
+              setAddedToDraft(true)
+            }}
+          >
+            {addedToDraft ? 'Added to draft' : 'Add to draft'}
+          </Button>
+        )}
+      </div>
       {error ? (
         <p role="alert" className="text-destructive">
           {error}

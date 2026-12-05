@@ -28,10 +28,10 @@ export function PullTabs({
         style={{
           flexDirection: 'row',
           padding: 3,
-          borderRadius: 26,
-          borderWidth: 1,
+          borderRadius: 999,
+          borderWidth: highContrast ? 1 : 0,
           borderColor: colors.border,
-          backgroundColor: colors.background,
+          backgroundColor: colors.surface,
         }}
       >
         {items.map((item) => (
@@ -43,23 +43,18 @@ export function PullTabs({
             accessibilityState={{ selected: item.id === value }}
             onPress={() => onChange(item.id)}
             style={({ pressed }) => ({
-              paddingHorizontal: 10,
+              paddingHorizontal: 14,
               minHeight: 44,
               alignItems: 'center',
               justifyContent: 'center',
-              borderRadius: 22,
-              borderWidth: 1,
-              borderColor:
-                item.id === value ? (highContrast ? colors.text : colors.border) : 'transparent',
+              borderRadius: 999,
+              borderWidth: item.id === value && highContrast ? 1 : 0,
+              borderColor: colors.text,
               backgroundColor: pressed
                 ? colors.elevated
                 : item.id === value
-                  ? colors.surface
+                  ? colors.selection
                   : 'transparent',
-              shadowColor: '#000',
-              shadowOpacity: !highContrast && item.id === value ? 0.1 : 0,
-              shadowRadius: 3,
-              shadowOffset: { width: 0, height: 1 },
             })}
           >
             <Text

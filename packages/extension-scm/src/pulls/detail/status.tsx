@@ -73,8 +73,8 @@ export function PullStatus({
       <div className="min-w-0">
         {children}
         {checksReady && (
-          <section className="min-w-0 rounded-xl border">
-            <h3 className="border-b px-4 py-3 text-sm font-medium">
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-border/70 bg-card">
+            <h3 className="border-b border-border/60 px-4 py-3 text-sm font-medium">
               Check reports <span className="text-muted-foreground">{checks.length}</span>
             </h3>
             {!checks.length && (
@@ -84,7 +84,7 @@ export function PullStatus({
                   : 'No check reports returned. See any loading warnings above.'}
               </p>
             )}
-            <div className="divide-y">
+            <div className="divide-y divide-border/60">
               {checks.map((check, i) => (
                 <div key={`${check.name}-${i}`} className="min-w-0 space-y-3 px-4 py-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">

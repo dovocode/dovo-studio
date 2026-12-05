@@ -1,3 +1,4 @@
+import { designTokens } from '@dovo/design'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { contentColumn } from '../ui/layout/content-column'
 import { ArtifactSharedBadge } from '../ui/content/artifact-shared-badge'
@@ -9,7 +10,7 @@ import {
 } from '@dovo/protocol'
 import { backToCollection } from '../shell/source-route'
 import { useEffect, useEffectEvent, useMemo, useState, useRef } from 'react'
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native'
 import {
   artifactLibrarySchema,
   artifactOwnerKey,
@@ -237,10 +238,10 @@ export default function ArtifactsScreen() {
                         gap: 6,
                         minHeight: 44,
                         paddingHorizontal: 12,
-                        borderRadius: 10,
+                        borderRadius: 999,
                         backgroundColor: value === format ? colors.selection : 'transparent',
-                        borderWidth: 1,
-                        borderColor: value === format && highContrast ? colors.text : 'transparent',
+                        borderWidth: value === format && highContrast ? 1 : 0,
+                        borderColor: colors.text,
                         opacity: pressed ? 0.6 : 1,
                       })}
                     >
@@ -416,8 +417,8 @@ export default function ArtifactsScreen() {
         renderItem={({ item }) => (
           <View
             style={{
-              borderRadius: 12,
-              borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
+              borderRadius: designTokens.radius.card,
+              borderWidth: highContrast ? 1 : 0,
               borderColor: colors.border,
               backgroundColor: colors.surface,
               overflow: 'hidden',

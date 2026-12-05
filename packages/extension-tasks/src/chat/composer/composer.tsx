@@ -244,6 +244,14 @@ export function Composer({
   const sendingRequest = useRef(false)
   const [fileDrag, setFileDrag] = useState(false)
   const composerDraft = useComposerDraft(task, temporary, editing?.controller)
+  useEffect(() => {
+    const onAppend = (event: Event) => {
+      const detail = (event as CustomEvent<{ taskId?: string; text?: string }>).detail
+      if (detail?.taskId === task.id && detail.text) composerDraft.appendOnce(detail.text)
+    }
+    window.addEventListener('dovo:append-draft', onAppend)
+    return () => window.removeEventListener('dovo:append-draft', onAppend)
+  }, [task.id, composerDraft.appendOnce])
   const attachments = useAttachments(
     task,
     editing && snapshot?.fullTurnSettingsSupported
@@ -880,7 +888,7 @@ export function Composer({
   ) => {
     if (editing) return saveEdit()
     const cancellation = pendingStop.current
-    if ((cancellation || stopping) && mode === 'steer') mode = 'queue'
+    if ((cancellation || stopping || !connected) && mode === 'steer') mode = 'queue'
     const resumeStoppedChild = mode === 'queue' || mode === 'direct' ? childStop : undefined
     if (resumeStoppedChild !== undefined && snapshot?.stoppedChildResumeSupported !== true) {
       setError('Update the thread computer to resume a stopped child.')

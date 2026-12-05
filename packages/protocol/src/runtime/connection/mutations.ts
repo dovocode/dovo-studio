@@ -1512,6 +1512,32 @@ export class RuntimeMutations {
         beforeMutation: (token) => this.bindReceipt(connection, receiptId, token),
       },
     )
+    if (item.path === '/api/tasks/steer') {
+      return send.pipe(
+        Effect.catch((error) => {
+          const finishedTurn =
+            error instanceof RuntimeRequestError &&
+            error.status === 409 &&
+            /turn finished|no active run|not running|run has ended/i.test(error.message)
+          if (!finishedTurn || !item.input || typeof item.input !== 'object')
+            return Effect.fail(error)
+          const { runId: _runId, ...followUpInput } = item.input as Record<string, unknown>
+          const fallbackId = bytesToHex(
+            sha256(utf8ToBytes(JSON.stringify({ id: item.id, steerFallback: 1 }))),
+          )
+          return createRuntimeClient(connection).requestEffect(
+            '/api/tasks/message',
+            followUpInput,
+            Schema.Unknown,
+            {
+              method: item.method,
+              mutationId: fallbackId,
+              beforeMutation: (token) => this.bindReceipt(connection, receiptId, token),
+            },
+          )
+        }),
+      )
+    }
     if (item.path !== '/api/tasks/queue') return send
     const state = this.state(connection)
     return this.supports(connection, state).pipe(

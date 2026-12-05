@@ -183,10 +183,16 @@ const schema = mutableStruct({
   browserLinkOpening: Schema.Literals(['preview', 'tab']),
   browserSortByActivity: Schema.Boolean,
   browserViewport: Schema.Literals(['fill', 'phone', 'tablet', 'desktop']),
+  hiddenNavSections: mutableArray(Schema.String),
+  navSectionOrder: mutableArray(Schema.String),
+  recentThreadSearches: mutableArray(Schema.String),
 })
 export type AppPreferences = Schema.Schema.Type<typeof schema>
 export const defaultAppPreferences: AppPreferences = {
   savedFilterViews: [],
+  hiddenNavSections: [],
+  navSectionOrder: [],
+  recentThreadSearches: [],
   shortcutOverrides: {},
   connectOrigin: '',
   artifactsOrigin: '',

@@ -109,10 +109,16 @@ const schema = mutableStruct({
   speechLanguage: Schema.String,
   speechVoice: Schema.String,
   speechRate: Schema.Literals([1, 1.25, 1.5, 1.75, 2]),
+  hiddenNavSections: mutableArray(Schema.String),
+  navSectionOrder: mutableArray(Schema.String),
+  recentThreadSearches: mutableArray(Schema.String),
 })
 export type MobilePreferences = Schema.Schema.Type<typeof schema>
 const defaults: MobilePreferences = {
   savedFilterViews: [],
+  hiddenNavSections: [],
+  navSectionOrder: [],
+  recentThreadSearches: [],
   connectOrigin: '',
   artifactsOrigin: '',
   motion: 'system',

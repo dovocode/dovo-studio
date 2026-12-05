@@ -1,6 +1,6 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { botLayouts, isBotLayout } from '@dovo/protocol'
+import { botLayouts, isBotLayout, moveNavItem, orderNavItems } from '@dovo/protocol'
 import { SettingsScrollView } from './settings-search'
 import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react-native'
 import { Pressable, View } from 'react-native'
@@ -30,6 +30,8 @@ export default function AppearanceScreen() {
     botLayout,
     botsInThreads,
     botsOverviewEnabled,
+    hiddenNavSections,
+    navSectionOrder,
     terminalFontFamily,
     terminalFontSize,
     highContrast,
@@ -142,6 +144,113 @@ export default function AppearanceScreen() {
                 updateMobilePreferences({ threadDensity: value })
             }}
           />
+        </SettingsGroup>
+        <SettingsGroup
+          title="Navigation entries"
+          footer="Hide or reorder navigation entries on this device and restore defaults anytime."
+        >
+          {(() => {
+            const entries = orderNavItems(
+              [
+                { id: 'tasks', label: 'Threads', alwaysVisible: true },
+                { id: 'issues', label: 'Issues', alwaysVisible: false },
+                { id: 'artifacts', label: 'Artifacts', alwaysVisible: false },
+                { id: 'dashboards', label: 'Dashboards', alwaysVisible: false },
+              ],
+              navSectionOrder,
+            )
+            const currentIds = entries.map((entry) => entry.id)
+            return (
+              <>
+                {entries.map((entry, index) => {
+                  const visible = entry.alwaysVisible || !hiddenNavSections.includes(entry.id)
+                  return (
+                    <View
+                      key={entry.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingHorizontal: 12,
+                        minHeight: 44,
+                      }}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Move ${entry.label} up`}
+                        disabled={index === 0}
+                        onPress={() =>
+                          updateMobilePreferences({
+                            navSectionOrder: moveNavItem(currentIds, entry.id, 'up'),
+                          })
+                        }
+                        style={{
+                          minWidth: 36,
+                          minHeight: 44,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          opacity: index === 0 ? 0.3 : 1,
+                        }}
+                      >
+                        <Icon name="moveUp" size={16} color={colors.muted} />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Move ${entry.label} down`}
+                        disabled={index === entries.length - 1}
+                        onPress={() =>
+                          updateMobilePreferences({
+                            navSectionOrder: moveNavItem(currentIds, entry.id, 'down'),
+                          })
+                        }
+                        style={{
+                          minWidth: 36,
+                          minHeight: 44,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          opacity: index === entries.length - 1 ? 0.3 : 1,
+                        }}
+                      >
+                        <Icon name="moveDown" size={16} color={colors.muted} />
+                      </Pressable>
+                      <View style={{ flex: 1 }}>
+                        {entry.alwaysVisible ? (
+                          <Text style={styles.text}>{entry.label}</Text>
+                        ) : (
+                          <SettingsSwitchRow
+                            label={entry.label}
+                            value={visible}
+                            onValueChange={(checked) =>
+                              updateMobilePreferences({
+                                hiddenNavSections: checked
+                                  ? hiddenNavSections.filter((item) => item !== entry.id)
+                                  : [...new Set([...hiddenNavSections, entry.id])],
+                              })
+                            }
+                          />
+                        )}
+                      </View>
+                    </View>
+                  )
+                })}
+                {(navSectionOrder.length > 0 || hiddenNavSections.length > 0) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      updateMobilePreferences({ navSectionOrder: [], hiddenNavSections: [] })
+                    }
+                    style={{
+                      minHeight: 44,
+                      paddingHorizontal: 16,
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={[styles.muted, { color: colors.accent }]}>Reset defaults</Text>
+                  </Pressable>
+                )}
+              </>
+            )
+          })()}
         </SettingsGroup>
         <SettingsGroup
           title={uiText('Theme')}

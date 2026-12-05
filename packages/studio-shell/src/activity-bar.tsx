@@ -18,9 +18,14 @@ import {
   ExternalLink,
   Terminal,
 } from 'lucide-react'
-import type { DesktopUpdateState } from '@dovo/protocol'
+import { orderNavItems, type DesktopUpdateState } from '@dovo/protocol'
 import { useEffect, useState } from 'react'
-import type { StudioIcon, StudioNavigation, StudioView } from '@dovo/studio-core'
+import {
+  useAppPreferences,
+  type StudioIcon,
+  type StudioNavigation,
+  type StudioView,
+} from '@dovo/studio-core'
 import {
   useNavigationSidebar,
   Button,
@@ -105,6 +110,11 @@ export function ActivityBar({
 }) {
   const uiText = useInterfaceText()
   const sidebar = useNavigationSidebar()
+  const { hiddenNavSections, navSectionOrder } = useAppPreferences()
+  const hidden = new Set(hiddenNavSections)
+  const isVisible = (view: StudioView) =>
+    view.id === 'tasks' || view.id === 'settings' || view.id === activeId || !hidden.has(view.id)
+  const visibleViews = orderNavItems(views.filter(isVisible), navSectionOrder)
   const [updateOpen, setUpdateOpen] = useState(false)
   useEffect(() => {
     if (
@@ -115,13 +125,15 @@ export function ActivityBar({
       setUpdateOpen(true)
   }, [update?.status])
   // Unified is an optional extra mode above the standalone workspaces; it never replaces them.
-  const unifiedViews = views.filter((view) => !view.navigationGroup && view.id === 'workspace')
-  const workspaceViews = views.filter(
+  const unifiedViews = visibleViews.filter(
+    (view) => !view.navigationGroup && view.id === 'workspace',
+  )
+  const workspaceViews = visibleViews.filter(
     (view) =>
       !view.navigationGroup &&
       ['tasks', 'bots', 'browser', 'terminals', 'dashboards', 'artifacts'].includes(view.id),
   )
-  const toolViews = views.filter(
+  const toolViews = visibleViews.filter(
     (view) =>
       !view.navigationGroup &&
       !['workspace', 'tasks', 'bots', 'browser', 'terminals', 'dashboards', 'artifacts'].includes(

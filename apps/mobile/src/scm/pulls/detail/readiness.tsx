@@ -1,3 +1,4 @@
+import { designTokens } from '@dovo/design'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState, type ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
@@ -17,7 +18,7 @@ export function PullReadinessPanel({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const [width, setWidth] = useState<number>()
   const stacked = width === undefined || width < 340
   const tones: Record<PullTone, string> = {
@@ -33,9 +34,9 @@ export function PullReadinessPanel({
       accessibilityLabel={uiText('Pull request status')}
       onLayout={({ nativeEvent }) => setWidth(Math.round(nativeEvent.layout.width))}
       style={{
-        borderWidth: 0.5,
+        borderWidth: highContrast ? 1 : 0,
         borderColor: colors.border,
-        borderRadius: 14,
+        borderRadius: designTokens.radius.card,
         overflow: 'hidden',
         backgroundColor: colors.surface,
       }}
@@ -111,7 +112,7 @@ export function PullReadinessPanel({
               flex: stacked ? undefined : 1,
               minWidth: 0,
               minHeight: stacked ? 72 : 100,
-              padding: 10,
+              padding: 12,
               gap: 7,
               borderLeftWidth: !stacked && index > 0 ? 0.5 : 0,
               borderTopWidth: stacked && index > 0 ? 0.5 : 0,

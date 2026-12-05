@@ -25,6 +25,24 @@ export function resolveMarkdownLink(url: string, baseURL?: string, fileBaseURL?:
   }
 }
 
+function normalizeRelativePath(value: string) {
+  if (!value || /^file:/i.test(value) || /^[a-z]:[\\/]/i.test(value) || value.startsWith('/'))
+    return value
+  if (!value.includes('..') && !value.startsWith('./') && !value.includes('/./')) return value
+  const parts = value.replaceAll('\\', '/').split('/')
+  const stack: string[] = []
+  for (const part of parts) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (stack.length && stack.at(-1) !== '..') stack.pop()
+      else stack.push('..')
+    } else {
+      stack.push(part)
+    }
+  }
+  return stack.join('/')
+}
+
 /** Local Markdown destinations, including source line suffixes, retain their runtime identity. */
 export function localMarkdownPath(url: string): string | undefined {
   if (!url || url.startsWith('#') || url.startsWith('//')) return undefined
@@ -45,7 +63,8 @@ export function localMarkdownPath(url: string): string | undefined {
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^file:/i.test(url) && !/^[a-z]:[\\/]/i.test(url))
     return undefined
-  return url.split('#')[0]!.replace(/:\d+(?::\d+)?$/, '') || undefined
+  const stripped = url.split('#')[0]!.replace(/:\d+(?::\d+)?$/, '')
+  return stripped ? normalizeRelativePath(stripped) || undefined : undefined
 }
 
 export function localMarkdownLine(url: string) {

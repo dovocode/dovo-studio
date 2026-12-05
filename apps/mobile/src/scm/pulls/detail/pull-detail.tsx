@@ -94,7 +94,7 @@ export function PullDetail({
   const uiText = useInterfaceText()
   const backLabel = backLabelOverride ?? uiText('Back to PRs')
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
 
   const { connected, snapshot, profile, readCache, connection, readEffect } = useRuntime()
   const origin = useLinkOrigin(undefined, repositoryId)
@@ -497,57 +497,58 @@ export function PullDetail({
                     {detail.pull.head}
                   </Text>
                 </View>
-                <View
-                  style={{
-                    gap: 5,
-                    paddingVertical: 10,
-                    borderTopWidth: 0.5,
-                    borderBottomWidth: 0.5,
-                    borderColor: colors.border,
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('View pull request files')}
+                  onPress={() => {
+                    setFragment('')
+                    setTab('changes')
+                    setChangesOpened(true)
+                    body.current?.scrollTo({ y: 0, animated: false })
                   }}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    minHeight: 44,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 12,
+                    backgroundColor: pressed ? colors.selection : colors.surface,
+                    borderWidth: highContrast ? 1 : 0,
+                    borderColor: colors.border,
+                  })}
                 >
-                  <View style={[styles.row, { flexWrap: 'wrap', gap: 12 }]}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={uiText('View pull request files')}
-                      onPress={() => {
-                        setFragment('')
-                        setTab('changes')
-                        setChangesOpened(true)
-                        body.current?.scrollTo({ y: 0, animated: false })
-                      }}
-                      style={{ minHeight: 44, justifyContent: 'center' }}
+                  <Icon name="changes" size={14} color={colors.muted} />
+                  <Text style={[styles.muted, { color: colors.text, fontWeight: '500' }]}>
+                    {detail.pull.changedFiles == null
+                      ? uiText('Files')
+                      : uiText('{value0} files', {
+                          value0: detail.pull.changedFiles.toLocaleString(),
+                        })}
+                  </Text>
+                  {detail.pull.additions != null && (
+                    <Text
+                      style={[
+                        styles.muted,
+                        { color: colors.success, fontVariant: ['tabular-nums'] },
+                      ]}
                     >
-                      <Text style={styles.muted}>
-                        {detail.pull.changedFiles == null
-                          ? uiText('Files')
-                          : uiText('{value0} files', {
-                              value0: detail.pull.changedFiles.toLocaleString(),
-                            })}
-                      </Text>
-                    </Pressable>
-                    {detail.pull.additions != null && (
-                      <Text
-                        style={[
-                          styles.muted,
-                          { color: colors.success, fontVariant: ['tabular-nums'] },
-                        ]}
-                      >
-                        +{detail.pull.additions.toLocaleString()}
-                      </Text>
-                    )}
-                    {detail.pull.deletions != null && (
-                      <Text
-                        style={[
-                          styles.muted,
-                          { color: colors.error, fontVariant: ['tabular-nums'] },
-                        ]}
-                      >
-                        −{detail.pull.deletions.toLocaleString()}
-                      </Text>
-                    )}
+                      +{detail.pull.additions.toLocaleString()}
+                    </Text>
+                  )}
+                  {detail.pull.deletions != null && (
+                    <Text
+                      style={[styles.muted, { color: colors.error, fontVariant: ['tabular-nums'] }]}
+                    >
+                      −{detail.pull.deletions.toLocaleString()}
+                    </Text>
+                  )}
+                  <View style={{ marginLeft: 'auto' }}>
+                    <Icon name="next" size={14} color={colors.muted} />
                   </View>
-                </View>
+                </Pressable>
                 <PullSectionStatus label={uiText('Status')} section={sections.status} />
               </View>
               <PullReadinessPanel summary={pullReadiness(detail, sections)} onOpen={openReadiness}>

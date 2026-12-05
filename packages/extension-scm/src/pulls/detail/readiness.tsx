@@ -38,14 +38,14 @@ export function PullReadinessPanel({
   return (
     <section
       aria-label="Pull request status"
-      className="@container/pr-readiness mb-4 overflow-hidden rounded-2xl border bg-card"
+      className="@container/pr-readiness mb-4 overflow-hidden rounded-2xl border border-border/70 bg-card"
     >
       <div className="flex flex-wrap items-center gap-3 p-4">
         <span
           aria-hidden
-          className={`flex size-10 shrink-0 items-center justify-center rounded-full ${tones[summary.headline.tone]}`}
+          className={`flex size-9 shrink-0 items-center justify-center rounded-full ${tones[summary.headline.tone]}`}
         >
-          <Icon className="size-5" />
+          <Icon className="size-4.5" />
         </span>
         <div className="min-w-0 flex-1 basis-48">
           <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">
@@ -57,7 +57,7 @@ export function PullReadinessPanel({
         </div>
         {children && <div className="flex max-w-full flex-wrap items-center gap-2">{children}</div>}
       </div>
-      <div className="grid grid-cols-1 divide-y border-t bg-muted/20 @sm/pr-readiness:grid-cols-3 @sm/pr-readiness:divide-x @sm/pr-readiness:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-border/60 border-t border-border/60 bg-muted/20 @sm/pr-readiness:grid-cols-3 @sm/pr-readiness:divide-x @sm/pr-readiness:divide-y-0">
         {summary.metrics.map((metric) => (
           <button
             key={metric.id}

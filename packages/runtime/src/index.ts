@@ -128,6 +128,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => services.pullCodeReviews.dispose(),
         () => services.botAvatars.dispose(),
         () => services.botMemoryReview.dispose(),
+        () => services.botWakeups.dispose(),
         closeTitles,
         () => services.dictation.dispose(),
         closeTasks,
@@ -226,6 +227,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                         () => services.pullCodeReviews.dispose(),
                         () => services.botAvatars.dispose(),
                         () => services.botMemoryReview.dispose(),
+                        () => services.botWakeups.dispose(),
                         closeTitles,
                         () => services.dictation.dispose(),
                         closeTasks,
@@ -321,6 +323,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         services.jobs.startScheduler()
         services.tasks.startScheduler()
         services.botMemoryReview.start()
+        services.botWakeups.start()
       })
       for (const [name, start] of [
         ['Live activities', () => services.liveActivities.start()],

@@ -64,6 +64,7 @@ const stateSchema = z.object({
   nextRetryAt: z.string().optional(),
   careStarted: z.boolean().optional(),
   careHead: z.string().optional(),
+  careReadyHead: z.string().optional(),
   careBase: z.string().optional(),
   careStatus: z.string().optional(),
   careReady: z.boolean().optional(),
@@ -1016,7 +1017,7 @@ export class PullRequestWatch {
               append(
                 'This PR has merge conflicts. Inspect them and preserve both intents. Test any fix before pushing.',
               )
-            if (ready && !state.careReady)
+            if (ready && !state.careReady && state.careReadyHead !== detail.pull.headSha)
               append(
                 'Reported checks passed, the branch is current with its target, no reviewer requested changes and every review thread is resolved. Check other review requirements and report readiness. Merge still needs the user’s approval.',
               )
@@ -1025,6 +1026,11 @@ export class PullRequestWatch {
             next.careHead = detail.pull.headSha
             next.careBase = detail.pull.baseSha
             next.careReady = ready
+            next.careReadyHead = ready
+              ? detail.pull.headSha
+              : state.careHead === detail.pull.headSha
+                ? state.careReadyHead
+                : undefined
             next.careStatus =
               behind && behind > 0
                 ? 'Babysitting PR · target branch update needed'

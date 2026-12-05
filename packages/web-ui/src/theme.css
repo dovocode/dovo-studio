@@ -59,8 +59,8 @@
 :root {
   --studio-glow-strength: 0.5;
   --studio-surface-sheen: none;
-  --studio-surface-rim: inset 0 1px 0 #ffffff50;
-  --studio-surface-shadow: 0 14px 40px -14px #00000070;
+  --studio-surface-rim: inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent);
+  --studio-surface-shadow: 0 8px 24px -10px #00000045;
   --studio-floating-fill: var(--popover);
   --studio-navigation-light: radial-gradient(
     ellipse at 12% 0%,
@@ -107,8 +107,8 @@
 }
 /* Dovo fallback before React mounts; Appearance applies the selected palette before paint. */
 :root[data-theme='light'] {
-  --studio-surface-rim: inset 0 1px 0 #ffffffd0;
-  --studio-surface-shadow: 0 14px 40px -14px #35446440;
+  --studio-surface-rim: inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent);
+  --studio-surface-shadow: 0 8px 24px -10px #35446424;
 
   color-scheme: light;
   --background: var(--dovo-background);

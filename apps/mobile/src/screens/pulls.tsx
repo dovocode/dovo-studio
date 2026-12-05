@@ -71,7 +71,7 @@ const pullPreferences = createDetailDrafts<{
 export default function PullsScreen() {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const { pullProjectVisibility } = useMobilePreferences()
 
   const { overviews, cacheForRuntime } = useRuntime()
@@ -521,19 +521,19 @@ export default function PullsScreen() {
               }}
               onLongPress={() => setRowActions(p)}
               style={({ pressed }) => ({
-                gap: 5,
+                gap: 6,
                 backgroundColor: marked.includes(`${p.sourceKey}-${p.number}`)
                   ? colors.selection
-                  : undefined,
-                paddingVertical: 12,
-                paddingHorizontal: 10,
-                marginVertical: 3,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: marked.includes(`${p.sourceKey}-${p.number}`)
-                  ? colors.accent
-                  : 'transparent',
-                opacity: pressed ? 0.55 : 1,
+                  : pressed
+                    ? colors.surface
+                    : undefined,
+                paddingVertical: 14,
+                paddingHorizontal: 12,
+                marginVertical: 2,
+                borderRadius: 14,
+                borderWidth: highContrast && marked.includes(`${p.sourceKey}-${p.number}`) ? 1 : 0,
+                borderColor: colors.accent,
+                opacity: pressed ? 0.85 : 1,
               })}
             >
               <View
@@ -570,6 +570,7 @@ export default function PullsScreen() {
                       flex: 1,
                       minWidth: 0,
                       fontWeight: '600',
+                      letterSpacing: -0.2,
                     },
                   ]}
                 >
@@ -672,10 +673,10 @@ export default function PullsScreen() {
                       key={label}
                       style={{
                         maxWidth: 160,
-                        borderRadius: 6,
+                        borderRadius: 999,
                         backgroundColor: colors.surface,
-                        paddingHorizontal: 7,
-                        paddingVertical: 3,
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
                       }}
                     >
                       <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
@@ -983,10 +984,11 @@ export default function PullsScreen() {
                       {
                         minHeight: 44,
                         maxWidth: '100%',
-                        paddingHorizontal: 8,
-                        borderRadius: 8,
+                        paddingHorizontal: 12,
+                        borderRadius: 999,
+                        backgroundColor: colors.selection,
                         borderColor: colors.border,
-                        borderWidth: 1,
+                        borderWidth: highContrast ? 1 : 0,
                       },
                     ]}
                   >

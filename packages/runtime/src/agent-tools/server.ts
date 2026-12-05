@@ -24,6 +24,7 @@ import {
   memoryScopeSchema,
   botSkillProposalInputSchema,
   botSkillSourcesInputSchema,
+  botWakeupToolInputSchema,
   mutableStruct,
   previewDevicesSchema,
   previewResultSchema,
@@ -886,6 +887,15 @@ const tools: Array<
             return { ...document.schema, type: 'object' as const, $defs: document.definitions }
           })(),
         },
+        {
+          name: 'bot_wakeup',
+          description:
+            'Schedule, list, toggle, or cancel wake-ups on this Bot. Use action="schedule" with label, prompt, and either kind="once" (delayMinutes or wakeAt) or kind="recurring" (cron schedule + IANA timezone). Paused Bots do not fire wake-ups until resumed.',
+          inputSchema: (() => {
+            const document = Schema.toJsonSchemaDocument(botWakeupToolInputSchema)
+            return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+          })(),
+        },
       ]
     : []),
   ...(memoryScopes.length
@@ -1469,6 +1479,14 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
             ...decode(botSkillProposalInputSchema, input),
             taskId: task,
             parentRunId,
+          }),
+        )
+      case 'bot_wakeup':
+        if (!memoryScopes.includes('bot'))
+          throw new Error('Only Bot coordinators can manage wake-ups')
+        return text(
+          await post('/api/agent/bot-wakeup', {
+            command: decode(botWakeupToolInputSchema, input),
           }),
         )
       case 'conversation_read':

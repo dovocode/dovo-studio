@@ -443,9 +443,7 @@
   border-color: color-mix(in srgb, var(--primary) 14%, var(--border));
   background-color: color-mix(in srgb, var(--card) 80%, var(--sidebar));
   background-image: var(--studio-surface-sheen);
-  box-shadow:
-    var(--studio-surface-rim),
-    0 8px 28px #00000020;
+  box-shadow: var(--studio-surface-rim);
 }
 .dark .task-composer .studio-composer:focus-within {
   border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
@@ -464,10 +462,7 @@
   opacity: 0.6;
 }
 .dark .task-composer button[type='submit']:not([data-labeled]):hover:not(:disabled) {
-  box-shadow:
-    inset 1.5px 0 var(--primary),
-    inset 0 1px 0 color-mix(in srgb, var(--primary) 25%, transparent),
-    var(--studio-glow-strong);
+  box-shadow: var(--studio-glow);
 }
 .startup-draft [data-composer-workspace] {
   justify-content: center;

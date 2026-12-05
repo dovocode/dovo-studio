@@ -458,15 +458,15 @@ function PullDetailContent({
         )}
         {detail && (
           <>
-            <header className="shrink-0 space-y-2 border-b border-border/60 px-4 py-3">
+            <header className="shrink-0 space-y-2.5 border-b border-border/50 px-5 py-3.5">
               <h2
-                className="text-lg font-semibold leading-snug [overflow-wrap:anywhere]"
+                className="text-lg font-semibold leading-snug tracking-tight [overflow-wrap:anywhere]"
                 data-testid="PR title"
               >
                 {detail.pull.title}
               </h2>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="outline">
+                <Badge variant="secondary" className="rounded-full border-0">
                   <Signal signal={pullState(detail.pull)} />
                 </Badge>
                 <span
@@ -532,10 +532,10 @@ function PullDetailContent({
                 </span>
               </div>
             </header>
-            <div className="flex flex-wrap items-center border-b border-border/60">
+            <div className="flex flex-wrap items-center border-b border-border/50">
               <TabsList
                 aria-label="PR detail sections"
-                className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-3 py-1.5"
+                className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-4 py-2"
               >
                 {(
                   [
@@ -591,14 +591,14 @@ function PullDetailContent({
                               .join('. ') || undefined
                           : undefined
                       }
-                      className={`inline-flex min-w-max flex-1 items-center justify-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${tab === item.id ? 'studio-selected-surface forced-colors:outline forced-colors:outline-1' : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+                      className={`inline-flex min-w-max flex-1 items-center justify-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium motion-safe:transition-colors ${tab === item.id ? 'studio-selected-surface forced-colors:outline forced-colors:outline-1' : 'border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground'}`}
                     >
                       <item.icon aria-hidden className="size-3.5" />
                       {item.label}
                       {item.count !== undefined && (
                         <span
                           aria-hidden
-                          className="rounded bg-muted px-1.5 text-[0.625rem] tabular-nums text-muted-foreground"
+                          className="rounded-full bg-muted/80 px-1.5 text-[0.625rem] tabular-nums text-muted-foreground"
                         >
                           {item.count}
                         </span>

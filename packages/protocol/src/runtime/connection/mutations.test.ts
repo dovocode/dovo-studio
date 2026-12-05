@@ -3262,3 +3262,46 @@ it.each([500, 426])(
     vi.useRealTimers()
   },
 )
+
+it('falls back to /api/tasks/message when a saved steer action fails because the turn finished', async () => {
+  const f = fixture([
+    {
+      id: 'saved-steer',
+      path: '/api/tasks/steer',
+      method: 'POST',
+      input: {
+        id: 'task-1',
+        messageId: 'msg-1',
+        runId: 'run-1',
+        text: 'Follow up after turn finished',
+        attachmentIds: [],
+      },
+    },
+  ])
+  const calls: Array<{ path: string; body: unknown }> = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (url, init) => {
+      const path = new URL(urlPath(url)).pathname
+      if (path.endsWith('/status')) return Response.json({ version: 1 })
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      calls.push({ path, body })
+      if (path === '/api/tasks/steer') {
+        return Response.json(
+          { error: 'The turn finished. Send this as a follow-up instead.' },
+          { status: 409 },
+        )
+      }
+      return Response.json({ ok: true })
+    }),
+  )
+  expect((await run(f.queue.recoverEffect(connection)))._tag).toBe('Success')
+  expect(f.stored()).toEqual([])
+  expect(calls.map((c) => c.path)).toEqual(['/api/tasks/steer', '/api/tasks/message'])
+  expect(calls[1]?.body).toEqual({
+    id: 'task-1',
+    messageId: 'msg-1',
+    text: 'Follow up after turn finished',
+    attachmentIds: [],
+  })
+})

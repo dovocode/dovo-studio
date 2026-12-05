@@ -52,7 +52,9 @@ narrow viewports before shipping component changes.
 Studio takes its surface styling from [Opaline](https://opaline.buildlab.in/installation/): soft
 edge highlights, frosted menus and dialogs, rounded actions and restrained depth. Keep the selected
 Studio palette. Shared tokens use 10px field corners, 16px cards and a 4px spacing scale. Text
-actions use capsule shapes.
+actions use capsule shapes. Cards on mobile and desktop stay flat without drop shadows, relying on
+tonal surfaces, spacing, and typography instead of heavy borders; explicit 1px borders return when
+high-contrast mode is enabled.
 
 Thread lists on desktop, web, and mobile group lifecycle sections (`Open` for ready and completed
 threads, `Working`, `Waiting`, `Snoozed`, and `Settled`) and honor the user's saved sort order,

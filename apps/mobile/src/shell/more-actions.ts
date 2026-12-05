@@ -1,3 +1,4 @@
+import { orderNavItems } from '@dovo/protocol'
 import { openExtensionPage } from './extension-page-route'
 import { openQuickOpen } from './quick-open'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -25,34 +26,62 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
   const { activeId, botsSupported, artifactsEnabled, dashboardsSupported, pinnedPages } =
     useRuntimeSelector(selectMoreActionsRuntime, sameRuntimeFields)
   const car = useCarMode()
-  const { botsOverviewEnabled } = useMobilePreferences()
+  const { botsOverviewEnabled, hiddenNavSections, navSectionOrder } = useMobilePreferences()
+  const hidden = new Set(hiddenNavSections)
+  const orderedDestinations = orderNavItems(
+    [
+      {
+        id: 'tasks',
+        label: uiText('Threads'),
+        icon: 'tasks' as const,
+        onPress: () => navigate('tasks'),
+      },
+      ...(!car && botsOverviewEnabled && botsSupported && !hidden.has('bots')
+        ? [
+            {
+              id: 'bots',
+              label: uiText('Bots'),
+              icon: 'bot' as const,
+              onPress: () => navigate('bots'),
+            },
+          ]
+        : []),
+      ...(!car && !hidden.has('issues')
+        ? [
+            {
+              id: 'issues',
+              label: uiText('Issues'),
+              icon: 'issues' as const,
+              onPress: () => navigate('issues'),
+            },
+          ]
+        : []),
+      ...(!car && artifactsEnabled && !hidden.has('artifacts')
+        ? [
+            {
+              id: 'artifacts',
+              label: uiText('Artifacts'),
+              icon: 'artifact' as const,
+              onPress: () => navigate('artifacts'),
+            },
+          ]
+        : []),
+      ...(!car && dashboardsSupported && !hidden.has('dashboards')
+        ? [
+            {
+              id: 'dashboards',
+              label: uiText('Dashboards'),
+              icon: 'artifact' as const,
+              onPress: () => navigate('dashboards'),
+            },
+          ]
+        : []),
+    ],
+    navSectionOrder,
+  )
   const destinations: HeaderAction[] = [
     { label: uiText('Search'), icon: 'search', onPress: () => openQuickOpen() },
-    { label: uiText('Threads'), icon: 'tasks', onPress: () => navigate('tasks') },
-    ...(!car && botsOverviewEnabled && botsSupported
-      ? [{ label: uiText('Bots'), icon: 'bot' as const, onPress: () => navigate('bots') }]
-      : []),
-    ...(!car
-      ? [{ label: uiText('Issues'), icon: 'issues' as const, onPress: () => navigate('issues') }]
-      : []),
-    ...(!car && artifactsEnabled
-      ? [
-          {
-            label: uiText('Artifacts'),
-            icon: 'artifact' as const,
-            onPress: () => navigate('artifacts'),
-          },
-        ]
-      : []),
-    ...(!car && dashboardsSupported
-      ? [
-          {
-            label: uiText('Dashboards'),
-            icon: 'artifact' as const,
-            onPress: () => navigate('dashboards'),
-          },
-        ]
-      : []),
+    ...orderedDestinations.map(({ id: _id, ...action }) => action),
     ...(!car && activeId
       ? (pinnedPages ?? []).map((page) => ({
           label: page.title,
