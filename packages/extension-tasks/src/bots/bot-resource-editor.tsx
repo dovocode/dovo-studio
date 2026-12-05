@@ -4,6 +4,7 @@ import {
   applyBotResources,
   botResourcesSchema,
   decode,
+  toggleBotResourceEnabled,
   type BotResources,
   type ManagedSkill,
   type McpServer,
@@ -108,30 +109,7 @@ export function BotResourceEditor({
                   disabled={disabled}
                   checked={server.enabled}
                   onCheckedChange={(enabled) =>
-                    act(
-                      own
-                        ? {
-                            ...value,
-                            mcpServers: value.mcpServers.map((item) =>
-                              item.name === server.name ? { ...item, enabled } : item,
-                            ),
-                          }
-                        : {
-                            ...value,
-                            ...(enabled &&
-                            !inherited.mcpServers.find((item) => item.name === server.name)?.enabled
-                              ? { mcpServers: [...value.mcpServers, { ...server, enabled: true }] }
-                              : {}),
-                            disabledMcpServers: enabled
-                              ? value.disabledMcpServers.filter((name) => name !== server.name)
-                              : [
-                                  ...value.disabledMcpServers.filter(
-                                    (name) => name !== server.name,
-                                  ),
-                                  server.name,
-                                ],
-                          },
-                    )
+                    act(toggleBotResourceEnabled(inherited, value, 'mcp', server.name, enabled))
                   }
                 />
                 <div className="flex flex-wrap gap-2">
@@ -200,28 +178,7 @@ export function BotResourceEditor({
                   disabled={disabled}
                   checked={skill.enabled}
                   onCheckedChange={(enabled) =>
-                    act(
-                      own
-                        ? {
-                            ...value,
-                            skills: value.skills.map((item) =>
-                              item.name === skill.name ? { ...item, enabled } : item,
-                            ),
-                          }
-                        : {
-                            ...value,
-                            ...(enabled &&
-                            !inherited.skills.find((item) => item.name === skill.name)?.enabled
-                              ? { skills: [...value.skills, { ...skill, enabled: true }] }
-                              : {}),
-                            disabledSkills: enabled
-                              ? value.disabledSkills.filter((name) => name !== skill.name)
-                              : [
-                                  ...value.disabledSkills.filter((name) => name !== skill.name),
-                                  skill.name,
-                                ],
-                          },
-                    )
+                    act(toggleBotResourceEnabled(inherited, value, 'skill', skill.name, enabled))
                   }
                 />
                 <div className="flex flex-wrap gap-2">

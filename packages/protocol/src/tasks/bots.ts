@@ -249,6 +249,72 @@ export function botResourceItems(
   ]
 }
 
+/** Toggle one MCP server or skill for a single Bot without mutating shared definitions.
+ * - Own entries flip `enabled` in place.
+ * - Inherited entries disable via `disabledMcpServers`/`disabledSkills`.
+ * - Enabling a shared-disabled inherited entry creates a Bot-owned enabled override. */
+export function toggleBotResourceEnabled(
+  inherited: ResourceSettings,
+  own: BotResources,
+  kind: 'mcp' | 'skill',
+  name: string,
+  enabled: boolean,
+): BotResources {
+  if (kind === 'mcp') {
+    const hasOwn = own.mcpServers.some((item) => item.name === name)
+    if (hasOwn) {
+      return {
+        ...own,
+        mcpServers: own.mcpServers.map((item) =>
+          item.name === name ? { ...item, enabled } : item,
+        ),
+      }
+    }
+    const inheritedItem = inherited.mcpServers.find((item) => item.name === name)
+    const needsEnabledOverride = enabled && inheritedItem !== undefined && !inheritedItem.enabled
+    return {
+      ...own,
+      ...(needsEnabledOverride
+        ? { mcpServers: [...own.mcpServers, { ...inheritedItem, enabled: true }] }
+        : {}),
+      disabledMcpServers: enabled
+        ? own.disabledMcpServers.filter((entry) => entry !== name)
+        : [...own.disabledMcpServers.filter((entry) => entry !== name), name],
+    }
+  }
+  const hasOwn = own.skills.some((item) => item.name === name)
+  if (hasOwn) {
+    return {
+      ...own,
+      skills: own.skills.map((item) => (item.name === name ? { ...item, enabled } : item)),
+    }
+  }
+  const inheritedItem = inherited.skills.find((item) => item.name === name)
+  const needsEnabledOverride = enabled && inheritedItem !== undefined && !inheritedItem.enabled
+  return {
+    ...own,
+    ...(needsEnabledOverride
+      ? { skills: [...own.skills, { ...inheritedItem, enabled: true }] }
+      : {}),
+    disabledSkills: enabled
+      ? own.disabledSkills.filter((entry) => entry !== name)
+      : [...own.disabledSkills.filter((entry) => entry !== name), name],
+  }
+}
+
+/** Advance a Bot Settings draft revision only when the draft was aligned with the same base
+ * revision and the confirmed server write did not alter the draft's baseline fields. */
+export function nextBotDraftRevision(input: {
+  draftRevision: string
+  baseRevision: string
+  nextRevision: string
+  baselineUnchanged: boolean
+}): string {
+  return input.draftRevision === input.baseRevision && input.baselineUnchanged
+    ? input.nextRevision
+    : input.draftRevision
+}
+
 /** Keep all history on screen while excluding reset ranges from future provider context. */
 export function botContextMessages<T extends { id: string }>(
   messages: readonly T[],

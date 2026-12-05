@@ -21,6 +21,7 @@ import {
   botRunStatusLabel,
   workspacePatchResultSchema,
   emptyBotResources,
+  nextBotDraftRevision,
   taskResources,
   type Task,
 } from '@dovo/protocol'
@@ -419,6 +420,10 @@ function BotSettingsEditor({
                 ) : undefined
               }
               value={draft.resources ?? emptyBotResources()}
+              dirty={
+                JSON.stringify(draft.resources ?? emptyBotResources()) !==
+                JSON.stringify(baseline.current?.resources ?? emptyBotResources())
+              }
               inherited={taskResources(
                 {
                   ...task,
@@ -432,6 +437,37 @@ function BotSettingsEditor({
               onClose={() => setResources(undefined)}
               save={async (update) => {
                 retain({ resources: update(draft.resources ?? emptyBotResources()) })
+              }}
+              onCommit={async () => {
+                const baseRevision = bot.revision
+                const result = await runClientEffect(
+                  callEffect(
+                    '/api/bots/update',
+                    {
+                      id: task.id,
+                      expectedRevision: baseRevision,
+                      resources: draft.resources ?? emptyBotResources(),
+                    },
+                    botResultSchema,
+                  ),
+                )
+                currentRevision.current = result.bot.revision
+                baseline.current = result.bot
+                const nextRevision = nextBotDraftRevision({
+                  draftRevision: draft.expectedRevision ?? baseRevision,
+                  baseRevision,
+                  nextRevision: result.bot.revision,
+                  baselineUnchanged:
+                    result.bot.role === (draft.originalRole ?? bot.role) &&
+                    result.bot.responsibilities ===
+                      (draft.originalResponsibilities ?? bot.responsibilities) &&
+                    (result.bot.backupAgentId ?? '') ===
+                      (draft.originalBackupAgentId ?? bot.backupAgentId ?? ''),
+                })
+                retain({
+                  expectedRevision: nextRevision,
+                  resources: result.bot.resources ?? emptyBotResources(),
+                })
               }}
             />
           )}

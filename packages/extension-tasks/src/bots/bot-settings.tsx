@@ -9,6 +9,7 @@ import {
   botResultSchema,
   botTemplateText,
   botLifecyclePresentation,
+  nextBotDraftRevision,
   responses,
   workspacePatchResultSchema,
   emptyBotResources,
@@ -125,6 +126,22 @@ export function BotSettings({
       )
     }
   }
+  const advanceDraftRevision = (baseRevision: string, updated: Bot) => {
+    if (!draft || drafts.get(scope) !== draft) return
+    const nextRevision = nextBotDraftRevision({
+      draftRevision: draft.revision,
+      baseRevision,
+      nextRevision: updated.revision,
+      baselineUnchanged:
+        updated.role === draft.originalRole &&
+        updated.responsibilities === draft.originalResponsibilities &&
+        (updated.backupAgentId ?? '') === draft.originalBackupAgentId,
+    })
+    if (nextRevision === draft.revision) return
+    const next = { ...draft, revision: nextRevision }
+    drafts.set(scope, next)
+    setDraft(next)
+  }
   const lifecycle = botLifecyclePresentation(hostBot.state, task)
   return (
     <div className="grid gap-5 p-4 text-sm">
@@ -146,29 +163,18 @@ export function BotSettings({
             disabled={disabled}
             onClick={() =>
               void run(async () => {
+                const baseRevision = hostBot.revision
                 const result = await client.request(
                   '/api/bots/lifecycle',
                   {
                     id: task.id,
                     action: hostBot.state === 'paused' ? 'resume' : 'pause',
-                    expectedRevision: hostBot.revision,
+                    expectedRevision: baseRevision,
                   },
                   botResultSchema,
                 )
-                setAck({ before: task.bot?.revision ?? hostBot.revision, bot: result.bot })
-                // Our own lifecycle change does not invalidate an otherwise current settings draft.
-                if (
-                  draft &&
-                  draft.revision === hostBot.revision &&
-                  drafts.get(scope) === draft &&
-                  result.bot.role === draft.originalRole &&
-                  result.bot.responsibilities === draft.originalResponsibilities &&
-                  (result.bot.backupAgentId ?? '') === draft.originalBackupAgentId
-                ) {
-                  const next = { ...draft, revision: result.bot.revision }
-                  drafts.set(scope, next)
-                  setDraft(next)
-                }
+                setAck({ before: task.bot?.revision ?? baseRevision, bot: result.bot })
+                advanceDraftRevision(baseRevision, result.bot)
                 await refresh()
               })
             }
@@ -292,16 +298,18 @@ export function BotSettings({
                   disabled={disabled}
                   onClick={() => {
                     void run(async () => {
+                      const baseRevision = hostBot.revision
                       const result = await client.request(
                         '/api/bots/update',
                         {
                           id: task.id,
-                          expectedRevision: hostBot.revision,
+                          expectedRevision: baseRevision,
                           autoRunOnMention: !hostBot.autoRunOnMention,
                         },
                         botResultSchema,
                       )
-                      setAck({ before: task.bot?.revision ?? hostBot.revision, bot: result.bot })
+                      setAck({ before: task.bot?.revision ?? baseRevision, bot: result.bot })
+                      advanceDraftRevision(baseRevision, result.bot)
                       setNotice(
                         result.bot.autoRunOnMention
                           ? uiText('Auto-run on @mention enabled.')
@@ -478,19 +486,7 @@ export function BotSettings({
                     botResultSchema,
                   )
                   setAck({ before: task.bot?.revision ?? baseRevision, bot: result.bot })
-                  // Only this confirmed write can advance a draft based on the same revision.
-                  if (
-                    draft &&
-                    draft.revision === baseRevision &&
-                    drafts.get(scope) === draft &&
-                    result.bot.role === draft.originalRole &&
-                    result.bot.responsibilities === draft.originalResponsibilities &&
-                    (result.bot.backupAgentId ?? '') === draft.originalBackupAgentId
-                  ) {
-                    const next = { ...draft, revision: result.bot.revision }
-                    drafts.set(scope, next)
-                    setDraft(next)
-                  }
+                  advanceDraftRevision(baseRevision, result.bot)
                   await refresh()
                 } finally {
                   lock.current = false

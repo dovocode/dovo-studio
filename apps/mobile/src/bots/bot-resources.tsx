@@ -7,6 +7,7 @@ import {
   decode,
   botResourcesSchema,
   botResourceItems,
+  toggleBotResourceEnabled,
   type ResourceSettings,
   type BotResources as BotResourceSettings,
 } from '@dovo/protocol'
@@ -28,8 +29,10 @@ export function BotResources({
   value,
   children,
   disabled,
+  dirty = false,
   inherited = { mcpServers: [], skills: [] },
   save,
+  onCommit,
   onClose,
   kind,
 }: {
@@ -38,7 +41,9 @@ export function BotResources({
   value: BotResourceSettings
   inherited?: ResourceSettings
   disabled: boolean
+  dirty?: boolean
   save: (update: (current: BotResourceSettings) => BotResourceSettings) => Promise<void>
+  onCommit?: () => Promise<void>
   onClose: () => void
 }) {
   const uiText = useInterfaceText()
@@ -63,6 +68,15 @@ export function BotResources({
             : uiText('MCP servers and skills')
       }
       busy={busy}
+      footer={
+        dirty && onCommit ? (
+          <Action
+            label={uiText('Save Bot')}
+            disabled={blocked}
+            onPress={() => act(() => onCommit())}
+          />
+        ) : undefined
+      }
       onClose={onClose}
     >
       <Text style={styles.muted}>
@@ -110,29 +124,49 @@ export function BotResources({
                   : uiText('This Bot')}{' '}
               · {item.enabled ? uiText('Enabled') : uiText('Disabled')}
             </Text>
-            {item.source === 'inherited' && (item.enabled || item.disabledForBot) && (
-              <Action
-                label={uiText('{value0} inherited {value1} {value2}', {
-                  value0: item.disabledForBot ? 'Restore' : 'Disable',
-                  value1: item.kind,
-                  value2: item.name,
-                })}
-                disabled={blocked}
-                secondary
-                onPress={() =>
-                  act(() =>
-                    update((current) => {
-                      const key = item.kind === 'mcp' ? 'disabledMcpServers' : 'disabledSkills'
-                      return {
-                        ...current,
-                        [key]: item.disabledForBot
-                          ? current[key].filter((name) => name !== item.name)
-                          : [...new Set([...current[key], item.name])],
-                      }
-                    }),
-                  )
-                }
-              />
+            {item.source === 'inherited' && (
+              <>
+                <Action
+                  label={uiText('{value0} inherited {value1} {value2}', {
+                    value0: item.disabledForBot ? 'Restore' : item.enabled ? 'Disable' : 'Enable',
+                    value1: item.kind,
+                    value2: item.name,
+                  })}
+                  disabled={blocked}
+                  secondary
+                  onPress={() =>
+                    act(() =>
+                      update((current) =>
+                        toggleBotResourceEnabled(
+                          inherited,
+                          current,
+                          item.kind,
+                          item.name,
+                          !item.enabled,
+                        ),
+                      ),
+                    )
+                  }
+                />
+                <Action
+                  label={uiText('{value0} inherited {value1} {value2}', {
+                    value0: 'Override',
+                    value1: item.kind,
+                    value2: item.name,
+                  })}
+                  disabled={blocked}
+                  secondary
+                  onPress={() => {
+                    if (item.kind === 'mcp') {
+                      const source = inherited.mcpServers.find((entry) => entry.name === item.name)
+                      if (source) setEditing({ kind: 'mcp', value: { ...source } })
+                    } else {
+                      const source = inherited.skills.find((entry) => entry.name === item.name)
+                      if (source) setEditing({ kind: 'skill', value: { ...source } })
+                    }
+                  }}
+                />
+              </>
             )}
           </View>
         ))}
