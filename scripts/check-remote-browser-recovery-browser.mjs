@@ -75,7 +75,7 @@ const request=async(path,input)=>{
   return {ticket:'one-use-ticket',tabId:body.tabId,profileId:body.profileId};
 };
 const connection={address:'http://runtime.lan:4310',token:'device-token'};
-export const useWorkspace=()=>({connection,request});
+export const useWorkspace=()=>({connection,request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 export const useResolvedTheme=()=> window.theme;
 export const remoteBrowserHtml='<html><body>Host viewer bridge<script>window.addEventListener("message",event=>{if(event.data.type==="connect")window.connected=event.data})</script></body></html>';
 export const readAppPreferences=()=>({browserViewport:'fill'});

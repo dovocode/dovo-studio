@@ -19,8 +19,8 @@ try {
     const mocks = {
       '@dovo/studio-core/state': "export {useState as useApplicationState} from 'react'",
       '../runtime/state/application-state': "export {useState as useApplicationState} from 'react'",
-      '@dovo/studio-core': `export const useWorkspace=()=>({connected:window.connected,workspace:window.workspace,request:window.request});export const useAppPreferences=()=>({providerUpdateChecks:false});`,
-      '../runtime/connection/provider': `import {Effect} from 'effect';export const useRuntime=()=>({connected:window.connected,snapshot:{workspace:window.workspace},callEffect:(...args)=>Effect.tryPromise({try:()=>window.request(...args),catch:error=>error})});`,
+      '@dovo/studio-core': `export const useWorkspace=()=>({connected:window.connected,workspace:window.workspace,request:window.request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useAppPreferences=()=>({providerUpdateChecks:false});`,
+      '../runtime/connection/provider': `import {Effect} from 'effect';export const useRuntime=()=>({connected:window.connected,snapshot:{workspace:window.workspace},callEffect:(...args)=>Effect.tryPromise({try:()=>window.request(...args),catch:error=>error})});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
       'react-native': native,
       '../ui/content/text': native,
       '../ui/theme': native,

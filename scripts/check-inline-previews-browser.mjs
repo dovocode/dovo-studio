@@ -41,7 +41,7 @@ createRoot(document.getElementById('app')).render(<ApplicationStateProvider><App
           namespace: 'fixture',
         }))
         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-          contents: `export * from '${root}packages/studio-core/src/index.ts';export const useWorkspace=()=>window.previewWorkspace;export const useStudioHost=()=>({browser:window.browserCommand});export const useRemoteBrowserProfiles=()=>({profiles:[{id:'default',name:'Default'}]});`,
+          contents: `export * from '${root}packages/studio-core/src/index.ts';export const useWorkspace=()=>window.previewWorkspace;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useStudioHost=()=>({browser:window.browserCommand});export const useRemoteBrowserProfiles=()=>({profiles:[{id:'default',name:'Default'}]});`,
           loader: 'ts',
           resolveDir: root + 'packages/studio-core/',
         }))

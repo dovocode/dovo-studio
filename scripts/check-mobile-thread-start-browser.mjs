@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-const runtimeMock = `import {createContext,useContext} from 'react';export const RuntimeContext=createContext(null);export const useRuntime=()=>useContext(RuntimeContext);export const RuntimeScope=({runtimeId,children})=>{const root=useRuntime();const entry=root.overviews.find(e=>e.profile.id===runtimeId);return <RuntimeContext.Provider value={{...root,activeId:runtimeId,profile:entry.profile,snapshot:entry.snapshot,connected:entry.connected,readEffect:(...args)=>root.request(runtimeId,...args),callEffect:(...args)=>root.request(runtimeId,...args)}}>{children}</RuntimeContext.Provider>};`
+const runtimeMock = `import {createContext,useContext} from 'react';export const RuntimeContext=createContext(null);export const useRuntime=()=>useContext(RuntimeContext);export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const RuntimeScope=({runtimeId,children})=>{const root=useRuntime();const entry=root.overviews.find(e=>e.profile.id===runtimeId);return <RuntimeContext.Provider value={{...root,activeId:runtimeId,profile:entry.profile,snapshot:entry.snapshot,connected:entry.connected,readEffect:(...args)=>root.request(runtimeId,...args),callEffect:(...args)=>root.request(runtimeId,...args)}}>{children}</RuntimeContext.Provider>};`
 const mocks = {
   '../../runtime/connection/provider': runtimeMock,
   '../../shell/navigation': `export const useNavigation=()=>({focused:true});`,

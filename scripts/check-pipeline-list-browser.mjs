@@ -37,7 +37,7 @@ async function bundle(isMobile) {
         '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
         '../../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
         '../../../runtime/state/app-active': `export const useForegroundInterval=()=>{};`,
-        '../../runtime/connection/provider': `export const RuntimeScope=({children})=>children;export const useRuntime=()=>({activeId:'mac',overviews:window.sources.map(source=>({profile:source.profile,connected:source.connected}))});`,
+        '../../runtime/connection/provider': `export const RuntimeScope=({children})=>children;export const useRuntime=()=>({activeId:'mac',overviews:window.sources.map(source=>({profile:source.profile,connected:source.connected}))});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
         '../../shell/navigation': `export const useNavigation=()=>({focused:true});`,
         '../../../shell/navigation': `export const useNavigation=()=>({focused:true});`,
         '../../shell/source-route': `export const backToCollection=()=>{};export const issueHref=()=>'/issue';export const jiraIssueHref=()=>'/jira';export const pipelineHref=(runtime,repo,id)=>'/pipeline/'+id;`,
@@ -67,7 +67,7 @@ async function bundle(isMobile) {
       }
     : {
         '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-        '@dovo/studio-core': `export * from '@dovo/protocol';export const useStudioHost=()=>({navigate:target=>window.navigation=target});export const useWorkspace=()=>({activeRuntimeId:'mac',runtimes:[]});export const WorkspaceRuntimeScope=({children})=>children;export const repositorySourceKey=()=>'';export const formatDateTime=value=>value;`,
+        '@dovo/studio-core': `export * from '@dovo/protocol';export const useStudioHost=()=>({navigate:target=>window.navigation=target});export const useWorkspace=()=>({activeRuntimeId:'mac',runtimes:[]});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const WorkspaceRuntimeScope=({children})=>children;export const repositorySourceKey=()=>'';export const formatDateTime=value=>value;`,
         '@dovo/studio-ui': `export {PageHeader} from '${ui}page-header';export * from '${ui}sidebar-header';export {Button} from '${ui}components/ui/button';export {Input} from '${ui}components/ui/input';export {ChoicePicker} from '${ui}choice-picker';export {EmptyState} from '${ui}components/empty-state';export const useCompactLayout=()=>innerWidth<1024;`,
         './work-sources': `export const useIssueSources=()=>window.sources;export const jiraSourceKey=()=>'';export const workRemoteKey=source=>source.key;export const matchesWorkSource=(source,key)=>!key||source.key===key;`,
         './use-work-sources': `export const useWorkSources=()=>({sources:window.sources,pages:window.sources.map(source=>({source,reader:source,items:window.runs,stale:!source.connected,options:{provider:'github',pipelines:true,pipelineActions:window.pipelineActions??[]},next:'page2'})),busy:window.refreshing,refresh:window.refreshWork,more:async()=>{window.runs.push({...window.runs[3],id:'more',title:'Earlier release'});window.render()}});`,

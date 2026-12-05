@@ -37,7 +37,7 @@ window.reviewsEnabled=false;function App(){const [tab,setTab]=useState('diff'),[
           loader: 'tsx',
           resolveDir: root + '/packages/studio-ui',
           contents: path.endsWith('core')
-            ? `const request=(...args)=>window.reviewRequest(...args);export const useWorkspace=()=>({workspace:{agents:[]},snapshot:{codeReviewsEnabled:window.reviewsEnabled},connected:true,activeRuntimeId:'runtime',request});`
+            ? `const request=(...args)=>window.reviewRequest(...args);export const useWorkspace=()=>({workspace:{agents:[]},snapshot:{codeReviewsEnabled:window.reviewsEnabled},connected:true,activeRuntimeId:'runtime',request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`
             : screenshots
               ? `export {Button} from './src/components/ui/button';export {ChoicePicker} from './src/choice-picker';`
               : `export const Button=({size,variant,children,...props})=><button {...props}>{children}</button>;export const ChoicePicker=({onValueChange,children,...props})=><select {...props} onChange={e=>onValueChange(e.target.value)}>{children}</select>;`,

@@ -23,10 +23,10 @@ export function useAction(){const [busy,setBusy]=useState(false),[error,setError
 async function bundle(mobile) {
   const mocks = {
     '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react'`,
-    '@dovo/studio-core': `export const useWorkspace=()=>window.connection;`,
+    '@dovo/studio-core': `export const useWorkspace=()=>window.connection;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
     '@dovo/studio-ui': `export {Button} from '${root}packages/studio-ui/src/components/ui/button.tsx';export {Input} from '${root}packages/studio-ui/src/components/ui/input.tsx';export {ProjectIcon} from '${root}packages/studio-ui/src/project-icon.tsx';export * as Popover from '@radix-ui/react-popover';`,
     'react-native': native,
-    '../../runtime/connection/provider': `export const useRuntime=()=>window.connection;`,
+    '../../runtime/connection/provider': `export const useRuntime=()=>window.connection;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
     '../../ui/controls/use-action': native,
     '../../ui/controls/field': native,
     '../../screens/settings-controls': native,

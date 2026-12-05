@@ -47,7 +47,7 @@ const mocks = {
 import {createContext,useContext} from 'react';
 export const responses={ticket:{},terminalPaths:{}};
 export const Context=createContext(null);
-export const useWorkspace=()=>useContext(Context);
+export const useWorkspace=()=>useContext(Context);export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 export const connection={address:'http://127.0.0.1:${port}',token:'fixture'};
 export const request=async(path,input)=>{
   if(path==='/api/terminals/update'){

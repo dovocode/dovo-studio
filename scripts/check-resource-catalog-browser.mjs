@@ -8,11 +8,11 @@ async function bundle(mobile) {
   const controls = `export const View=({children})=><div>{children}</div>;export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;export const SettingsAction=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;export const SettingsField=({label,value,onChangeText,editable})=><input aria-label={label} value={value} disabled={!editable} onChange={e=>onChangeText(e.target.value)}/>;export const SettingsChoice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;`
   const preference = `import {useState} from 'react';export function useAppPreferences(){const [source,setSource]=useState(window.source??'official');window.setSource=value=>{window.source=value;setSource(value)};return {mcpRegistrySource:source}};export const updateAppPreferences=value=>window.setSource(value.mcpRegistrySource);export const useMobilePreferences=useAppPreferences;export const updateMobilePreferences=updateAppPreferences;`
   const mocks = {
-    '@dovo/studio-core': `export * from '@dovo/protocol';export const useWorkspace=()=>window.runtime;${preference}`,
+    '@dovo/studio-core': `export * from '@dovo/protocol';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));${preference}`,
     '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
     '@dovo/studio-ui/resource-editors': `export {CatalogPicker} from '${root}/packages/studio-ui/src/resources/catalog-picker.tsx';export {resourceError} from '${root}/packages/studio-ui/src/resources/error.ts';`,
     '../runtime/preferences/app-preferences': preference,
-    '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;`,
+    '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
     '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
     '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
     '@dovo/client-runtime': `import {Effect} from 'effect';export const runClientEffect=Effect.runPromise;`,

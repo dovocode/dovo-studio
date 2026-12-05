@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const ui = root + 'packages/studio-ui/src'
 const mocks = {
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-core': `export * from '@dovo/protocol';export {useConfirmation,ConfirmationContext} from '${root}packages/studio-core/src/confirmation';export const WorkspaceRuntimeScope=({children})=>children;export const useRuntimeSources=()=>window.store.runtimes;export const useWorkspace=()=>window.store;`,
+  '@dovo/studio-core': `export * from '@dovo/protocol';export {useConfirmation,ConfirmationContext} from '${root}packages/studio-core/src/confirmation';export const WorkspaceRuntimeScope=({children})=>children;export const useRuntimeSources=()=>window.store.runtimes;export const useWorkspace=()=>window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   '@dovo/studio-ui':
     ['button', 'input', 'dialog']
       .map((name) => `export * from '${ui}/components/ui/${name}';`)

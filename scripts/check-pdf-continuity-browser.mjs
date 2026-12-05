@@ -46,7 +46,8 @@ const mocks = {
   'react-native': `export const Alert={alert:()=>{}},AppState={currentState:'active'};export const View=({children})=><div>{children}</div>,Pressable=({children,onPress})=><button onClick={onPress}>{children}</button>;`,
   'react-native-webview': `import {forwardRef,useRef,useEffect,useImperativeHandle} from 'react';export default forwardRef(function WebView(props,ref){const frame=useRef();window.nativeProps=props;useImperativeHandle(ref,()=>({injectJavaScript:script=>frame.current?.contentWindow?.eval(script)}));useEffect(()=>{const receive=event=>{if(event.source===frame.current?.contentWindow&&event.data?.nativeData)props.onMessage?.({nativeEvent:{url:frame.current.src,data:event.data.nativeData}})};window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive)},[props]);return <iframe title="Native PDF" ref={frame} src={props.source.uri} style={{width:600,height:400}} onLoad={()=>props.onLoad?.({nativeEvent:{url:frame.current.src}})}/>});`,
   'expo-crypto': 'export const randomUUID=()=>crypto.randomUUID();',
-  '../../runtime/connection/provider': 'export const useRuntime=()=>window.runtime;',
+  '../../runtime/connection/provider':
+    'export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));',
   '../theme': 'export const useTheme=()=>({colors:{surface:"white"},styles:{muted:{}}});',
   '../controls/action':
     'export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;',

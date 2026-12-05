@@ -146,7 +146,8 @@ async function bundle(contents) {
               mocks[path] ??
               {
                 state,
-                runtime: 'export const useRuntime=()=>window.store;',
+                runtime:
+                  'export const useRuntime=()=>window.store;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));',
                 navigation:
                   'export const useNavigation=()=>({focused:true,navigate:(view,entityId,runtimeId)=>window.routes.push({view,entityId,runtimeId})});',
                 preferences:

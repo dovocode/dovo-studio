@@ -4,7 +4,7 @@ import { chromium } from 'playwright'
 
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
-  '@dovo/studio-core': `import {createContext,useContext} from 'react';export const Context=createContext(null);export const useWorkspace=()=>useContext(Context);`,
+  '@dovo/studio-core': `import {createContext,useContext} from 'react';export const Context=createContext(null);export const useWorkspace=()=>useContext(Context);export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   '@dovo/studio-ui': `
     export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;
     export const Dialog=({open,children})=>open?<div role="dialog">{children}</div>:null;

@@ -121,7 +121,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
 export const useStudioHost=()=>({});
 const connection={address:'http://fixture.local'};
 const request=async()=>({ticket:'fixture'});
-export const useWorkspace=()=>({connection,request});`
+export const useWorkspace=()=>({connection,request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`
               : `import {BrowserTerminal as Base} from '${root}/packages/terminal/src/browser/terminal.ts';
 export const openElectronTerminalPort=async()=>undefined;
 export {terminalDropPaths} from '${root}/packages/terminal/src/browser/drop';

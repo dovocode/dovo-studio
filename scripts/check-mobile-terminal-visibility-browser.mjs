@@ -8,7 +8,7 @@ const mocks = {
   '../shell/navigation': `export const useNavigation=()=>({focused:true});`,
   'react-native': `import React from 'react';const listeners=new Set();export const AppState={currentState:'active',addEventListener:(_,fn)=>{listeners.add(fn);return {remove:()=>listeners.delete(fn)}}};window.appState=value=>{AppState.currentState=value;listeners.forEach(fn=>fn(value))};export const View=({children})=><div>{children}</div>;export const KeyboardAvoidingView=View;export const Platform={OS:'ios'};`,
   'react-native-webview': `import {forwardRef,useImperativeHandle,useEffect} from 'react';export const WebView=forwardRef((props,ref)=>{useImperativeHandle(ref,()=>({injectJavaScript:code=>window.commands.push(code)}));useEffect(()=>{window.mounts++;window.reportConnected=attempt=>props.onMessage({nativeEvent:{data:JSON.stringify({type:'connected',attempt})}});props.onMessage({nativeEvent:{data:JSON.stringify({type:'ready'})}})},[]);return null});`,
-  '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;`,
+  '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../runtime/preferences/app-preferences': `export const useMobilePreferences=()=>({terminalFontFamily:'',terminalFontSize:14});`,
   '../ui/theme': `export const useTheme=()=>({styles:{},colors:{surface:"#222"}});`,

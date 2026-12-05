@@ -41,7 +41,7 @@ const built = await build({
           namespace: 'speech-workspace',
         }))
         builder.onLoad({ filter: /.*/, namespace: 'speech-workspace' }, () => ({
-          contents: `export * from '${fileURLToPath(new URL('../packages/studio-core/src/index.ts', import.meta.url))}';export const useStudioHost=()=>({navigate:target=>window.navigateThread(target.entityId)});export const useWorkspace=()=>({workspace:{tasks:[]},snapshot:{},connection:null,request:async()=>{throw Error('Unexpected runtime request')}});`,
+          contents: `export * from '${fileURLToPath(new URL('../packages/studio-core/src/index.ts', import.meta.url))}';export const useStudioHost=()=>({navigate:target=>window.navigateThread(target.entityId)});export const useWorkspace=()=>({workspace:{tasks:[]},snapshot:{},connection:null,request:async()=>{throw Error('Unexpected runtime request')}});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
           loader: 'tsx',
           resolveDir: fileURLToPath(new URL('../packages/extension-tasks/', import.meta.url)),
         }))

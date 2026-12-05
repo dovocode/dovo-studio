@@ -27,7 +27,7 @@ const mocks = {
   '../../ui/layout/sheet': controls,
   '../../ui/theme': controls,
   '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
-  '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const RuntimeScope=({children,runtimeId})=><div data-runtime={runtimeId}>{children}</div>;`,
+  '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const RuntimeScope=({children,runtimeId})=><div data-runtime={runtimeId}>{children}</div>;`,
   '../../scm/connections/project-transfer': `export const ProjectTransferDialog=({repository,onClose})=><div role="dialog" aria-label="Add to another machine"><output>{repository.id}</output><button onClick={onClose}>Close transfer</button></div>;`,
   '../../screens/repositories': `export const AddProject=({onClose,onAdded})=><div role="dialog" aria-label="Add project flow"><button onClick={()=>{onAdded({id:'added',name:'Added project',path:'/added'});onClose()}}>Finish adding</button><button onClick={onClose}>Cancel adding</button></div>;`,
 }

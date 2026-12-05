@@ -91,7 +91,7 @@ function App(){const[task,setTask]=useState(project(selected,undefined,false));c
             builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
               contents:
                 path === 'store'
-                  ? 'export const reducedMotion=()=>true;export const useWorkspace=()=>window.store;export const useRuntime=useWorkspace;'
+                  ? 'export const reducedMotion=()=>true;export const useWorkspace=()=>window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useRuntime=useWorkspace;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));'
                   : path === 'state'
                     ? "export {useState as useApplicationState} from 'react'"
                     : controls,

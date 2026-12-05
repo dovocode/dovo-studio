@@ -166,7 +166,7 @@ export const Tooltip=({children})=><>{children}</>;export const TooltipTrigger=(
 `,
   // Stable dependencies keep the real account hook from reloading on each fixture render.
   '../../runtime/connection/account-provider': `import {useAccount} from '@dovo/studio-core';const storage={read:async()=>null,write:async()=>{throw Error('Local artifact fixture has no account storage')}};const open=async url=>window.openedArtifactLinks.push(url);export const useMobileAccount=()=>useAccount(storage,open);`,
-  '../../runtime/connection/provider': `import {useWorkspace} from '@dovo/studio-core';export const useRuntime=()=>{const value=useWorkspace();return {...value,read:value.request,activeId:value.activeRuntimeId}};`,
+  '../../runtime/connection/provider': `import {useWorkspace} from '@dovo/studio-core';export const useRuntime=()=>{const value=useWorkspace();export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));return {...value,read:value.request,activeId:value.activeRuntimeId}};`,
   'react-native': `
 import React from 'react';
 export const flatten=style=>Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]));

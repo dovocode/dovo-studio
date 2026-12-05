@@ -121,7 +121,7 @@ export const change = changes => {if(changes.identity){window.identity=changes.i
 window.questionRequest=question;
 window.removeQuestion=()=>change({snapshot:{...context.snapshot,questions:[]}});
 const subscribe=listener=>{listeners.add(listener);return()=>listeners.delete(listener)};
-export const useWorkspace=()=>useSyncExternalStore(subscribe,()=>context);
+export const useWorkspace=()=>useSyncExternalStore(subscribe,()=>context);export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 window.savedWorkspace=()=>context.workspace;
 export const updateTask=(workspace,id,update)=>({...workspace,tasks:workspace.tasks.map(task=>task.id===id?update(task):task)});
 let preferences={richTextComposer:localStorage.getItem('source')!=='true',sendWith:'enter'};

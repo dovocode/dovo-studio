@@ -51,7 +51,8 @@ createRoot(document.getElementById('app')).render(<App/>);`,
               : undefined,
         )
         builder.onLoad({ filter: /.*/, namespace: 'runtime' }, () => ({
-          contents: 'export const useRuntime=()=>window.runtime;',
+          contents:
+            'export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));',
           loader: 'tsx',
         }))
         builder.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({

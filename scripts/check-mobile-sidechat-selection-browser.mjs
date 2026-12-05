@@ -7,7 +7,7 @@ const mocks = {
   './agent-side-chats':
     'export const AgentSideChats=({onReadOnly})=><button onClick={onReadOnly}>Read-only chat</button>;',
   'react-native': `export const View=({children})=><div>{children}</div>;export const Alert={alert(){}};`,
-  '../../../runtime/connection/provider': `import {Effect} from 'effect';export const useRuntime=()=>({connected:true,call:async(path,input)=>{window.calls.push({path,input});return {answer:'ok'}},callEffect:()=>Effect.succeed({id:'created-'+(++window.chatIds)})});`,
+  '../../../runtime/connection/provider': `import {Effect} from 'effect';export const useRuntime=()=>({connected:true,call:async(path,input)=>{window.calls.push({path,input});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));return {answer:'ok'}},callEffect:()=>Effect.succeed({id:'created-'+(++window.chatIds)})});`,
   '../../../ui/controls/use-action': `import {Effect} from 'effect';export const useAction=()=>({act:effect=>Effect.runPromise(effect()),busy:false,error:''});`,
   '../../../ui/controls/action': `export const Action=({label,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
   '../../../ui/controls/choice': `export const Choice=({label,value,items,onChange})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}><option value=""/>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;`,

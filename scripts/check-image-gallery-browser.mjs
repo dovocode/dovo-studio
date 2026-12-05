@@ -28,7 +28,7 @@ const mocks = {
   '@dovo/protocol': `let next=0;export const randomUUID=()=>String(++next);export const attachmentReadSchema={};export const isImageAttachment=file=>file.mime==='image/png';`,
   '@dovo/client-runtime': `export const runClientEffect=effect=>effect;`,
   '@dovo/studio-core/interface-language': `export const useInterfaceText=()=>text=>text;`,
-  '../../../runtime/connection/provider': `export const useRuntime=()=>({callEffect:window.readImage});`,
+  '../../../runtime/connection/provider': `export const useRuntime=()=>({callEffect:window.readImage});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
 }
 const bundle = await build({
   stdin: {

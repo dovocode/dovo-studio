@@ -16,8 +16,8 @@ const browser = await chromium.launch()
 try {
   for (const mobile of [false, true]) {
     const mocks = {
-      '@dovo/studio-core': `export * from '@dovo/protocol';export {useSecretReferenceCheck} from '${root}packages/studio-core/src/use-secret-reference-check';export const useWorkspace=()=>window.runtime;`,
-      '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;`,
+      '@dovo/studio-core': `export * from '@dovo/protocol';export {useSecretReferenceCheck} from '${root}packages/studio-core/src/use-secret-reference-check';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
+      '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
       '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
       '@dovo/client-runtime': `import {Effect} from 'effect';export const runClientEffect=effect=>Effect.runPromise(effect);`,
       'react-native': native,

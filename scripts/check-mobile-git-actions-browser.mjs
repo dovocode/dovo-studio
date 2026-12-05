@@ -56,7 +56,7 @@ const built = await build({
               setItem: async (key, value) => { drafts.set(key, value); },
               removeItem: async key => { drafts.delete(key); },
             };`,
-          '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;`,
+          '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
           '../../ui/content/open-link': `export const openAppLink=async url=>{window.links.push(url)};export const useOpenAppLink=()=>openAppLink;`,
         }
         builder.onResolve({ filter: /.*/ }, ({ path }) =>

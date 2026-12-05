@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from './browser/harness.mjs'
 
 const mocks = {
-  '@dovo/studio-core': `import {createContext,useContext} from 'react'; export const Context=createContext(null); export const useWorkspace=()=>useContext(Context); export const responses={ok:{},queueAction:{}};`,
+  '@dovo/studio-core': `import {createContext,useContext} from 'react'; export const Context=createContext(null); export const useWorkspace=()=>useContext(Context);export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k])); export const responses={ok:{},queueAction:{}};`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '@dovo/studio-ui': `import React from 'react'; export const Queue=({children,embedded})=>embedded?<div>{children}</div>:<details>{children}</details>; export const QueueSectionTrigger=({children})=><summary>{children}</summary>; export const QueueList=({children,...props})=><ol {...props}>{children}</ol>; export const QueueItem=({children,...props})=><li {...props}>{children}</li>; export const QueueItemContent=({children,...props})=><span {...props}>{children}</span>; export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>; export const Dialog=()=>null; export const DialogContent=()=>null; export const DialogTitle=()=>null;`,
   './watch-message': `export const WatchMessageCard=()=>null;`,

@@ -5,7 +5,8 @@ import { chromium } from 'playwright'
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
   'react-native': 'export const View=({children})=><div>{children}</div>;',
-  '../../runtime/connection/provider': 'export const useRuntime=()=>window.runtime;',
+  '../../runtime/connection/provider':
+    'export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));',
   '../../shell/navigation':
     'export const useNavigation=()=>({navigate:(...args)=>window.events.push(["navigate",...args])});',
   '../draft/use-draft':

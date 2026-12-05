@@ -52,7 +52,7 @@ const moduleMocks = new Map([
   ],
   [
     `${mobile}runtime/connection/provider.tsx`,
-    `import {createContext,useContext} from 'react';export const RuntimeContext=createContext(null);export const useRuntime=()=>useContext(RuntimeContext);`,
+    `import {createContext,useContext} from 'react';export const RuntimeContext=createContext(null);export const useRuntime=()=>useContext(RuntimeContext);export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   ],
   [`${mobile}runtime/preferences/settings-target.tsx`, `export const useSettingsDraft=()=>{};`],
   [`${mobile}runtime/preferences/setting-source.tsx`, `export const SettingSource=()=>null;`],
@@ -92,7 +92,7 @@ const mocks = {
   '@dovo/protocol': `export * from '${root}packages/protocol/src/index.ts';`,
   './workspace/context': `export {useWorkspace} from '@dovo/studio-core';`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-core': `export {useSecretReferenceCheck} from '${root}packages/studio-core/src/use-secret-reference-check';export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';export * from '@dovo/protocol';export {providers} from '${root}packages/studio-core/src/providers';export {updateTask} from '${root}packages/studio-core/src/workspace/actions';import {createContext,useContext} from 'react';export const WorkspaceContext=createContext(null);export const useWorkspace=()=>useContext(WorkspaceContext);export const useSettingsDraft=()=>{};`,
+  '@dovo/studio-core': `export {useSecretReferenceCheck} from '${root}packages/studio-core/src/use-secret-reference-check';export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';export * from '@dovo/protocol';export {providers} from '${root}packages/studio-core/src/providers';export {updateTask} from '${root}packages/studio-core/src/workspace/actions';import {createContext,useContext} from 'react';export const WorkspaceContext=createContext(null);export const useWorkspace=()=>useContext(WorkspaceContext);export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useSettingsDraft=()=>{};`,
   '@dovo/studio-ui': `export {SecretReferenceCheck} from '${ui}src/secret-reference-check';export {Disclosure} from '${ui}src/disclosure';export {SettingsSaveBar} from '${ui}src/settings-layout';export {ComposerSettingsControls} from '${ui}src/composer-settings-controls';export {PermissionPolicyFields,permissionPolicyUIIssue} from '${ui}src/permission-policy-fields';export {AgentAvatar,agentIconChoices} from '${ui}src/agent-avatar';export {FormField} from '${ui}src/components/form-field';export {Button} from '${ui}src/components/ui/button';export {Input} from '${ui}src/components/ui/input';export {Textarea} from '${ui}src/components/ui/textarea';export * from '${ui}src/components/ui/select';export * from '${ui}src/components/ui/dialog';`,
   'react-native': `
     export const Platform={OS:'android'};

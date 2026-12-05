@@ -30,6 +30,11 @@ for (const name of ['settings', 'issues', 'artifacts'])
 
 const stubs = [
   {
+    path: './quick-open',
+    importer: workbench,
+    contents: 'export const openQuickOpen=()=>{};export const QuickOpenSheet=()=>null;',
+  },
+  {
     path: '../tasks/composer/dictation-provider',
     importer: workbench,
     contents: 'export const MobileDictationProvider=({children})=>children;',

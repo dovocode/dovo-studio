@@ -17,7 +17,7 @@ export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibil
   'react-native-reanimated': `import {View} from 'react-native';const transition={duration:()=>transition,reduceMotion:()=>transition};export const LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View};`,
   'expo-crypto': `let n=0;export const randomUUID=()=> 'quick-'+(++n);`,
   'expo-router': `export const router={replace:value=>window.navigation.push(value),push:value=>window.navigation.push(value),canGoBack:()=>false,back:()=>{}};export const useLocalSearchParams=()=>({});`,
-  '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const RuntimeScope=({children})=>children;`,
+  '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const RuntimeScope=({children})=>children;`,
   '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   './folder-picker': `export const FolderPicker=()=>null;`,
   '../../ui/controls/icon-button': `export const IconButton=({label,onPress,disabled})=><button aria-label={label} disabled={disabled} onClick={onPress}>{label}</button>;`,

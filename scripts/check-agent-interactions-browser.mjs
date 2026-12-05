@@ -40,8 +40,9 @@ export const useTheme=()=>({styles:{card:{padding:12,border:'1px solid #555',bor
 try {
   for (const mobile of [false, true]) {
     const mocks = {
-      '@dovo/studio-core': `export {useSecretReferenceCheck} from '${root}/packages/studio-core/src/use-secret-reference-check';export const useWorkspace=()=>({});`,
-      '../runtime/connection/provider': 'export const useRuntime=()=>({});',
+      '@dovo/studio-core': `export {useSecretReferenceCheck} from '${root}/packages/studio-core/src/use-secret-reference-check';export const useWorkspace=()=>({});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
+      '../runtime/connection/provider':
+        'export const useRuntime=()=>({});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));',
       '@dovo/studio-core/state': "export {useState as useApplicationState} from 'react';",
       ...(mobile
         ? {}

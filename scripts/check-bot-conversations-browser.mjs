@@ -4,13 +4,13 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mocks = {
-  '@dovo/studio-core': `export const useWorkspace=()=>window.store;`,
+  '@dovo/studio-core': `export const useWorkspace=()=>window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   '@dovo/studio-ui': `export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;export const Input=props=><input {...props}/>;export const Dialog=({open,children})=>open?<section role="dialog">{children}</section>:null;export const DialogContent=({children})=><div>{children}</div>;export const DialogTitle=({children})=><h2>{children}</h2>;export const DialogDescription=({children})=><p>{children}</p>;`,
   'react-native': `const flat=s=>Object.assign({},...(Array.isArray(s)?s.flat(Infinity):[s]));export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',...flat(style)}}>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel,style})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} style={{display:'flex',font:'inherit',...flat(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;`,
 }
 const shell = (path) => {
   if (path.endsWith('/runtime/connection/provider'))
-    return `export const useRuntime=()=>window.runtime;`
+    return `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`
   if (path.endsWith('/ui/theme'))
     return `export const useTheme=()=>({styles:{muted:{color:'#a2a2ad'},error:{color:'#ff7272'}},colors:{border:'#393940',surface:'#242428',elevated:'#34343a',muted:'#a2a2ad',accent:'#94aaff'}});`
   if (path.endsWith('/ui/controls/field'))

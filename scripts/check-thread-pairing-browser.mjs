@@ -22,7 +22,7 @@ export const useTheme=()=>({styles:{},colors:{}});
 `
 async function bundle(mobile) {
   const mocks = {
-    '@dovo/studio-core': `import {createContext,useContext} from 'react';export {clientScopeKey} from '@dovo/client-runtime';const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)??window.store;export const useRuntimeSources=()=>window.store.runtimes;export const useStudioHost=()=>window.host;export const WorkspaceScope=({profile,children})=>{const source=window.store.runtimes.find(item=>item.profile.id===profile.id);return <Scope.Provider value={{...window.store,request:(path,input)=>window.readLinked(profile.id,path,input),connected:source.connected,snapshot:source.snapshot,connection:profile.connection}}>{children}</Scope.Provider>};`,
+    '@dovo/studio-core': `import {createContext,useContext} from 'react';export {clientScopeKey} from '@dovo/client-runtime';const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)??window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useRuntimeSources=()=>window.store.runtimes;export const useStudioHost=()=>window.host;export const WorkspaceScope=({profile,children})=>{const source=window.store.runtimes.find(item=>item.profile.id===profile.id);return <Scope.Provider value={{...window.store,request:(path,input)=>window.readLinked(profile.id,path,input),connected:source.connected,snapshot:source.snapshot,connection:profile.connection}}>{children}</Scope.Provider>};`,
     '@dovo/studio-core/state': `import {useState} from 'react';export const useApplicationState=useState;`,
     '@dovo/studio-ui': controls,
     'react-native': controls,
@@ -40,7 +40,7 @@ async function bundle(mobile) {
     '../../runtime/connection/provider': `
       import {createContext,useContext} from 'react';
       const Scope=createContext(null);
-      export const useRuntime=()=>useContext(Scope)??window.store;
+      export const useRuntime=()=>useContext(Scope)??window.store;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
       export const RuntimeScope=({runtimeId,children})=>{
         const root=useRuntime();
         const entry=root.overviews.find(source=>source.profile.id===runtimeId);

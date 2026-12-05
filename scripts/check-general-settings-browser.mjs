@@ -21,7 +21,7 @@ export const formatDateTime=value=>new Date(value).toLocaleString();
 export const useRuntimeSources=()=>window.sources;
 export const taskSortOptions=[{id:'priority',name:'Priority'},{id:'activity',name:'Last activity'}];
 export const useStudioHost=()=>({appInfo:{version:'0.0.7',channel:window.headerScreenshots?'nightly':'stable'},browser:()=>{},updates:window.updates,taskLauncher:{configure:async shortcut=>({})},navigate:target=>window.changeView(target.viewId)});
-const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)||window.runtime;
+const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)||window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 export const WorkspaceScope=({profile,children})=>{const source=window.sources.find(source=>source.profile.id===profile.id);return <Scope.Provider value={{...window.runtime,...source,snapshot:source.snapshot,workspace:source.snapshot.workspace}}>{children}</Scope.Provider>};`
 const ui = `
 export * as Popover from '@radix-ui/react-popover';
