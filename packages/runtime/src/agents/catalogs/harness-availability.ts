@@ -1,4 +1,4 @@
-import type { Agent } from '@dovo/protocol'
+import type { AcpInstallation, Agent } from '@dovo/protocol'
 import type { AgentRegistry } from '../configuration/registry.js'
 import { configuredModelCatalogKey } from './model-cache.js'
 
@@ -26,10 +26,11 @@ export class HarnessAvailabilityCache {
     agent: Agent,
     registry: Pick<AgentRegistry, 'configure' | 'launch' | 'get'>,
     refresh = false,
+    installations: readonly AcpInstallation[] = [],
   ) {
     let key: string
     try {
-      key = configuredModelCatalogKey(agent, registry)
+      key = configuredModelCatalogKey(agent, registry, installations)
     } catch {
       return Promise.resolve(false)
     }
@@ -42,11 +43,11 @@ export class HarnessAvailabilityCache {
     const request = Promise.resolve()
       .then(() =>
         this.probe(async () => {
-          if (key !== configuredModelCatalogKey(agent, registry)) return false
+          if (key !== configuredModelCatalogKey(agent, registry, installations)) return false
           const adapter = await registry.get(agent.provider)
-          if (key !== configuredModelCatalogKey(agent, registry)) return false
+          if (key !== configuredModelCatalogKey(agent, registry, installations)) return false
           const value = (await adapter.probe(agent)).available
-          return key === configuredModelCatalogKey(agent, registry) && value
+          return key === configuredModelCatalogKey(agent, registry, installations) && value
         }),
       )
       .catch(() => false)

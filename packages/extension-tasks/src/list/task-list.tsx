@@ -890,13 +890,17 @@ export function TaskList({
   visibleGroups.forEach((group, index) => {
     if (group.open) bottomSectionIndex = index + 1
   })
-  const { recentThreadSearches } = useAppPreferences()
+  const appPreferences = useAppPreferences()
+  const recentThreadSearches = Array.isArray(appPreferences.recentThreadSearches)
+    ? appPreferences.recentThreadSearches
+    : []
   const [searchFocused, setSearchFocused] = useState(false)
   useEffect(() => {
     const trimmed = query.trim()
     if (trimmed.length < 2) return
     const timer = setTimeout(() => {
-      const current = readAppPreferences().recentThreadSearches
+      const stored = readAppPreferences().recentThreadSearches
+      const current = Array.isArray(stored) ? stored : []
       const next = addRecentSearch(current, trimmed)
       if (next.length !== current.length || next[0] !== current[0]) {
         updateAppPreferences({ recentThreadSearches: next })

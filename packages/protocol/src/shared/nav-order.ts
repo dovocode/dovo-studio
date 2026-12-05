@@ -1,8 +1,8 @@
 export function orderNavItems<T extends { id: string }>(
   items: readonly T[],
-  order: readonly string[],
+  order: readonly string[] = [],
 ): T[] {
-  if (!order.length) return [...items]
+  if (!order?.length) return [...items]
   const rank = new Map(order.map((id, index) => [id, index]))
   return items
     .map((item, index) => ({ item, index, pos: rank.get(item.id) }))

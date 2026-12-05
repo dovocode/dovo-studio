@@ -9,7 +9,7 @@ import {
   botWorkInbox,
   type BotWakeup,
 } from '@dovo/protocol'
-import { Badge, Button, Input, Switch, Textarea } from '@dovo/studio-ui'
+import { Button, Input, Switch, Textarea } from '@dovo/studio-ui'
 
 /** Run links use the normal automation history, with its owning computer intact. */
 export function BotRoutines({ taskId }: { taskId: string }) {
@@ -241,13 +241,13 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-medium">{wakeup.label}</span>
-                    <Badge variant="secondary" className="rounded-full border-0 text-[0.625rem]">
+                    <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
                       {wakeup.kind === 'recurring' ? wakeup.schedule : 'One-time'}
-                    </Badge>
+                    </span>
                     {wakeup.source === 'bot' && (
-                      <Badge variant="secondary" className="rounded-full border-0 text-[0.625rem]">
+                      <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
                         Self-scheduled
-                      </Badge>
+                      </span>
                     )}
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">{wakeup.prompt}</p>

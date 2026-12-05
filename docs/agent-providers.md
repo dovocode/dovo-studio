@@ -29,6 +29,11 @@ When you stop an ACP compact command, Dovo keeps the current context usage and c
 Choose `/compact` in an active thread to queue compaction after existing work. A paused queue stays
 paused.
 
+Tune and Maestro include installed and configured ACP agents alongside built-in providers, using
+their discovered ACP catalogs (models, reasoning levels, modes and commands) and skipping
+installations that need repair. Single-model ACP agents without an explicit model list remain
+selectable with their default model, reasoning levels and modes.
+
 Copilot accepts per-session MCP servers and tool filters. Tool-free utilities exclude all builtin,
 MCP and custom tools and deny permission requests. Its optional configuration directory selects
 `COPILOT_HOME`. Dovo resolves executable names on PATH before supplying them to the SDK. Copilot's

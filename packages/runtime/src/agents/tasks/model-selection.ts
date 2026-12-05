@@ -1,6 +1,9 @@
 import { nextQueuedMessage } from '@dovo/protocol'
 import {
+  acpHarnessName,
   acpInstallationHarness,
+  acpModeControl,
+  acpModelSetting,
   changeAgentProvider,
   changeModelSettings,
   decode,
@@ -18,6 +21,7 @@ import {
   taskHarnessSchema,
   type AcpInstallation,
   type Agent,
+  type ModelCatalog,
   type Task,
   type TaskHarness,
 } from '@dovo/protocol'
@@ -35,12 +39,17 @@ import type { TitleGeneration } from './title-generation.js'
 
 type Candidate = {
   discovery: Agent
+  catalog?: ModelCatalog
   generation: string
   id: string
   name: string
   harness: TaskHarness
   description?: string
   specialty?: string
+  acpInstallationId?: string
+  acpName?: string
+  acpModes?: readonly { id: string; name: string }[]
+  acpCommands?: readonly { name: string; description: string }[]
   reasoning: readonly { id: string; name: string }[]
 }
 
@@ -146,6 +155,7 @@ export class ModelSelection {
               'No available models were found. Configure a harness or choose a model manually.',
             )
           progress(before.modelSelection === 'auto' ? 'tune' : 'maestro')
+          const defaultAcpName = acpHarnessName(defaults, this.installations())
           const output = yield* this.titles.selectModelEffect(
             JSON.stringify({
               request:
@@ -163,15 +173,39 @@ export class ModelSelection {
                 access: link.access,
               })),
               difficulty: before.modelSelectionDifficulty ?? 'auto',
-              default: { provider: defaults.provider, model: defaults.model },
+              default: {
+                provider: defaults.provider,
+                ...(defaults.acpInstallationId
+                  ? { acpInstallationId: defaults.acpInstallationId }
+                  : {}),
+                ...(defaultAcpName ? { acpName: defaultAcpName } : {}),
+                model: defaults.model,
+                ...(defaults.acpMode ? { acpMode: defaults.acpMode } : {}),
+              },
               candidates: candidates.map(
-                ({ id, name, harness, description, specialty, reasoning }) => ({
+                ({
+                  id,
+                  name,
+                  harness,
+                  description,
+                  specialty,
+                  acpInstallationId,
+                  acpName,
+                  acpModes,
+                  acpCommands,
+                  reasoning,
+                }) => ({
                   id,
                   name,
                   provider: harness.provider,
+                  ...(acpInstallationId ? { acpInstallationId } : {}),
+                  ...(acpName ? { acpName } : {}),
                   model: harness.model,
                   description,
                   specialty,
+                  ...(harness.acpMode ? { acpMode: harness.acpMode } : {}),
+                  ...(acpModes?.length ? { acpModes } : {}),
+                  ...(acpCommands?.length ? { acpCommands } : {}),
                   reasoning,
                   defaultReasoning: harness.reasoning,
                   preferred:
@@ -203,6 +237,7 @@ export class ModelSelection {
               id: Schema.String,
               reason: Schema.String,
               reasoning: Schema.optional(Schema.String),
+              acpMode: Schema.optional(Schema.String),
             }),
             raw,
           )
@@ -237,7 +272,22 @@ export class ModelSelection {
             )
           if (!selectedReasoning && chosen.reasoning.length)
             throw new HttpError(502, 'Model selection did not choose a reasoning level. Try again.')
-          harness = { ...chosen.harness, reasoning: selectedReasoning ?? chosen.harness.reasoning }
+          const selectedAcpMode = result.success ? result.data.acpMode?.trim() : undefined
+          if (selectedAcpMode && !chosen.acpModes?.some((mode) => mode.id === selectedAcpMode))
+            throw new HttpError(
+              502,
+              'Model selection returned an unsupported ACP mode. Try again or choose a model manually.',
+            )
+          harness =
+            selectedReasoning !== undefined && chosen.catalog?.acp
+              ? changeModelSettings(
+                  chosen.harness,
+                  { reasoning: selectedReasoning },
+                  chosen.catalog,
+                )
+              : { ...chosen.harness, reasoning: selectedReasoning ?? chosen.harness.reasoning }
+          if (selectedAcpMode)
+            harness = acpModeControl(harness, chosen.catalog).change(selectedAcpMode)
         }
         signal?.throwIfAborted()
         if (before.modelSelection !== 'inherit') this.requireEnabled()
@@ -257,7 +307,12 @@ export class ModelSelection {
   }
 
   private async candidates(repositoryId: string, defaults: TaskHarness, sameHarness: boolean) {
-    const preferred: Agent = { ...defaults, id: 'default', name: 'Project/system default' }
+    const installations = this.installations()
+    const preferred: Agent = {
+      ...defaults,
+      id: 'default',
+      name: acpHarnessName(defaults, installations) ?? 'Project/system default',
+    }
     const agents: Agent[] = sameHarness
       ? [preferred]
       : [
@@ -265,11 +320,17 @@ export class ModelSelection {
           ...providerSchema.literals
             .filter((provider) => provider !== 'acp' && provider !== defaults.provider)
             .map((provider) => ({ ...defaultTaskHarness(provider), id: provider, name: provider })),
-          ...this.installations().map((installation) => ({
-            ...acpInstallationHarness(installation),
-            id: installation.id,
-            name: installation.name,
-          })),
+          ...installations
+            .filter(
+              (installation) =>
+                !installation.needsRepair &&
+                !(defaults.provider === 'acp' && defaults.acpInstallationId === installation.id),
+            )
+            .map((installation) => ({
+              ...acpInstallationHarness(installation),
+              id: installation.id,
+              name: installation.name,
+            })),
           ...this.store.agentsFor(repositoryId),
         ]
     const modelPreferences = new RuntimeDefaults(this.db).get().modelPreferences ?? {}
@@ -279,8 +340,11 @@ export class ModelSelection {
     for (let offset = 0; offset < agents.length; offset += 4) {
       const results = await Promise.allSettled(
         agents.slice(offset, offset + 4).map(async (agent) => {
-          if (!(await this.discovery.availability.check(agent, this.registry))) return []
-          const generation = configuredModelCatalogKey(agent, this.registry, this.installations())
+          if (
+            !(await this.discovery.availability.check(agent, this.registry, false, installations))
+          )
+            return []
+          const generation = configuredModelCatalogKey(agent, this.registry, installations)
           const adapter = await this.registry.get(agent.provider)
           const models = adapter.models
           const catalog = models
@@ -313,7 +377,28 @@ export class ModelSelection {
             approvalPolicy: policy.approvalPolicy,
             sandboxMode: policy.sandboxMode,
           })
-          return catalog.models
+          const acpName = acpHarnessName(agent, installations)
+          const acpModes = catalog.acp?.modes
+          const acpCommands = catalog.acp?.commands.map(({ name, description }) => ({
+            name,
+            description,
+          }))
+          const defaultReasoningOption = catalog.acp?.configOptions.find(
+            (option) => acpModelSetting(option) === 'reasoning',
+          )
+          const catalogModels: ModelCatalog['models'] = catalog.models.length
+            ? catalog.models
+            : [
+                {
+                  id: '',
+                  name: 'Default',
+                  isDefault: true,
+                  ...(defaultReasoningOption?.currentValue
+                    ? { defaultReasoning: defaultReasoningOption.currentValue }
+                    : {}),
+                },
+              ]
+          return catalogModels
             .filter(
               (model) =>
                 !model.hidden &&
@@ -323,10 +408,15 @@ export class ModelSelection {
             )
             .map((model) => ({
               discovery: agent,
+              catalog,
               generation,
               name: `${agent.name} · ${model.name}`,
               description: model.description,
               specialty: model.specialty,
+              ...(agent.acpInstallationId ? { acpInstallationId: agent.acpInstallationId } : {}),
+              ...(acpName ? { acpName } : {}),
+              ...(acpModes?.length ? { acpModes } : {}),
+              ...(acpCommands?.length ? { acpCommands } : {}),
               reasoning: catalog.acp
                 ? modelReasoningLevels(catalog, model.id)
                 : (model.reasoning ?? catalog.reasoning),

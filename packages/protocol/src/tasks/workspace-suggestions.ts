@@ -7,6 +7,7 @@ import {
   modelPreferenceKey,
   type ModelCatalog,
 } from './models.js'
+import { acpHarnessName, acpInstallationHarness } from './acp-harness.js'
 import { changeAgentProvider } from './agent-configuration.js'
 import { harnessChoiceId } from './harness-availability.js'
 import { taskHarnessSchema, type Agent, type TaskHarness } from '../workspace.js'
@@ -31,8 +32,24 @@ export async function workspaceModelChoices(
   )
   const defaults = resolveTaskDefaults(snapshot.defaults, repository).harness
   const agents = resolveScopedAgents(snapshot.defaults, repository, snapshot.workspace.agents)
+  const installations = snapshot.acpInstallations ?? []
   const sources: Agent[] = [
-    { ...defaults, id: 'workspace-default', name: defaults.provider },
+    {
+      ...defaults,
+      id: 'workspace-default',
+      name: acpHarnessName(defaults, installations) ?? defaults.provider,
+    },
+    ...installations
+      .filter(
+        (installation) =>
+          !installation.needsRepair &&
+          !(defaults.provider === 'acp' && defaults.acpInstallationId === installation.id),
+      )
+      .map((installation) => ({
+        ...acpInstallationHarness(installation),
+        id: `acp:${installation.id}`,
+        name: installation.name,
+      })),
     ...agents,
   ]
   const catalogs = new Map<string, Promise<ModelCatalog | null>>()
@@ -40,7 +57,9 @@ export async function workspaceModelChoices(
     (agent) =>
       !available ||
       available.has(
-        agent.id === 'workspace-default' ? harnessChoiceId(agent) : `agent:${agent.id}`,
+        agent.id === 'workspace-default' || agent.id.startsWith('acp:')
+          ? harnessChoiceId(agent)
+          : `agent:${agent.id}`,
       ),
   )
   for (const agent of sourceChoices) {
@@ -52,9 +71,13 @@ export async function workspaceModelChoices(
   const sourceNames = new Map<string, string>()
   for (const agent of sourceChoices) {
     const catalog = await catalogs.get(JSON.stringify(modelDiscoveryInput(agent)))
+    const visibleModels = catalog?.models.filter((model) => !model.hidden) ?? []
     const models = [
       ...(agent.model ? [{ id: agent.model, name: modelDisplayName(agent.model) }] : []),
-      ...(catalog?.models.filter((model) => !model.hidden) ?? []),
+      ...visibleModels,
+      ...(!agent.model && !visibleModels.length && catalog?.acp
+        ? [{ id: '', name: agent.name }]
+        : []),
     ]
     for (const model of models) {
       if (

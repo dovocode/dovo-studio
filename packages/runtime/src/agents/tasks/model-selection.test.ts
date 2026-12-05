@@ -492,3 +492,282 @@ function testGate() {
   })
   return { promise, resolve: () => complete() }
 }
+
+it('includes installed ACP catalogs, metadata, modes and commands in Maestro selection and skips installations needing repair', async () => {
+  const s = setup('smart')
+  try {
+    const installations = [
+      {
+        id: 'goose',
+        registryId: 'goose',
+        name: 'Goose',
+        version: '1.0.0',
+        distribution: 'npx' as const,
+        installedAt: '2026-12-05T00:00:00Z',
+      },
+      {
+        id: 'broken-acp',
+        registryId: 'broken-acp',
+        name: 'Broken ACP',
+        version: '1.0.0',
+        distribution: 'npx' as const,
+        installedAt: '2026-12-05T00:00:00Z',
+        needsRepair: true,
+      },
+    ]
+    vi.spyOn(s.registry, 'launch').mockImplementation((agent) =>
+      agent.provider === 'acp' && agent.acpInstallationId === 'goose'
+        ? { command: 'goose', args: ['acp'], env: {} }
+        : undefined,
+    )
+    const original = s.get.getMockImplementation()!
+    let selectorInput:
+      | {
+          candidates: Array<{
+            id: string
+            provider: string
+            acpInstallationId?: string
+            acpName?: string
+            acpDescription?: string
+            acpModes?: Array<{ id: string; name: string }>
+            acpCommands?: Array<{ name: string; description: string }>
+            model: string
+          }>
+        }
+      | undefined
+    s.get.mockImplementation(async (provider) => {
+      if (provider === 'acp')
+        return {
+          probe: async (agent) => ({
+            available: agent.acpInstallationId === 'goose',
+            provider,
+            detail: '',
+          }),
+          run: async () => {},
+          models: async () => ({
+            models: [
+              { id: 'goose-pro', name: 'Goose Pro', isDefault: true, defaultReasoning: 'high' },
+            ],
+            reasoning: [
+              { id: 'low', name: 'Low' },
+              { id: 'high', name: 'High' },
+            ],
+            acp: {
+              modes: [
+                { id: 'code', name: 'Code' },
+                { id: 'architect', name: 'Architect' },
+              ],
+              commands: [{ name: 'plan', description: 'Create an execution plan' }],
+              configOptions: [
+                {
+                  id: 'mode',
+                  name: 'Mode',
+                  category: 'mode',
+                  currentValue: 'code',
+                  options: [
+                    { id: 'code', name: 'Code' },
+                    { id: 'architect', name: 'Architect' },
+                  ],
+                },
+                {
+                  id: 'think',
+                  name: 'Thought level',
+                  category: 'thought_level',
+                  currentValue: 'high',
+                  options: [
+                    { id: 'low', name: 'Low' },
+                    { id: 'high', name: 'High' },
+                  ],
+                },
+              ],
+            },
+          }),
+        }
+      const adapter = await original(provider)
+      return {
+        ...adapter,
+        run: async (run) => {
+          selectorInput = JSON.parse(run.prompt)
+          const acpCandidate = selectorInput?.candidates.find(
+            (candidate) => candidate.acpInstallationId === 'goose',
+          )
+          run.onText(
+            JSON.stringify({
+              id: acpCandidate?.id,
+              reasoning: 'high',
+              acpMode: 'architect',
+              reason: 'ACP Goose architect mode fits this design task',
+            }),
+          )
+        },
+      }
+    })
+    const selection = new ModelSelection(s.db, s.store, s.registry, s.titles, () => installations)
+    await runClientEffect(selection.resolveEffect('task'))
+    const gooseCandidate = selectorInput?.candidates.find(
+      (candidate) => candidate.acpInstallationId === 'goose',
+    )
+    expect(gooseCandidate).toMatchObject({
+      provider: 'acp',
+      acpInstallationId: 'goose',
+      acpName: 'Goose',
+      model: 'goose-pro',
+      acpModes: [
+        { id: 'code', name: 'Code' },
+        { id: 'architect', name: 'Architect' },
+      ],
+      acpCommands: [{ name: 'plan', description: 'Create an execution plan' }],
+    })
+    expect(
+      selectorInput?.candidates.some((candidate) => candidate.acpInstallationId === 'broken-acp'),
+    ).toBe(false)
+    expect(s.store.task('task').harness).toMatchObject({
+      provider: 'acp',
+      acpInstallationId: 'goose',
+      model: 'goose-pro',
+      reasoning: 'high',
+      acpMode: 'architect',
+    })
+  } finally {
+    await s.close()
+  }
+})
+
+it('supports Tune on a single-model ACP catalog with empty models list, reasoning and modes', async () => {
+  const s = setup('auto')
+  try {
+    const installations = [
+      {
+        id: 'antigravity-acp',
+        registryId: 'antigravity-acp',
+        name: 'Antigravity',
+        version: '1.0.0',
+        distribution: 'binary' as const,
+        installedAt: '2026-12-05T00:00:00Z',
+      },
+    ]
+    vi.spyOn(s.registry, 'launch').mockImplementation((agent) =>
+      agent.provider === 'acp' && agent.acpInstallationId === 'antigravity-acp'
+        ? { command: 'agy', args: ['acp'], env: {} }
+        : undefined,
+    )
+    const original = s.get.getMockImplementation()!
+    s.get.mockImplementation(async (provider) => {
+      if (provider === 'acp')
+        return {
+          probe: async () => ({ available: true, provider, detail: '' }),
+          run: async () => {},
+          models: async () => ({
+            models: [],
+            reasoning: [
+              { id: 'low', name: 'Low' },
+              { id: 'high', name: 'High' },
+            ],
+            acp: {
+              modes: [
+                { id: 'code', name: 'Code' },
+                { id: 'plan', name: 'Plan' },
+              ],
+              commands: [],
+              configOptions: [],
+            },
+          }),
+        }
+      const adapter = await original(provider)
+      return {
+        ...adapter,
+        run: async (run) => {
+          const input = JSON.parse(run.prompt)
+          expect(input.default).toMatchObject({
+            provider: 'acp',
+            acpInstallationId: 'antigravity-acp',
+            acpName: 'Antigravity',
+          })
+          run.onText(
+            JSON.stringify({
+              id: input.candidates[0]?.id,
+              reasoning: 'high',
+              acpMode: 'plan',
+              reason: 'Use high reasoning and plan mode',
+            }),
+          )
+        },
+      }
+    })
+    s.store.update((workspace) => ({
+      ...workspace,
+      repositories: workspace.repositories.map((repo) => ({
+        ...repo,
+        taskDefaults: {
+          harness: {
+            ...defaultTaskHarness('acp'),
+            acpInstallationId: 'antigravity-acp',
+          },
+        },
+      })),
+    }))
+    const selection = new ModelSelection(s.db, s.store, s.registry, s.titles, () => installations)
+    await runClientEffect(selection.resolveEffect('task'))
+    expect(s.store.task('task').harness).toMatchObject({
+      provider: 'acp',
+      acpInstallationId: 'antigravity-acp',
+      model: '',
+      reasoning: 'high',
+      acpMode: 'plan',
+    })
+  } finally {
+    await s.close()
+  }
+})
+
+it('rejects an unsupported ACP mode returned by model selection', async () => {
+  const s = setup('auto')
+  try {
+    const original = s.get.getMockImplementation()!
+    s.get.mockImplementation(async (provider) => {
+      if (provider === 'acp')
+        return {
+          probe: async () => ({ available: true, provider, detail: '' }),
+          run: async () => {},
+          models: async () => ({
+            models: [{ id: 'acp-default', name: 'Default', isDefault: true }],
+            reasoning: [],
+            acp: {
+              modes: [{ id: 'code', name: 'Code' }],
+              commands: [],
+              configOptions: [],
+            },
+          }),
+        }
+      const adapter = await original(provider)
+      return {
+        ...adapter,
+        run: async (run) => {
+          const input = JSON.parse(run.prompt)
+          run.onText(
+            JSON.stringify({
+              id: input.candidates[0]?.id,
+              reasoning: '',
+              acpMode: 'invented-mode',
+              reason: 'Unsupported mode',
+            }),
+          )
+        },
+      }
+    })
+    s.store.update((workspace) => ({
+      ...workspace,
+      repositories: workspace.repositories.map((repo) => ({
+        ...repo,
+        taskDefaults: {
+          harness: { ...defaultTaskHarness('acp'), endpoint: 'acp-fixture' },
+        },
+      })),
+    }))
+    await expect(runClientEffect(s.selection.resolveEffect('task'))).rejects.toThrow(
+      /unsupported ACP mode/,
+    )
+  } finally {
+    await s.close()
+  }
+})

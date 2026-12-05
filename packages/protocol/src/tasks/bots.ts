@@ -1,5 +1,5 @@
 import { botSkillProposalSchema } from './bot-skills.js'
-import { BOT_WAKEUP_MAX_PER_BOT, botWakeupSchema } from './bot-wakeups.js'
+import { BOT_WAKEUP_MAX_PER_BOT, botWakeupSchema } from './bot-wakeups-schema.js'
 import type { Task } from '../workspace.js'
 import { Effect, Schema } from 'effect'
 import {

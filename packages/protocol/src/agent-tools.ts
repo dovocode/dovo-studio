@@ -51,4 +51,4 @@ export {
 export { workflowCommandSchema } from './tasks/workflow-tools.js'
 
 export { botSkillProposalInputSchema, botSkillSourcesInputSchema } from './tasks/bot-skills.js'
-export { botWakeupToolInputSchema } from './tasks/bot-wakeups.js'
+export { botWakeupToolInputSchema } from './tasks/bot-wakeups-schema.js'

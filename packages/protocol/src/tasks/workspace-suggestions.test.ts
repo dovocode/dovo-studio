@@ -256,3 +256,47 @@ it('preserves project access and instructions when inferring a model from a perm
     model: 'opus',
   })
 })
+it('includes installed ACP agents and their cached catalogs in workspace model choices', async () => {
+  const state = snapshot()
+  state.acpInstallations = [
+    {
+      id: 'goose',
+      registryId: 'goose',
+      name: 'Goose',
+      version: '1.0.0',
+      distribution: 'npx',
+      installedAt: '2026-12-05T00:00:00Z',
+    },
+    {
+      id: 'broken',
+      registryId: 'broken',
+      name: 'Broken',
+      version: '1.0.0',
+      distribution: 'npx',
+      installedAt: '2026-12-05T00:00:00Z',
+      needsRepair: true,
+    },
+  ]
+  const choices = await workspaceModelChoices(
+    state,
+    'repo',
+    async (agent) =>
+      agent.acpInstallationId === 'goose'
+        ? {
+            models: [{ id: 'goose-pro', name: 'Goose Pro', isDefault: true }],
+            reasoning: [],
+            acp: { modes: [], commands: [], configOptions: [] },
+          }
+        : null,
+    new Set(['acp:goose', 'acp:broken']),
+  )
+  expect(choices).toHaveLength(1)
+  expect(choices[0]).toMatchObject({
+    name: 'Goose Pro',
+    harness: {
+      provider: 'acp',
+      acpInstallationId: 'goose',
+      model: 'goose-pro',
+    },
+  })
+})
