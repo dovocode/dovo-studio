@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   mcpPresetCategories,
   mcpPresets,
@@ -30,6 +31,7 @@ export function McpPresetPicker({
   onSelect: (entry: ResourceSelection) => void
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
   const [category, setCategory] = useState<'all' | McpPresetCategory>('all')
   const [query, setQuery] = useState('')
@@ -44,15 +46,17 @@ export function McpPresetPicker({
   )
 
   return (
-    <Sheet title="MCP presets" onClose={onClose}>
+    <Sheet title={uiText('MCP presets')} onClose={onClose}>
       <Text style={styles.muted}>
-        Connect Gmail, Outlook, calendars, and productivity tools to {scope}.
+        {uiText('Connect Gmail, Outlook, calendars, and productivity tools to {value0}.', {
+          value0: scope,
+        })}
       </Text>
       <Field
-        label="Search"
+        label={uiText('Search')}
         value={query}
         onChangeText={setQuery}
-        placeholder="Gmail, Outlook, Calendar, Notion…"
+        placeholder={uiText('Gmail, Outlook, Calendar, Notion…')}
       />
       <ScrollView
         horizontal
@@ -141,7 +145,7 @@ export function McpPresetPicker({
         ))}
         {!visible.length && (
           <View style={{ paddingVertical: 24, alignItems: 'center' }}>
-            <Text style={styles.muted}>No matching presets.</Text>
+            <Text style={styles.muted}>{uiText('No matching presets.')}</Text>
           </View>
         )}
       </View>

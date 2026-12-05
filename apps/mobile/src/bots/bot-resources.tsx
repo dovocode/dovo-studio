@@ -140,7 +140,7 @@ export function BotResources({
         <>
           <Text style={styles.title}>{uiText('MCP servers')}</Text>
           <Action
-            label="MCP presets"
+            label={uiText('MCP presets')}
             secondary
             disabled={blocked}
             onPress={() => setPresetsOpen(true)}

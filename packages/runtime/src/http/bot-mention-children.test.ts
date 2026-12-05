@@ -342,3 +342,47 @@ it('keeps an unborn source branch untouched when saving a Git child', async () =
     await project.cleanup()
   }
 })
+
+it('sends a first message that mentions a Bot in a new worktree thread', async () => {
+  const f = await setupBotRuntime()
+  const project = await fixture()
+  const s = f.runtime.services
+  try {
+    const { task: bot } = await f.create()
+    s.store.update((workspace) => ({
+      ...workspace,
+      repositories: [...workspace.repositories, ...project.workspace.repositories],
+    }))
+    const source = {
+      ...f.draft(),
+      repositoryId: 'repo',
+      execution: 'worktree' as const,
+      title: 'New thread',
+    }
+    const text = `Ask @Release helper (\`studio:local:thread:${bot.id}\`) to check this branch.`
+    const response = await f.request('/api/tasks/message', {
+      id: source.id,
+      messageId: randomUUID(),
+      text,
+      attachmentIds: [],
+      createTask: source,
+      initialTitle: { before: 'New thread', after: 'Check this branch' },
+    })
+    expect(response.status).toBe(200)
+    await waitForRuntime(() => expect(s.store.taskSummary(source.id).status).toBe('review'))
+    const copies = s.store.get().tasks.filter((task) => task.botMention)
+    expect(copies).toHaveLength(1)
+    const child = s.store.task(copies[0]!.id)
+    expect(child.title).toBe('Check this branch')
+    expect(child.execution).toBe('worktree')
+    expect(child.forkedFrom?.head).toMatch(/^[a-f0-9]{40,64}$/)
+    expect(child.messages.map((message) => message.text)).toEqual([text])
+    const parentCwd = await s.checkouts.directory(source.id)
+    const childCwd = await s.checkouts.directory(child.id)
+    expect(parentCwd).not.toBe(project.directory)
+    expect(childCwd).not.toBe(project.directory)
+    expect(childCwd).not.toBe(parentCwd)
+  } finally {
+    await project.cleanup()
+  }
+})

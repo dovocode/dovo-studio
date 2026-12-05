@@ -391,7 +391,7 @@ export function TaskFiles({
             {!!selected && !!activeId && (
               <Action
                 secondary
-                label={addedToDraft ? 'Added to draft' : 'Add to draft'}
+                label={addedToDraft ? uiText('Added to draft') : uiText('Add to draft')}
                 onPress={() => {
                   void appendRuntimeDraft(activeId, task.id, `@${selected}`).then(() =>
                     setAddedToDraft(true),

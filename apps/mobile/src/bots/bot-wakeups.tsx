@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runClientEffect } from '@dovo/client-runtime'
 import { botResultSchema, botWakeupPresets, type BotWakeup, type Task } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
@@ -11,6 +12,7 @@ import { useAction } from '../ui/controls/use-action'
 import { useTheme } from '../ui/theme'
 
 export function BotWakeupsSection({ task }: { task: Task }) {
+  const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
   const { connected, snapshot, callEffect } = useRuntime()
   const { act, busy, error } = useAction()
@@ -108,24 +110,27 @@ export function BotWakeupsSection({ task }: { task: Task }) {
 
   return (
     <View style={{ gap: 10 }}>
-      <Text style={styles.title}>Wake-ups</Text>
+      <Text style={styles.title}>{uiText('Wake-ups')}</Text>
       <Text style={styles.muted}>
-        Schedule one-time or recurring wake-ups so this Bot checks mail, calendars, or open work
-        automatically. Bots can also schedule their own follow-ups.
+        {uiText(
+          'Schedule one-time or recurring wake-ups so this Bot checks mail, calendars, or open work automatically. Bots can also schedule their own follow-ups.',
+        )}
       </Text>
       {!supported ? (
-        <Text style={styles.muted}>Update this computer’s runtime to schedule Bot wake-ups.</Text>
+        <Text style={styles.muted}>
+          {uiText('Update this computer’s runtime to schedule Bot wake-ups.')}
+        </Text>
       ) : (
         <>
           <View style={styles.row}>
             <Action
-              label="Wake now"
+              label={uiText('Wake now')}
               secondary
               disabled={!connected || busy || paused}
               onPress={() => trigger()}
             />
             <Action
-              label={adding ? 'Cancel' : 'Add wake-up'}
+              label={adding ? uiText('Cancel') : uiText('Add wake-up')}
               disabled={!connected || busy}
               onPress={() => setAdding((current) => !current)}
             />
@@ -176,28 +181,30 @@ export function BotWakeupsSection({ task }: { task: Task }) {
               </ScrollView>
               {presetId === 'custom' && (
                 <Field
-                  label="Cron"
+                  label={uiText('Cron')}
                   value={customCron}
                   onChangeText={setCustomCron}
                   placeholder="0 9 * * 1-5"
                 />
               )}
               <Field
-                label="Label"
+                label={uiText('Label')}
                 value={label}
                 onChangeText={setLabel}
-                placeholder="Morning inbox & calendar check"
+                placeholder={uiText('Morning inbox & calendar check')}
               />
               <Field
-                label="Instructions"
+                label={uiText('Instructions')}
                 value={prompt}
                 onChangeText={setPrompt}
-                placeholder="What should this Bot check when it wakes up?"
+                placeholder={uiText('What should this Bot check when it wakes up?')}
                 multiline
               />
-              <Text style={styles.muted}>Time zone: {timezone}</Text>
+              <Text style={styles.muted}>
+                {uiText('Time zone: {value0}', { value0: timezone })}
+              </Text>
               <Action
-                label="Save wake-up"
+                label={uiText('Save wake-up')}
                 disabled={!connected || busy || !prompt.trim()}
                 onPress={schedule}
               />
@@ -219,7 +226,7 @@ export function BotWakeupsSection({ task }: { task: Task }) {
                   </Text>
                 </View>
                 <Switch
-                  accessibilityLabel={`Enable wake-up ${wakeup.label}`}
+                  accessibilityLabel={uiText('Enable wake-up {value0}', { value0: wakeup.label })}
                   value={wakeup.enabled}
                   disabled={!connected || busy}
                   onValueChange={(checked) => toggle(wakeup, checked)}
@@ -236,13 +243,13 @@ export function BotWakeupsSection({ task }: { task: Task }) {
               {wakeup.lastError && <Text style={styles.error}>{wakeup.lastError}</Text>}
               <View style={styles.row}>
                 <Action
-                  label="Wake now"
+                  label={uiText('Wake now')}
                   secondary
                   disabled={!connected || busy || paused}
                   onPress={() => trigger(wakeup.id)}
                 />
                 <Action
-                  label="Delete"
+                  label={uiText('Delete')}
                   secondary
                   destructive
                   disabled={!connected || busy}
@@ -251,7 +258,9 @@ export function BotWakeupsSection({ task }: { task: Task }) {
               </View>
             </View>
           ))}
-          {!wakeups.length && !adding && <Text style={styles.muted}>No wake-ups scheduled.</Text>}
+          {!wakeups.length && !adding && (
+            <Text style={styles.muted}>{uiText('No wake-ups scheduled.')}</Text>
+          )}
         </>
       )}
     </View>

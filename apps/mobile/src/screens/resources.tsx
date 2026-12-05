@@ -445,7 +445,7 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
             <Text style={styles.title}>{uiText('MCP servers')}</Text>
             <View style={styles.row}>
               <Action
-                label="Presets"
+                label={uiText('Presets')}
                 secondary
                 disabled={!connected || busy}
                 onPress={() => setPresetsOpen(true)}

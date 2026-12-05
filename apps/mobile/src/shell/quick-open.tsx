@@ -250,13 +250,13 @@ function QuickOpenContent({ onClose }: { onClose: () => void }) {
                 justifyContent: 'space-between',
               }}
             >
-              <Text style={styles.muted}>Recent searches</Text>
+              <Text style={styles.muted}>{uiText('Recent searches')}</Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => updateMobilePreferences({ recentThreadSearches: [] })}
                 style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 6 }}
               >
-                <Text style={[styles.muted, { color: colors.accent }]}>Clear</Text>
+                <Text style={[styles.muted, { color: colors.accent }]}>{uiText('Clear')}</Text>
               </Pressable>
             </View>
             <ScrollView

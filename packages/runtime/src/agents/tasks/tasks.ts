@@ -57,6 +57,7 @@ import {
   type SubagentSpawn,
   botMentionTargets,
   botContextMessages,
+  canChangeTaskCheckout,
   applyTurnSettings,
   applyBotResources,
   mergeResources,
@@ -1689,14 +1690,39 @@ export class Tasks {
     const repository =
       parent && this.store.get().repositories.find((repo) => repo.id === parent.repositoryId)
     const cwd =
-      parent && repository && !repository.kind ? await this.checkouts.directory(id) : undefined
+      parent && repository && !repository.kind
+        ? canChangeTaskCheckout(parent) &&
+          parent.execution === 'worktree' &&
+          !parent.existingWorktreePath
+          ? (await this.git.inspect(repository.path)).path
+          : await this.checkouts.directory(id)
+        : undefined
     const refs = cwd ? await listBranches({ git: this.git }, cwd) : undefined
+    const baseRef =
+      cwd && refs && parent && canChangeTaskCheckout(parent) && parent.execution === 'worktree'
+        ? (parent.forkedFrom?.head ??
+          (parent.worktreeBaseBranch
+            ? refs.branches.find(
+                (branch) =>
+                  branch.ref === parent.worktreeBaseBranch ||
+                  branch.name === parent.worktreeBaseBranch,
+              )?.ref
+            : undefined))
+        : undefined
+    const resolvedBase =
+      cwd && baseRef
+        ? await this.git
+            .command(cwd, ['rev-parse', '--verify', `${baseRef}^{commit}`])
+            .then((output) => output.trim())
+            .catch(() => undefined)
+        : undefined
     const head =
-      cwd && refs
+      resolvedBase ||
+      (cwd && refs
         ? refs.revision.startsWith('unborn:')
           ? await this.git.initialWorktreeCommit(cwd)
           : refs.revision.slice(0, refs.revision.indexOf(':'))
-        : undefined
+        : undefined)
     if (cwd && head)
       for (const target of targets.values())
         await this.git.command(cwd, [
@@ -1800,9 +1826,15 @@ export class Tasks {
       return this.attachments.metadata(id, attachmentIds)
     }).pipe(
       Effect.tap(() => {
-        if (turnSettings || (preparation === 'accepted' && !queueOnly)) return Effect.void
+        const needsMentionAgent =
+          !!mentionRuntimeId &&
+          botMentionTargets(text).length > 0 &&
+          !resolveTaskAgent(this.store.taskSummary(id), this.store.get().agents)
+        if (!needsMentionAgent && (turnSettings || (preparation === 'accepted' && !queueOnly)))
+          return Effect.void
         // A staged follow-up must not choose the model for an earlier queued prompt.
-        if (queueOnly && this.store.taskSummary(id).queue?.length) return Effect.void
+        if (!needsMentionAgent && queueOnly && this.store.taskSummary(id).queue?.length)
+          return Effect.void
         return this.resolveModel(id, text)
       }),
       Effect.flatMap((attachments) =>
@@ -1888,11 +1920,16 @@ export class Tasks {
               running.followUpsAfterStop.add(messageId)
             }
             if (added && parent) {
-              const input = this.store
-                .taskSummary(id)
-                .queue?.find((message) => message.id === messageId)
+              const current = this.store.taskSummary(id)
+              const input = current.queue?.find((message) => message.id === messageId)
               if (!input) throw new HttpError(409, 'The sent message is no longer available.')
-              this.saveMentionCopies(parent, input, targets, head, turnSettings)
+              this.saveMentionCopies(
+                { ...parent, title: current.title },
+                input,
+                targets,
+                head,
+                turnSettings,
+              )
             }
             const task = this.store.taskSummary(id)
             return (

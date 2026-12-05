@@ -146,8 +146,10 @@ export default function AppearanceScreen() {
           />
         </SettingsGroup>
         <SettingsGroup
-          title="Navigation entries"
-          footer="Hide or reorder navigation entries on this device and restore defaults anytime."
+          title={uiText('Navigation entries')}
+          footer={uiText(
+            'Hide or reorder navigation entries on this device and restore defaults anytime.',
+          )}
         >
           {(() => {
             const entries = orderNavItems(
@@ -177,7 +179,7 @@ export default function AppearanceScreen() {
                     >
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Move ${entry.label} up`}
+                        accessibilityLabel={uiText('Move {value0} up', { value0: entry.label })}
                         disabled={index === 0}
                         onPress={() =>
                           updateMobilePreferences({
@@ -196,7 +198,7 @@ export default function AppearanceScreen() {
                       </Pressable>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Move ${entry.label} down`}
+                        accessibilityLabel={uiText('Move {value0} down', { value0: entry.label })}
                         disabled={index === entries.length - 1}
                         onPress={() =>
                           updateMobilePreferences({
@@ -245,7 +247,9 @@ export default function AppearanceScreen() {
                       justifyContent: 'center',
                     }}
                   >
-                    <Text style={[styles.muted, { color: colors.accent }]}>Reset defaults</Text>
+                    <Text style={[styles.muted, { color: colors.accent }]}>
+                      {uiText('Reset defaults')}
+                    </Text>
                   </Pressable>
                 )}
               </>
