@@ -11,7 +11,7 @@ import {
   handoffBrowserLease,
   holdForkedResponse,
   releaseForkedResponse,
-} from './browser-delusional.js'
+} from './browser-live-tools.js'
 
 describe('Browser Rounds 1 & 2 Protocol Core', () => {
   it('excludes private tabs from TabRewindBuffer and correlates drawn frames with errors', () => {

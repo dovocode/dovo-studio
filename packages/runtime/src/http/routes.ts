@@ -2322,12 +2322,12 @@ export function route(
           yield* serviceResult(body(request, 8192)),
         )
         if (input.action === 'enable')
-          return s.browserDelusional.enableRewind(input.tabId, input.isPrivate ?? false)
+          return s.browserLiveTools.enableRewind(input.tabId, input.isPrivate ?? false)
         if (input.action === 'clear') {
-          s.browserDelusional.clearRewind(input.tabId)
+          s.browserLiveTools.clearRewind(input.tabId)
           return { ok: true }
         }
-        return s.browserDelusional.inspectRewind(input.tabId, input.seq)
+        return s.browserLiveTools.inspectRewind(input.tabId, input.seq)
       }
       if (method === 'POST' && path === '/api/previews/browser/handoff') {
         const input = decode(
@@ -2339,7 +2339,7 @@ export function route(
           yield* serviceResult(body(request, 4096)),
         )
         return {
-          lease: s.browserDelusional.handoffSession(
+          lease: s.browserLiveTools.handoffSession(
             input.sessionId,
             input.targetDeviceId,
             input.isPrivate ?? false,
@@ -2368,7 +2368,7 @@ export function route(
         )
         if (input.action === 'create') {
           return {
-            scenario: s.browserDelusional.createForkScenario(
+            scenario: s.browserLiveTools.createForkScenario(
               input.scenarioId,
               input.routePattern ?? '/api/*',
               input.rules ?? [],
@@ -2377,12 +2377,12 @@ export function route(
         }
         if (!input.tabId) throw new HttpError(400, 'tabId is required')
         if (input.action === 'hold') {
-          return { scenario: s.browserDelusional.holdForkTab(input.scenarioId, input.tabId) }
+          return { scenario: s.browserLiveTools.holdForkTab(input.scenarioId, input.tabId) }
         }
-        return s.browserDelusional.releaseForkTab(input.scenarioId, input.tabId)
+        return s.browserLiveTools.releaseForkTab(input.scenarioId, input.tabId)
       }
       if (method === 'GET' && path === '/api/previews/browser/region-bindings') {
-        return { bindings: s.browserDelusional.listRegionBindings() }
+        return { bindings: s.browserLiveTools.listRegionBindings() }
       }
       if (method === 'POST' && path === '/api/previews/browser/region-bindings') {
         const input = decode(
@@ -2398,7 +2398,7 @@ export function route(
           yield* serviceResult(body(request, 8192)),
         )
         return {
-          binding: s.browserDelusional.upsertRegionBinding({ ...input, status: 'active' }),
+          binding: s.browserLiveTools.upsertRegionBinding({ ...input, status: 'active' }),
         }
       }
       if (method === 'POST' && path === '/api/previews/browser/locate-edit') {
@@ -2415,7 +2415,7 @@ export function route(
         const repoCwd = input.cwd ?? s.store.get().repositories.find((r) => !r.kind && r.path)?.path
         if (!repoCwd) throw new HttpError(400, 'No local repository available')
         return yield* serviceResult(
-          s.browserDelusional.locateLiveEditSource({
+          s.browserLiveTools.locateLiveEditSource({
             repoCwd,
             url: input.url,
             selector: input.selector,

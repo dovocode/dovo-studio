@@ -29,7 +29,7 @@ const runExec = promisify(execFile)
  * - Signed-in Browser Region bindings (private profiles excluded)
  * - Live-page text edit -> exact `file:line` source locator
  */
-export class BrowserDelusionalRuntime {
+export class BrowserLiveTools {
   private readonly rewindBuffers = new Map<string, TabRewindBuffer>()
   private readonly leases = new Map<string, BrowserControllerLease>()
   private readonly forkScenarios = new Map<string, ResponseForkScenario>()

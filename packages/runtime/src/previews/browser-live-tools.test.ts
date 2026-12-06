@@ -2,11 +2,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
-import { BrowserDelusionalRuntime } from './browser-delusional-runtime'
+import { BrowserLiveTools } from './browser-live-tools'
 
-describe('BrowserDelusionalRuntime', () => {
+describe('BrowserLiveTools', () => {
   it('enforces private-tab exclusion, controller-lease fencing, and response forking', () => {
-    const rt = new BrowserDelusionalRuntime()
+    const rt = new BrowserLiveTools()
     expect(rt.enableRewind('priv-1', true).enabled).toBe(false)
     expect(() => rt.handoffSession('priv-1', 'iphone', true)).toThrow(/Private tabs/)
     expect(() =>
@@ -51,7 +51,7 @@ describe('BrowserDelusionalRuntime', () => {
         'export const Btn = () => <button>Save</button>\n',
         'utf8',
       )
-      const rt = new BrowserDelusionalRuntime()
+      const rt = new BrowserLiveTools()
       const res = await rt.locateLiveEditSource({
         repoCwd: dir,
         url: 'http://localhost:5173',
