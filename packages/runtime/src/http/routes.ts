@@ -203,6 +203,21 @@ import {
   runEmpiricalExperimentEndpoint,
 } from '../agent-tools/empirical-oracle.js'
 import { runAutonomousBisect, runShadowReplay } from '../agent-tools/shadow-replay.js'
+import {
+  evaluateFormalGuardrails,
+  prepareShadowCiFix,
+  prepareThreadTeleport,
+  runQuantumBenchmarks,
+} from '../agent-tools/frontier-engines.js'
+import {
+  buildAdversarialReviewPlan,
+  buildOvernightChaosSuite,
+  compileTactileRemote,
+  createRunnableReviewSlice,
+  evaluateDeviceReleaseGate,
+  inferThresholdStateMachine,
+  locateComponentsFromVisionOcr,
+} from '../agent-tools/moonshot-labs.js'
 import { buildBotStandup, verifyClaimsAgainstChecks, workspaceSchema } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { RuntimeServices } from '../runtime-services.js'
@@ -2163,6 +2178,138 @@ export function route(
             testCommand: input.testCommand,
           }),
         )
+      }
+      if (method === 'POST' && path === '/api/tasks/formal-guardrails') {
+        const input = decode(
+          mutableStruct({
+            taskId: minValue(Schema.String, 1),
+            revision: minValue(Schema.String, 1),
+            editedPaths: mutableArray(Schema.String),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        return evaluateFormalGuardrails(
+          input.editedPaths,
+          input.revision,
+          s.revisionChecks.listForTask(input.taskId),
+        )
+      }
+      if (method === 'POST' && path === '/api/tasks/quantum-benchmark') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Run benchmarks from a paired client.')
+        const input = decode(
+          mutableStruct({
+            candidates: mutableArray(
+              mutableStruct({
+                id: minValue(Schema.String, 1),
+                label: minValue(Schema.String, 1),
+                cwd: minValue(Schema.String, 1),
+                benchmarkCommand: minValue(Schema.String, 1),
+              }),
+            ),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        return { ranked: yield* serviceResult(runQuantumBenchmarks(input.candidates)) }
+      }
+      if (method === 'POST' && path === '/api/tasks/teleport-plan') {
+        const input = decode(
+          mutableStruct({
+            taskId: minValue(Schema.String, 1),
+            targetRuntimeId: minValue(Schema.String, 1),
+            missingBlockCount: Schema.optional(Schema.Number),
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return prepareThreadTeleport({
+          taskId: input.taskId,
+          sourceRuntimeId: s.runtimeId,
+          targetRuntimeId: input.targetRuntimeId,
+          missingBlockCount: input.missingBlockCount ?? 0,
+        })
+      }
+      if (method === 'POST' && path === '/api/tasks/adversarial-review') {
+        const input = decode(
+          mutableStruct({
+            branch: minValue(Schema.String, 1),
+            changedFiles: mutableArray(Schema.String),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        return { personas: buildAdversarialReviewPlan(input) }
+      }
+      if (method === 'POST' && path === '/api/devices/release-gate') {
+        const input = decode(
+          mutableStruct({
+            targetRevision: minValue(Schema.String, 1),
+            linuxTestRevision: Schema.optional(Schema.String),
+            linuxPassed: Schema.Boolean,
+            macSignedRevision: Schema.optional(Schema.String),
+            macSigned: Schema.Boolean,
+            deviceVerifiedRevision: Schema.optional(Schema.String),
+            deviceVerified: Schema.Boolean,
+            deviceLocked: Schema.Boolean,
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return evaluateDeviceReleaseGate(input)
+      }
+      if (method === 'POST' && path === '/api/vision/locate-components') {
+        const input = decode(
+          mutableStruct({
+            cwd: Schema.optional(minValue(Schema.String, 1)),
+            ocrLines: mutableArray(Schema.String),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        const repoCwd = input.cwd ?? s.store.get().repositories.find((r) => !r.kind && r.path)?.path
+        if (!repoCwd) throw new HttpError(400, 'No local repository available')
+        return {
+          hits: yield* serviceResult(locateComponentsFromVisionOcr(repoCwd, input.ocrLines)),
+        }
+      }
+      if (method === 'POST' && path === '/api/labs/infer-state-machine') {
+        const input = decode(
+          mutableStruct({
+            samples: mutableArray(
+              mutableStruct({ input: Schema.Number, output: Schema.Number, valid: Schema.Boolean }),
+            ),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        return inferThresholdStateMachine(input.samples)
+      }
+      if (method === 'GET' && path === '/api/labs/chaos-suite') {
+        return { scenarios: buildOvernightChaosSuite() }
+      }
+      if (method === 'POST' && path === '/api/labs/review-slice') {
+        const input = decode(
+          mutableStruct({
+            imageDigest: minValue(Schema.String, 1),
+            sqliteSnapshotSha256: minValue(Schema.String, 1),
+            allowedMcpActions: mutableArray(Schema.String),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        return { slice: createRunnableReviewSlice(input) }
+      }
+      if (method === 'POST' && path === '/api/labs/tactile-remote') {
+        const input = decode(
+          mutableStruct({
+            revision: minValue(Schema.String, 1),
+            proofState: Schema.Literals(['passed', 'failed', 'missing', 'stale']),
+            exactRevisionMatch: Schema.Boolean,
+            canRollback: Schema.Boolean,
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return { controls: compileTactileRemote(input) }
+      }
+      if (method === 'POST' && path === '/api/tasks/shadow-ci-stage') {
+        const input = decode(
+          mutableStruct({ taskId: minValue(Schema.String, 1) }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return prepareShadowCiFix(s, input.taskId)
       }
       if (method === 'POST' && path === '/api/tasks/race') {
         if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')

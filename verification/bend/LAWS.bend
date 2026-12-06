@@ -34,3 +34,8 @@ law device_stale_gen0_rejected:
 law observation_url_change_rejected:
   for same_target: Bool
   {MoonshotModel.accept_observation(False{}, same_target) == False{} : Bool}
+
+# LAW 8: A locked physical device always pauses release advancement.
+law locked_device_pauses_release:
+  for all_verified: Bool
+  {MoonshotModel.can_advance_release(True{}, all_verified) == False{} : Bool}

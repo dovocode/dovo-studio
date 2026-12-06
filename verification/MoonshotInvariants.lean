@@ -143,6 +143,24 @@ theorem observation_mismatch_rejected
     simp [acceptObservation] at h
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+-- 7. Physical-Device Release Gate & Tactile Remote Proof Gate ---------------
+
+def canAdvanceDeviceRelease (linuxOk macSigned deviceOk deviceLocked : Bool) : Bool :=
+  linuxOk && macSigned && deviceOk && !deviceLocked
+
+theorem locked_device_blocks_release (linuxOk macSigned deviceOk : Bool) :
+    canAdvanceDeviceRelease linuxOk macSigned deviceOk true = false := by
+  cases linuxOk <;> cases macSigned <;> cases deviceOk <;> rfl
+
+def canUnlockTactilePromote (proofPassed exactRevision : Bool) : Bool :=
+  proofPassed && exactRevision
+
+theorem tactile_promote_requires_exact_proof (proofPassed exactRevision : Bool)
+    (h : canUnlockTactilePromote proofPassed exactRevision = true) :
+    proofPassed = true ∧ exactRevision = true := by
+  cases proofPassed <;> cases exactRevision <;> simp [canUnlockTactilePromote] at h
+  exact ⟨rfl, rfl⟩
+
 -- JSONL case emitter for regression parity ----------------------------------
 
 private def verdictStr : ClaimVerdict → String

@@ -94,3 +94,11 @@ def accept_observation(same_url: Bool, same_target: Bool) -> Bool:
       False{}
     case True{}:
       same_target
+
+# 6. Physical-Device Release Gate & Tactile Promote Proof Gate
+def can_advance_release(device_locked: Bool, all_verified: Bool) -> Bool:
+  match device_locked:
+    case True{}:
+      False{}
+    case False{}:
+      all_verified

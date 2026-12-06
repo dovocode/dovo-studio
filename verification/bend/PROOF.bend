@@ -51,5 +51,12 @@ def LAWS.observation_url_change_rejected(same_target):
     case False{}:
       {==}
 
+def LAWS.locked_device_pauses_release(all_verified):
+  match all_verified:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
 def main() -> U32:
   0
