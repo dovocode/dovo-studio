@@ -57,4 +57,7 @@ export {
   modelRaceToolInputSchema,
   diffHunksToolInputSchema,
   secondModelReviewToolInputSchema,
+  recallContextToolInputSchema,
+  checkpointRewindToolInputSchema,
+  livePreviewToolInputSchema,
 } from './tasks/agent-workflow-tools-schema.js'

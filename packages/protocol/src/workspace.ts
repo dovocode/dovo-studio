@@ -217,6 +217,23 @@ export const taskBehaviorSchema = mutableStruct({
   backupAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   /** Optional saved agent ID used to automatically verify completed diffs with a second model before human review. */
   autoVerifyAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  /** Optional per-thread estimated cost guardrail in USD before warning or stepping down. */
+  threadCostBudgetUsd: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isFinite()),
+      Schema.check(Schema.isGreaterThan(0)),
+      Schema.check(Schema.isLessThanOrEqualTo(500)),
+    ),
+  ),
+  /** Optional faster/cheaper saved agent ID used when a thread exceeds `threadCostBudgetUsd`. */
+  stepDownAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  /** Maximum bounded automatic CI fix attempts per open PR (0 = off, max 5). Merge remains manual. */
+  prAutoPilotMaxAttempts: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 5 })),
+    ),
+  ),
 })
 export type TaskBehavior = Schema.Schema.Type<typeof taskBehaviorSchema>
 export const projectIconSchema = maxValue(

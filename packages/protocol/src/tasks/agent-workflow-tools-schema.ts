@@ -41,3 +41,25 @@ export const secondModelReviewToolInputSchema = strictStruct({
   scope: Schema.optional(Schema.Literals(['working', 'branch'])),
 })
 export type SecondModelReviewToolInput = Schema.Schema.Type<typeof secondModelReviewToolInputSchema>
+
+export const recallContextToolInputSchema = strictStruct({
+  query: maxValue(minValue(Schema.String, 1), 500),
+  limit: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 1, maximum: 20 })),
+    ),
+  ),
+})
+export type RecallContextToolInput = Schema.Schema.Type<typeof recallContextToolInputSchema>
+
+export const checkpointRewindToolInputSchema = strictStruct({
+  action: Schema.Literals(['list', 'rewind']),
+  turnId: Schema.optional(id),
+})
+export type CheckpointRewindToolInput = Schema.Schema.Type<typeof checkpointRewindToolInputSchema>
+
+export const livePreviewToolInputSchema = strictStruct({
+  action: Schema.Literals(['list']),
+})
+export type LivePreviewToolInput = Schema.Schema.Type<typeof livePreviewToolInputSchema>

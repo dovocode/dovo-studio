@@ -85,6 +85,9 @@ const DOVO_TASK_READ_ONLY_GATED_TOOLS = new Set([
   'model_race',
   'diff_hunks',
   'second_model_review',
+  'recall_context',
+  'checkpoint_rewind',
+  'live_preview',
 ])
 
 /** Merge ACP tool updates without letting null/undefined patch fields erase earlier metadata. */

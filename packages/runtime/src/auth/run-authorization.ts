@@ -32,6 +32,9 @@ const allowed = new Set([
   '/api/agent/model-race',
   '/api/agent/diff-hunks',
   '/api/agent/second-model-review',
+  '/api/agent/recall-context',
+  '/api/agent/checkpoint-rewind',
+  '/api/agent/live-preview',
   '/api/agent/thread-prepare',
   '/api/subagents/spawn',
   '/api/subagents/list',
@@ -166,6 +169,12 @@ export function authorizeRunRoute(
     path === '/api/agent/second-model-review' &&
     grant.readOnly &&
     record(input.command).action !== 'read'
+  )
+    denied()
+  if (
+    path === '/api/agent/checkpoint-rewind' &&
+    grant.readOnly &&
+    record(input.command).action !== 'list'
   )
     denied()
   if (path.startsWith('/api/agent/')) return grant

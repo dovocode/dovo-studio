@@ -1,18 +1,27 @@
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { promisify } from 'node:util'
 import {
+  buildMobilePreviewUrl,
   buildUnifiedHunksFromTexts,
+  checkpointRewindToolInputSchema,
   decode,
   diffHunksToolInputSchema,
   discardUnifiedHunk,
+  livePreviewToolInputSchema,
   modelRaceToolInputSchema,
+  recallContextToolInputSchema,
   secondModelReviewToolInputSchema,
   summarizeModelRace,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { pickModelRaceWinner, startModelRace } from '../http/endpoints/model-race.js'
+import { searchRuntimeHistory } from '../http/support/history-search.js'
+
+const runGit = promisify(execFile)
 
 function unwrapCommand(raw: unknown): unknown {
   return raw && typeof raw === 'object' && 'command' in raw
@@ -112,4 +121,100 @@ export async function runSecondModelReviewTool(s: Services, taskId: string, raw:
     agentId,
     command.scope ?? 'working',
   )
+}
+
+export function runRecallContextTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(recallContextToolInputSchema, unwrapCommand(raw))
+  const task = s.store.taskSummary(taskId)
+  const limit = command.limit ?? 6
+  const history = searchRuntimeHistory(s, command.query, undefined, undefined, {
+    repositoryIds: [task.repositoryId],
+  })
+  const relatedThreads = history.hits
+    .filter((hit) => hit.taskId !== taskId)
+    .slice(0, limit)
+    .map((hit) => {
+      const target = s.store.get().tasks.find((item) => item.id === hit.taskId)
+      return {
+        taskId: hit.taskId,
+        title: target?.title ?? hit.taskId,
+        updatedAt: target?.updatedAt ?? target?.createdAt ?? '',
+        snippet: hit.snippet,
+      }
+    })
+  const memoryResult = s.memory.list(
+    {
+      scope: 'project',
+      repositoryId: task.repositoryId,
+      query: command.query,
+    },
+    true,
+  )
+  return {
+    query: command.query,
+    relatedThreads,
+    memories: memoryResult.entries.slice(0, limit).map((entry) => ({
+      key: entry.key,
+      scope: entry.scope,
+      content: entry.content,
+    })),
+  }
+}
+
+export async function runCheckpointRewindTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(checkpointRewindToolInputSchema, unwrapCommand(raw))
+  const task = s.store.task(taskId)
+  const checkpoints = (task.turns ?? [])
+    .map((turn, index) => ({
+      index,
+      turnId: turn.id,
+      status: turn.status,
+      afterTree: turn.checkpoint?.after,
+      filesChanged: turn.checkpoint?.files?.length ?? 0,
+      estimatedCostUsd: turn.estimatedCostUsd,
+      finishedAt: turn.finishedAt,
+    }))
+    .filter((entry) => Boolean(entry.afterTree))
+
+  if (command.action === 'list') {
+    return { taskId, checkpoints }
+  }
+
+  if (!command.turnId) throw new HttpError(400, 'Provide turnId to rewind to a checkpoint.')
+  const target = checkpoints.find((entry) => entry.turnId === command.turnId)
+  if (!target?.afterTree) {
+    throw new HttpError(404, `No saved file checkpoint found for turn ${command.turnId}.`)
+  }
+  const cwd = await s.checkouts.reviewDirectory(taskId)
+  if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
+  await runGit('git', ['read-tree', '--reset', '-u', target.afterTree], { cwd })
+  s.activity.add('task', taskId, `Rewound checkout files to turn #${target.index + 1}`, {
+    turnId: target.turnId,
+  })
+  return {
+    ok: true as const,
+    taskId,
+    turnId: target.turnId,
+    restoredTree: target.afterTree,
+  }
+}
+
+export async function runLivePreviewTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  runtimeAddress?: string,
+) {
+  decode(livePreviewToolInputSchema, unwrapCommand(raw))
+  const result = await s.threadServers.list(taskId)
+  return {
+    taskId,
+    supported: result.supported,
+    servers: result.servers.map((server) => ({
+      ...server,
+      ...(runtimeAddress
+        ? { mobilePreviewUrl: buildMobilePreviewUrl(runtimeAddress, taskId, server.port) }
+        : {}),
+    })),
+  }
 }

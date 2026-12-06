@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { InterfaceLanguageProvider, interfaceDirection } from '@dovo/studio-core/interface-language'
 import { resolveInterfaceLanguage } from '@dovo/protocol'
 import { getLocales } from 'expo-localization'
@@ -31,6 +32,15 @@ export default function App() {
     </MobileAppearance>
   )
 }
+function DeferredQuickActions() {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setReady(true))
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return ready ? <TaskQuickActions /> : null
+}
+
 function ThemedApp() {
   const { colors, mode } = useTheme()
   const { browserWorkspaceEnabled, interfaceLanguage } = useMobilePreferences()
@@ -81,7 +91,7 @@ function ThemedApp() {
                               </WorkspaceViewProvider>
                             </BrowserWorkspaceProvider>
                           </NativeBrowserProvider>
-                          <TaskQuickActions />
+                          <DeferredQuickActions />
                         </TaskWidgetProvider>
                       </LiveActivityProvider>
                     </PushNotificationProvider>

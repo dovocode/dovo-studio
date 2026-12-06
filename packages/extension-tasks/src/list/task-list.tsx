@@ -1156,41 +1156,46 @@ export function TaskList({
                 const facts = rowFacts.get(entry.source.runtimeId)
                 const temporary = entry.key === temporaryEntry?.key
                 return (
-                  <TaskListRow
+                  <div
                     key={entry.key}
-                    entryKey={entry.key}
-                    task={entry.task}
-                    owner={
-                      owners.get(entry.source.runtimeId) ?? retainTaskOwner(undefined, entry.source)
-                    }
-                    needsInput={!!facts?.input.has(entry.task.id)}
-                    terminals={facts?.terminals.get(entry.task.id) ?? 0}
-                    selected={entry.key === selectedId}
-                    selectedMain={entry.key === selectedMainKey}
-                    selectedChildId={
-                      entry.key === selectedMainKey &&
-                      selectedEntry &&
-                      selectedEntry.task.id !== entry.task.id
-                        ? selectedEntry.task.id
-                        : undefined
-                    }
-                    multiSelected={selected.has(entry.key)}
-                    editable={!temporary && entry.source.online && !busy}
-                    disabled={
-                      busy ||
-                      bulkBusy ||
-                      (!entry.source.online && entry.source.runtimeId !== activeRuntimeId)
-                    }
-                    menuBusy={busy || temporary}
-                    selectionMenu={selecting && !temporary ? selectionMenu : undefined}
-                    canSplit={!!onSplit}
-                    canTemplate={!!onTemplate}
-                    actions={rowActions}
-                    rowWindow={rowCount > windowedRowCount ? rowWindow : null}
-                    thread={threadTree.nodes.get(entry.key)}
-                    density={density}
-                    hideProject={!!projectId}
-                  />
+                    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 56px' }}
+                  >
+                    <TaskListRow
+                      entryKey={entry.key}
+                      task={entry.task}
+                      owner={
+                        owners.get(entry.source.runtimeId) ??
+                        retainTaskOwner(undefined, entry.source)
+                      }
+                      needsInput={!!facts?.input.has(entry.task.id)}
+                      terminals={facts?.terminals.get(entry.task.id) ?? 0}
+                      selected={entry.key === selectedId}
+                      selectedMain={entry.key === selectedMainKey}
+                      selectedChildId={
+                        entry.key === selectedMainKey &&
+                        selectedEntry &&
+                        selectedEntry.task.id !== entry.task.id
+                          ? selectedEntry.task.id
+                          : undefined
+                      }
+                      multiSelected={selected.has(entry.key)}
+                      editable={!temporary && entry.source.online && !busy}
+                      disabled={
+                        busy ||
+                        bulkBusy ||
+                        (!entry.source.online && entry.source.runtimeId !== activeRuntimeId)
+                      }
+                      menuBusy={busy || temporary}
+                      selectionMenu={selecting && !temporary ? selectionMenu : undefined}
+                      canSplit={!!onSplit}
+                      canTemplate={!!onTemplate}
+                      actions={rowActions}
+                      rowWindow={rowCount > windowedRowCount ? rowWindow : null}
+                      thread={threadTree.nodes.get(entry.key)}
+                      density={density}
+                      hideProject={!!projectId}
+                    />
+                  </div>
                 )
               })
             if (visibleGroups[0]?.id === 'active' && group.id === 'active' && group.open)

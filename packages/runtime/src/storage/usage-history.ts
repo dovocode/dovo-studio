@@ -20,7 +20,7 @@ export class UsageHistory {
   private days: number | null = null
   constructor(private readonly db: Database.Database) {
     db.exec(
-      'CREATE TABLE IF NOT EXISTS usage_records (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS usage_records_started_id ON usage_records(started_at,id);',
+      "CREATE TABLE IF NOT EXISTS usage_records (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS usage_records_started_id ON usage_records(started_at,id); CREATE INDEX IF NOT EXISTS usage_records_task_id ON usage_records(json_extract(value, '$.taskId')); CREATE INDEX IF NOT EXISTS usage_records_account_id ON usage_records(json_extract(value, '$.turn.usageAccount.id'));",
     )
     const row = db.prepare('SELECT value FROM documents WHERE id = ?').get('usage-source-id')
     this.sourceId = row ? decode(rowSchema, row).value : randomUUID()

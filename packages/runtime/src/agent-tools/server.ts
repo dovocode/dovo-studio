@@ -29,6 +29,9 @@ import {
   modelRaceToolInputSchema,
   diffHunksToolInputSchema,
   secondModelReviewToolInputSchema,
+  recallContextToolInputSchema,
+  checkpointRewindToolInputSchema,
+  livePreviewToolInputSchema,
   mutableStruct,
   previewDevicesSchema,
   previewResultSchema,
@@ -938,6 +941,33 @@ const tools: Array<
       return { ...document.schema, type: 'object' as const, $defs: document.definitions }
     })(),
   },
+  {
+    name: 'recall_context',
+    description:
+      'Search prior threads in this project and saved project Memory notes for relevant past decisions, architecture notes, and fixes matching query.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(recallContextToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'checkpoint_rewind',
+    description:
+      'List saved per-turn file checkpoints on this thread (action="list") or rewind the thread checkout files back to a specific turn checkpoint (action="rewind" with turnId).',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(checkpointRewindToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'live_preview',
+    description:
+      'List localhost dev servers detected in this thread along with their LAN/Tailscale-reachable mobile preview URLs.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(livePreviewToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
   ...(memoryScopes.length
     ? [
         ...(['list', 'read', ...(!readOnly ? ['write', 'delete'] : [])] as const).map((action) => ({
@@ -1575,6 +1605,33 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
           }),
         )
       }
+      case 'recall_context':
+        return text(
+          await post('/api/agent/recall-context', {
+            taskId: task,
+            parentRunId,
+            command: decode(recallContextToolInputSchema, input),
+          }),
+        )
+      case 'checkpoint_rewind': {
+        const command = decode(checkpointRewindToolInputSchema, input)
+        if (command.action !== 'list') writable()
+        return text(
+          await post('/api/agent/checkpoint-rewind', {
+            taskId: task,
+            parentRunId,
+            command,
+          }),
+        )
+      }
+      case 'live_preview':
+        return text(
+          await post('/api/agent/live-preview', {
+            taskId: task,
+            parentRunId,
+            command: decode(livePreviewToolInputSchema, input),
+          }),
+        )
       case 'conversation_read':
         return text(await post('/api/agent/conversation', { ...input, taskId: task, parentRunId }))
       case 'bot_history':

@@ -111,6 +111,36 @@ it('exposes model_race, diff_hunks, and second_model_review with read-only serve
         .status,
     ).toBe(403)
 
+    expect(
+      (
+        await callAgent('/api/agent/recall-context', roToken, 'run-1', {
+          query: 'Active',
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await callAgent('/api/agent/checkpoint-rewind', roToken, 'run-1', {
+          action: 'list',
+        })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await callAgent('/api/agent/checkpoint-rewind', roToken, 'run-1', {
+          action: 'rewind',
+          turnId: 'turn-1',
+        })
+      ).status,
+    ).toBe(403)
+    expect(
+      (
+        await callAgent('/api/agent/live-preview', roToken, 'run-1', {
+          action: 'list',
+        })
+      ).status,
+    ).toBe(200)
+
     // 2. Read-write token can discard hunk #0 and revert demo.txt cleanly on disk.
     s.store.updateTask(taskId, (t) => ({ ...t, activeRunId: 'run-2', status: 'running' }))
     const rwToken = s.runCredentials.issue(

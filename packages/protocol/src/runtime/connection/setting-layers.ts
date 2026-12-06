@@ -59,6 +59,10 @@ export function settingValueDescription(
       return 'Computer inactivity policy'
     if (field.key === 'backupAgentId' && !value) return 'No automatic backup'
     if (field.key === 'autoVerifyAgentId' && !value) return 'Off'
+    if (field.key === 'threadCostBudgetUsd') return value === undefined ? 'Unlimited' : `$${value}`
+    if (field.key === 'stepDownAgentId' && !value) return 'Off'
+    if (field.key === 'prAutoPilotMaxAttempts')
+      return !value ? 'Off' : `${settingValueLabel(value)} attempts`
     return value === undefined ? 'Off' : settingValueLabel(value)
   }
   if (value === undefined) {

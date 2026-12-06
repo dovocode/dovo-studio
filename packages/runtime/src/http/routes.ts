@@ -17,8 +17,11 @@ import { productHelp, productHelpSchema } from '../agent-tools/product-help.js'
 import { proposeBotSkill } from '../agent-tools/bot-skills.js'
 import { runBotMcpTool } from '../agent-tools/bot-mcp.js'
 import {
+  runCheckpointRewindTool,
   runDiffHunksTool,
+  runLivePreviewTool,
   runModelRaceTool,
+  runRecallContextTool,
   runSecondModelReviewTool,
 } from '../agent-tools/workflow-tools.js'
 import { workflowTool } from '../agent-tools/workflows.js'
@@ -566,6 +569,24 @@ export function route(
         if (!run) throw new HttpError(403, 'Second-model reviews require an active agent run.')
         return yield* serviceResult(
           runSecondModelReviewTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/recall-context') {
+        if (!run) throw new HttpError(403, 'Context recall requires an active agent run.')
+        return runRecallContextTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
+      }
+      if (method === 'POST' && path === '/api/agent/checkpoint-rewind') {
+        if (!run) throw new HttpError(403, 'Checkpoint rewind requires an active agent run.')
+        return yield* serviceResult(
+          runCheckpointRewindTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/live-preview') {
+        if (!run) throw new HttpError(403, 'Live preview discovery requires an active agent run.')
+        const host = request.headers.host
+        const origin = host ? `http://${host}` : undefined
+        return yield* serviceResult(
+          runLivePreviewTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024)), origin),
         )
       }
       if (method === 'POST' && path === '/api/agent/skill') {
