@@ -335,9 +335,24 @@ export const McpAppView = memo(function McpAppView({
           {!connected || app?.connected === false ? ' · disconnected' : ''}
         </span>
         {!inline && (
-          <button type="button" onClick={() => setFull(!full)}>
-            {full ? 'Close expanded view' : 'Expand'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(
+                  new CustomEvent('dovo:pin-mcp-app', {
+                    detail: { appId: reference.id, title: reference.title },
+                  }),
+                )
+                setNotice('Ready to pin to a dashboard.')
+              }}
+            >
+              Pin
+            </button>
+            <button type="button" onClick={() => setFull(!full)}>
+              {full ? 'Close expanded view' : 'Expand'}
+            </button>
+          </div>
         )}
       </div>
       {notice ? (

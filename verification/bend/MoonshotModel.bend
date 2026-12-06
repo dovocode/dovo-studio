@@ -86,3 +86,11 @@ def accept_device_control(active_gen: Nat, req_gen: Nat) -> Bool:
           False{}
         case 1n+q:
           accept_device_control(p, q)
+
+# 5. Observation-Bound Browser & Vision Guard
+def accept_observation(same_url: Bool, same_target: Bool) -> Bool:
+  match same_url:
+    case False{}:
+      False{}
+    case True{}:
+      same_target

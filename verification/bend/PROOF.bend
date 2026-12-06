@@ -44,5 +44,12 @@ def LAWS.device_stale_gen0_rejected(g):
     case 1n+p:
       {==}
 
+def LAWS.observation_url_change_rejected(same_target):
+  match same_target:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
 def main() -> U32:
   0

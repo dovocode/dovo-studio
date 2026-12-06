@@ -249,7 +249,7 @@ export function TaskAgents({
                   className={cn(
                     'mt-1.5 size-1.5 shrink-0 rounded-full',
                     active
-                      ? 'bg-blue-400'
+                      ? 'bg-primary'
                       : agent.status === 'failed'
                         ? 'bg-destructive'
                         : 'bg-muted-foreground/40',

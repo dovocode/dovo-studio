@@ -29,6 +29,8 @@ export const liveTaskPropsSchema = mutableStruct({
   status: Schema.Literals(['Working', 'Needs input', 'Done', 'Failed', 'Stopped']),
   startedAt: Schema.Number.pipe(Schema.check(Schema.isFinite())),
   activity: Schema.optional(maxValue(Schema.String, 140)),
+  /** Specific approval command or question text shown on the lock screen when input is needed. */
+  prompt: Schema.optional(maxValue(Schema.String, 140)),
   queued: Schema.optional(
     Schema.Number.pipe(
       Schema.check(Schema.isInt()),
@@ -67,6 +69,7 @@ export function liveTaskProps(
   project: string,
   needsInput: boolean,
   activeThreads = 1,
+  inputPrompt?: string,
 ): LiveTaskProps {
   const turn = latestTaskTurn(task)
   const reported = task.activity?.trim()
@@ -74,19 +77,21 @@ export function liveTaskProps(
     ? (activityLabels[reported.toLowerCase().replace(/[_ -]/g, '')] ?? reported)
     : ''
   const preparing = taskPreparation(task)?.steps.find((step) => step.state === 'active')
+  const cleanPrompt = inputPrompt?.replace(/\s+/g, ' ').trim().slice(0, 140)
   const activity =
     task.status === 'running'
       ? needsInput
-        ? 'Waiting for your reply or approval'
+        ? cleanPrompt || 'Waiting for your reply or approval'
         : (preparing?.label ?? (current || 'Agent is working'))
       : task.status === 'failed'
         ? task.error || 'The agent encountered an error'
         : task.status === 'cancelled' || task.status === 'draft'
           ? 'Thread stopped'
-          : 'Ready for review'
+          : task.proofSummary?.label || 'Ready for review'
   return {
     title: task.title.slice(0, 100),
     activity: activity.replace(/\s+/g, ' ').slice(0, 140),
+    ...(cleanPrompt && needsInput ? { prompt: cleanPrompt } : {}),
     queued: task.queue?.length ?? 0,
     activeThreads,
     project: project.slice(0, 60),

@@ -403,3 +403,17 @@ export function buildRecoveryCapsule(input: {
     canOneTapApply: input.proofState === 'passed',
   }
 }
+
+/** Prefill a Bot creation draft from an existing thread that worked well ("Make this a Bot"). */
+export function buildBotDraftFromThread(task: {
+  title: string
+  repositoryId?: string
+  messages?: readonly { role: string; text: string }[]
+}): { title: string; objective: string; repositoryId?: string } {
+  const firstUser = task.messages?.find((m) => m.role === 'user' && m.text.trim())?.text.trim()
+  return {
+    title: task.title.trim() || 'New Bot',
+    objective: firstUser || task.title.trim(),
+    ...(task.repositoryId ? { repositoryId: task.repositoryId } : {}),
+  }
+}

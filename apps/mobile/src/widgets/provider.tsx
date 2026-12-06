@@ -66,7 +66,9 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
       void import('./tasks-widget')
         .then((widget) => {
           if (disposed) return
-          widget.default.updateSnapshot(latest.current)
+          const now = new Date()
+          const updatedLabel = `as of ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+          widget.default.updateSnapshot({ ...latest.current, updatedLabel })
           if (!disposed) written.current = fingerprint
         })
         .catch((error: unknown) => console.error('Could not update task widget', error))

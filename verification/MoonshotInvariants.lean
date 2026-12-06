@@ -130,6 +130,19 @@ theorem stale_controller_rejected (activeGen reqGen : Nat) (h : reqGen < activeG
   have hne : activeGen ≠ reqGen := Nat.ne_of_gt h
   simp [acceptDeviceControl, hne]
 
+-- 6. Observation-Bound Browser & Vision Guard -------------------------------
+
+def acceptObservation (sameUrl sameViewport sameTarget notExpired : Bool) : Bool :=
+  sameUrl && sameViewport && sameTarget && notExpired
+
+theorem observation_mismatch_rejected
+    (sameUrl sameViewport sameTarget notExpired : Bool)
+    (h : acceptObservation sameUrl sameViewport sameTarget notExpired = true) :
+    sameUrl = true ∧ sameViewport = true ∧ sameTarget = true ∧ notExpired = true := by
+  cases sameUrl <;> cases sameViewport <;> cases sameTarget <;> cases notExpired <;>
+    simp [acceptObservation] at h
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 -- JSONL case emitter for regression parity ----------------------------------
 
 private def verdictStr : ClaimVerdict → String

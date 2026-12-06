@@ -3,7 +3,7 @@ import { font, foregroundStyle, lineLimit, widgetURL } from '@expo/ui/swift-ui/m
 import { createWidget, type WidgetEnvironment } from 'expo-widgets'
 
 type Item = { title: string; status: string; url: string }
-type Props = { running: number; waiting: number; items: Item[] }
+type Props = { running: number; waiting: number; updatedLabel?: string; items: Item[] }
 export default createWidget('DovoTasks', (props: Props, environment: WidgetEnvironment) => {
   'widget'
   const small = environment.widgetFamily === 'systemSmall'
@@ -12,9 +12,16 @@ export default createWidget('DovoTasks', (props: Props, environment: WidgetEnvir
     <VStack
       alignment="leading"
       spacing={7}
-      modifiers={[widgetURL(rows[0]?.url ?? 'dovo://'), foregroundStyle('#f5f5f5')]}
+      modifiers={[widgetURL(rows[0]?.url ?? 'dovo://launch'), foregroundStyle('#f5f5f5')]}
     >
-      <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
+      <HStack spacing={6}>
+        <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
+        {!!props.updatedLabel && (
+          <Text modifiers={[font({ size: 10 }), foregroundStyle('#a3a3a3')]}>
+            {props.updatedLabel}
+          </Text>
+        )}
+      </HStack>
       <HStack spacing={9}>
         <Text modifiers={[font({ size: 12 })]}>{props.running} working</Text>
         <Text modifiers={[font({ size: 12 })]}>{props.waiting} waiting</Text>
@@ -29,7 +36,13 @@ export default createWidget('DovoTasks', (props: Props, environment: WidgetEnvir
           </VStack>
         </Link>
       ))}
-      {!rows.length && <Text modifiers={[font({ size: 12 })]}>No active tasks</Text>}
+      {!rows.length && (
+        <Link destination="dovo://launch">
+          <Text modifiers={[font({ size: 12 }), foregroundStyle('#a3a3a3')]}>
+            Open Dovo · New thread
+          </Text>
+        </Link>
+      )}
     </VStack>
   )
 })

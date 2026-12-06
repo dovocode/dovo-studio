@@ -29,3 +29,8 @@ law race_ios_winner_sticky:
 law device_stale_gen0_rejected:
   for g: Nat
   {MoonshotModel.accept_device_control(1n+g, 0n) == False{} : Bool}
+
+# LAW 7: An observation action after a URL change is always rejected.
+law observation_url_change_rejected:
+  for same_target: Bool
+  {MoonshotModel.accept_observation(False{}, same_target) == False{} : Bool}
