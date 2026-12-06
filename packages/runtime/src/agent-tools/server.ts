@@ -26,6 +26,9 @@ import {
   botSkillSourcesInputSchema,
   botWakeupToolInputSchema,
   botMcpToolInputSchema,
+  modelRaceToolInputSchema,
+  diffHunksToolInputSchema,
+  secondModelReviewToolInputSchema,
   mutableStruct,
   previewDevicesSchema,
   previewResultSchema,
@@ -908,6 +911,33 @@ const tools: Array<
         },
       ]
     : []),
+  {
+    name: 'model_race',
+    description:
+      'Start, inspect, or pick the winner of a parallel Best-of-N worktree race across 2–4 models/agents. Use action="start" with prompt and competitors (2–4), action="status" with taskIds to compare diff sizes and completion state, or action="pick" with winnerId and loserIds to keep the winner and archive losing worktrees.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(modelRaceToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'diff_hunks',
+    description:
+      'List unified diff hunks for a changed file in this thread (action="list") or revert a single hunk back to its pre-edit lines (action="discard" with path and hunkIndex) without discarding the rest of the file.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(diffHunksToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'second_model_review',
+    description:
+      'Read existing independent second-model code review reports on this thread (action="read") or start a fresh independent verification review (action="start" with optional agentId and scope="working"|"branch").',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(secondModelReviewToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
   ...(memoryScopes.length
     ? [
         ...(['list', 'read', ...(!readOnly ? ['write', 'delete'] : [])] as const).map((action) => ({
@@ -1506,6 +1536,39 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
         if (command.action !== 'list') writable()
         return text(
           await post('/api/agent/bot-mcp', {
+            taskId: task,
+            parentRunId,
+            command,
+          }),
+        )
+      }
+      case 'model_race': {
+        const command = decode(modelRaceToolInputSchema, input)
+        if (command.action !== 'status') writable()
+        return text(
+          await post('/api/agent/model-race', {
+            taskId: task,
+            parentRunId,
+            command,
+          }),
+        )
+      }
+      case 'diff_hunks': {
+        const command = decode(diffHunksToolInputSchema, input)
+        if (command.action !== 'list') writable()
+        return text(
+          await post('/api/agent/diff-hunks', {
+            taskId: task,
+            parentRunId,
+            command,
+          }),
+        )
+      }
+      case 'second_model_review': {
+        const command = decode(secondModelReviewToolInputSchema, input)
+        if (command.action !== 'read') writable()
+        return text(
+          await post('/api/agent/second-model-review', {
             taskId: task,
             parentRunId,
             command,

@@ -74,6 +74,7 @@ export * from './conversation/presentation/bot-mentions.js'
 export * from './tasks/bot-activity.js'
 export * from './tasks/bot-requests.js'
 export * from './tasks/model-race.js'
+export * from './tasks/agent-workflow-tools-schema.js'
 export * from './tasks/thread-actions.js'
 export * from './tasks/thread-action-requests.js'
 

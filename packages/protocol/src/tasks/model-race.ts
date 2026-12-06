@@ -54,7 +54,9 @@ export interface ModelRaceSummaryRow {
   durationMs: number | undefined
 }
 
-export function summarizeModelRace(tasks: readonly Task[]): ModelRaceSummaryRow[] {
+export function summarizeModelRace(
+  tasks: readonly Pick<Task, 'id' | 'title' | 'status' | 'harness' | 'files' | 'turns'>[],
+): ModelRaceSummaryRow[] {
   const rank = (status: Task['status']) =>
     status === 'review' || status === 'done'
       ? 0

@@ -16,6 +16,11 @@ import { conversationRead, conversationReadSchema } from '../agent-tools/convers
 import { productHelp, productHelpSchema } from '../agent-tools/product-help.js'
 import { proposeBotSkill } from '../agent-tools/bot-skills.js'
 import { runBotMcpTool } from '../agent-tools/bot-mcp.js'
+import {
+  runDiffHunksTool,
+  runModelRaceTool,
+  runSecondModelReviewTool,
+} from '../agent-tools/workflow-tools.js'
 import { workflowTool } from '../agent-tools/workflows.js'
 import { dictationRoute } from './endpoints/dictation-routes.js'
 import { searchRuntimeHistory } from './support/history-search.js'
@@ -544,6 +549,24 @@ export function route(
       if (method === 'POST' && path === '/api/agent/bot-mcp') {
         if (!run) throw new HttpError(403, 'Bot MCP updates require an active agent run.')
         return runBotMcpTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
+      }
+      if (method === 'POST' && path === '/api/agent/model-race') {
+        if (!run) throw new HttpError(403, 'Model races require an active agent run.')
+        return yield* serviceResult(
+          runModelRaceTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/diff-hunks') {
+        if (!run) throw new HttpError(403, 'Diff hunk tools require an active agent run.')
+        return yield* serviceResult(
+          runDiffHunksTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/second-model-review') {
+        if (!run) throw new HttpError(403, 'Second-model reviews require an active agent run.')
+        return yield* serviceResult(
+          runSecondModelReviewTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+        )
       }
       if (method === 'POST' && path === '/api/agent/skill') {
         if (!run) throw new HttpError(403, 'Skill reads require an active agent run')

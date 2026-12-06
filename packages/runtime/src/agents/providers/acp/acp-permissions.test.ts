@@ -48,6 +48,21 @@ describe('acpPermissionDisposition for Bot tools', () => {
         title: 'mcp__dovo_task__bot_wakeup',
       }),
     ).toBe('allow')
+    expect(
+      await acpPermissionDisposition(run, 'mcp', 'acp', {
+        title: 'mcp__dovo_task__model_race',
+      }),
+    ).toBe('allow')
+    expect(
+      await acpPermissionDisposition(run, 'mcp', 'acp', {
+        title: 'mcp__dovo_task__diff_hunks',
+      }),
+    ).toBe('allow')
+    expect(
+      await acpPermissionDisposition(run, 'mcp', 'acp', {
+        title: 'mcp__dovo_task__second_model_review',
+      }),
+    ).toBe('allow')
   })
 
   it('still denies bot_mcp and bot_wakeup in text-only runs', async () => {

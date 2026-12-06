@@ -1,0 +1,43 @@
+import { Schema } from 'effect'
+import { maxValue, minValue, mutableArray, strictStruct } from '../shared/schema.js'
+import { modelRaceCompetitorSchema } from './model-race.js'
+
+const id = maxValue(minValue(Schema.String, 1), 200)
+
+export const modelRaceToolInputSchema = strictStruct({
+  action: Schema.Literals(['start', 'status', 'pick']),
+  requestId: Schema.optional(id),
+  repositoryId: Schema.optional(id),
+  title: Schema.optional(maxValue(minValue(Schema.String, 1), 160)),
+  prompt: Schema.optional(maxValue(minValue(Schema.String, 1), 32000)),
+  competitors: Schema.optional(
+    mutableArray(modelRaceCompetitorSchema).pipe(
+      Schema.check(Schema.isMinLength(2)),
+      Schema.check(Schema.isMaxLength(4)),
+    ),
+  ),
+  taskIds: Schema.optional(mutableArray(id).pipe(Schema.check(Schema.isMaxLength(10)))),
+  winnerId: Schema.optional(id),
+  loserIds: Schema.optional(mutableArray(id).pipe(Schema.check(Schema.isMaxLength(10)))),
+})
+export type ModelRaceToolInput = Schema.Schema.Type<typeof modelRaceToolInputSchema>
+
+export const diffHunksToolInputSchema = strictStruct({
+  action: Schema.Literals(['list', 'discard']),
+  path: maxValue(minValue(Schema.String, 1), 2000),
+  hunkIndex: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
+  ),
+})
+export type DiffHunksToolInput = Schema.Schema.Type<typeof diffHunksToolInputSchema>
+
+export const secondModelReviewToolInputSchema = strictStruct({
+  action: Schema.Literals(['read', 'start']),
+  requestId: Schema.optional(id),
+  agentId: Schema.optional(id),
+  scope: Schema.optional(Schema.Literals(['working', 'branch'])),
+})
+export type SecondModelReviewToolInput = Schema.Schema.Type<typeof secondModelReviewToolInputSchema>
