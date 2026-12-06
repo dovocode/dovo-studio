@@ -7,6 +7,7 @@ import { QueueTemplates } from './agents/tasks/queue-templates.js'
 import { piSessionStorage, recoverPiSessionCopies } from './agents/providers/pi/session-copies.js'
 import { reconcileTransferOwnership } from './scm/repositories/project-transfer-fences.js'
 import { LinearSettings } from './scm/work/linear-issues.js'
+import { BrowserDelusionalRuntime } from './previews/browser-delusional-runtime.js'
 import { DeviceReservationStore } from './previews/device-reservations.js'
 import { FleetDeltaLog } from './storage/fleet-delta.js'
 import { McpActionReceiptStore } from './storage/mcp-action-receipts.js'
@@ -255,6 +256,7 @@ export function createServices(
       policy,
       refreshProviderPath,
     ),
+    browserDelusional = new BrowserDelusionalRuntime(),
     deviceReservations = new DeviceReservationStore(),
     fleetDelta = new FleetDeltaLog(db),
     mcpActionReceipts = new McpActionReceiptStore(db),
@@ -811,6 +813,7 @@ export function createServices(
     checkouts,
     projectFiles: new ProjectFiles(git),
     sandboxes,
+    browserDelusional,
     deviceReservations,
     fleetDelta,
     mcpActionReceipts,
@@ -846,6 +849,7 @@ export interface Services {
   artifactFeeds: ArtifactFeeds
   sharedThreads: SharedThreads
   mutations: MutationReceipts
+  browserDelusional: BrowserDelusionalRuntime
   deviceReservations: DeviceReservationStore
   fleetDelta: FleetDeltaLog
   mcpActionReceipts: McpActionReceiptStore

@@ -39,3 +39,8 @@ law observation_url_change_rejected:
 law locked_device_pauses_release:
   for all_verified: Bool
   {MoonshotModel.can_advance_release(True{}, all_verified) == False{} : Bool}
+
+# LAW 9: Private browser tabs are never captured by Rewind or Region Bindings.
+law private_tab_never_captured:
+  for opt_in: Bool
+  {MoonshotModel.can_capture_tab(True{}, opt_in) == False{} : Bool}

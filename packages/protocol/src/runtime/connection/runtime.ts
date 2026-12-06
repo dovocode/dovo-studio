@@ -485,6 +485,14 @@ export const snapshotSchema = mutableStruct({
   precedentsSupported: Schema.optional(Schema.Literal(true)),
   /** Pre-emptive multi-thread ownership Treaties. */
   treatiesSupported: Schema.optional(Schema.Literal(true)),
+  /** Opt-in Tab Rewind frame buffer with correlated diagnostics. */
+  browserRewindSupported: Schema.optional(Schema.Literal(true)),
+  /** Signed-in browser-region live dashboard tiles & Bot triggers. */
+  browserRegionTilesSupported: Schema.optional(Schema.Literal(true)),
+  /** Page-scoped Response Fork scheduler for disposable browser tabs. */
+  browserResponseForkSupported: Schema.optional(Schema.Literal(true)),
+  /** Thread-owned Browser tab spaces with reversible archive/unarchive. */
+  browserThreadSpacesSupported: Schema.optional(Schema.Literal(true)),
   /** `unattendedSpendLimitUsd` preference, `Task.spendPause` and `/api/tasks/spend-limit/continue`. */
   unattendedSpendLimitSupported: Schema.optional(Schema.Literal(true)),
   /** Computer-wide unattended spend limit in USD; null when off. */

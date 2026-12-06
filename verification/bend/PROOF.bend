@@ -58,5 +58,12 @@ def LAWS.locked_device_pauses_release(all_verified):
     case False{}:
       {==}
 
+def LAWS.private_tab_never_captured(opt_in):
+  match opt_in:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
 def main() -> U32:
   0

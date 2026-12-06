@@ -161,6 +161,26 @@ theorem tactile_promote_requires_exact_proof (proofPassed exactRevision : Bool)
   cases proofPassed <;> cases exactRevision <;> simp [canUnlockTactilePromote] at h
   exact ⟨rfl, rfl⟩
 
+-- 8. Browser Private-Tab Exclusion & Thread-Space Reversibility -------------
+
+def canCaptureBrowserTab (isPrivate optIn : Bool) : Bool :=
+  !isPrivate && optIn
+
+theorem private_tab_never_captured (optIn : Bool) :
+    canCaptureBrowserTab true optIn = false := by
+  cases optIn <;> rfl
+
+inductive TabSpaceState where
+  | active
+  | settled
+  deriving DecidableEq, Repr
+
+def settleTab (_ : TabSpaceState) : TabSpaceState := .settled
+def wakeTab (_ : TabSpaceState) : TabSpaceState := .active
+
+theorem thread_space_reversible (s : TabSpaceState) :
+    wakeTab (settleTab s) = .active := rfl
+
 -- JSONL case emitter for regression parity ----------------------------------
 
 private def verdictStr : ClaimVerdict → String

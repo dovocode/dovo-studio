@@ -102,3 +102,11 @@ def can_advance_release(device_locked: Bool, all_verified: Bool) -> Bool:
       False{}
     case False{}:
       all_verified
+
+# 7. Browser Private-Tab Exclusion
+def can_capture_tab(is_private: Bool, opt_in: Bool) -> Bool:
+  match is_private:
+    case True{}:
+      False{}
+    case False{}:
+      opt_in

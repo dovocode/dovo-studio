@@ -2311,6 +2311,119 @@ export function route(
         )
         return prepareShadowCiFix(s, input.taskId)
       }
+      if (method === 'POST' && path === '/api/previews/browser/rewind') {
+        const input = decode(
+          mutableStruct({
+            action: Schema.Literals(['enable', 'inspect', 'clear']),
+            tabId: minValue(Schema.String, 1),
+            isPrivate: Schema.optional(Schema.Boolean),
+            seq: Schema.optional(Schema.Number),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        if (input.action === 'enable')
+          return s.browserDelusional.enableRewind(input.tabId, input.isPrivate ?? false)
+        if (input.action === 'clear') {
+          s.browserDelusional.clearRewind(input.tabId)
+          return { ok: true }
+        }
+        return s.browserDelusional.inspectRewind(input.tabId, input.seq)
+      }
+      if (method === 'POST' && path === '/api/previews/browser/handoff') {
+        const input = decode(
+          mutableStruct({
+            sessionId: minValue(Schema.String, 1),
+            targetDeviceId: minValue(Schema.String, 1),
+            isPrivate: Schema.optional(Schema.Boolean),
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return {
+          lease: s.browserDelusional.handoffSession(
+            input.sessionId,
+            input.targetDeviceId,
+            input.isPrivate ?? false,
+          ),
+        }
+      }
+      if (method === 'POST' && path === '/api/previews/browser/response-fork') {
+        const input = decode(
+          mutableStruct({
+            action: Schema.Literals(['create', 'hold', 'release']),
+            scenarioId: minValue(Schema.String, 1),
+            routePattern: Schema.optional(Schema.String),
+            tabId: Schema.optional(Schema.String),
+            rules: Schema.optional(
+              mutableArray(
+                mutableStruct({
+                  tabId: minValue(Schema.String, 1),
+                  routePattern: minValue(Schema.String, 1),
+                  status: Schema.Number,
+                  bodyJson: Schema.String,
+                }),
+              ),
+            ),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        if (input.action === 'create') {
+          return {
+            scenario: s.browserDelusional.createForkScenario(
+              input.scenarioId,
+              input.routePattern ?? '/api/*',
+              input.rules ?? [],
+            ),
+          }
+        }
+        if (!input.tabId) throw new HttpError(400, 'tabId is required')
+        if (input.action === 'hold') {
+          return { scenario: s.browserDelusional.holdForkTab(input.scenarioId, input.tabId) }
+        }
+        return s.browserDelusional.releaseForkTab(input.scenarioId, input.tabId)
+      }
+      if (method === 'GET' && path === '/api/previews/browser/region-bindings') {
+        return { bindings: s.browserDelusional.listRegionBindings() }
+      }
+      if (method === 'POST' && path === '/api/previews/browser/region-bindings') {
+        const input = decode(
+          mutableStruct({
+            id: minValue(Schema.String, 1),
+            url: minValue(Schema.String, 1),
+            profileId: minValue(Schema.String, 1),
+            isPrivate: Schema.Boolean,
+            selector: minValue(Schema.String, 1),
+            anchorText: minValue(Schema.String, 1),
+            triggerContains: Schema.optional(Schema.String),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        return {
+          binding: s.browserDelusional.upsertRegionBinding({ ...input, status: 'active' }),
+        }
+      }
+      if (method === 'POST' && path === '/api/previews/browser/locate-edit') {
+        const input = decode(
+          mutableStruct({
+            cwd: Schema.optional(minValue(Schema.String, 1)),
+            url: minValue(Schema.String, 1),
+            selector: minValue(Schema.String, 1),
+            beforeText: minValue(Schema.String, 1),
+            afterText: minValue(Schema.String, 1),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        const repoCwd = input.cwd ?? s.store.get().repositories.find((r) => !r.kind && r.path)?.path
+        if (!repoCwd) throw new HttpError(400, 'No local repository available')
+        return yield* serviceResult(
+          s.browserDelusional.locateLiveEditSource({
+            repoCwd,
+            url: input.url,
+            selector: input.selector,
+            beforeText: input.beforeText,
+            afterText: input.afterText,
+          }),
+        )
+      }
       if (method === 'POST' && path === '/api/tasks/race') {
         if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')
         return yield* serviceResult(startModelRace(s, yield* serviceResult(body(request))))

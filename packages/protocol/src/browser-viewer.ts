@@ -797,6 +797,29 @@ window.addEventListener('message', (event) => {
   }
   if (
     'type' in message &&
+    message.type === 'agentPointer' &&
+    'x' in message &&
+    'y' in message &&
+    typeof message.x === 'number' &&
+    typeof message.y === 'number'
+  ) {
+    const caption =
+      'caption' in message && typeof message.caption === 'string' ? message.caption : undefined
+    const show = !('visible' in message) || message.visible !== false
+    showAgentPointer(message.x, message.y, caption, show)
+    return
+  }
+  if (
+    'type' in message &&
+    message.type === 'beforeAfterWipe' &&
+    'beforeImage' in message &&
+    typeof message.beforeImage === 'string'
+  ) {
+    showBeforeAfterWipe(message.beforeImage)
+    return
+  }
+  if (
+    'type' in message &&
     message.type === 'snapshot' &&
     'id' in message &&
     Number.isSafeInteger(message.id)
@@ -1000,8 +1023,104 @@ function coalesce(message: RemoteBrowserInput) {
       move = undefined
     })
 }
+let agentCursorEl: HTMLDivElement | null = null
+function showAgentPointer(x: number, y: number, caption?: string, show = true) {
+  if (!show) {
+    agentCursorEl?.remove()
+    agentCursorEl = null
+    return
+  }
+  if (!agentCursorEl) {
+    agentCursorEl = document.createElement('div')
+    agentCursorEl.style.cssText =
+      'position:fixed;pointer-events:none;z-index:40;display:flex;align-items:center;gap:6px;transform:translate(-6px,-6px);transition:left 90ms linear,top 90ms linear;'
+    document.body.appendChild(agentCursorEl)
+  }
+  const rect = canvas.getBoundingClientRect()
+  const left = rect.left + (canvas.width ? (x / canvas.width) * rect.width : x)
+  const top = rect.top + (canvas.height ? (y / canvas.height) * rect.height : y)
+  agentCursorEl.style.left = `${left}px`
+  agentCursorEl.style.top = `${top}px`
+  agentCursorEl.innerHTML = `<span style="width:12px;height:12px;border-radius:999px;background:#38bdf8;box-shadow:0 0 0 4px rgba(56,189,248,0.28);display:inline-block;"></span>${
+    caption
+      ? `<span style="padding:2px 8px;border-radius:999px;background:rgba(15,23,42,0.88);color:#f8fafc;font:11px/1.3 system-ui,sans-serif;white-space:nowrap;">${caption.replace(/[<>&"]/g, '')}</span>`
+      : ''
+  }`
+}
+
+let wipeOverlayEl: HTMLDivElement | null = null
+let wipeTimer: ReturnType<typeof setTimeout> | undefined
+function clearBeforeAfterWipe() {
+  if (wipeTimer) clearTimeout(wipeTimer)
+  wipeTimer = undefined
+  wipeOverlayEl?.remove()
+  wipeOverlayEl = null
+}
+function showBeforeAfterWipe(beforeImage: string) {
+  clearBeforeAfterWipe()
+  const overlay = document.createElement('div')
+  overlay.style.cssText =
+    'position:fixed;inset:0;z-index:45;pointer-events:none;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:14px;'
+  const img = document.createElement('img')
+  img.src = beforeImage
+  img.style.cssText =
+    'position:fixed;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;clip-path:inset(0 50% 0 0);'
+  const bar = document.createElement('div')
+  bar.style.cssText =
+    'pointer-events:auto;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(15,23,42,0.92);color:#f8fafc;font:12px system-ui,sans-serif;border:1px solid rgba(255,255,255,0.16);'
+  const label = document.createElement('span')
+  label.textContent = 'Changed by agent · drag to compare'
+  const slider = document.createElement('input')
+  slider.type = 'range'
+  slider.min = '0'
+  slider.max = '100'
+  slider.value = '50'
+  slider.oninput = () => {
+    img.style.clipPath = `inset(0 ${100 - Number(slider.value)}% 0 0)`
+  }
+  const dismiss = document.createElement('button')
+  dismiss.type = 'button'
+  dismiss.textContent = '×'
+  dismiss.style.cssText =
+    'background:none;border:none;color:#cbd5e1;cursor:pointer;font-size:15px;padding:0 2px;'
+  dismiss.onclick = clearBeforeAfterWipe
+  bar.append(label, slider, dismiss)
+  overlay.append(img, bar)
+  document.body.appendChild(overlay)
+  wipeOverlayEl = overlay
+  wipeTimer = setTimeout(clearBeforeAfterWipe, 8000)
+}
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && wipeOverlayEl) clearBeforeAfterWipe()
+})
+
+const multiTouch = new Map<number, { x: number; y: number }>()
+let twoFingerStart: { cx: number; dist: number } | null = null
+
 canvas.onpointerdown = (event) => {
-  if (!online || activePointer !== undefined) return
+  if (agentCursorEl) {
+    showAgentPointer(0, 0, undefined, false)
+    window.parent.postMessage({ channel: 'dovo-browser', type: 'humanTakeover' }, '*')
+  }
+  if (!online) return
+  if (event.altKey && !simulator) {
+    event.preventDefault()
+    const pt = position(event)
+    window.parent.postMessage({ channel: 'dovo-browser', type: 'pointInspect', ...pt }, '*')
+    return
+  }
+  if (event.pointerType === 'touch' && !simulator) {
+    multiTouch.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (multiTouch.size === 2) {
+      const [a, b] = [...multiTouch.values()]
+      twoFingerStart = {
+        cx: (a!.x + b!.x) / 2,
+        dist: Math.hypot(a!.x - b!.x, a!.y - b!.y),
+      }
+      return
+    }
+  }
+  if (activePointer !== undefined) return
   activePointer = event.pointerId
   pointerPosition = { clientX: event.clientX, clientY: event.clientY }
   flushMovement()
@@ -1070,6 +1189,27 @@ function movePointer(event: PointerEvent) {
 }
 canvas.onpointermove = movePointer
 canvas.onpointerup = (event) => {
+  if (multiTouch.has(event.pointerId)) {
+    if (multiTouch.size === 2 && twoFingerStart) {
+      multiTouch.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      const [a, b] = [...multiTouch.values()]
+      const cx = (a!.x + b!.x) / 2
+      const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y)
+      const dx = cx - twoFingerStart.cx
+      const dDist = dist - twoFingerStart.dist
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dDist)) {
+        send({ type: dx > 0 ? 'back' : 'forward' })
+      } else if (Math.abs(dDist) > 45) {
+        const idx = previewPresets.findIndex((item) => item.id === preset.value)
+        const nextIdx = (idx + (dDist > 0 ? 1 : previewPresets.length - 1)) % previewPresets.length
+        presetChosen = true
+        preset.value = previewPresets[nextIdx]!.id
+        fit()
+      }
+      twoFingerStart = null
+    }
+    multiTouch.delete(event.pointerId)
+  }
   if (!online || activePointer !== event.pointerId) return
   // WebKit may deliver the final position only on release, especially for fast flicks.
   // Chromium touchEnd contains no coordinates, so forward that movement first.
@@ -1096,6 +1236,8 @@ canvas.onpointerup = (event) => {
     })
 }
 function cancelPointer(event: PointerEvent) {
+  multiTouch.delete(event.pointerId)
+  if (multiTouch.size < 2) twoFingerStart = null
   if (activePointer !== event.pointerId) return
   activePointer = undefined
   cancelAnimationFrame(moveFrame)

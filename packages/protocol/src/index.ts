@@ -132,6 +132,7 @@ export * from './runtime/previews/previews.js'
 export * from './runtime/previews/remote-browser.js'
 export * from './runtime/previews/device-input.js'
 export * from './runtime/previews/browser-frames.js'
+export * from './runtime/previews/browser-delusional.js'
 
 export * from './scm/forges/issue-edit.js'
 

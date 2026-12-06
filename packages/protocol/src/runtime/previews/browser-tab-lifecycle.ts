@@ -134,3 +134,29 @@ export function cleanBrowserTabs<T extends BrowserTabLifecycle>(
   })
   return { tabs: next, closeIds }
 }
+
+/** Filter browser tabs belonging to a focused thread space. */
+export function threadSpaceTabs<T extends BrowserTabLifecycle & { thread?: { taskId: string } }>(
+  tabs: readonly T[],
+  threadId: string,
+): T[] {
+  return tabs.filter((tab) => tab.thread?.taskId === threadId)
+}
+
+/** Settle all browser tabs owned by an archived thread without losing their identity. */
+export function settleThreadSpace<T extends BrowserTabLifecycle & { thread?: { taskId: string } }>(
+  tabs: readonly T[],
+  threadId: string,
+  now = Date.now(),
+): T[] {
+  return tabs.map((tab) => (tab.thread?.taskId === threadId ? settleBrowserTab(tab, now) : tab))
+}
+
+/** Reversible counterpart: wake all browser tabs owned by an unarchived thread. */
+export function wakeThreadSpace<T extends BrowserTabLifecycle & { thread?: { taskId: string } }>(
+  tabs: readonly T[],
+  threadId: string,
+  now = Date.now(),
+): T[] {
+  return tabs.map((tab) => (tab.thread?.taskId === threadId ? wakeBrowserTab(tab, now) : tab))
+}
