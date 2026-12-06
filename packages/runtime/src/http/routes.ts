@@ -15,6 +15,7 @@ import { databaseSpace } from '../storage/database-space.js'
 import { conversationRead, conversationReadSchema } from '../agent-tools/conversation-read.js'
 import { productHelp, productHelpSchema } from '../agent-tools/product-help.js'
 import { proposeBotSkill } from '../agent-tools/bot-skills.js'
+import { runBotMcpTool } from '../agent-tools/bot-mcp.js'
 import { workflowTool } from '../agent-tools/workflows.js'
 import { dictationRoute } from './endpoints/dictation-routes.js'
 import { searchRuntimeHistory } from './support/history-search.js'
@@ -538,6 +539,10 @@ export function route(
           'bot',
         )
         return { wakeup }
+      }
+      if (method === 'POST' && path === '/api/agent/bot-mcp') {
+        if (!run) throw new HttpError(403, 'Bot MCP updates require an active agent run.')
+        return runBotMcpTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
       }
       if (method === 'POST' && path === '/api/agent/skill') {
         if (!run) throw new HttpError(403, 'Skill reads require an active agent run')

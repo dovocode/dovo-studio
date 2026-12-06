@@ -28,6 +28,7 @@ const allowed = new Set([
   '/api/agent/skill',
   '/api/agent/skill-proposal',
   '/api/agent/bot-wakeup',
+  '/api/agent/bot-mcp',
   '/api/agent/thread-prepare',
   '/api/subagents/spawn',
   '/api/subagents/list',
@@ -136,6 +137,12 @@ export function authorizeRunRoute(
     path === '/api/agent/dashboards' &&
     grant.readOnly &&
     !agentDashboardReadActions.includes(agentDashboardAction(input.command))
+  )
+    denied()
+  if (
+    path === '/api/agent/bot-mcp' &&
+    (!grant.memoryScopes.includes('bot') ||
+      (grant.readOnly && record(input.command).action !== 'list'))
   )
     denied()
   if (path.startsWith('/api/agent/')) return grant

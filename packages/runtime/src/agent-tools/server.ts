@@ -25,6 +25,7 @@ import {
   botSkillProposalInputSchema,
   botSkillSourcesInputSchema,
   botWakeupToolInputSchema,
+  botMcpToolInputSchema,
   mutableStruct,
   previewDevicesSchema,
   previewResultSchema,
@@ -896,6 +897,15 @@ const tools: Array<
             return { ...document.schema, type: 'object' as const, $defs: document.definitions }
           })(),
         },
+        {
+          name: 'bot_mcp',
+          description:
+            'Inspect or update this Bot’s own MCP servers (list, toggle, upsert, remove). Inherited shared servers stay untouched; use action="toggle" with enabled=false to disable an inherited server for this Bot only. Never pass literal secrets; existing stored credentials are preserved on edit. Changes apply on the next turn.',
+          inputSchema: (() => {
+            const document = Schema.toJsonSchemaDocument(botMcpToolInputSchema)
+            return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+          })(),
+        },
       ]
     : []),
   ...(memoryScopes.length
@@ -1489,6 +1499,19 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
             command: decode(botWakeupToolInputSchema, input),
           }),
         )
+      case 'bot_mcp': {
+        if (!memoryScopes.includes('bot'))
+          throw new Error('Only Bot coordinators can manage their own MCP servers')
+        const command = decode(botMcpToolInputSchema, input)
+        if (command.action !== 'list') writable()
+        return text(
+          await post('/api/agent/bot-mcp', {
+            taskId: task,
+            parentRunId,
+            command,
+          }),
+        )
+      }
       case 'conversation_read':
         return text(await post('/api/agent/conversation', { ...input, taskId: task, parentRunId }))
       case 'bot_history':
