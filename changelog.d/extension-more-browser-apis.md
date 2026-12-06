@@ -3,6 +3,6 @@ category: Added
 clients: desktop
 ---
 
-Bridge `chrome.idle`, `chrome.topSites`, `chrome.browsingData`, `chrome.sessions`, and additional
-`chrome.tabs` methods (`getZoom`, `setZoom`, `duplicate`, `detectLanguage`) for desktop browser
-extensions.
+Bridge `chrome.alarms`, `chrome.browsingData`, `chrome.contextMenus.update`, `chrome.idle`,
+`chrome.search`, `chrome.sessions`, `chrome.system.{cpu,display,memory}`, `chrome.topSites`,
+action enable/disable, and tab zoom/duplicate/language APIs for desktop browser extensions.

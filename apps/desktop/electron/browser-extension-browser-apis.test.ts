@@ -23,6 +23,20 @@ vi.mock('electron', () => ({
       f.powerListeners.get(event)?.delete(listener)
     }),
   },
+  screen: {
+    getAllDisplays: vi.fn(() => [
+      {
+        id: 1,
+        label: 'Built-in Retina Display',
+        internal: true,
+        scaleFactor: 2,
+        rotation: 0,
+        bounds: { x: 0, y: 0, width: 1512, height: 982 },
+        workArea: { x: 0, y: 25, width: 1512, height: 957 },
+      },
+    ]),
+    getPrimaryDisplay: vi.fn(() => ({ id: 1 })),
+  },
 }))
 import {
   attachExtensionBrowserAPIs,
@@ -35,7 +49,24 @@ type Handler = (event: { extension: Extension }, ...args: unknown[]) => unknown
 function fixture(profileId: string) {
   const handlers = new Map<string, Handler>()
   const grants = new Map([
-    ['allowed', ['history', 'downloads', 'idle', 'topSites', 'browsingData', 'sessions', 'tabs']],
+    [
+      'allowed',
+      [
+        'alarms',
+        'browsingData',
+        'contextMenus',
+        'downloads',
+        'history',
+        'idle',
+        'search',
+        'sessions',
+        'system.cpu',
+        'system.display',
+        'system.memory',
+        'tabs',
+        'topSites',
+      ],
+    ],
     ['active-tab', ['activeTab']],
     ['host-scoped', [] as string[]],
     ['denied', [] as string[]],
@@ -79,6 +110,7 @@ function fixture(profileId: string) {
       setZoomFactor: vi.fn((factor: number) => {
         zoom = factor
       }),
+      loadURL: vi.fn(async (_nextUrl: string) => undefined),
       executeJavaScript: vi.fn(async () => options?.lang ?? ''),
       capturePage: vi.fn(async () => ({
         isEmpty: () => options?.empty === true,
@@ -95,6 +127,9 @@ function fixture(profileId: string) {
   )
   const windows = new Map<number, { id: number; tab: ReturnType<typeof makeTab> }>()
   const createdTabs: Array<{ url?: string; active?: boolean }> = []
+  const menus = new Map<string, Map<string | number, Record<string, unknown>>>([
+    ['allowed', new Map([['save-otp', { id: 'save-otp', title: 'Save OTP', enabled: true }]])],
+  ])
   const library = {
     ctx: {
       router: {
@@ -126,6 +161,7 @@ function fixture(profileId: string) {
           title: tab.getTitle(),
         }),
       },
+      contextMenus: { menus },
     },
   }
   const adapter = attachExtensionBrowserAPIs(library, {
@@ -152,6 +188,8 @@ function fixture(profileId: string) {
     clearCache,
     clearStorageData,
     createdTabs,
+    menus,
+    activeTab: () => activeTab,
   }
 }
 beforeEach(async () => {
@@ -393,6 +431,97 @@ it('bridges idle, topSites, browsingData, sessions, and extra tabs APIs with per
       active: true,
     })
     expect(() => call('tabs.duplicate', 1, 'denied')).toThrow('permission')
+  } finally {
+    adapter.dispose()
+  }
+})
+it('bridges alarms, contextMenus.update, action enable/disable, zoomSettings, search, and system info', async () => {
+  const { call, callArgs, sendEvent, adapter, createdTabs, menus, activeTab } = fixture('work')
+  try {
+    // alarms
+    callArgs('alarms.create', ['vault-lock', { delayInMinutes: 5, periodInMinutes: 10 }])
+    const one = call('alarms.get', 'vault-lock') as { name: string; periodInMinutes?: number }
+    expect(one).toMatchObject({ name: 'vault-lock', periodInMinutes: 10 })
+    expect(call('alarms.getAll')).toHaveLength(1)
+    expect(call('alarms.clear', 'vault-lock')).toBe(true)
+    expect(call('alarms.get', 'vault-lock')).toBeUndefined()
+    callArgs('alarms.create', ['instant', { when: Date.now() }])
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(sendEvent).toHaveBeenCalledWith(
+      'allowed',
+      'alarms.onAlarm',
+      expect.objectContaining({ name: 'instant' }),
+    )
+    expect(() => callArgs('alarms.create', ['bad', {}])).toThrow('requires when')
+    expect(() => call('alarms.getAll', undefined, 'denied')).toThrow('permission')
+
+    // contextMenus.update
+    callArgs('contextMenus.update', ['save-otp', { title: 'Scan QR Code', enabled: false }])
+    expect(menus.get('allowed')!.get('save-otp')).toMatchObject({
+      id: 'save-otp',
+      title: 'Scan QR Code',
+      enabled: false,
+    })
+    expect(() => callArgs('contextMenus.update', ['missing', { title: 'X' }])).toThrow(
+      'Cannot find menu item',
+    )
+    expect(() => callArgs('contextMenus.update', ['save-otp', { title: 'X' }], 'denied')).toThrow(
+      'permission',
+    )
+
+    // browserAction enable / disable / isEnabled
+    expect(callArgs('browserAction.isEnabled', [])).toBe(true)
+    callArgs('browserAction.disable', [1])
+    expect(callArgs('browserAction.isEnabled', [1])).toBe(false)
+    expect(callArgs('browserAction.isEnabled', [2])).toBe(true)
+    callArgs('browserAction.disable', [])
+    expect(callArgs('browserAction.isEnabled', [2])).toBe(false)
+    callArgs('browserAction.enable', [1])
+    expect(callArgs('browserAction.isEnabled', [1])).toBe(true)
+
+    // tabs zoomSettings
+    expect(callArgs('tabs.getZoomSettings', [1])).toEqual({
+      mode: 'automatic',
+      scope: 'per-origin',
+      defaultZoomFactor: 1,
+    })
+    callArgs('tabs.setZoomSettings', [1, { mode: 'manual', scope: 'per-tab' }])
+    expect(callArgs('tabs.getZoomSettings', [1])).toEqual({
+      mode: 'manual',
+      scope: 'per-tab',
+      defaultZoomFactor: 1,
+    })
+
+    // search.query
+    await call('search.query', { text: 'dovo studio', disposition: 'CURRENT_TAB' })
+    expect(activeTab()!.loadURL).toHaveBeenCalledWith(
+      'https://www.google.com/search?q=dovo%20studio',
+    )
+    await call('search.query', { text: '1password otp', disposition: 'NEW_TAB' })
+    expect(createdTabs.at(-1)).toEqual({
+      url: 'https://www.google.com/search?q=1password%20otp',
+      active: true,
+    })
+    await expect(call('search.query', { text: '   ' })).rejects.toThrow('must not be empty')
+    expect(() => call('search.query', { text: 'test' }, 'denied')).toThrow('permission')
+
+    // system.memory, system.cpu, system.display
+    const mem = call('system.memory.getInfo') as { capacity: number; availableCapacity: number }
+    expect(mem.capacity).toBeGreaterThan(0)
+    expect(mem.availableCapacity).toBeGreaterThanOrEqual(0)
+    const cpu = call('system.cpu.getInfo') as { numOfProcessors: number; archName: string }
+    expect(cpu.numOfProcessors).toBeGreaterThan(0)
+    expect(cpu.archName).toBe(process.arch)
+    const displays = call('system.display.getInfo') as Array<{
+      id: string
+      isPrimary: boolean
+      dpiX: number
+    }>
+    expect(displays).toHaveLength(1)
+    expect(displays[0]).toMatchObject({ id: '1', isPrimary: true, dpiX: 192 })
+    expect(() => call('system.memory.getInfo', undefined, 'denied')).toThrow('permission')
+    expect(() => call('system.cpu.getInfo', undefined, 'denied')).toThrow('permission')
+    expect(() => call('system.display.getInfo', undefined, 'denied')).toThrow('permission')
   } finally {
     adapter.dispose()
   }

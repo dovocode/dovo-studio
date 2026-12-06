@@ -258,8 +258,16 @@ Additional bridged extension APIs in `apps/desktop/electron/browser-extension-br
   `http:`/`https:` origin filtering).
 - `sessions`: `MAX_SESSION_RESULTS` (25), `getRecentlyClosed`, `restore`, and `onChanged` tracking
   closed web tabs in profile memory.
-- `tabs`: `getZoom`, `setZoom` (`0` to reset or `0.25–5.0`), `duplicate` (web tabs only), and
-  `detectLanguage`.
+- `tabs`: `getZoom`, `setZoom` (`0` to reset or `0.25–5.0`), `getZoomSettings`, `setZoomSettings`,
+  `duplicate` (web tabs only), and `detectLanguage`.
+- `alarms`: `create`, `get`, `getAll`, `clear`, `clearAll`, and `onAlarm` scoped per extension and
+  cleaned up on unload/dispose.
+- `contextMenus`: `update` mutating live menu items in place.
+- `action` / `browserAction`: `enable`, `disable`, and `isEnabled` tracking per-extension global and
+  per-tab state.
+- `search`: `query` opening search results in the current or a new tab.
+- `system`: `system.memory.getInfo`, `system.cpu.getInfo`, and `system.display.getInfo` backed by
+  Node `os` and Electron `screen`.
 
 `pnpm test:browser-extensions:native` verifies the production extension adapter in real MV3 page and
 service-worker contexts, including a local OAuth redirect, history, a real file download, events,

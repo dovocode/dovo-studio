@@ -115,6 +115,10 @@ vi.mock('electron', () => ({
     on: () => undefined,
     removeListener: () => undefined,
   },
+  screen: {
+    getAllDisplays: () => [],
+    getPrimaryDisplay: () => ({ id: 1 }),
+  },
   session: {
     fromPartition: (partition: string) => {
       let session = f.sessions.get(partition)

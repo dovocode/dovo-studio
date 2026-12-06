@@ -62,6 +62,7 @@ const MATCH_PATTERN = /^(?:<all_urls>|(?:\*|https?):\/\/(?:\*|(?:\*\.)?[^/*:]+)(
 /** Provided by Electron or electron-chrome-extensions 4.10.0; everything else is reported. */
 const SUPPORTED_PERMISSIONS = new Set([
   'activeTab',
+  'alarms',
   'browsingData',
   'commands',
   'contextMenus',
@@ -76,8 +77,12 @@ const SUPPORTED_PERMISSIONS = new Set([
   'nativeMessaging',
   'offscreen',
   'scripting',
+  'search',
   'sessions',
   'storage',
+  'system.cpu',
+  'system.display',
+  'system.memory',
   'tabs',
   'topSites',
   'unlimitedStorage',

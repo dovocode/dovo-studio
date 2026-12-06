@@ -1,7 +1,9 @@
+import { cpus, freemem, totalmem } from 'node:os'
 import { Schema } from 'effect'
 import {
   dialog,
   powerMonitor,
+  screen,
   type BaseWindow,
   type BrowserWindow,
   type WebContents,
@@ -23,6 +25,17 @@ type ClosedSession = {
     title: string
     windowId?: number
   }
+}
+type AlarmRecord = {
+  name: string
+  scheduledTime: number
+  periodInMinutes?: number
+  timer: ReturnType<typeof setTimeout>
+}
+type ZoomSettings = {
+  mode: 'automatic' | 'manual' | 'disabled'
+  scope: 'per-origin' | 'per-tab'
+  defaultZoomFactor: number
 }
 const WINDOW_ID_NONE = -1
 const WINDOW_ID_CURRENT = -2
@@ -73,6 +86,14 @@ const internals = Schema.Struct({
         (v: unknown): v is (tab: WebContents) => Record<string, unknown> => typeof v === 'function',
       ),
     }),
+    contextMenus: Schema.optional(
+      Schema.Struct({
+        menus: Schema.declare(
+          (v: unknown): v is Map<string, Map<string | number, Record<string, unknown>>> =>
+            v instanceof Map,
+        ),
+      }),
+    ),
   }),
 })
 const finite = Schema.Number.pipe(Schema.check(Schema.isFinite()))
@@ -152,6 +173,37 @@ const browsingDataTypes = Schema.Struct({
   indexedDB: Schema.optional(Schema.Boolean),
   cacheStorage: Schema.optional(Schema.Boolean),
 })
+const alarmCreateInfo = Schema.Struct({
+  when: Schema.optional(nonnegative),
+  delayInMinutes: Schema.optional(nonnegative),
+  periodInMinutes: Schema.optional(finite.pipe(Schema.check(Schema.isGreaterThan(0)))),
+})
+const contextMenuUpdate = Schema.Struct({
+  type: Schema.optional(Schema.Literals(['normal', 'checkbox', 'radio', 'separator'])),
+  title: Schema.optional(Schema.String),
+  checked: Schema.optional(Schema.Boolean),
+  contexts: Schema.optional(Schema.Array(Schema.String)),
+  visible: Schema.optional(Schema.Boolean),
+  enabled: Schema.optional(Schema.Boolean),
+  parentId: Schema.optional(Schema.Union([Schema.String, integer])),
+  documentUrlPatterns: Schema.optional(Schema.Array(Schema.String)),
+  targetUrlPatterns: Schema.optional(Schema.Array(Schema.String)),
+})
+const searchQueryOptions = Schema.Struct({
+  text: Schema.String,
+  disposition: Schema.optional(Schema.Literals(['CURRENT_TAB', 'NEW_TAB', 'NEW_WINDOW'])),
+  tabId: Schema.optional(integer),
+})
+const zoomSettingsInput = Schema.Struct({
+  mode: Schema.optional(Schema.Literals(['automatic', 'manual', 'disabled'])),
+  scope: Schema.optional(Schema.Literals(['per-origin', 'per-tab'])),
+  defaultZoomFactor: Schema.optional(
+    finite.pipe(
+      Schema.check(Schema.isGreaterThanOrEqualTo(0.25)),
+      Schema.check(Schema.isLessThanOrEqualTo(5)),
+    ),
+  ),
+})
 
 const parseWebUrl = (raw: string): URL | undefined => {
   try {
@@ -204,6 +256,24 @@ export function attachExtensionBrowserAPIs(
   const lastIdleStates = new Map<string, IdleState>()
   const closedSessions: ClosedSession[] = []
   let sessionCounter = 0
+  const alarms = new Map<string, Map<string, AlarmRecord>>()
+  const actionEnabled = new Map<string, { default: boolean; tabs: Map<number, boolean> }>()
+  const tabZoomSettings = new WeakMap<WebContents, ZoomSettings>()
+  const clearExtensionAlarms = (extensionId: string) => {
+    const map = alarms.get(extensionId)
+    if (!map) return
+    for (const record of map.values()) clearTimeout(record.timer)
+    map.clear()
+    alarms.delete(extensionId)
+  }
+  const serializeAlarm = (record: AlarmRecord) =>
+    record.periodInMinutes !== undefined
+      ? {
+          name: record.name,
+          scheduledTime: record.scheduledTime,
+          periodInMinutes: record.periodInMinutes,
+        }
+      : { name: record.name, scheduledTime: record.scheduledTime }
   const readSystemIdleState = (seconds: number): IdleState =>
     typeof powerMonitor?.getSystemIdleState === 'function'
       ? normalizeIdleState(powerMonitor.getSystemIdleState(seconds))
@@ -228,13 +298,17 @@ export function attachExtensionBrowserAPIs(
     powerMonitor.on('lock-screen', onScreenLock)
     powerMonitor.on('unlock-screen', onScreenUnlock)
   }
-  const idleTimer = setInterval(() => {
-    const hasIdleListener = options.session.extensions
-      .getAllExtensions()
-      .some((extension) => allowed({ extension }, 'idle'))
-    if (hasIdleListener) syncIdleStates()
-  }, IDLE_POLL_MS)
-  idleTimer.unref?.()
+  let idleTimer: ReturnType<typeof setInterval> | undefined
+  const ensureIdlePolling = () => {
+    if (idleTimer) return
+    idleTimer = setInterval(() => {
+      const hasIdleListener = options.session.extensions
+        .getAllExtensions()
+        .some((extension) => allowed({ extension }, 'idle'))
+      if (hasIdleListener) syncIdleStates()
+    }, IDLE_POLL_MS)
+    idleTimer.unref?.()
+  }
   const emit = (name: string, value: unknown) => {
     const permission = name.split('.')[0]!
     for (const extension of options.session.extensions.getAllExtensions())
@@ -414,13 +488,15 @@ export function attachExtensionBrowserAPIs(
     },
     { extensionContext: true },
   )
-  handle('idle.queryState', (_event, rawSeconds) =>
-    readSystemIdleState(parse(idleInterval)(rawSeconds)),
-  )
+  handle('idle.queryState', (_event, rawSeconds) => {
+    ensureIdlePolling()
+    return readSystemIdleState(parse(idleInterval)(rawSeconds))
+  })
   handle('idle.setDetectionInterval', (event, rawSeconds) => {
     const seconds = parse(idleInterval)(rawSeconds)
     idleIntervals.set(event.extension.id, seconds)
     lastIdleStates.set(event.extension.id, readSystemIdleState(seconds))
+    ensureIdlePolling()
   })
   handle('topSites.get', () => {
     const items = history.search({ text: '', startTime: 0, maxResults: 1000 })
@@ -522,6 +598,254 @@ export function attachExtensionBrowserAPIs(
       tab: library.api.tabs.getTabDetails(created),
     }
   })
+  handle('alarms.create', (event, ...args) => {
+    let name = ''
+    let rawInfo: unknown
+    if (typeof args[0] === 'string') {
+      name = args[0]
+      rawInfo = args[1]
+    } else {
+      rawInfo = args[0]
+    }
+    const info = parse(alarmCreateInfo)(rawInfo ?? {})
+    if (
+      info.when === undefined &&
+      info.delayInMinutes === undefined &&
+      info.periodInMinutes === undefined
+    )
+      throw new Error('Alarm requires when, delayInMinutes, or periodInMinutes.')
+    const now = Date.now()
+    const scheduledTime =
+      info.when !== undefined
+        ? info.when
+        : now + Math.round((info.delayInMinutes ?? info.periodInMinutes ?? 0) * 60_000)
+    const delayMs = Math.max(0, Math.min(scheduledTime - now, 2_147_483_647))
+    let extAlarms = alarms.get(event.extension.id)
+    if (!extAlarms) {
+      extAlarms = new Map()
+      alarms.set(event.extension.id, extAlarms)
+    }
+    const existing = extAlarms.get(name)
+    if (existing) clearTimeout(existing.timer)
+    const scheduleFire = (nextTime: number, waitMs: number) => {
+      const timer = setTimeout(() => {
+        const current = extAlarms?.get(name)
+        if (!current) return
+        if (!allowed(event, 'alarms')) {
+          clearExtensionAlarms(event.extension.id)
+          return
+        }
+        const payload = serializeAlarm(current)
+        if (current.periodInMinutes !== undefined) {
+          const periodMs = Math.max(
+            1_000,
+            Math.min(Math.round(current.periodInMinutes * 60_000), 2_147_483_647),
+          )
+          const next = Date.now() + periodMs
+          current.scheduledTime = next
+          current.timer = scheduleFire(next, periodMs)
+        } else {
+          extAlarms?.delete(name)
+        }
+        router.sendEvent(event.extension.id, 'alarms.onAlarm', payload)
+      }, waitMs)
+      timer.unref?.()
+      return timer
+    }
+    const record: AlarmRecord = {
+      name,
+      scheduledTime,
+      ...(info.periodInMinutes !== undefined ? { periodInMinutes: info.periodInMinutes } : {}),
+      timer: scheduleFire(scheduledTime, delayMs),
+    }
+    extAlarms.set(name, record)
+  })
+  handle('alarms.get', (event, rawName) => {
+    const name = rawName === undefined || rawName === null ? '' : parse(Schema.String)(rawName)
+    const record = alarms.get(event.extension.id)?.get(name)
+    return record ? serializeAlarm(record) : undefined
+  })
+  handle('alarms.getAll', (event) => {
+    const extAlarms = alarms.get(event.extension.id)
+    return extAlarms ? [...extAlarms.values()].map(serializeAlarm) : []
+  })
+  handle('alarms.clear', (event, rawName) => {
+    const name = rawName === undefined || rawName === null ? '' : parse(Schema.String)(rawName)
+    const extAlarms = alarms.get(event.extension.id)
+    const existing = extAlarms?.get(name)
+    if (!existing) return false
+    clearTimeout(existing.timer)
+    extAlarms!.delete(name)
+    return true
+  })
+  handle('alarms.clearAll', (event) => {
+    const extAlarms = alarms.get(event.extension.id)
+    if (!extAlarms || extAlarms.size === 0) return false
+    clearExtensionAlarms(event.extension.id)
+    return true
+  })
+  handle(
+    'contextMenus.update',
+    (event, rawId, rawProps) => {
+      if (typeof rawId !== 'string' && !(typeof rawId === 'number' && Number.isInteger(rawId)))
+        throw new Error('Invalid context menu item ID.')
+      const props = parse(contextMenuUpdate)(rawProps ?? {})
+      const items = library.api.contextMenus?.menus.get(event.extension.id)
+      const existing = items?.get(rawId) ?? items?.get(String(rawId))
+      if (!existing) throw new Error(`Cannot find menu item with id ${String(rawId)}.`)
+      Object.assign(existing, props)
+    },
+    'contextMenus',
+  )
+  const setActionEnabled = (extensionId: string, tabId: unknown, enabled: boolean) => {
+    let state = actionEnabled.get(extensionId)
+    if (!state) {
+      state = { default: true, tabs: new Map() }
+      actionEnabled.set(extensionId, state)
+    }
+    if (tabId === undefined || tabId === null) {
+      state.default = enabled
+    } else {
+      state.tabs.set(parse(integer)(tabId), enabled)
+    }
+  }
+  router.apiHandler()(
+    'browserAction.enable',
+    (event, tabId) => setActionEnabled(event.extension.id, tabId, true),
+    { extensionContext: true },
+  )
+  router.apiHandler()(
+    'browserAction.disable',
+    (event, tabId) => setActionEnabled(event.extension.id, tabId, false),
+    { extensionContext: true },
+  )
+  router.apiHandler()(
+    'browserAction.isEnabled',
+    (event, tabId) => {
+      const state = actionEnabled.get(event.extension.id)
+      if (!state) return true
+      if (tabId !== undefined && tabId !== null) {
+        const id = parse(integer)(tabId)
+        if (state.tabs.has(id)) return state.tabs.get(id)!
+      }
+      return state.default
+    },
+    { extensionContext: true },
+  )
+  router.apiHandler()(
+    'tabs.getZoomSettings',
+    (_event, tabId) => {
+      const tab = resolveTab(tabId)
+      return (
+        tabZoomSettings.get(tab) ?? {
+          mode: 'automatic',
+          scope: 'per-origin',
+          defaultZoomFactor: 1,
+        }
+      )
+    },
+    { extensionContext: true },
+  )
+  router.apiHandler()(
+    'tabs.setZoomSettings',
+    (_event, ...args) => {
+      let tabId: unknown
+      let rawSettings: unknown
+      if (args.length >= 2) {
+        ;[tabId, rawSettings] = args
+      } else {
+        rawSettings = args[0]
+      }
+      const tab = resolveTab(tabId)
+      const patch = parse(zoomSettingsInput)(rawSettings ?? {})
+      const current = tabZoomSettings.get(tab) ?? {
+        mode: 'automatic' as const,
+        scope: 'per-origin' as const,
+        defaultZoomFactor: 1,
+      }
+      tabZoomSettings.set(tab, {
+        mode: patch.mode ?? current.mode,
+        scope: patch.scope ?? current.scope,
+        defaultZoomFactor: patch.defaultZoomFactor ?? current.defaultZoomFactor,
+      })
+    },
+    { extensionContext: true },
+  )
+  handle(
+    'search.query',
+    async (_event, raw) => {
+      const query = parse(searchQueryOptions)(raw)
+      const text = query.text.trim()
+      if (!text) throw new Error('Search query text must not be empty.')
+      const url = `https://www.google.com/search?q=${encodeURIComponent(text)}`
+      if (query.tabId !== undefined) {
+        const tab = resolveTab(query.tabId)
+        await tab.loadURL(url)
+        return
+      }
+      const disposition = query.disposition ?? 'CURRENT_TAB'
+      if (disposition === 'CURRENT_TAB') {
+        const active = store.getActiveTabOfCurrentWindow()
+        if (active && !active.isDestroyed()) {
+          await active.loadURL(url)
+          return
+        }
+      }
+      await store.createTab({ url, active: true })
+    },
+    'search',
+  )
+  handle(
+    'system.memory.getInfo',
+    () => ({
+      capacity: totalmem(),
+      availableCapacity: freemem(),
+    }),
+    'system.memory',
+  )
+  handle(
+    'system.cpu.getInfo',
+    () => {
+      const list = cpus()
+      return {
+        numOfProcessors: list.length,
+        archName: process.arch,
+        modelName: list[0]?.model ?? '',
+        features: [],
+        processors: list.map((cpu) => ({
+          usage: {
+            user: cpu.times.user,
+            kernel: cpu.times.sys,
+            idle: cpu.times.idle,
+            total: cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.idle + cpu.times.irq,
+          },
+        })),
+      }
+    },
+    'system.cpu',
+  )
+  handle(
+    'system.display.getInfo',
+    () => {
+      const displays = typeof screen?.getAllDisplays === 'function' ? screen.getAllDisplays() : []
+      const primaryId =
+        typeof screen?.getPrimaryDisplay === 'function' ? screen.getPrimaryDisplay().id : undefined
+      return displays.map((display) => ({
+        id: String(display.id),
+        name: display.label || `Display ${display.id}`,
+        isPrimary: display.id === primaryId,
+        isInternal: display.internal,
+        isEnabled: true,
+        dpiX: Math.round(96 * display.scaleFactor),
+        dpiY: Math.round(96 * display.scaleFactor),
+        rotation: display.rotation,
+        bounds: { ...display.bounds },
+        workArea: { ...display.workArea },
+        displayZoomFactor: display.scaleFactor,
+      }))
+    },
+    'system.display',
+  )
   liveHistories.set(options.profileId, history)
   return {
     attachTab: (contents: Electron.WebContents) => history.attach(contents),
@@ -550,13 +874,20 @@ export function attachExtensionBrowserAPIs(
       history.detach(contents)
     },
     signingIn: identity.signingIn,
-    close: (id: string) => identity.close(id),
+    close: (id: string) => {
+      clearExtensionAlarms(id)
+      actionEnabled.delete(id)
+      identity.close(id)
+    },
     dispose() {
-      clearInterval(idleTimer)
+      if (idleTimer) clearInterval(idleTimer)
+      idleTimer = undefined
       if (typeof powerMonitor?.removeListener === 'function') {
         powerMonitor.removeListener('lock-screen', onScreenLock)
         powerMonitor.removeListener('unlock-screen', onScreenUnlock)
       }
+      for (const id of [...alarms.keys()]) clearExtensionAlarms(id)
+      actionEnabled.clear()
       closedSessions.length = 0
       idleIntervals.clear()
       lastIdleStates.clear()

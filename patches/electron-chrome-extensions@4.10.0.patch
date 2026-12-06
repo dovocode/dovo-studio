@@ -115,11 +115,42 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
        }
        class ChromeSetting {
          constructor() {
-@@ -319,30 +336,71 @@
+@@ -246,7 +263,8 @@
+           setBadgeBackgroundColor: invokeExtension2("browserAction.setBadgeBackgroundColor"),
+           getBadgeBackgroundColor: invokeExtension2("browserAction.getBadgeBackgroundColor"),
+           getUserSettings: invokeExtension2("browserAction.getUserSettings"),
+-          enable: invokeExtension2("browserAction.enable", { noop: true }),
+-          disable: invokeExtension2("browserAction.disable", { noop: true }),
++          enable: invokeBrowserAPI("browserAction.enable"),
++          disable: invokeBrowserAPI("browserAction.disable"),
++          isEnabled: invokeBrowserAPI("browserAction.isEnabled"),
+           openPopup: invokeExtension2("browserAction.openPopup"),
+           onClicked: new ExtensionEvent("browserAction.onClicked")
+         };
+@@ -298,7 +316,7 @@
+                 menuCreate(createProperties, callback);
+                 return createProperties.id;
+               },
+-              update: invokeExtension2("contextMenus.update", { noop: true }),
++              update: invokeBrowserAPI("contextMenus.update"),
+               remove: invokeExtension2("contextMenus.remove"),
+               removeAll: invokeExtension2("contextMenus.removeAll"),
+               onClicked: new ExtensionEvent("contextMenus.onClicked")
+@@ -319,30 +337,100 @@
              };
            }
          },
 -        // TODO: implement
++        alarms: {
++          factory: () => ({
++            create: invokeBrowserAPI("alarms.create"),
++            get: invokeBrowserAPI("alarms.get"),
++            getAll: invokeBrowserAPI("alarms.getAll"),
++            clear: invokeBrowserAPI("alarms.clear"),
++            clearAll: invokeBrowserAPI("alarms.clearAll"),
++            onAlarm: new ExtensionEvent("alarms.onAlarm")
++          })
++        },
 +        browsingData: {
 +          factory: () => ({
 +            settings: invokeBrowserAPI("browsingData.settings"),
@@ -200,6 +231,11 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +            onStateChanged: new ExtensionEvent("idle.onStateChanged")
 +          })
 +        },
++        search: {
++          factory: () => ({
++            query: invokeBrowserAPI("search.query")
++          })
++        },
 +        sessions: {
 +          factory: () => ({
 +            MAX_SESSION_RESULTS: 25,
@@ -207,10 +243,24 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +            restore: invokeBrowserAPI("sessions.restore"),
 +            onChanged: new ExtensionEvent("sessions.onChanged")
 +          })
++        },
++        system: {
++          factory: (base) => ({
++            ...base,
++            cpu: {
++              getInfo: invokeBrowserAPI("system.cpu.getInfo")
++            },
++            display: {
++              getInfo: invokeBrowserAPI("system.display.getInfo")
++            },
++            memory: {
++              getInfo: invokeBrowserAPI("system.memory.getInfo")
++            }
++          })
          },
          extension: {
            factory: (base) => {
-@@ -461,6 +519,11 @@
+@@ -461,6 +549,13 @@
          tabs: {
            factory: (base) => {
              const api = {
@@ -220,9 +270,11 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +              duplicate: invokeBrowserAPI("tabs.duplicate"),
 +              getZoom: invokeBrowserAPI("tabs.getZoom"),
 +              setZoom: invokeBrowserAPI("tabs.setZoom"),
++              getZoomSettings: invokeBrowserAPI("tabs.getZoomSettings"),
++              setZoomSettings: invokeBrowserAPI("tabs.setZoomSettings"),
                create: invokeExtension2("tabs.create"),
                executeScript: async function(arg1, arg2, arg3) {
-@@ -501,7 +564,7 @@
+@@ -501,7 +596,7 @@
          topSites: {
            factory: () => {
              return {
