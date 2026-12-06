@@ -106,6 +106,44 @@ it('keeps backup settings across unrelated Bot edits and rejects missing configu
   expect(s.store.task(id).bot?.backupAgentId).toBeUndefined()
 })
 
+it('hands an unaccepted regular thread request to the project taskBehavior backup provider once', async () => {
+  const f = await setupBotRuntime()
+  const s = f.runtime.services
+  const thread = { ...f.draft(), repositoryId: 'repo-1' }
+  s.store.update((w) => ({
+    ...w,
+    repositories: [
+      ...w.repositories,
+      {
+        id: 'repo-1',
+        name: 'App',
+        path: process.cwd(),
+        branch: 'main',
+        taskBehavior: { backupAgentId: 'thread-backup' },
+      },
+    ],
+    agents: [
+      ...w.agents,
+      {
+        ...defaultTaskHarness('claude'),
+        id: 'thread-backup',
+        name: 'Thread Backup',
+        model: 'claude-backup',
+        permission: 'full-access',
+      },
+    ],
+    tasks: [...w.tasks, thread],
+  }))
+  f.runtime.run.mockImplementation(async (input) => {
+    if (input.agent.provider === 'codex') throw Error('503 Provider unavailable')
+    input.onText('Recovered on backup provider')
+  })
+  await s.tasks.send(thread.id, 'regular-input', 'Refactor parser')
+  await waitForRuntime(() => expect(s.store.task(thread.id).status).toBe('review'))
+  expect(f.inputs.map((i) => i.agent.provider)).toEqual(['codex', 'claude'])
+  expect(s.store.task(thread.id).turns?.map((t) => t.status)).toEqual(['failed', 'completed'])
+})
+
 it.each(['queued', 'paused', 'settings-changed'] as const)(
   'preserves new input and settings during a provider failure: %s',
   async (mode) => {

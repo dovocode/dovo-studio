@@ -1582,15 +1582,77 @@ function WorkbenchContent({
                       aliases,
                       run: () => navigate({ viewId: 'settings', entityId: sectionId }),
                     })),
-                    ...(snapshot?.workspace.tasks ?? [])
-                      .filter((task) => task.bot && !task.archivedAt && !task.replica)
-                      .map((task) => ({
-                        id: `dovo.bot.${task.id}`,
-                        title: task.title,
-                        category: uiText('Bot'),
-                        aliases: [task.bot?.role ?? '', 'bot', 'assistant'].filter(Boolean),
-                        run: () => navigate({ viewId: 'tasks', entityId: task.id }),
-                      })),
+                    ...(runtimes.length
+                      ? runtimes.flatMap((entry) => {
+                          const computerLabel = runtimes.length > 1 ? entry.profile.name : undefined
+                          const runtimeId = entry.profile.id
+                          const tasks = (entry.snapshot?.workspace.tasks ?? [])
+                            .filter((task) => !task.archivedAt && !task.replica)
+                            .sort((a, b) =>
+                              (b.updatedAt ?? b.createdAt).localeCompare(
+                                a.updatedAt ?? a.createdAt,
+                              ),
+                            )
+                            .slice(0, 40)
+                          const repos = (entry.snapshot?.workspace.repositories ?? []).filter(
+                            (repo) => !repo.archived && repo.kind !== 'scratch',
+                          )
+                          return [
+                            ...tasks.map((task) => ({
+                              id: `dovo.federated.task.${runtimeId}.${task.id}`,
+                              title: task.title,
+                              category: task.bot
+                                ? computerLabel
+                                  ? `${uiText('Bot')} · ${computerLabel}`
+                                  : uiText('Bot')
+                                : computerLabel
+                                  ? `${uiText('Thread')} · ${computerLabel}`
+                                  : uiText('Thread'),
+                              aliases: [
+                                task.bot ? 'bot' : 'thread',
+                                task.bot?.role ?? '',
+                                computerLabel ?? '',
+                              ].filter(Boolean),
+                              run: () => {
+                                if (runtimeId !== runtimeRegistry.activeId) {
+                                  void switchRuntime(runtimeId).then(() =>
+                                    navigate({ viewId: 'tasks', entityId: task.id }),
+                                  )
+                                } else {
+                                  navigate({ viewId: 'tasks', entityId: task.id })
+                                }
+                              },
+                            })),
+                            ...repos.map((repo) => ({
+                              id: `dovo.federated.repo.${runtimeId}.${repo.id}`,
+                              title: repo.name,
+                              category: computerLabel
+                                ? `${uiText('Project')} · ${computerLabel}`
+                                : uiText('Project'),
+                              aliases: ['project', 'repo', repo.path, computerLabel ?? ''].filter(
+                                Boolean,
+                              ),
+                              run: () => {
+                                if (runtimeId !== runtimeRegistry.activeId) {
+                                  void switchRuntime(runtimeId).then(() =>
+                                    navigate({ viewId: 'tasks' }),
+                                  )
+                                } else {
+                                  navigate({ viewId: 'tasks' })
+                                }
+                              },
+                            })),
+                          ]
+                        })
+                      : (snapshot?.workspace.tasks ?? [])
+                          .filter((task) => task.bot && !task.archivedAt && !task.replica)
+                          .map((task) => ({
+                            id: `dovo.bot.${task.id}`,
+                            title: task.title,
+                            category: uiText('Bot'),
+                            aliases: [task.bot?.role ?? '', 'bot', 'assistant'].filter(Boolean),
+                            run: () => navigate({ viewId: 'tasks', entityId: task.id }),
+                          }))),
                     ...readAppPreferences().savedFilterViews.map((view) => ({
                       id: `saved-view.${view.id}`,
                       title: `Open saved ${view.kind} view: ${view.name}`,

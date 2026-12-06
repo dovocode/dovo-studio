@@ -1,9 +1,11 @@
 import { parsePatch, type StructuredPatch } from 'diff'
+import type { UnifiedDiffHunk } from '@dovo/protocol'
 export type DiffRow = {
   text: string
   kind: 'addition' | 'deletion' | 'context' | 'header'
   before?: number
   after?: number
+  hunkIndex?: number
 }
 export function diffRows(patch: string): DiffRow[] {
   try {
@@ -17,10 +19,12 @@ export function diffRows(patch: string): DiffRow[] {
 
 export function fileDiffRows(file: StructuredPatch): DiffRow[] {
   const rows: DiffRow[] = []
-  for (const hunk of file.hunks) {
+  for (let index = 0; index < file.hunks.length; index++) {
+    const hunk = file.hunks[index]!
     rows.push({
       text: `@@ −${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
       kind: 'header',
+      hunkIndex: index,
     })
     let before = hunk.oldStart,
       after = hunk.newStart
@@ -49,5 +53,6 @@ export type ReviewDiffProps = {
   /** When provided, wrapping is controlled by the containing file toolbar. */
   wrapLines?: boolean
   onLinePress?: (line: number, side: 'additions' | 'deletions') => void
+  onDiscardHunk?: (hunk: UnifiedDiffHunk) => void
   annotations?: { line: number; side: 'additions' | 'deletions'; text: string }[]
 }

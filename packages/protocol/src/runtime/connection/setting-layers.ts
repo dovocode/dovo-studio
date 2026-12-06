@@ -57,6 +57,8 @@ export function settingValueDescription(
     if (field.key === 'archiveAfterSettledDays') return `${settingValueLabel(value ?? 7)} days`
     if (field.key === 'autoArchiveSettled' && value === undefined)
       return 'Computer inactivity policy'
+    if (field.key === 'backupAgentId' && !value) return 'No automatic backup'
+    if (field.key === 'autoVerifyAgentId' && !value) return 'Off'
     return value === undefined ? 'Off' : settingValueLabel(value)
   }
   if (value === undefined) {

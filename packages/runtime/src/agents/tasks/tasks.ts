@@ -170,6 +170,7 @@ function checkoutPathsOverlap(first: string, second: string) {
 export class Tasks {
   onStopChildren?: (parentId: string) => void
   onTurnFailed?: (id: string, turnId: string) => Promise<void>
+  onTurnCompleted?: (id: string, turnId: string) => Promise<void>
   onBeforeStart?: (id: string) => Promise<void>
   /** Optional computer-wide limit on estimated cost of unattended work. */
   spendLimit?: UnattendedSpend
@@ -3089,11 +3090,10 @@ export class Tasks {
                   }
                   this.releaseRun(id, run)
                 }
-                const failedBot = this.store.taskSummary(id)
+                const failedTask = this.store.taskSummary(id)
                 const onTurnFailed = this.onTurnFailed
                 if (
-                  failedBot.bot &&
-                  failedBot.status === 'failed' &&
+                  failedTask.status === 'failed' &&
                   !this.stopping &&
                   !run.controller.signal.aborted &&
                   !run.shutdownUnconfirmed &&
@@ -3101,7 +3101,21 @@ export class Tasks {
                 )
                   yield* runtimeOperation(() => onTurnFailed(id, run.id)).pipe(
                     Effect.catch((error) =>
-                      Effect.logError('Could not apply configured Bot backup', error),
+                      Effect.logError('Could not apply configured backup provider', error),
+                    ),
+                  )
+                const completedTask = this.store.taskSummary(id)
+                const onTurnCompleted = this.onTurnCompleted
+                if (
+                  completedTask.status === 'review' &&
+                  !this.stopping &&
+                  !run.controller.signal.aborted &&
+                  !run.shutdownUnconfirmed &&
+                  onTurnCompleted
+                )
+                  yield* runtimeOperation(() => onTurnCompleted(id, run.id)).pipe(
+                    Effect.catch((error) =>
+                      Effect.logError('Could not run automatic second-model verification', error),
                     ),
                   )
                 this.deliverCompletions(true, id)

@@ -32,12 +32,16 @@ function target(agent: TaskHarness) {
 /** Switch once, before acceptance. Never replay a turn that could have performed actions. */
 export async function applyBotBackup(s: Services, id: string, turnId: string) {
   const task = s.store.task(id)
-  const backup = s.store.get().agents.find((agent) => agent.id === task.bot?.backupAgentId)
+  const backupAgentId =
+    task.bot?.backupAgentId ??
+    s.store.projectSettings(task.repositoryId).taskBehavior?.backupAgentId
+  const backup = backupAgentId
+    ? s.store.get().agents.find((agent) => agent.id === backupAgentId)
+    : undefined
   const current = resolveTaskAgent(task, s.store.get().agents)
   const turn = task.turns?.at(-1)
   if (
-    !task.bot ||
-    botPaused(task) ||
+    (task.bot && botPaused(task)) ||
     task.pendingHarness ||
     !backup ||
     !current ||
@@ -57,7 +61,7 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
     !['capacity', 'quota', 'unavailable'].includes(providerFailureKind(task.error ?? ''))
   )
     return
-  const revision = task.bot.revision
+  const revision = task.bot?.revision
   const harness = decode(taskHarnessSchema, {
     ...backup,
     permission: current.permission,
@@ -91,7 +95,7 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
     await continueHarness(s, { id, requestId, stop: false, harness }, () => {
       const latest = s.store.task(id)
       if (
-        latest.bot?.revision !== revision ||
+        (revision !== undefined && latest.bot?.revision !== revision) ||
         latest.status !== 'failed' ||
         latest.turns?.at(-1)?.id !== turnId ||
         latest.activeRunId ||

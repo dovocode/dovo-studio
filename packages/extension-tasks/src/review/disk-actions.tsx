@@ -1,5 +1,11 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
+import { useMemo } from 'react'
+import {
+  buildUnifiedHunksFromTexts,
+  discardUnifiedHunk,
+  type UnifiedDiffHunk,
+} from '@dovo/protocol'
 import { responses, useWorkspace, updateTask, type Task, type ChangedFile } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
@@ -8,7 +14,47 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
   const { connected, request, setWorkspace } = useWorkspace(),
     [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false),
-    [confirming, setConfirming] = useApplicationState(false)
+    [confirming, setConfirming] = useApplicationState(false),
+    [showHunks, setShowHunks] = useApplicationState(false)
+  const hunks = useMemo(
+    () => buildUnifiedHunksFromTexts(file.before, file.after),
+    [file.before, file.after],
+  )
+  const discardHunk = (hunk: UnifiedDiffHunk) => {
+    const nextContents = discardUnifiedHunk(file.after, hunk)
+    if (nextContents === null) {
+      setError(
+        'Could not match this hunk against the current file contents. Reload disk changes first.',
+      )
+      return
+    }
+    setBusy(true)
+    setError('')
+    void request(
+      '/api/scm/apply',
+      {
+        repositoryId: task.repositoryId,
+        taskId: task.id,
+        path: file.path,
+        expected: file.diskContents ?? file.after,
+        contents: nextContents,
+      },
+      responses.ok,
+    )
+      .then(() =>
+        request(
+          '/api/scm/changes',
+          {
+            repositoryId: task.repositoryId,
+            taskId: task.id,
+            includeFiles: false,
+          },
+          responses.changesRefresh,
+        ),
+      )
+      .catch((cause) => setError(String(cause)))
+      .finally(() => setBusy(false))
+  }
   const discard = () => {
     setBusy(true)
     setError('')
@@ -84,6 +130,19 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
         >
           Reload disk changes
         </Button>
+        {hunks.length > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 text-[0.625rem]"
+            disabled={!connected || task.example || busy || task.status === 'running'}
+            onClick={() => setShowHunks((current) => !current)}
+          >
+            {showHunks
+              ? uiText('Hide hunks')
+              : uiText('Hunks ({value0})', { value0: hunks.length })}
+          </Button>
+        )}
         {confirming ? (
           <span className="flex items-center gap-1 text-[0.625rem]">
             Discard changes to {file.path.slice(file.path.lastIndexOf('/') + 1)}?
@@ -119,6 +178,25 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
           </Button>
         )}
       </div>
+      {showHunks && hunks.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {hunks.map((hunk) => (
+            <Button
+              key={hunk.index}
+              size="sm"
+              variant="outline"
+              className="h-6 text-[0.625rem]"
+              disabled={!connected || task.example || busy || task.status === 'running'}
+              onClick={() => discardHunk(hunk)}
+            >
+              {uiText('Discard hunk #{value0} (L{value1})', {
+                value0: hunk.index + 1,
+                value1: hunk.newStart,
+              })}
+            </Button>
+          ))}
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-[0.625rem] text-destructive">
           {error}

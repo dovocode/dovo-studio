@@ -240,6 +240,60 @@ export function TaskLifecycleSettings({
                 />
               </View>
             ))}
+            {(
+              [
+                ['backupAgentId', 'Automatic backup provider'],
+                ['autoVerifyAgentId', 'Second-model verification gate'],
+              ] as const
+            ).map(([key, label]) => {
+              const agents = snapshot?.workspace.agents ?? []
+              const inheritedId = inheritedBehavior[key]
+              const inheritedName = inheritedId
+                ? (agents.find((agent) => agent.id === inheritedId)?.name ?? inheritedId)
+                : uiText('Off')
+              return (
+                <View key={key} style={{ gap: 4 }}>
+                  <Choice
+                    label={label}
+                    value={behavior[key] ?? '__inherit__'}
+                    disabled={disabled}
+                    items={[
+                      {
+                        id: '__inherit__',
+                        name: uiText('Inherit ({value0})', { value0: inheritedName }),
+                      },
+                      ...agents.map((agent) => ({
+                        id: agent.id,
+                        name: `${agent.name} (${agent.provider})`,
+                      })),
+                    ]}
+                    onChange={(value) => {
+                      setSaved(false)
+                      setBehavior({
+                        ...behavior,
+                        [key]: value === '__inherit__' ? undefined : value,
+                      })
+                    }}
+                  />
+                  <SettingSource
+                    {...taskBehaviorOrigin(snapshot?.defaults, repository, scope, behavior, key)}
+                    label={label}
+                    setting={{
+                      field: { group: 'taskBehavior', key },
+                      repository,
+                      scope,
+                      value: behavior[key],
+                      inheritedValue: inheritedId,
+                    }}
+                    disabled={disabled}
+                    onReset={() => {
+                      setBehavior({ ...behavior, [key]: undefined })
+                      setSaved(false)
+                    }}
+                  />
+                </View>
+              )
+            })}
             <Field
               label={uiText('Days of inactivity before settling')}
               value={dayInputs.inactiveDays ?? String(behavior.inactiveDays ?? '')}

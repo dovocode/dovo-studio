@@ -9,6 +9,7 @@ import { reconcileTransferOwnership } from './scm/repositories/project-transfer-
 import { LinearSettings } from './scm/work/linear-issues.js'
 import { DatabaseSpaceRecovery } from './storage/database-space.js'
 import { applyBotBackup } from './agents/tasks/bot-backup.js'
+import { maybeAutoVerifyTask } from './scm/reviews/auto-verify.js'
 import { applyPendingHarness } from './agents/tasks/pending-harness.js'
 import { UnattendedSpend } from './agents/tasks/spend-limit.js'
 import { BotMemoryReview } from './memory/bot-review.js'
@@ -629,6 +630,7 @@ export function createServices(
     })
   })
   tasks.onTurnFailed = (id, turnId) => applyBotBackup(services, id, turnId)
+  tasks.onTurnCompleted = (id, turnId) => maybeAutoVerifyTask(services, id, turnId)
   tasks.spendLimit = new UnattendedSpend(db, store, () => preferences.get().unattendedSpendLimitUsd)
   tasks.spendLimit.prune()
   tasks.spendLimit.limitUsd()

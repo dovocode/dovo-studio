@@ -1,0 +1,114 @@
+import { createHash, randomUUID } from 'node:crypto'
+import {
+  decode,
+  defaultTaskHarness,
+  modelRacePickSchema,
+  modelRaceStartSchema,
+  type ModelRaceResult,
+  type Task,
+} from '@dovo/protocol'
+import type { Services } from '../../services.js'
+import { HttpError } from '../../errors.js'
+
+/**
+ * Start a parallel Best-of-N multi-model race in isolated git worktrees.
+ * Idempotent on `requestId` so retries return the same race tasks without duplicating work.
+ */
+export async function startModelRace(s: Services, raw: unknown): Promise<ModelRaceResult> {
+  const input = decode(modelRaceStartSchema, raw)
+  const repo = s.store.get().repositories.find((entry) => entry.id === input.repositoryId)
+  if (!repo) throw new HttpError(404, 'Project not found')
+
+  const receiptKey = `model-race:${input.requestId}`
+  const existing = s.db.prepare('SELECT value FROM documents WHERE id=?').pluck().get(receiptKey)
+  if (typeof existing === 'string') {
+    return JSON.parse(existing) as ModelRaceResult
+  }
+
+  const raceId = randomUUID()
+  const now = new Date().toISOString()
+  const baseTitle = input.title?.trim() || input.prompt.trim().slice(0, 60)
+  const agents = s.store.get().agents
+  const created: ModelRaceResult['tasks'] = []
+  const tasksToInsert: Task[] = []
+
+  for (let i = 0; i < input.competitors.length; i++) {
+    const comp = input.competitors[i]!
+    const savedAgent = comp.agentId ? agents.find((a) => a.id === comp.agentId) : undefined
+    const harness = comp.harness ?? (savedAgent ? { ...savedAgent } : defaultTaskHarness('codex'))
+    const label = comp.label?.trim() || savedAgent?.name || `${harness.provider}/${harness.model}`
+    const taskId = randomUUID()
+    tasksToInsert.push({
+      id: taskId,
+      repositoryId: input.repositoryId,
+      title: `[Race · ${label}] ${baseTitle}`,
+      agentId: savedAgent?.id ?? '',
+      harness,
+      execution: 'worktree',
+      status: 'draft',
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      files: [],
+      draft: '',
+      example: false,
+    })
+    created.push({
+      id: taskId,
+      label,
+      provider: harness.provider,
+      model: harness.model,
+    })
+  }
+
+  s.store.update((workspace) => ({
+    ...workspace,
+    tasks: [...workspace.tasks, ...tasksToInsert],
+  }))
+
+  const result: ModelRaceResult = { raceId, tasks: created }
+  s.db
+    .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
+    .run(receiptKey, JSON.stringify(result))
+
+  await Promise.all(
+    created.map((entry, idx) => {
+      const messageId = createHash('sha256')
+        .update(`${input.requestId}:${idx}:${entry.id}`)
+        .digest('hex')
+      return s.tasks.send(entry.id, messageId, input.prompt, [])
+    }),
+  )
+
+  return result
+}
+
+/** Keep the winning race thread active and archive losing competitors cleanly. */
+export async function pickModelRaceWinner(s: Services, raw: unknown) {
+  const input = decode(modelRacePickSchema, raw)
+  s.store.taskSummary(input.winnerId)
+  const now = new Date().toISOString()
+  const archivedIds: string[] = []
+  for (const loserId of input.loserIds) {
+    if (loserId === input.winnerId) continue
+    const loser = s.store.get().tasks.find((task) => task.id === loserId)
+    if (!loser) continue
+    try {
+      await s.tasks.cancel(loserId)
+    } catch {
+      /* Loser may already be idle. */
+    }
+    s.store.updateTask(loserId, (task) => ({
+      ...task,
+      archivedAt: task.archivedAt ?? now,
+      archived: true,
+    }))
+    archivedIds.push(loserId)
+  }
+  s.activity.add(
+    'task',
+    input.winnerId,
+    `Selected as model race winner (archived ${archivedIds.length} competing worktree${archivedIds.length === 1 ? '' : 's'})`,
+  )
+  return { ok: true as const, winnerId: input.winnerId, archivedIds }
+}

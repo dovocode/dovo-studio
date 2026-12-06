@@ -213,6 +213,10 @@ export const taskBehaviorSchema = mutableStruct({
     ),
   ),
   continueAfterRestart: Schema.optional(Schema.Boolean),
+  /** Optional saved agent ID used as automatic pre-acceptance backup when the primary provider fails with quota/capacity/unavailable errors. */
+  backupAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  /** Optional saved agent ID used to automatically verify completed diffs with a second model before human review. */
+  autoVerifyAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
 })
 export type TaskBehavior = Schema.Schema.Type<typeof taskBehaviorSchema>
 export const projectIconSchema = maxValue(

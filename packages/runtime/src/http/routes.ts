@@ -51,6 +51,7 @@ import {
 import { patchWorkspace } from './endpoints/workspace-patch.js'
 import { threadStartReplay } from './endpoints/thread-start.js'
 import { botsRoute } from './endpoints/bots-routes.js'
+import { pickModelRaceWinner, startModelRace } from './endpoints/model-race.js'
 import {
   dismissThreadAction,
   reviewThreadAction,
@@ -1726,6 +1727,14 @@ export function route(
           ok: true,
           revision: s.store.version(),
         })
+      }
+      if (method === 'POST' && path === '/api/tasks/race') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')
+        return yield* serviceResult(startModelRace(s, yield* serviceResult(body(request))))
+      }
+      if (method === 'POST' && path === '/api/tasks/race/pick') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Pick race winners from a paired client.')
+        return yield* serviceResult(pickModelRaceWinner(s, yield* serviceResult(body(request))))
       }
       if (method === 'POST' && path === '/api/tasks/files/location')
         return yield* serviceResult(taskFileLocation(s, yield* serviceResult(body(request, 8192))))

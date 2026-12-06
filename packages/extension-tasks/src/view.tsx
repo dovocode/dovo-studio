@@ -105,6 +105,7 @@ import {
   type TaskEntry,
 } from './list/task-collection'
 import { TaskSearchDialog, type TaskSearchMode } from './dialogs/task-search-dialog'
+import { ModelRaceDialog } from './race/model-race-dialog'
 import { StartupDraft } from './task-creation/startup-draft'
 import { ProjectSelectionDialog } from './task-creation/project-selection-dialog'
 import { SideQuestion } from './chat/thread/side-question'
@@ -226,6 +227,7 @@ export default function TasksView({
 
   // Split view: a second task from the connected computer, next to the selected one.
   const [splitId, setSplitId] = useApplicationState('')
+  const [raceOpen, setRaceOpen] = useApplicationState(false)
   const splitSummary =
     !compact && splitId && splitId !== task?.id
       ? localTasks.find((item) => item.id === splitId && !item.archivedAt)
@@ -959,11 +961,83 @@ export default function TasksView({
       registerCommand({
         id: 'tasks.terminal',
         title: 'Toggle terminal',
+        category: uiText('Layout'),
         aliases: ['shell', 'console', 'command line'],
         run: toggleTerminal,
       }),
-    [registerCommand, toggleTerminal],
+    [registerCommand, toggleTerminal, uiText],
   )
+  const toggleSplitPane = useCallback(() => {
+    if (splitId) {
+      setSplitId('')
+      return
+    }
+    const candidate = workspace.tasks.find(
+      (entry) => entry.id !== task?.id && !entry.archivedAt && !entry.replica,
+    )
+    if (candidate) setSplitId(candidate.id)
+  }, [splitId, setSplitId, workspace.tasks, task?.id])
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key === '\\'
+      ) {
+        event.preventDefault()
+        toggleSplitPane()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [toggleSplitPane])
+  useEffect(() => {
+    const disposers = [
+      registerCommand({
+        id: 'tasks.split-toggle',
+        title: uiText(splitId ? 'Close split pane' : 'Open split pane (side-by-side)'),
+        category: uiText('Layout'),
+        shortcut: '⌘\\',
+        aliases: ['split', 'side by side', 'pane', 'mission control'],
+        run: toggleSplitPane,
+      }),
+      ...(splitId && task
+        ? [
+            registerCommand({
+              id: 'tasks.split-swap',
+              title: uiText('Swap split panes'),
+              category: uiText('Layout'),
+              aliases: ['split', 'swap', 'pane'],
+              run: () => {
+                const previousPrimary = task.id
+                setSelectedId(splitId)
+                setSplitId(previousPrimary)
+              },
+            }),
+          ]
+        : []),
+      registerCommand({
+        id: 'tasks.race',
+        title: uiText('Race multiple models in parallel worktrees'),
+        category: uiText('Models'),
+        aliases: ['race', 'best of n', 'compare models', 'parallel', 'worktree'],
+        run: () => setRaceOpen(true),
+      }),
+    ]
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  }, [
+    registerCommand,
+    splitId,
+    task,
+    toggleSplitPane,
+    setSelectedId,
+    setSplitId,
+    setRaceOpen,
+    uiText,
+  ])
   // Sidebar order, reported by the visible task list, for switching tasks from the keyboard.
   const order = useRef<TaskEntry[]>([])
   const reportOrder = useCallback((entries: TaskEntry[]) => {
@@ -2407,6 +2481,11 @@ export default function TasksView({
         onModeChange={setSearching}
         onClose={() => setSearching(null)}
         onSelect={(entry, messageId) => void selectTask(entry, messageId)}
+      />
+      <ModelRaceDialog
+        open={raceOpen}
+        onOpenChange={setRaceOpen}
+        onSelectTask={(taskId) => setSelectedId(taskId)}
       />
       <ProjectSelectionDialog
         open={choosingProject}

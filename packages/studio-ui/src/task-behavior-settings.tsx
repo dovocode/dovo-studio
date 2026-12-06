@@ -300,6 +300,72 @@ export function TaskBehaviorSettings({
               </div>
             </SettingRow>
           ))}
+          {(
+            [
+              [
+                'backupAgentId',
+                'Automatic backup provider',
+                'When a provider fails with quota, capacity, or outage errors before accepting a turn, automatically hand off once to this saved agent.',
+              ],
+              [
+                'autoVerifyAgentId',
+                'Second-model verification gate',
+                'Automatically run a read-only second-model review on completed diffs before you review them.',
+              ],
+            ] as const
+          ).map(([key, label, description]) => {
+            const agents = snapshot?.workspace.agents ?? []
+            const inheritedId = inherited?.[key]
+            const inheritedName = inheritedId
+              ? (agents.find((agent) => agent.id === inheritedId)?.name ?? inheritedId)
+              : 'Off'
+            return (
+              <SettingRow
+                key={key}
+                label={label}
+                description={description}
+                source={
+                  <SettingSource
+                    label={label}
+                    setting={{
+                      field: { group: 'taskBehavior', key },
+                      repository,
+                      scope,
+                      value: draft[key],
+                      inheritedValue: inheritedId,
+                    }}
+                    origin={taskBehaviorOrigin(snapshot?.defaults, repository, scope, draft, key)}
+                    onReset={() => change({ ...draft, [key]: undefined })}
+                  />
+                }
+              >
+                <Select
+                  disabled={busy || !connected}
+                  value={draft[key] ?? '__inherit__'}
+                  onValueChange={(value) =>
+                    change({
+                      ...draft,
+                      [key]: value === '__inherit__' ? undefined : value,
+                    })
+                  }
+                >
+                  <SelectTrigger aria-label={label} className="w-56">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__inherit__">
+                      {uiText('Inherit ({value0})', { value0: inheritedName })}
+                    </SelectItem>
+                    {agents.map((agent) => (
+                      <SelectItem key={agent.id} value={agent.id}>
+                        {agent.name} ({agent.provider})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingRow>
+            )
+          })}
           <SettingRow
             label="Days of inactivity before settling"
             description={`Effective: ${draft.inactiveDays ?? inherited?.inactiveDays ?? 3} days. Applies when automatic settling is on.`}

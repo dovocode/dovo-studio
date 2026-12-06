@@ -733,6 +733,8 @@ const changeLabels: Record<string, string> = {
   archiveAfterSettledDays: 'Days in Settled before archiving',
   autoArchiveSettled: 'Auto-archive settled threads',
   continueAfterRestart: 'Continue after restarts',
+  backupAgentId: 'Automatic backup provider',
+  autoVerifyAgentId: 'Second-model verification gate',
   settleMerged: 'Auto-settle merged threads',
   settleClosed: 'Auto-settle closed threads',
   settleInactive: 'Auto-settle inactive threads',

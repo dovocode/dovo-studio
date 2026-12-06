@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import {
@@ -13,12 +13,15 @@ import {
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
+import { useCarMode } from '../../runtime/preferences/app-preferences'
 import { taskHref } from '../../shell/task-route'
 import { Text } from '../../ui/content/text'
 import { Icon, type IconName } from '../../ui/controls/icon'
 import { triggerNotificationHaptic } from '../../ui/haptics'
+import { speakText, stopSpeaking } from '../../ui/speech'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
+import { formatVoiceTriagePrompt } from './car-voice-triage'
 
 const KIND_ICON: Record<AttentionInboxKind, IconName> = {
   approval: 'error',
@@ -44,10 +47,28 @@ export function NeedsYouInboxBar() {
   const [filter, setFilter] = useState<AttentionInboxFilter>('all')
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
+  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null)
+  const car = useCarMode()
 
   const items = useMemo(() => buildAttentionInbox(overviews), [overviews])
   const counts = useMemo(() => attentionInboxCounts(items), [items])
   const visible = useMemo(() => filterAttentionInbox(items, filter), [items, filter])
+
+  useEffect(() => {
+    if (speakingIndex === null) return
+    const current = visible[speakingIndex]
+    if (!current) {
+      stopSpeaking()
+      setSpeakingIndex(null)
+      return
+    }
+    speakText(formatVoiceTriagePrompt(current, speakingIndex, visible.length), {
+      onDone: () => {
+        setSpeakingIndex((idx) => (idx === speakingIndex ? null : idx))
+      },
+    })
+    return () => stopSpeaking()
+  }, [speakingIndex, visible])
 
   if (!items.length && !open) return null
 
@@ -106,6 +127,34 @@ export function NeedsYouInboxBar() {
             <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Needs you')}</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {car && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  speakingIndex !== null ? uiText('Stop voice triage') : uiText('Voice triage')
+                }
+                onPress={(event) => {
+                  event.stopPropagation?.()
+                  if (speakingIndex !== null) {
+                    stopSpeaking()
+                    setSpeakingIndex(null)
+                  } else {
+                    setOpen(true)
+                    setSpeakingIndex(0)
+                  }
+                }}
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 8,
+                  backgroundColor: colors.selection,
+                }}
+              >
+                <Text style={[styles.muted, { color: colors.accent, fontWeight: '600' }]}>
+                  {speakingIndex !== null ? uiText('Stop') : uiText('Read aloud')}
+                </Text>
+              </Pressable>
+            )}
             {counts.blocking > 0 && (
               <Text style={[styles.muted, { color: colors.accent, fontWeight: '600' }]}>
                 {uiText('{value0} blocking', { value0: String(counts.blocking) })}

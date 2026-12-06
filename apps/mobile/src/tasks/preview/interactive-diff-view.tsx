@@ -12,6 +12,7 @@ import { diffRows } from './diff-lines'
 import { useSyntax } from '../../ui/content/use-syntax'
 import { SyntaxText } from '../../ui/content/syntax-text'
 import type { SyntaxTokenize } from '../../ui/content/syntax-highlighter'
+import { parseUnifiedHunks } from '@dovo/protocol'
 import { carZoom, useCarMode } from '../../runtime/preferences/app-preferences'
 
 const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
@@ -25,6 +26,7 @@ export function DiffView({
   focusedLine,
   focusedSide = 'after',
   onLinePress,
+  onDiscardHunk,
   annotations = [],
   wrapLines,
 }: ReviewDiffProps) {
@@ -50,6 +52,7 @@ export function DiffView({
   const [localWrap, setWrap] = useState(false)
   const wrap = wrapLines ?? localWrap
   const plainRows = useMemo(() => diffRows(patch), [patch])
+  const parsedHunks = useMemo(() => parseUnifiedHunks(patch), [patch])
   const languages = useMemo(
     () => diffLanguages(patch, path, previousPath),
     [patch, path, previousPath],
@@ -153,6 +156,28 @@ export function DiffView({
           </Text>
           {item.spans?.length ? <SyntaxText tokens={item.spans} /> : item.text || ' '}
         </Text>
+        {item.kind === 'header' &&
+          item.hunkIndex !== undefined &&
+          onDiscardHunk &&
+          parsedHunks[item.hunkIndex] && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Discard hunk #{value0}', {
+                value0: item.hunkIndex + 1,
+              })}
+              onPress={() => onDiscardHunk(parsedHunks[item.hunkIndex!]!)}
+              style={({ pressed }) => ({
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+                justifyContent: 'center',
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Text style={{ color: colors.error, fontSize: 11, fontWeight: '600' }}>
+                {uiText('Discard')}
+              </Text>
+            </Pressable>
+          )}
       </View>
       {annotations
         .filter((annotation) =>
