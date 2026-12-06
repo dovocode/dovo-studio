@@ -30,8 +30,19 @@ export function ProofReceiptCard({
     return null
 
   const StatusIcon = receipt.status === 'failed' ? XCircle : CheckCircle2
+  const isStale = receipt.verificationState === 'stale' || task?.proofSummary?.status === 'stale'
   const statusTone =
-    receipt.status === 'failed' ? 'text-[var(--studio-danger)]' : 'text-[var(--studio-accent)]'
+    receipt.status === 'failed'
+      ? 'text-[var(--studio-danger)]'
+      : isStale
+        ? 'text-amber-500'
+        : 'text-[var(--studio-accent)]'
+  const statusLabel =
+    receipt.status === 'failed'
+      ? uiText('Checks failed')
+      : isStale
+        ? uiText('Stale proof')
+        : uiText('Verified')
 
   return (
     <div className="mt-1 rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] px-2.5 py-1.5 text-xs">
@@ -42,7 +53,7 @@ export function ProofReceiptCard({
       >
         <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--studio-text)]">
           <StatusIcon className={`h-3.5 w-3.5 shrink-0 ${statusTone}`} />
-          <span>{receipt.status === 'failed' ? uiText('Checks failed') : uiText('Verified')}</span>
+          <span>{statusLabel}</span>
           {receipt.revision && (
             <span className="font-mono text-[11px] font-normal text-[var(--studio-muted)]">
               {receipt.revision.slice(0, 7)}

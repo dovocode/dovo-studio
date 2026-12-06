@@ -1832,6 +1832,105 @@ export function route(
           revision: s.store.version(),
         })
       }
+      if (method === 'GET' && path === '/api/repositories/trust-ledger') {
+        const entries = s.store.get().repositories.flatMap((repo) => [
+          ...(repo.approvedCommands ?? []).map((pattern) => ({
+            id: `${repo.id}:command:${pattern}`,
+            repositoryId: repo.id,
+            repositoryName: repo.name,
+            kind: 'command' as const,
+            pattern,
+          })),
+          ...(repo.approvedWebRequests
+            ? [
+                {
+                  id: `${repo.id}:web:*`,
+                  repositoryId: repo.id,
+                  repositoryName: repo.name,
+                  kind: 'web' as const,
+                  pattern: 'All web requests',
+                },
+              ]
+            : []),
+        ])
+        return { entries }
+      }
+      if (method === 'POST' && path === '/api/repositories/trust-ledger/revoke') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Revoke trust rules from a paired client.')
+        const input = decode(
+          mutableStruct({
+            repositoryId: minValue(Schema.String, 1),
+            kind: Schema.Literals(['command', 'web']),
+            pattern: minValue(Schema.String, 1),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        s.store.update((workspace) => ({
+          ...workspace,
+          repositories: workspace.repositories.map((repo) => {
+            if (repo.id !== input.repositoryId) return repo
+            if (input.kind === 'command') {
+              const next = (repo.approvedCommands ?? []).filter((item) => item !== input.pattern)
+              return { ...repo, approvedCommands: next.length ? next : undefined }
+            }
+            return { ...repo, approvedWebRequests: undefined }
+          }),
+        }))
+        return { ok: true, revision: s.store.version() }
+      }
+      if (method === 'GET' && path === '/api/fleet/delta') {
+        const afterParam = Number(url.searchParams.get('after') ?? '0')
+        const after = Number.isFinite(afterParam) && afterParam >= 0 ? Math.floor(afterParam) : 0
+        return s.fleetDelta.since(after, s.runtimeId)
+      }
+      if (method === 'GET' && path === '/api/tasks/mcp-receipts') {
+        const taskId = url.searchParams.get('taskId') ?? ''
+        if (!taskId) throw new HttpError(400, 'taskId is required')
+        return { taskId, receipts: s.mcpActionReceipts.listForTask(taskId) }
+      }
+      if (method === 'GET' && path === '/api/tasks/revision-checks') {
+        const taskId = url.searchParams.get('taskId') ?? ''
+        if (!taskId) throw new HttpError(400, 'taskId is required')
+        return { taskId, checks: s.revisionChecks.listForTask(taskId) }
+      }
+      if (method === 'POST' && path === '/api/tasks/revision-checks') {
+        const input = decode(
+          mutableStruct({
+            taskId: minValue(Schema.String, 1),
+            revision: minValue(Schema.String, 1),
+            command: minValue(Schema.String, 1),
+            status: Schema.Literals(['passed', 'failed']),
+            exitCode: Schema.optional(Schema.Number),
+            logRef: Schema.optional(Schema.String),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        const recorded = s.revisionChecks.record(input.taskId, {
+          revision: input.revision,
+          command: input.command,
+          status: input.status,
+          exitCode: input.exitCode,
+          logRef: input.logRef,
+          verifiedAt: new Date().toISOString(),
+        })
+        const summary = s.revisionChecks.proofSummaryFor(input.taskId, input.revision)
+        if (summary) {
+          s.store.update((workspace) => ({
+            ...workspace,
+            tasks: workspace.tasks.map((task) =>
+              task.id === input.taskId ? { ...task, proofSummary: summary } : task,
+            ),
+          }))
+          s.fleetDelta.record({
+            kind: 'task_updated',
+            entityId: input.taskId,
+            taskId: input.taskId,
+            status: summary.status,
+            summary: summary.label,
+          })
+        }
+        return { check: recorded, proofSummary: summary }
+      }
       if (method === 'POST' && path === '/api/tasks/race') {
         if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')
         return yield* serviceResult(startModelRace(s, yield* serviceResult(body(request))))

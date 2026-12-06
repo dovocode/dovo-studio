@@ -4,10 +4,17 @@ import { isSnoozed } from './task-priority.js'
 import { taskIsWorking } from './task-working.js'
 import { taskInputOwner } from './delegation.js'
 import type { RuntimeOverview } from '../runtime/connection/runtime-fleet.js'
+import {
+  notificationQuestion,
+  type NotificationQuestion,
+} from '../runtime/notification-questions.js'
+import { planAwaitingApproval } from '../conversation/workflow/plan-mode.js'
+import type { RevisionVerificationState } from './proof-receipt.js'
 
 export type AttentionInboxKind =
   | 'approval'
   | 'question'
+  | 'plan'
   | 'ci_failure'
   | 'bot_wakeup'
   | 'pr_ready'
@@ -22,17 +29,28 @@ export type AttentionInboxItem = {
   runtimeId: string
   runtimeName: string
   taskId: string
+  repositoryId?: string
   title: string
   summary: string
+  detail?: string
   updatedAt: string
   requestId?: string
   pullNumber?: number
+  pull?: Task['pullStatus']
+  question?: NotificationQuestion
+  proofSummary?: string
+  proofState?: RevisionVerificationState
   isBot?: boolean
+}
+
+export type GroupedAttentionInboxItem = AttentionInboxItem & {
+  groupedMembers?: AttentionInboxItem[]
 }
 
 export const ATTENTION_INBOX_LABELS: Record<AttentionInboxKind, string> = {
   approval: 'Approval',
   question: 'Question',
+  plan: 'Plan',
   ci_failure: 'CI failed',
   bot_wakeup: 'Bot wake-up',
   pr_ready: 'Checks passed',
@@ -42,10 +60,11 @@ export const ATTENTION_INBOX_LABELS: Record<AttentionInboxKind, string> = {
 const PRIORITY: Record<AttentionInboxKind, number> = {
   approval: 1,
   question: 2,
-  ci_failure: 3,
-  bot_wakeup: 4,
-  pr_ready: 5,
-  review: 6,
+  plan: 3,
+  ci_failure: 4,
+  bot_wakeup: 5,
+  pr_ready: 6,
+  review: 7,
 }
 
 function taskTimestamp(task: Task | TaskSummary): string {
@@ -81,8 +100,10 @@ export function buildAttentionInbox(
         runtimeId,
         runtimeName,
         taskId: ownerId,
+        repositoryId: task.repositoryId,
         title: task.title,
         summary: approval.title || approval.detail || 'Permission approval requested',
+        detail: approval.detail,
         updatedAt: approval.createdAt ?? taskTimestamp(task),
         requestId: approval.id,
         isBot: !!task.bot,
@@ -95,6 +116,7 @@ export function buildAttentionInbox(
       const task = byId.get(ownerId)
       if (!task || task.archivedAt || isSnoozed(task, now)) continue
       const firstQuestion = question.prompt?.questions?.[0]?.question
+      const quickQuestion = question.prompt ? notificationQuestion(question.prompt) : undefined
       items.push({
         id: `question:${runtimeId}:${question.id}`,
         kind: 'question',
@@ -102,11 +124,13 @@ export function buildAttentionInbox(
         runtimeId,
         runtimeName,
         taskId: ownerId,
+        repositoryId: task.repositoryId,
         title: task.title,
         summary:
           question.prompt?.title || firstQuestion || 'Agent question waiting for your answer',
         updatedAt: question.createdAt ?? taskTimestamp(task),
         requestId: question.id,
+        question: quickQuestion,
         isBot: !!task.bot,
       })
     }
@@ -115,8 +139,24 @@ export function buildAttentionInbox(
       if (task.archivedAt || isSnoozed(task, now)) continue
       if (task.delegation || task.spawnParent) continue
 
-      const pull = task.pullStatus
       const working = taskIsWorking(task)
+      if (!working && planAwaitingApproval(task)) {
+        items.push({
+          id: `plan:${runtimeId}:${task.id}`,
+          kind: 'plan',
+          priority: PRIORITY.plan,
+          runtimeId,
+          runtimeName,
+          taskId: task.id,
+          repositoryId: task.repositoryId,
+          title: task.title,
+          summary: 'Plan ready for approval',
+          updatedAt: taskTimestamp(task),
+          isBot: !!task.bot,
+        })
+      }
+
+      const pull = task.pullStatus
       if (pull?.state === 'open' && pull.checks === 'failed' && !working) {
         const failedNames = pull.failedChecks?.filter(Boolean).slice(0, 2).join(', ')
         items.push({
@@ -126,6 +166,7 @@ export function buildAttentionInbox(
           runtimeId,
           runtimeName,
           taskId: task.id,
+          repositoryId: task.repositoryId,
           title: task.title,
           summary: failedNames
             ? pull.number
@@ -136,6 +177,7 @@ export function buildAttentionInbox(
               : 'CI checks failed',
           updatedAt: taskTimestamp(task),
           pullNumber: pull.number,
+          pull,
           isBot: !!task.bot,
         })
       } else if (pull?.state === 'open' && pull.checks === 'passed' && !pull.draft && !working) {
@@ -146,10 +188,12 @@ export function buildAttentionInbox(
           runtimeId,
           runtimeName,
           taskId: task.id,
+          repositoryId: task.repositoryId,
           title: task.title,
           summary: pull.number ? `PR #${pull.number} checks passed` : 'Pull request checks passed',
           updatedAt: taskTimestamp(task),
           pullNumber: pull.number,
+          pull,
           isBot: !!task.bot,
         })
       }
@@ -169,6 +213,7 @@ export function buildAttentionInbox(
           runtimeId,
           runtimeName,
           taskId: task.id,
+          repositoryId: task.repositoryId,
           title: task.title,
           summary: failedWakeup
             ? `Wake-up "${failedWakeup.label}" failed: ${failedWakeup.lastError}`
@@ -182,10 +227,13 @@ export function buildAttentionInbox(
       }
 
       if (
-        task.status === 'failed' ||
-        task.waitingForFeedback ||
-        (!isBotThread && task.status === 'review' && unviewed)
+        !planAwaitingApproval(task) &&
+        (task.status === 'failed' ||
+          task.waitingForFeedback ||
+          (!isBotThread && task.status === 'review' && unviewed))
       ) {
+        const proofSummary = task.proofSummary?.label
+        const proofState = task.proofSummary?.status
         items.push({
           id: `review:${runtimeId}:${task.id}`,
           kind: 'review',
@@ -193,14 +241,18 @@ export function buildAttentionInbox(
           runtimeId,
           runtimeName,
           taskId: task.id,
+          repositoryId: task.repositoryId,
           title: task.title,
           summary:
-            task.status === 'failed'
+            proofSummary ||
+            (task.status === 'failed'
               ? 'Run failed'
               : task.waitingForFeedback
                 ? 'Waiting for your feedback'
-                : 'Ready for review',
+                : 'Ready for review'),
           updatedAt: taskTimestamp(task),
+          proofSummary,
+          proofState,
           isBot: isBotThread,
         })
       }
@@ -213,13 +265,56 @@ export function buildAttentionInbox(
   )
 }
 
+function normalizeApprovalKey(value: string | undefined): string {
+  if (!value) return ''
+  // Normalize worktree paths so identical commands across parallel worktrees group cleanly.
+  return value
+    .replace(/\/[^\s"'`]+\/worktrees\/[^\s"'`]+/g, '<worktree>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+/** Collapse identical pending approvals on the same computer + project into one batch row. */
+export function groupIdenticalApprovals(
+  items: readonly AttentionInboxItem[],
+): GroupedAttentionInboxItem[] {
+  const result: GroupedAttentionInboxItem[] = []
+  const approvalGroups = new Map<string, GroupedAttentionInboxItem>()
+  for (const item of items) {
+    if (item.kind !== 'approval') {
+      result.push(item)
+      continue
+    }
+    const key = [
+      item.runtimeId,
+      item.repositoryId ?? '',
+      normalizeApprovalKey(item.summary),
+      normalizeApprovalKey(item.detail),
+    ].join('|')
+    const existing = approvalGroups.get(key)
+    if (!existing) {
+      const entry: GroupedAttentionInboxItem = { ...item }
+      approvalGroups.set(key, entry)
+      result.push(entry)
+    } else {
+      if (!existing.groupedMembers) existing.groupedMembers = [{ ...existing }]
+      existing.groupedMembers.push(item)
+    }
+  }
+  return result
+}
+
+export function isBlockingAttentionKind(kind: AttentionInboxKind): boolean {
+  return kind === 'approval' || kind === 'question' || kind === 'plan'
+}
+
 export function filterAttentionInbox(
   items: readonly AttentionInboxItem[],
   filter: AttentionInboxFilter,
 ): AttentionInboxItem[] {
   if (filter === 'all') return [...items]
-  if (filter === 'blocking')
-    return items.filter((item) => item.kind === 'approval' || item.kind === 'question')
+  if (filter === 'blocking') return items.filter((item) => isBlockingAttentionKind(item.kind))
   if (filter === 'ci_pr')
     return items.filter((item) => item.kind === 'ci_failure' || item.kind === 'pr_ready')
   return items.filter((item) => item.kind === 'bot_wakeup' || item.kind === 'review')
@@ -230,7 +325,7 @@ export function attentionInboxCounts(items: readonly AttentionInboxItem[]) {
   let ciPr = 0
   let botsThreads = 0
   for (const item of items) {
-    if (item.kind === 'approval' || item.kind === 'question') blocking += 1
+    if (isBlockingAttentionKind(item.kind)) blocking += 1
     else if (item.kind === 'ci_failure' || item.kind === 'pr_ready') ciPr += 1
     else botsThreads += 1
   }

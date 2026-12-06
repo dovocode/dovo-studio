@@ -40,12 +40,72 @@ export function planModeRequested(messages: Task['messages']) {
 }
 
 /** The agent answered a plan-mode request and is waiting for approval. */
-export function planAwaitingApproval(task: Pick<Task, 'messages' | 'status' | 'queue'>): boolean {
+export function planAwaitingApproval(
+  task: Pick<Task, 'status' | 'queue'> & {
+    messages?: Task['messages']
+    planAwaitingApproval?: boolean
+  },
+): boolean {
   if (task.status === 'running' || task.queue?.length) return false
+  if (task.planAwaitingApproval) return true
   const messages = task.messages
+  if (!messages?.length) return false
   const lastUser = latestPrompt(messages)
   if (lastUser < 0 || !messages[lastUser].plan) return false
   return messages
     .slice(lastUser + 1)
     .some((message) => message.role === 'assistant' && !!message.text.trim())
+}
+
+export type PlanStep = {
+  index: number
+  text: string
+}
+
+export type PlanStepEdit = {
+  skip?: boolean
+  note?: string
+}
+
+/** Return the newest assistant markdown reply for a pending plan. */
+export function latestPlanMarkdown(messages: Task['messages']): string | undefined {
+  const lastUser = latestPrompt(messages)
+  if (lastUser < 0 || !messages[lastUser].plan) return undefined
+  for (let index = messages.length - 1; index > lastUser; index--) {
+    const message = messages[index]
+    if (message.role === 'assistant' && message.text.trim()) return message.text
+  }
+  return undefined
+}
+
+/** Parse numbered steps (`1. ...`, `2) ...`) from a plan markdown reply. */
+export function parsePlanSteps(markdown: string): PlanStep[] {
+  const steps: PlanStep[] = []
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const match = rawLine.match(/^\s*(\d+)[.)]\s+(.+?)\s*$/)
+    if (!match) continue
+    const index = Number(match[1])
+    const text = match[2].trim()
+    if (Number.isFinite(index) && text) steps.push({ index, text })
+  }
+  return steps
+}
+
+/** Build the implementation prompt including any struck steps or inline user notes. */
+export function buildPlanImplementationPrompt(
+  steps: readonly PlanStep[],
+  edits: Readonly<Record<number, PlanStepEdit | undefined>>,
+): string {
+  const adjustments: string[] = []
+  for (const step of steps) {
+    const edit = edits[step.index]
+    if (!edit) continue
+    if (edit.skip) {
+      adjustments.push(`Skip step ${step.index}.`)
+    } else if (edit.note?.trim()) {
+      adjustments.push(`Step ${step.index}: ${edit.note.trim()}`)
+    }
+  }
+  if (!adjustments.length) return IMPLEMENT_PLAN_PROMPT
+  return `${IMPLEMENT_PLAN_PROMPT}\n\nAdjustments:\n${adjustments.map((line) => `- ${line}`).join('\n')}`
 }

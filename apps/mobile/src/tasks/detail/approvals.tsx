@@ -277,6 +277,82 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
         </View>
       ))}
       {!!error && <Text style={styles.error}>{error}</Text>}
+      {snapshot?.trustLedgerSupported &&
+        (() => {
+          const currentTask = snapshot.workspace.tasks.find((entry) => entry.id === taskId)
+          const repo = currentTask
+            ? snapshot.workspace.repositories.find((r) => r.id === currentTask.repositoryId)
+            : undefined
+          const commands = repo?.approvedCommands ?? []
+          const webApproved = !!repo?.approvedWebRequests
+          if (!repo || (!commands.length && !webApproved)) return null
+          return (
+            <View style={[styles.card, { gap: 8 }]}>
+              <Text style={[styles.muted, { fontWeight: '600' }]}>
+                {uiText('Saved project rules ({value0})', {
+                  value0: String(commands.length + (webApproved ? 1 : 0)),
+                })}
+              </Text>
+              {commands.map((pattern) => (
+                <View
+                  key={`cmd:${pattern}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <Text numberOfLines={1} style={[styles.text, { flex: 1, fontSize: 13 }]}>
+                    {pattern}
+                  </Text>
+                  <Action
+                    secondary
+                    label={uiText('Revoke')}
+                    disabled={busy || !connected}
+                    onPress={() =>
+                      act(() =>
+                        callEffect(
+                          '/api/repositories/trust-ledger/revoke',
+                          { repositoryId: repo.id, kind: 'command', pattern },
+                          responses.ok,
+                        ),
+                      )
+                    }
+                  />
+                </View>
+              ))}
+              {webApproved && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <Text numberOfLines={1} style={[styles.text, { flex: 1, fontSize: 13 }]}>
+                    {uiText('All web requests')}
+                  </Text>
+                  <Action
+                    secondary
+                    label={uiText('Revoke')}
+                    disabled={busy || !connected}
+                    onPress={() =>
+                      act(() =>
+                        callEffect(
+                          '/api/repositories/trust-ledger/revoke',
+                          { repositoryId: repo.id, kind: 'web', pattern: 'All web requests' },
+                          responses.ok,
+                        ),
+                      )
+                    }
+                  />
+                </View>
+              )}
+            </View>
+          )
+        })()}
     </>
   )
 }

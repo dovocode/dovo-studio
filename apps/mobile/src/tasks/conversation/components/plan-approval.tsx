@@ -1,53 +1,133 @@
-import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useMemo, useState } from 'react'
+import { Pressable, TextInput, View } from 'react-native'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { randomUUID } from 'expo-crypto'
-import { IMPLEMENT_PLAN_PROMPT, planAwaitingApproval, responses, type Task } from '@dovo/protocol'
+import {
+  buildPlanImplementationPrompt,
+  latestPlanMarkdown,
+  parsePlanSteps,
+  planAwaitingApproval,
+  responses,
+  type PlanStepEdit,
+  type Task,
+} from '@dovo/protocol'
 import { useRuntime } from '../../../runtime/connection/provider'
 import { useAction } from '../../../ui/controls/use-action'
 import { Action } from '../../../ui/controls/action'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
-import { Surface } from '../../../ui/layout/surface'
-import { designTokens } from '@dovo/design'
 
-/** After a plan-mode reply: approve with one tap, or reply with changes. */
+/** Interactive plan approval: tap a step to strike it, long-press to add a note, then implement. */
 export function PlanApproval({ task }: { task: Task }) {
   const uiText = useInterfaceText()
-
   const { colors, styles } = useTheme()
-
   const { connected, callEffect } = useRuntime()
   const { act, busy, error } = useAction()
+  const [edits, setEdits] = useState<Record<number, PlanStepEdit>>({})
+  const [noteStep, setNoteStep] = useState<number | null>(null)
+
+  const steps = useMemo(() => {
+    const md = latestPlanMarkdown(task.messages)
+    return md ? parsePlanSteps(md) : []
+  }, [task.messages])
+
   if (!planAwaitingApproval(task)) return null
+
+  const editCount = Object.values(edits).filter((e) => e.skip || e.note?.trim()).length
+
   return (
-    <Surface
+    <View
       style={{
-        borderRadius: designTokens.radius.overlay,
-        padding: 12,
         marginHorizontal: 16,
         marginBottom: 6,
-        borderColor: colors.accent,
+        padding: 10,
+        borderRadius: 12,
+        backgroundColor: colors.surface,
+        borderWidth: 0.5,
+        borderColor: colors.border,
         gap: 8,
       }}
     >
-      <Text style={styles.text}>
-        <InterfaceText>
-          {'The agent proposed a plan. Implement it, or reply with changes.'}
-        </InterfaceText>
-      </Text>
+      {steps.length > 0 && (
+        <View style={{ gap: 6 }}>
+          {steps.map((step) => {
+            const edit = edits[step.index]
+            const skipped = !!edit?.skip
+            return (
+              <View key={step.index} style={{ gap: 4 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    setEdits((prev) => ({
+                      ...prev,
+                      [step.index]: { ...prev[step.index], skip: !prev[step.index]?.skip },
+                    }))
+                  }
+                  onLongPress={() =>
+                    setNoteStep((curr) => (curr === step.index ? null : step.index))
+                  }
+                  style={{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }}
+                >
+                  <Text style={styles.muted}>{`${step.index}.`}</Text>
+                  <Text
+                    style={[
+                      styles.text,
+                      {
+                        flex: 1,
+                        textDecorationLine: skipped ? 'line-through' : 'none',
+                        opacity: skipped ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    {step.text}
+                  </Text>
+                </Pressable>
+                {(noteStep === step.index || !!edit?.note) && !skipped && (
+                  <TextInput
+                    value={edit?.note ?? ''}
+                    onChangeText={(text) =>
+                      setEdits((prev) => ({
+                        ...prev,
+                        [step.index]: { ...prev[step.index], note: text, skip: false },
+                      }))
+                    }
+                    placeholder={uiText('Note for this step…')}
+                    placeholderTextColor={colors.muted}
+                    style={{
+                      marginLeft: 18,
+                      paddingHorizontal: 8,
+                      paddingVertical: 5,
+                      borderRadius: 8,
+                      borderWidth: 0.5,
+                      borderColor: colors.border,
+                      color: colors.text,
+                      fontSize: 13,
+                    }}
+                  />
+                )}
+              </View>
+            )
+          })}
+        </View>
+      )}
       <Action
-        label={uiText('Implement plan')}
+        label={editCount > 0 ? uiText('Implement with edits') : uiText('Implement plan')}
         disabled={!connected || busy}
         onPress={() =>
           act(() =>
             callEffect(
               '/api/tasks/message',
-              { id: task.id, messageId: randomUUID(), text: IMPLEMENT_PLAN_PROMPT },
+              {
+                id: task.id,
+                messageId: randomUUID(),
+                text: buildPlanImplementationPrompt(steps, edits),
+              },
               responses.ok,
             ),
           )
         }
       />
       {!!error && <Text style={styles.error}>{error}</Text>}
-    </Surface>
+    </View>
   )
 }

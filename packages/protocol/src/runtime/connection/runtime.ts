@@ -473,6 +473,12 @@ export const snapshotSchema = mutableStruct({
   linkedThreadReadSupported: Schema.optional(Schema.Literal(true)),
   studioExtensionsRevision: Schema.optional(Schema.Number),
   botBackupSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/repositories/trust-ledger` + revoke for cross-device rule management. */
+  trustLedgerSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/fleet/delta` persisted cursor feed for low-bandwidth fleet polling. */
+  fleetCursorSupported: Schema.optional(Schema.Literal(true)),
+  /** Revision-bound Proof of Done receipts and compact inbox proof summaries. */
+  revisionProofSupported: Schema.optional(Schema.Literal(true)),
   /** `unattendedSpendLimitUsd` preference, `Task.spendPause` and `/api/tasks/spend-limit/continue`. */
   unattendedSpendLimitSupported: Schema.optional(Schema.Literal(true)),
   /** Computer-wide unattended spend limit in USD; null when off. */

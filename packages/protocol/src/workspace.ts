@@ -642,6 +642,8 @@ export const turnSchema = mutableStruct({
   id: Schema.String,
   assistantId: Schema.String,
   checkpoint: Schema.optional(turnCheckpointSchema),
+  /** Optional paired remote computer ID to run this Bot workflow step on. */
+  targetRuntimeId: Schema.optional(maxValue(minValue(Schema.Trim, 1), 200)),
   agentId: Schema.String,
   provider: providerSchema,
   model: Schema.String,
@@ -1057,6 +1059,8 @@ export const taskSchema = mutableStruct({
   execution: Schema.optional(executionSchema),
   agentName: Schema.optional(maxValue(Schema.String, 200)),
   agentIcon: Schema.optional(agentIconSchema),
+  /** Optional paired remote computer ID to run this Bot workflow step on. */
+  targetRuntimeId: Schema.optional(maxValue(minValue(Schema.Trim, 1), 200)),
   agentId: Schema.String,
   status: Schema.Literals(['draft', 'running', 'review', 'done', 'failed', 'cancelled']),
   createdAt: Schema.String,
@@ -1191,6 +1195,19 @@ export const taskSchema = mutableStruct({
   ),
   turns: Schema.optional(mutableArray(turnSchema)),
   consumedMessageIds: Schema.optional(mutableArray(Schema.String)),
+  /** Compact revision-bound proof summary for inbox rows and iOS Live Activities. */
+  proofSummary: Schema.optional(
+    mutableStruct({
+      status: Schema.Literals(['passed', 'failed', 'missing', 'stale']),
+      checksPassed: Schema.Number,
+      checksFailed: Schema.Number,
+      visualCaptures: Schema.Number,
+      revision: Schema.optional(Schema.String),
+      label: Schema.String,
+    }),
+  ),
+  /** Projected on overview summaries when the newest prompt asked for a plan awaiting approval. */
+  planAwaitingApproval: Schema.optional(Schema.Boolean),
 })
 export const automationReviewPromptSchema = mutableStruct({
   instructions: Schema.optional(maxValue(Schema.String, 4000)),
@@ -1221,6 +1238,8 @@ export const nodeDataSchema = mutableStruct({
   schedule: Schema.String,
   timezone: Schema.String,
   objective: Schema.String,
+  /** Optional paired remote computer ID to run this Bot workflow step on. */
+  targetRuntimeId: Schema.optional(maxValue(minValue(Schema.Trim, 1), 200)),
   agentId: Schema.String,
   harness: Schema.optional(taskHarnessSchema),
   agentOverrides: taskSchema.fields.agentOverrides,

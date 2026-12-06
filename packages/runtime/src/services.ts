@@ -7,6 +7,9 @@ import { QueueTemplates } from './agents/tasks/queue-templates.js'
 import { piSessionStorage, recoverPiSessionCopies } from './agents/providers/pi/session-copies.js'
 import { reconcileTransferOwnership } from './scm/repositories/project-transfer-fences.js'
 import { LinearSettings } from './scm/work/linear-issues.js'
+import { FleetDeltaLog } from './storage/fleet-delta.js'
+import { McpActionReceiptStore } from './storage/mcp-action-receipts.js'
+import { RevisionCheckStore } from './storage/revision-checks.js'
 import { DatabaseSpaceRecovery } from './storage/database-space.js'
 import { applyBotBackup } from './agents/tasks/bot-backup.js'
 import { maybeAutoVerifyTask } from './scm/reviews/auto-verify.js'
@@ -250,13 +253,32 @@ export function createServices(
       policy,
       refreshProviderPath,
     ),
+    fleetDelta = new FleetDeltaLog(db),
+    mcpActionReceipts = new McpActionReceiptStore(db),
+    revisionChecks = new RevisionCheckStore(db),
     approvals = new Approvals(activity, store, preferences, (taskId, requestId) => {
       const task = store.get().tasks.find((item) => item.id === taskId)
-      if (task) activity.remoteMcpEvents.needsInput(task, requestId, 'approval')
+      if (task) {
+        activity.remoteMcpEvents.needsInput(task, requestId, 'approval')
+        fleetDelta.record({
+          kind: 'approval_added',
+          entityId: requestId,
+          taskId,
+          summary: task.title,
+        })
+      }
     }),
     questions = new Questions(activity, store, (taskId, requestId) => {
       const task = store.get().tasks.find((item) => item.id === taskId)
-      if (task) activity.remoteMcpEvents.needsInput(task, requestId, 'question')
+      if (task) {
+        activity.remoteMcpEvents.needsInput(task, requestId, 'question')
+        fleetDelta.record({
+          kind: 'question_added',
+          entityId: requestId,
+          taskId,
+          summary: task.title,
+        })
+      }
     }),
     tickets = new SocketTickets()
   store.setTaskSettlingGuard((ids) => {
@@ -785,7 +807,12 @@ export function createServices(
     checkouts,
     projectFiles: new ProjectFiles(git),
     sandboxes,
+    fleetDelta,
+    mcpActionReceipts,
+    revisionChecks,
   }
+  // Transition any pending MCP write receipts from a crashed run to outcome_unknown.
+  mcpActionReceipts.reconcilePendingOnStartup()
   // Before any thread can run, apply the latest move decisions, including after a backup restore.
   reconcileTransferOwnership(db, store)
   services.peers.internet.registerRemoteMcp(
@@ -813,6 +840,9 @@ export interface Services {
   artifactFeeds: ArtifactFeeds
   sharedThreads: SharedThreads
   mutations: MutationReceipts
+  fleetDelta: FleetDeltaLog
+  mcpActionReceipts: McpActionReceiptStore
+  revisionChecks: RevisionCheckStore
   mcpApps: McpApps
   dashboards: Dashboards
   studioExtensions: StudioExtensions

@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import {
   ATTENTION_INBOX_LABELS,
+  IMPLEMENT_PLAN_PROMPT,
   attentionInboxCounts,
   buildAttentionInbox,
-  filterAttentionInbox,
+  createRuntimeClient,
+  groupIdenticalApprovals,
+  isBlockingAttentionKind,
+  randomUUID,
   responses,
-  type AttentionInboxFilter,
   type AttentionInboxItem,
   type AttentionInboxKind,
+  type GroupedAttentionInboxItem,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
@@ -26,6 +30,7 @@ import { formatVoiceTriagePrompt } from './car-voice-triage'
 const KIND_ICON: Record<AttentionInboxKind, IconName> = {
   approval: 'error',
   question: 'info',
+  plan: 'edit',
   ci_failure: 'error',
   bot_wakeup: 'bot',
   pr_ready: 'pulls',
@@ -44,15 +49,24 @@ export function NeedsYouInboxBar() {
   )
   const { colors, styles } = useTheme()
   const [open, setOpen] = useState(false)
-  const [filter, setFilter] = useState<AttentionInboxFilter>('all')
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [speakingIndex, setSpeakingIndex] = useState<number | null>(null)
+  const [draftAnswers, setDraftAnswers] = useState<Record<string, string>>({})
   const car = useCarMode()
 
   const items = useMemo(() => buildAttentionInbox(overviews), [overviews])
   const counts = useMemo(() => attentionInboxCounts(items), [items])
-  const visible = useMemo(() => filterAttentionInbox(items, filter), [items, filter])
+  const grouped = useMemo(() => groupIdenticalApprovals(items), [items])
+  const blockingItems = useMemo(
+    () => grouped.filter((item) => isBlockingAttentionKind(item.kind)),
+    [grouped],
+  )
+  const otherItems = useMemo(
+    () => grouped.filter((item) => !isBlockingAttentionKind(item.kind)),
+    [grouped],
+  )
+  const visible = useMemo(() => [...blockingItems, ...otherItems], [blockingItems, otherItems])
 
   useEffect(() => {
     if (speakingIndex === null) return
@@ -86,18 +100,288 @@ export function NeedsYouInboxBar() {
     router.push(href)
   }
 
-  const decideApproval = (item: AttentionInboxItem, decision: 'once' | 'deny') => {
-    if (!item.requestId || busyId || profile?.id !== item.runtimeId) return
+  /** Route inbox actions directly to the item's owning paired computer. */
+  const requestOnOwner = (item: AttentionInboxItem, path: string, payload: unknown) => {
+    if (profile?.id === item.runtimeId) {
+      return call(path, payload, responses.ok)
+    }
+    const target = overviews.find((entry) => entry.profile.id === item.runtimeId)
+    if (!target) return Promise.reject(new Error('This computer is not connected.'))
+    return createRuntimeClient(target.profile.connection).request(path, payload, responses.ok)
+  }
+
+  const decideApproval = (item: GroupedAttentionInboxItem, decision: 'once' | 'deny') => {
+    const targets = item.groupedMembers ?? [item]
+    if (busyId || !targets.some((member) => member.requestId)) return
     triggerNotificationHaptic(decision === 'deny' ? 'warning' : 'success')
     setBusyId(item.id)
     setError('')
-    void call(
-      '/api/approvals',
-      { id: item.requestId, allow: decision !== 'deny', decision },
-      responses.ok,
+    void Promise.all(
+      targets.map((member) =>
+        member.requestId
+          ? requestOnOwner(member, '/api/approvals', {
+              id: member.requestId,
+              allow: decision !== 'deny',
+              decision,
+            })
+          : Promise.resolve(),
+      ),
     )
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusyId(''))
+  }
+
+  const answerQuestion = (item: AttentionInboxItem, value: string) => {
+    if (!item.requestId || !item.question || !value.trim() || busyId) return
+    triggerNotificationHaptic('success')
+    setBusyId(item.id)
+    setError('')
+    void requestOnOwner(item, '/api/questions/answer', {
+      taskId: item.taskId,
+      id: item.requestId,
+      answers: { [item.question.fieldId]: value.trim() },
+    })
+      .then(() =>
+        setDraftAnswers((prev) => {
+          const next = { ...prev }
+          delete next[item.id]
+          return next
+        }),
+      )
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setBusyId(''))
+  }
+
+  const sendQuickMessage = (item: AttentionInboxItem, text: string) => {
+    if (busyId) return
+    triggerNotificationHaptic('success')
+    setBusyId(item.id)
+    setError('')
+    void requestOnOwner(item, '/api/tasks/message', {
+      id: item.taskId,
+      messageId: randomUUID(),
+      text,
+      attachmentIds: [],
+    })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setBusyId(''))
+  }
+
+  const fixChecks = (item: AttentionInboxItem) => {
+    const failed = item.pull?.failedChecks?.filter(Boolean).join(', ')
+    sendQuickMessage(
+      item,
+      failed
+        ? `Fix the failing CI checks (${failed}) on this branch and verify they pass.`
+        : 'Fix the failing CI checks on this pull request and verify they pass.',
+    )
+  }
+
+  const renderCard = (item: GroupedAttentionInboxItem) => {
+    const busy = busyId === item.id
+    const groupCount = item.groupedMembers?.length ?? 0
+    return (
+      <View
+        key={item.id}
+        style={{
+          gap: 8,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          borderRadius: 12,
+          backgroundColor: colors.surface,
+          borderWidth: 0.5,
+          borderColor: colors.border,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => openItem(item)}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: 10,
+            opacity: pressed ? 0.72 : 1,
+          })}
+        >
+          <Icon
+            name={KIND_ICON[item.kind]}
+            size={16}
+            color={
+              isBlockingAttentionKind(item.kind)
+                ? colors.accent
+                : item.kind === 'ci_failure'
+                  ? colors.error
+                  : colors.muted
+            }
+          />
+          <View style={{ flex: 1, gap: 2 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text numberOfLines={1} style={[styles.text, { fontWeight: '600', flex: 1 }]}>
+                {groupCount > 1 ? `${item.summary} · ${groupCount} threads` : item.title}
+              </Text>
+              <Text style={styles.muted}>
+                {item.runtimeName} · {uiText(ATTENTION_INBOX_LABELS[item.kind])}
+              </Text>
+            </View>
+            <Text numberOfLines={2} style={styles.muted}>
+              {groupCount > 1
+                ? item.groupedMembers!.map((member) => member.title).join(', ')
+                : item.summary}
+            </Text>
+          </View>
+        </Pressable>
+
+        {item.kind === 'question' && item.question?.mode === 'choice' && (
+          <View
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}
+          >
+            {item.question.choices.map((choice) => (
+              <Pressable
+                key={choice.value}
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => answerQuestion(item, choice.value)}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: colors.selection,
+                  opacity: busy || pressed ? 0.65 : 1,
+                })}
+              >
+                <Text style={[styles.muted, { fontWeight: '600', color: colors.accent }]}>
+                  {choice.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {item.kind === 'question' && item.question?.mode === 'text' && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TextInput
+              value={draftAnswers[item.id] ?? ''}
+              onChangeText={(text) => setDraftAnswers((prev) => ({ ...prev, [item.id]: text }))}
+              placeholder={uiText('Type a short answer…')}
+              placeholderTextColor={colors.muted}
+              style={{
+                flex: 1,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 10,
+                borderWidth: 0.5,
+                borderColor: colors.border,
+                color: colors.text,
+                fontSize: 13,
+              }}
+            />
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy || !(draftAnswers[item.id] ?? '').trim()}
+              onPress={() => answerQuestion(item, draftAnswers[item.id] ?? '')}
+              style={({ pressed }) => ({
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: colors.accent,
+                opacity: busy || pressed ? 0.65 : 1,
+              })}
+            >
+              <Text style={[styles.muted, { fontWeight: '600', color: colors.onAccent }]}>
+                {uiText('Reply')}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {item.kind === 'approval' && !!item.requestId && (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => decideApproval(item, 'deny')}
+              style={({ pressed }) => ({
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+                borderWidth: 0.5,
+                borderColor: colors.border,
+                opacity: busy || pressed ? 0.65 : 1,
+              })}
+            >
+              <Text style={[styles.muted, { fontWeight: '600', color: colors.text }]}>
+                {groupCount > 1 ? uiText('Deny all') : uiText('Deny')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => decideApproval(item, 'once')}
+              style={({ pressed }) => ({
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: colors.accent,
+                opacity: busy || pressed ? 0.65 : 1,
+              })}
+            >
+              <Text style={[styles.muted, { fontWeight: '600', color: colors.onAccent }]}>
+                {groupCount > 1 ? uiText('Allow all once') : uiText('Allow once')}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {item.kind === 'plan' && (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => sendQuickMessage(item, IMPLEMENT_PLAN_PROMPT)}
+              style={({ pressed }) => ({
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: colors.accent,
+                opacity: busy || pressed ? 0.65 : 1,
+              })}
+            >
+              <Text style={[styles.muted, { fontWeight: '600', color: colors.onAccent }]}>
+                {uiText('Implement')}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {item.kind === 'ci_failure' && (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => fixChecks(item)}
+              style={({ pressed }) => ({
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: colors.selection,
+                opacity: busy || pressed ? 0.65 : 1,
+              })}
+            >
+              <Text style={[styles.muted, { fontWeight: '600', color: colors.accent }]}>
+                {uiText('Fix checks')}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+    )
   }
 
   return (
@@ -168,61 +452,6 @@ export function NeedsYouInboxBar() {
 
       {open && (
         <Sheet title={uiText('Needs you')} onClose={() => setOpen(false)}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-            {(
-              [
-                ['all', uiText('All'), counts.total],
-                ['blocking', uiText('Blocking'), counts.blocking],
-                ['ci_pr', uiText('CI & PRs'), counts.ciPr],
-                ['bots_threads', uiText('Bots & threads'), counts.botsThreads],
-              ] as const
-            ).map(([key, label, count]) => {
-              const active = filter === key
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  onPress={() => setFilter(key)}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 999,
-                    backgroundColor: active ? colors.accent : colors.surface,
-                    borderWidth: active ? 0 : 0.5,
-                    borderColor: colors.border,
-                    opacity: pressed ? 0.75 : 1,
-                  })}
-                >
-                  <Text
-                    style={[
-                      styles.muted,
-                      {
-                        color: active ? colors.onAccent : colors.text,
-                        fontWeight: active ? '600' : '500',
-                      },
-                    ]}
-                  >
-                    {label}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.muted,
-                      {
-                        color: active ? colors.onAccent : colors.muted,
-                        opacity: active ? 0.85 : 1,
-                      },
-                    ]}
-                  >
-                    {String(count)}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </View>
-
           {!!error && (
             <Text
               accessibilityRole="alert"
@@ -237,111 +466,23 @@ export function NeedsYouInboxBar() {
               {uiText('Nothing waiting on you right now.')}
             </Text>
           ) : (
-            <View style={{ gap: 6 }}>
-              {visible.map((item) => {
-                const canDecideInline =
-                  item.kind === 'approval' && !!item.requestId && profile?.id === item.runtimeId
-                const busy = busyId === item.id
-                return (
-                  <View
-                    key={item.id}
-                    style={{
-                      gap: 8,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
-                      borderRadius: 12,
-                      backgroundColor: colors.surface,
-                      borderWidth: 0.5,
-                      borderColor: colors.border,
-                    }}
-                  >
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => openItem(item)}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'flex-start',
-                        gap: 10,
-                        opacity: pressed ? 0.72 : 1,
-                      })}
-                    >
-                      <Icon
-                        name={KIND_ICON[item.kind]}
-                        size={16}
-                        color={
-                          item.kind === 'approval' || item.kind === 'question'
-                            ? colors.accent
-                            : item.kind === 'ci_failure'
-                              ? colors.error
-                              : colors.muted
-                        }
-                      />
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                          }}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.text, { fontWeight: '600', flex: 1 }]}
-                          >
-                            {item.title}
-                          </Text>
-                          <Text style={styles.muted}>
-                            {uiText(ATTENTION_INBOX_LABELS[item.kind])}
-                          </Text>
-                        </View>
-                        <Text numberOfLines={2} style={styles.muted}>
-                          {item.summary}
-                        </Text>
-                      </View>
-                    </Pressable>
-                    {canDecideInline && (
-                      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={busy}
-                          onPress={() => decideApproval(item, 'deny')}
-                          style={({ pressed }) => ({
-                            paddingHorizontal: 12,
-                            paddingVertical: 6,
-                            borderRadius: 999,
-                            borderWidth: 0.5,
-                            borderColor: colors.border,
-                            opacity: busy || pressed ? 0.65 : 1,
-                          })}
-                        >
-                          <Text style={[styles.muted, { fontWeight: '600', color: colors.text }]}>
-                            {uiText('Deny')}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={busy}
-                          onPress={() => decideApproval(item, 'once')}
-                          style={({ pressed }) => ({
-                            paddingHorizontal: 12,
-                            paddingVertical: 6,
-                            borderRadius: 999,
-                            backgroundColor: colors.accent,
-                            opacity: busy || pressed ? 0.65 : 1,
-                          })}
-                        >
-                          <Text
-                            style={[styles.muted, { fontWeight: '600', color: colors.onAccent }]}
-                          >
-                            {uiText('Allow once')}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    )}
-                  </View>
-                )
-              })}
+            <View style={{ gap: 12 }}>
+              {blockingItems.length > 0 && (
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.muted, { fontWeight: '600', textTransform: 'uppercase' }]}>
+                    {uiText('Blocking')} ({String(blockingItems.length)})
+                  </Text>
+                  {blockingItems.map(renderCard)}
+                </View>
+              )}
+              {otherItems.length > 0 && (
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.muted, { fontWeight: '600', textTransform: 'uppercase' }]}>
+                    {uiText('Everything else')} ({String(otherItems.length)})
+                  </Text>
+                  {otherItems.map(renderCard)}
+                </View>
+              )}
             </View>
           )}
         </Sheet>

@@ -4,22 +4,28 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   GitPullRequest,
   HelpCircle,
   Inbox,
+  Play,
   ShieldAlert,
+  Wrench,
   X,
 } from 'lucide-react'
 import {
   ATTENTION_INBOX_LABELS,
+  IMPLEMENT_PLAN_PROMPT,
   attentionInboxCounts,
   buildAttentionInbox,
-  filterAttentionInbox,
+  groupIdenticalApprovals,
+  isBlockingAttentionKind,
+  randomUUID,
   responses,
-  type AttentionInboxFilter,
   type AttentionInboxItem,
   type AttentionInboxKind,
+  type GroupedAttentionInboxItem,
   type RuntimeOverview,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -30,6 +36,7 @@ import { taskActionClient, useTaskActionStore } from './task-row-actions'
 const KIND_ICON: Record<AttentionInboxKind, typeof ShieldAlert> = {
   approval: ShieldAlert,
   question: HelpCircle,
+  plan: ClipboardList,
   ci_failure: AlertTriangle,
   bot_wakeup: Bot,
   pr_ready: GitPullRequest,
@@ -48,10 +55,10 @@ export function NeedsYouInbox({
   const uiText = useInterfaceText()
   const store = useTaskActionStore()
   const [open, setOpen] = useState(false)
-  const [filter, setFilter] = useState<AttentionInboxFilter>('all')
   const [activeIndex, setActiveIndex] = useState(0)
   const [busyId, setBusyId] = useState('')
   const [actionError, setActionError] = useState('')
+  const [draftAnswers, setDraftAnswers] = useState<Record<string, string>>({})
 
   const overviews = useMemo<RuntimeOverview[]>(
     () =>
@@ -67,7 +74,16 @@ export function NeedsYouInbox({
   )
   const items = useMemo(() => buildAttentionInbox(overviews), [overviews])
   const counts = useMemo(() => attentionInboxCounts(items), [items])
-  const visible = useMemo(() => filterAttentionInbox(items, filter), [items, filter])
+  const visible = useMemo(() => groupIdenticalApprovals(items), [items])
+  const blockingItems = useMemo(
+    () => visible.filter((item) => isBlockingAttentionKind(item.kind)),
+    [visible],
+  )
+  const otherItems = useMemo(
+    () => visible.filter((item) => !isBlockingAttentionKind(item.kind)),
+    [visible],
+  )
+  const ordered = useMemo(() => [...blockingItems, ...otherItems], [blockingItems, otherItems])
 
   useEffect(() => {
     const handleOpen = () => setOpen(true)
@@ -76,8 +92,8 @@ export function NeedsYouInbox({
   }, [])
 
   useEffect(() => {
-    setActiveIndex((current) => (visible.length ? Math.min(current, visible.length - 1) : 0))
-  }, [visible.length])
+    setActiveIndex((current) => (ordered.length ? Math.min(current, ordered.length - 1) : 0))
+  }, [ordered.length])
 
   const entryFor = (item: AttentionInboxItem) =>
     entries.find(
@@ -92,21 +108,103 @@ export function NeedsYouInbox({
     if (entry) onSelect(entry)
   }
 
-  const decideApproval = (item: AttentionInboxItem, decision: 'once' | 'deny') => {
-    if (!item.requestId || busyId) return
+  const runOnOwner = async (
+    item: AttentionInboxItem,
+    action: (client: ReturnType<typeof taskActionClient>, entry: TaskEntry) => Promise<unknown>,
+  ) => {
+    const entry = entryFor(item)
+    if (!entry) return
+    const client = taskActionClient(store, entry.source)
+    await action(client, entry)
+    try {
+      await client.refresh()
+    } catch {
+      // Refresh error is surfaced by the connection banner; the write already succeeded.
+    }
+  }
+
+  const decideApproval = (item: GroupedAttentionInboxItem, decision: 'once' | 'deny') => {
+    const targets = item.groupedMembers ?? [item]
+    if (busyId || !targets.some((member) => member.requestId)) return
+    setBusyId(item.id)
+    setActionError('')
+    void Promise.all(
+      targets.map((member) =>
+        member.requestId
+          ? runOnOwner(member, (client) =>
+              client.request(
+                '/api/approvals',
+                { id: member.requestId, allow: decision !== 'deny', decision },
+                responses.ok,
+              ),
+            )
+          : Promise.resolve(),
+      ),
+    )
+      .catch((cause: unknown) =>
+        setActionError(cause instanceof Error ? cause.message : String(cause)),
+      )
+      .finally(() => setBusyId(''))
+  }
+
+  const answerQuestion = (item: AttentionInboxItem, value: string) => {
+    if (!item.requestId || !item.question || !value.trim() || busyId) return
+    setBusyId(item.id)
+    setActionError('')
+    const fieldId = item.question.fieldId
+    void runOnOwner(item, (client) =>
+      client.request(
+        '/api/questions/answer',
+        { taskId: item.taskId, id: item.requestId, answers: { [fieldId]: value.trim() } },
+        responses.ok,
+      ),
+    )
+      .then(() =>
+        setDraftAnswers((prev) => {
+          const next = { ...prev }
+          delete next[item.id]
+          return next
+        }),
+      )
+      .catch((cause: unknown) =>
+        setActionError(cause instanceof Error ? cause.message : String(cause)),
+      )
+      .finally(() => setBusyId(''))
+  }
+
+  const sendQuickMessage = (item: AttentionInboxItem, text: string) => {
+    if (busyId) return
+    setBusyId(item.id)
+    setActionError('')
+    void runOnOwner(item, (client) =>
+      client.request(
+        '/api/tasks/message',
+        { id: item.taskId, messageId: randomUUID(), text, attachmentIds: [] },
+        responses.ok,
+      ),
+    )
+      .catch((cause: unknown) =>
+        setActionError(cause instanceof Error ? cause.message : String(cause)),
+      )
+      .finally(() => setBusyId(''))
+  }
+
+  const fixChecks = (item: AttentionInboxItem) => {
+    const failed = item.pull?.failedChecks?.filter(Boolean).join(', ')
+    const prompt = failed
+      ? `Fix the failing CI checks (${failed}) on this branch and verify they pass.`
+      : 'Fix the failing CI checks on this pull request and verify they pass.'
+    sendQuickMessage(item, prompt)
+  }
+
+  const markReviewed = (item: AttentionInboxItem) => {
+    if (busyId) return
     const entry = entryFor(item)
     if (!entry) return
     setBusyId(item.id)
     setActionError('')
-    const isActive = (entry.source.runtimeId ?? 'local') === (store.activeRuntimeId ?? 'local')
-    const run = isActive
-      ? store.request(
-          '/api/approvals',
-          { id: item.requestId, allow: decision !== 'deny', decision },
-          responses.ok,
-        )
-      : Promise.reject(new Error('Switch to this computer to resolve its approval inline.'))
-    void run
+    void taskActionClient(store, entry.source)
+      .patch(entry.task, { archived: true })
       .catch((cause: unknown) =>
         setActionError(cause instanceof Error ? cause.message : String(cause)),
       )
@@ -129,6 +227,185 @@ export function NeedsYouInbox({
   }
 
   if (!items.length && !open) return null
+
+  const renderRow = (item: GroupedAttentionInboxItem, index: number) => {
+    const Icon = KIND_ICON[item.kind]
+    const active = index === activeIndex
+    const busy = busyId === item.id
+    const groupCount = item.groupedMembers?.length ?? 0
+    return (
+      <div
+        key={item.id}
+        onMouseEnter={() => setActiveIndex(index)}
+        className={`flex flex-col gap-1.5 rounded-md border px-2.5 py-2 transition-colors ${
+          active
+            ? 'border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]'
+            : 'border-transparent hover:border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => openItem(item)}
+          className="flex w-full items-start gap-2.5 text-left"
+        >
+          <Icon
+            className={`mt-0.5 h-4 w-4 shrink-0 ${
+              isBlockingAttentionKind(item.kind)
+                ? 'text-[var(--studio-accent)]'
+                : item.kind === 'ci_failure'
+                  ? 'text-[var(--studio-danger)]'
+                  : 'text-[var(--studio-muted)]'
+            }`}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-medium text-[var(--studio-text)]">
+                {groupCount > 1 ? `${item.summary} · ${groupCount} threads waiting` : item.title}
+              </span>
+              <span className="shrink-0 text-[10px] text-[var(--studio-muted)]">
+                {item.runtimeName} · {uiText(ATTENTION_INBOX_LABELS[item.kind])}
+              </span>
+            </span>
+            <span className="mt-0.5 block truncate text-xs text-[var(--studio-muted)]">
+              {groupCount > 1 ? item.groupedMembers!.map((m) => m.title).join(', ') : item.summary}
+            </span>
+          </span>
+        </button>
+
+        {item.kind === 'question' && item.question?.mode === 'choice' && (
+          <div className="flex flex-wrap items-center gap-1 pl-6">
+            {item.question.choices.map((choice, choiceIndex) => (
+              <Button
+                key={choice.value}
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-6 px-2 text-[11px]"
+                disabled={busy}
+                onClick={() => answerQuestion(item, choice.value)}
+              >
+                <span className="mr-1 opacity-60">{choiceIndex + 1}</span>
+                {choice.label}
+              </Button>
+            ))}
+          </div>
+        )}
+
+        {item.kind === 'question' && item.question?.mode === 'text' && (
+          <form
+            className="flex items-center gap-1.5 pl-6"
+            onSubmit={(event) => {
+              event.preventDefault()
+              answerQuestion(item, draftAnswers[item.id] ?? '')
+            }}
+          >
+            <input
+              type="text"
+              value={draftAnswers[item.id] ?? ''}
+              onChange={(event) =>
+                setDraftAnswers((prev) => ({ ...prev, [item.id]: event.target.value }))
+              }
+              placeholder={uiText('Type a short answer…')}
+              className="h-6 min-w-0 flex-1 rounded border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-[11px] text-[var(--studio-text)] outline-none focus:border-[var(--studio-accent)]"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="secondary"
+              className="h-6 px-2 text-[11px]"
+              disabled={busy || !(draftAnswers[item.id] ?? '').trim()}
+            >
+              {uiText('Reply')}
+            </Button>
+          </form>
+        )}
+
+        <div className="flex items-center justify-end gap-1 pl-6">
+          {item.kind === 'approval' && item.requestId && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-6 gap-1 px-2 text-[11px]"
+                disabled={busy}
+                onClick={() => decideApproval(item, 'once')}
+                title="Allow once (A)"
+              >
+                <Check className="h-3 w-3" />
+                {groupCount > 1 ? uiText('Allow all once') : uiText('Allow once')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-2 text-[11px]"
+                disabled={busy}
+                onClick={() => decideApproval(item, 'deny')}
+                title="Deny (D)"
+              >
+                <X className="h-3 w-3" />
+                {groupCount > 1 ? uiText('Deny all') : uiText('Deny')}
+              </Button>
+            </>
+          )}
+          {item.kind === 'plan' && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-6 gap-1 px-2 text-[11px]"
+              disabled={busy}
+              onClick={() => sendQuickMessage(item, IMPLEMENT_PLAN_PROMPT)}
+            >
+              <Play className="h-3 w-3" />
+              {uiText('Implement')}
+            </Button>
+          )}
+          {item.kind === 'ci_failure' && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-6 gap-1 px-2 text-[11px]"
+              disabled={busy}
+              onClick={() => fixChecks(item)}
+              title="Fix checks (F)"
+            >
+              <Wrench className="h-3 w-3" />
+              {uiText('Fix checks')}
+            </Button>
+          )}
+          {item.kind === 'review' && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 gap-1 px-2 text-[11px]"
+              disabled={busy}
+              onClick={() => markReviewed(item)}
+              title="Mark reviewed (V)"
+            >
+              <CheckCircle2 className="h-3 w-3" />
+              {uiText('Mark reviewed')}
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 gap-1 px-2 text-[11px] text-[var(--studio-muted)]"
+            disabled={busy}
+            onClick={() => snoozeItem(item)}
+            title="Snooze for 1 hour (L)"
+          >
+            <Clock className="h-3 w-3" />
+            {uiText('Snooze')}
+          </Button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <>
@@ -172,25 +449,44 @@ export function NeedsYouInbox({
                 setOpen(false)
                 return
               }
-              if (!visible.length || event.metaKey || event.ctrlKey || event.altKey) return
+              const tag = (event.target as HTMLElement | null)?.tagName
+              if (tag === 'INPUT' || tag === 'TEXTAREA') return
+              if (!ordered.length || event.metaKey || event.ctrlKey || event.altKey) return
+              const target = ordered[activeIndex]
               if (event.key === 'j' || event.key === 'ArrowDown') {
                 event.preventDefault()
-                setActiveIndex((index) => (index + 1) % visible.length)
+                setActiveIndex((index) => (index + 1) % ordered.length)
               } else if (event.key === 'k' || event.key === 'ArrowUp') {
                 event.preventDefault()
-                setActiveIndex((index) => (index - 1 + visible.length) % visible.length)
-              } else if (event.key === 'Enter') {
-                const target = visible[activeIndex]
-                if (target) {
+                setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
+              } else if (event.key === 'Enter' && target) {
+                event.preventDefault()
+                openItem(target)
+              } else if (event.key === 'a' && target?.kind === 'approval') {
+                event.preventDefault()
+                decideApproval(target, 'once')
+              } else if (event.key === 'd' && target?.kind === 'approval') {
+                event.preventDefault()
+                decideApproval(target, 'deny')
+              } else if (
+                (event.key === '1' || event.key === '2' || event.key === '3') &&
+                target?.kind === 'question' &&
+                target.question?.mode === 'choice'
+              ) {
+                const choice = target.question.choices[Number(event.key) - 1]
+                if (choice) {
                   event.preventDefault()
-                  openItem(target)
+                  answerQuestion(target, choice.value)
                 }
-              } else if (event.key === 'l') {
-                const target = visible[activeIndex]
-                if (target) {
-                  event.preventDefault()
-                  snoozeItem(target)
-                }
+              } else if (event.key === 'f' && target?.kind === 'ci_failure') {
+                event.preventDefault()
+                fixChecks(target)
+              } else if (event.key === 'v' && target?.kind === 'review') {
+                event.preventDefault()
+                markReviewed(target)
+              } else if (event.key === 'l' && target) {
+                event.preventDefault()
+                snoozeItem(target)
               }
             }}
           >
@@ -213,124 +509,35 @@ export function NeedsYouInbox({
                 <X className="h-3.5 w-3.5" />
               </Button>
             </div>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {(
-                [
-                  ['all', uiText('All'), counts.total],
-                  ['blocking', uiText('Blocking'), counts.blocking],
-                  ['ci_pr', uiText('CI & PRs'), counts.ciPr],
-                  ['bots_threads', uiText('Bots & threads'), counts.botsThreads],
-                ] as const
-              ).map(([key, label, count]) => (
-                <Button
-                  key={key}
-                  type="button"
-                  size="sm"
-                  variant={filter === key ? 'secondary' : 'ghost'}
-                  onClick={() => setFilter(key)}
-                  className="h-7 gap-1 px-2 text-xs"
-                >
-                  <span>{label}</span>
-                  <span className="text-[11px] opacity-70">{count}</span>
-                </Button>
-              ))}
-            </div>
             {actionError && (
-              <p role="alert" className="text-xs text-[var(--studio-danger)]">
+              <p role="alert" className="mt-1 text-xs text-[var(--studio-danger)]">
                 {actionError}
               </p>
             )}
-            <div className="mt-2 flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
-              {!visible.length ? (
+            <div className="mt-2 flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+              {!ordered.length ? (
                 <p className="py-6 text-center text-xs text-[var(--studio-muted)]">
                   {uiText('Nothing waiting on you right now.')}
                 </p>
               ) : (
-                visible.map((item, index) => {
-                  const Icon = KIND_ICON[item.kind]
-                  const active = index === activeIndex
-                  const busy = busyId === item.id
-                  return (
-                    <div
-                      key={item.id}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      className={`flex flex-col gap-1.5 rounded-md border px-2.5 py-2 transition-colors ${
-                        active
-                          ? 'border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]'
-                          : 'border-transparent hover:border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openItem(item)}
-                        className="flex w-full items-start gap-2.5 text-left"
-                      >
-                        <Icon
-                          className={`mt-0.5 h-4 w-4 shrink-0 ${
-                            item.kind === 'approval' || item.kind === 'question'
-                              ? 'text-[var(--studio-accent)]'
-                              : item.kind === 'ci_failure'
-                                ? 'text-[var(--studio-danger)]'
-                                : 'text-[var(--studio-muted)]'
-                          }`}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center justify-between gap-2">
-                            <span className="truncate text-xs font-medium text-[var(--studio-text)]">
-                              {item.title}
-                            </span>
-                            <span className="shrink-0 text-[10px] text-[var(--studio-muted)]">
-                              {uiText(ATTENTION_INBOX_LABELS[item.kind])}
-                            </span>
-                          </span>
-                          <span className="mt-0.5 block truncate text-xs text-[var(--studio-muted)]">
-                            {item.summary}
-                          </span>
-                        </span>
-                      </button>
-                      <div className="flex items-center justify-end gap-1 pl-6">
-                        {item.kind === 'approval' && item.requestId && (
-                          <>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              className="h-6 gap-1 px-2 text-[11px]"
-                              disabled={busy}
-                              onClick={() => decideApproval(item, 'once')}
-                            >
-                              <Check className="h-3 w-3" />
-                              {uiText('Allow once')}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 gap-1 px-2 text-[11px]"
-                              disabled={busy}
-                              onClick={() => decideApproval(item, 'deny')}
-                            >
-                              <X className="h-3 w-3" />
-                              {uiText('Deny')}
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 gap-1 px-2 text-[11px] text-[var(--studio-muted)]"
-                          disabled={busy}
-                          onClick={() => snoozeItem(item)}
-                          title="Snooze for 1 hour (L)"
-                        >
-                          <Clock className="h-3 w-3" />
-                          {uiText('Snooze')}
-                        </Button>
-                      </div>
+                <>
+                  {blockingItems.length > 0 && (
+                    <div className="flex flex-col gap-1">
+                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-[var(--studio-muted)]">
+                        {uiText('Blocking')} ({blockingItems.length})
+                      </p>
+                      {blockingItems.map((item, idx) => renderRow(item, idx))}
                     </div>
-                  )
-                })
+                  )}
+                  {otherItems.length > 0 && (
+                    <div className="flex flex-col gap-1">
+                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-[var(--studio-muted)]">
+                        {uiText('Everything else')} ({otherItems.length})
+                      </p>
+                      {otherItems.map((item, idx) => renderRow(item, blockingItems.length + idx))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
