@@ -115,6 +115,11 @@ vi.mock('electron', () => ({
     on: () => undefined,
     removeListener: () => undefined,
   },
+  powerSaveBlocker: {
+    start: () => 1,
+    stop: () => undefined,
+    isStarted: () => false,
+  },
   screen: {
     getAllDisplays: () => [],
     getPrimaryDisplay: () => ({ id: 1 }),

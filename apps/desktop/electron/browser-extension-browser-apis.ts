@@ -3,6 +3,7 @@ import { Schema } from 'effect'
 import {
   dialog,
   powerMonitor,
+  powerSaveBlocker,
   screen,
   type BaseWindow,
   type BrowserWindow,
@@ -37,6 +38,14 @@ type ZoomSettings = {
   scope: 'per-origin' | 'per-tab'
   defaultZoomFactor: number
 }
+type ReadingListEntry = {
+  url: string
+  title: string
+  hasBeenRead: boolean
+  creationTime: number
+  lastUpdateTime: number
+}
+const SESSION_STORAGE_QUOTA_BYTES = 10_485_760
 const WINDOW_ID_NONE = -1
 const WINDOW_ID_CURRENT = -2
 const MAX_SESSION_RESULTS = 25
@@ -204,6 +213,24 @@ const zoomSettingsInput = Schema.Struct({
     ),
   ),
 })
+const powerLevel = Schema.Literals(['system', 'display'])
+const readingListAdd = Schema.Struct({
+  url: Schema.String,
+  title: Schema.String,
+  hasBeenRead: Schema.Boolean,
+})
+const readingListUpdate = Schema.Struct({
+  url: Schema.String,
+  title: Schema.optional(Schema.String),
+  hasBeenRead: Schema.optional(Schema.Boolean),
+})
+const readingListQuery = Schema.Struct({
+  url: Schema.optional(Schema.String),
+  hasBeenRead: Schema.optional(Schema.Boolean),
+})
+const sessionAccessLevel = Schema.Struct({
+  accessLevel: Schema.Literals(['TRUSTED_CONTEXTS', 'TRUSTED_AND_UNTRUSTED_CONTEXTS']),
+})
 
 const parseWebUrl = (raw: string): URL | undefined => {
   try {
@@ -259,6 +286,40 @@ export function attachExtensionBrowserAPIs(
   const alarms = new Map<string, Map<string, AlarmRecord>>()
   const actionEnabled = new Map<string, { default: boolean; tabs: Map<number, boolean> }>()
   const tabZoomSettings = new WeakMap<WebContents, ZoomSettings>()
+  const powerBlockers = new Map<string, number>()
+  const readingList = new Map<string, ReadingListEntry>()
+  const sessionStorage = new Map<string, Map<string, unknown>>()
+  const releasePowerBlocker = (extensionId: string) => {
+    const blockerId = powerBlockers.get(extensionId)
+    if (blockerId === undefined) return
+    powerBlockers.delete(extensionId)
+    if (typeof powerSaveBlocker?.isStarted === 'function' && powerSaveBlocker.isStarted(blockerId))
+      powerSaveBlocker.stop(blockerId)
+  }
+  const measureBytes = (entries: Iterable<[string, unknown]>) => {
+    let total = 0
+    for (const [key, value] of entries)
+      total +=
+        Buffer.byteLength(key, 'utf8') + Buffer.byteLength(JSON.stringify(value) ?? '', 'utf8')
+    return total
+  }
+  const extensionInfo = (ext: Electron.Extension) => {
+    const manifest = (ext as { manifest?: Record<string, unknown> }).manifest ?? {}
+    const granted = library.api.permissions.getAll({ extension: ext })
+    return {
+      id: ext.id,
+      name: ext.name,
+      shortName: typeof manifest.short_name === 'string' ? manifest.short_name : ext.name,
+      description: typeof manifest.description === 'string' ? manifest.description : '',
+      version: ext.version ?? (typeof manifest.version === 'string' ? manifest.version : '0.0.0'),
+      enabled: true,
+      mayDisable: true,
+      type: 'extension' as const,
+      installType: 'normal' as const,
+      permissions: [...(granted?.permissions ?? [])],
+      hostPermissions: [...(granted?.origins ?? [])],
+    }
+  }
   const clearExtensionAlarms = (extensionId: string) => {
     const map = alarms.get(extensionId)
     if (!map) return
@@ -846,6 +907,236 @@ export function attachExtensionBrowserAPIs(
     },
     'system.display',
   )
+  router.apiHandler()(
+    'runtime.getPlatformInfo',
+    () => {
+      const os =
+        process.platform === 'darwin'
+          ? 'mac'
+          : process.platform === 'win32'
+            ? 'win'
+            : process.platform === 'linux'
+              ? 'linux'
+              : 'openbsd'
+      const arch =
+        process.arch === 'arm64'
+          ? 'arm64'
+          : process.arch === 'x64'
+            ? 'x86-64'
+            : process.arch === 'ia32'
+              ? 'x86-32'
+              : process.arch === 'arm'
+                ? 'arm'
+                : 'x86-64'
+      return { os, arch, nacl_arch: arch }
+    },
+    { extensionContext: true },
+  )
+  router.apiHandler()(
+    'management.getSelf',
+    (event) => {
+      const ext = options.session.extensions
+        .getAllExtensions()
+        .find((item) => item.id === event.extension.id)
+      if (!ext) throw new Error('Extension is not loaded.')
+      return extensionInfo(ext)
+    },
+    { extensionContext: true },
+  )
+  handle('management.getAll', () =>
+    options.session.extensions.getAllExtensions().map(extensionInfo),
+  )
+  handle('management.get', (_event, rawId) => {
+    const id = parse(Schema.String)(rawId)
+    const ext = options.session.extensions.getAllExtensions().find((item) => item.id === id)
+    if (!ext) throw new Error(`Failed to find extension with id ${id}.`)
+    return extensionInfo(ext)
+  })
+  handle('management.getPermissionWarningsById', (_event, rawId) => {
+    const id = parse(Schema.String)(rawId)
+    const ext = options.session.extensions.getAllExtensions().find((item) => item.id === id)
+    if (!ext) throw new Error(`Failed to find extension with id ${id}.`)
+    const granted = library.api.permissions.getAll({ extension: ext })
+    return [...(granted?.permissions ?? []), ...(granted?.origins ?? [])]
+  })
+  handle('power.requestKeepAwake', (event, rawLevel) => {
+    const level = parse(powerLevel)(rawLevel)
+    releasePowerBlocker(event.extension.id)
+    if (typeof powerSaveBlocker?.start === 'function') {
+      const blockerId = powerSaveBlocker.start(
+        level === 'display' ? 'prevent-display-sleep' : 'prevent-app-suspension',
+      )
+      powerBlockers.set(event.extension.id, blockerId)
+    }
+  })
+  handle('power.releaseKeepAwake', (event) => {
+    releasePowerBlocker(event.extension.id)
+  })
+  handle('readingList.addEntry', (_event, raw) => {
+    const entry = parse(readingListAdd)(raw)
+    const parsed = parseWebUrl(entry.url)
+    if (!parsed) throw new Error('Only http and https URLs can be added to the reading list.')
+    if (readingList.has(parsed.href)) throw new Error('Duplicate URL in reading list.')
+    const now = Date.now()
+    const created: ReadingListEntry = {
+      url: parsed.href,
+      title: entry.title,
+      hasBeenRead: entry.hasBeenRead,
+      creationTime: now,
+      lastUpdateTime: now,
+    }
+    readingList.set(parsed.href, created)
+    emit('readingList.onEntryAdded', created)
+  })
+  handle('readingList.removeEntry', (_event, raw) => {
+    const parsed = parseWebUrl(parse(urlRequest)(raw).url)
+    if (!parsed) throw new Error('Reading list entry not found.')
+    const existing = readingList.get(parsed.href)
+    if (!existing) throw new Error('Reading list entry not found.')
+    readingList.delete(parsed.href)
+    emit('readingList.onEntryRemoved', existing)
+  })
+  handle('readingList.updateEntry', (_event, raw) => {
+    const patch = parse(readingListUpdate)(raw)
+    const parsed = parseWebUrl(patch.url)
+    if (!parsed) throw new Error('Reading list entry not found.')
+    const existing = readingList.get(parsed.href)
+    if (!existing) throw new Error('Reading list entry not found.')
+    if (patch.title === undefined && patch.hasBeenRead === undefined)
+      throw new Error('Must specify at least one of title or hasBeenRead.')
+    const updated: ReadingListEntry = {
+      ...existing,
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      ...(patch.hasBeenRead !== undefined ? { hasBeenRead: patch.hasBeenRead } : {}),
+      lastUpdateTime: Date.now(),
+    }
+    readingList.set(parsed.href, updated)
+    emit('readingList.onEntryUpdated', updated)
+  })
+  handle('readingList.query', (_event, raw) => {
+    const filter = parse(readingListQuery)(raw ?? {})
+    const normalizedUrl = filter.url !== undefined ? parseWebUrl(filter.url)?.href : undefined
+    return [...readingList.values()].filter((entry) => {
+      if (filter.url !== undefined && entry.url !== normalizedUrl) return false
+      if (filter.hasBeenRead !== undefined && entry.hasBeenRead !== filter.hasBeenRead) return false
+      return true
+    })
+  })
+  const getSessionStore = (extensionId: string) => {
+    let storeMap = sessionStorage.get(extensionId)
+    if (!storeMap) {
+      storeMap = new Map()
+      sessionStorage.set(extensionId, storeMap)
+    }
+    return storeMap
+  }
+  const cloneStorageValue = (value: unknown) =>
+    value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  handle(
+    'storage.session.get',
+    (event, keys) => {
+      const storeMap = getSessionStore(event.extension.id)
+      const result: Record<string, unknown> = {}
+      if (keys === undefined || keys === null) {
+        for (const [k, v] of storeMap) result[k] = cloneStorageValue(v)
+        return result
+      }
+      if (typeof keys === 'string') {
+        if (storeMap.has(keys)) result[keys] = cloneStorageValue(storeMap.get(keys))
+        return result
+      }
+      if (Array.isArray(keys)) {
+        for (const k of keys) {
+          if (typeof k !== 'string') throw new Error('Storage keys must be strings.')
+          if (storeMap.has(k)) result[k] = cloneStorageValue(storeMap.get(k))
+        }
+        return result
+      }
+      if (typeof keys === 'object') {
+        for (const [k, fallback] of Object.entries(keys as Record<string, unknown>))
+          result[k] = storeMap.has(k)
+            ? cloneStorageValue(storeMap.get(k))
+            : cloneStorageValue(fallback)
+        return result
+      }
+      throw new Error('Invalid storage.session.get keys.')
+    },
+    'storage',
+  )
+  handle(
+    'storage.session.set',
+    (event, rawItems) => {
+      if (!rawItems || typeof rawItems !== 'object' || Array.isArray(rawItems))
+        throw new Error('storage.session.set requires an object.')
+      const storeMap = getSessionStore(event.extension.id)
+      const candidate = new Map(storeMap)
+      const changes: Record<string, { oldValue?: unknown; newValue?: unknown }> = {}
+      for (const [k, v] of Object.entries(rawItems as Record<string, unknown>)) {
+        if (v === undefined) continue
+        const cloned = cloneStorageValue(v)
+        const had = storeMap.has(k)
+        const oldValue = had ? cloneStorageValue(storeMap.get(k)) : undefined
+        candidate.set(k, cloned)
+        changes[k] = had ? { oldValue, newValue: cloned } : { newValue: cloned }
+      }
+      if (measureBytes(candidate) > SESSION_STORAGE_QUOTA_BYTES)
+        throw new Error('QUOTA_BYTES quota exceeded.')
+      sessionStorage.set(event.extension.id, candidate)
+      if (Object.keys(changes).length > 0)
+        router.sendEvent(event.extension.id, 'storage.session.onChanged', changes)
+    },
+    'storage',
+  )
+  handle(
+    'storage.session.remove',
+    (event, rawKeys) => {
+      const keys = typeof rawKeys === 'string' ? [rawKeys] : Array.isArray(rawKeys) ? rawKeys : null
+      if (!keys || !keys.every((k) => typeof k === 'string'))
+        throw new Error('storage.session.remove requires a key or array of keys.')
+      const storeMap = getSessionStore(event.extension.id)
+      const changes: Record<string, { oldValue: unknown }> = {}
+      for (const k of keys) {
+        if (storeMap.has(k)) {
+          changes[k] = { oldValue: cloneStorageValue(storeMap.get(k)) }
+          storeMap.delete(k)
+        }
+      }
+      if (Object.keys(changes).length > 0)
+        router.sendEvent(event.extension.id, 'storage.session.onChanged', changes)
+    },
+    'storage',
+  )
+  handle(
+    'storage.session.clear',
+    (event) => {
+      const storeMap = getSessionStore(event.extension.id)
+      if (storeMap.size === 0) return
+      const changes: Record<string, { oldValue: unknown }> = {}
+      for (const [k, v] of storeMap) changes[k] = { oldValue: cloneStorageValue(v) }
+      storeMap.clear()
+      router.sendEvent(event.extension.id, 'storage.session.onChanged', changes)
+    },
+    'storage',
+  )
+  handle(
+    'storage.session.getBytesInUse',
+    (event, keys) => {
+      const storeMap = getSessionStore(event.extension.id)
+      if (keys === undefined || keys === null) return measureBytes(storeMap)
+      const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : null
+      if (!list || !list.every((k) => typeof k === 'string'))
+        throw new Error('Invalid keys for storage.session.getBytesInUse.')
+      return measureBytes(list.filter((k) => storeMap.has(k)).map((k) => [k, storeMap.get(k)]))
+    },
+    'storage',
+  )
+  handle(
+    'storage.session.setAccessLevel',
+    (_event, raw) => {
+      parse(sessionAccessLevel)(raw)
+    },
+    'storage',
+  )
   liveHistories.set(options.profileId, history)
   return {
     attachTab: (contents: Electron.WebContents) => history.attach(contents),
@@ -876,7 +1167,9 @@ export function attachExtensionBrowserAPIs(
     signingIn: identity.signingIn,
     close: (id: string) => {
       clearExtensionAlarms(id)
+      releasePowerBlocker(id)
       actionEnabled.delete(id)
+      sessionStorage.delete(id)
       identity.close(id)
     },
     dispose() {
@@ -887,7 +1180,10 @@ export function attachExtensionBrowserAPIs(
         powerMonitor.removeListener('unlock-screen', onScreenUnlock)
       }
       for (const id of [...alarms.keys()]) clearExtensionAlarms(id)
+      for (const id of [...powerBlockers.keys()]) releasePowerBlocker(id)
       actionEnabled.clear()
+      readingList.clear()
+      sessionStorage.clear()
       closedSessions.length = 0
       idleIntervals.clear()
       lastIdleStates.clear()

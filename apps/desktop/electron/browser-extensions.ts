@@ -76,6 +76,8 @@ const SUPPORTED_PERMISSIONS = new Set([
   'notifications',
   'nativeMessaging',
   'offscreen',
+  'power',
+  'readingList',
   'scripting',
   'search',
   'sessions',

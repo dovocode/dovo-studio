@@ -268,6 +268,15 @@ Additional bridged extension APIs in `apps/desktop/electron/browser-extension-br
 - `search`: `query` opening search results in the current or a new tab.
 - `system`: `system.memory.getInfo`, `system.cpu.getInfo`, and `system.display.getInfo` backed by
   Node `os` and Electron `screen`.
+- `management`: `getSelf` (no extra permission required) plus `getAll`, `get`, and
+  `getPermissionWarningsById` scoped to the profile's loaded extensions.
+- `power`: `requestKeepAwake` and `releaseKeepAwake` backed by Electron's `powerSaveBlocker` and
+  automatically released on unload/dispose.
+- `readingList`: `addEntry`, `removeEntry`, `updateEntry`, `query`, and change events for
+  `http:`/`https:` URLs in profile memory.
+- `runtime`: `getPlatformInfo` fallback returning `{ os, arch, nacl_arch }`.
+- `storage.session`: in-memory MV3 session storage (`get`, `set`, `remove`, `clear`,
+  `getBytesInUse`, `setAccessLevel`, `onChanged`, 10 MB quota) cleared on unload/dispose.
 
 `pnpm test:browser-extensions:native` verifies the production extension adapter in real MV3 page and
 service-worker contexts, including a local OAuth redirect, history, a real file download, events,

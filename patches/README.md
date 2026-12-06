@@ -32,7 +32,8 @@ without checking the applied patch and its fixture.
   popups and background workers without a tab. Ignore URL fragments in `tabs.query`. Expose
   `tabs.captureVisibleTab`, `tabs.getZoom`, `tabs.setZoom`, `tabs.getZoomSettings`,
   `tabs.setZoomSettings`, `tabs.duplicate`, `tabs.detectLanguage`, `alarms`, `browsingData`,
-  `contextMenus.update`, `browserAction.{enable,disable,isEnabled}`, `idle`, `search`, `sessions`,
+  `contextMenus.update`, `browserAction.{enable,disable,isEnabled}`, `idle`, `management`, `power`,
+  `readingList`, `runtime.getPlatformInfo`, `search`, `sessions`, `storage.session`,
   `system.{cpu,display,memory}`, and `topSites` through `invokeBrowserAPI`. Preserve the active tab
   when adding a background tab, and ask Studio to select the tab when an extension calls
   `tabs.update` with `active: true`. Let preferred-size events size action popups. Proton Pass

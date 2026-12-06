@@ -7,6 +7,8 @@ const f = vi.hoisted(() => ({
   root: '',
   idleState: 'active' as 'active' | 'idle' | 'locked' | 'unknown',
   powerListeners: new Map<string, Set<() => void>>(),
+  activeBlockers: new Set<number>(),
+  nextBlockerId: 1,
 }))
 vi.mock('electron', () => ({
   app: { getPath: () => f.root },
@@ -22,6 +24,17 @@ vi.mock('electron', () => ({
     removeListener: vi.fn((event: string, listener: () => void) => {
       f.powerListeners.get(event)?.delete(listener)
     }),
+  },
+  powerSaveBlocker: {
+    start: vi.fn((_type: string) => {
+      const id = f.nextBlockerId++
+      f.activeBlockers.add(id)
+      return id
+    }),
+    stop: vi.fn((id: number) => {
+      f.activeBlockers.delete(id)
+    }),
+    isStarted: vi.fn((id: number) => f.activeBlockers.has(id)),
   },
   screen: {
     getAllDisplays: vi.fn(() => [
@@ -58,8 +71,12 @@ function fixture(profileId: string) {
         'downloads',
         'history',
         'idle',
+        'management',
+        'power',
+        'readingList',
         'search',
         'sessions',
+        'storage',
         'system.cpu',
         'system.display',
         'system.memory',
@@ -196,6 +213,8 @@ beforeEach(async () => {
   f.root = await mkdtemp(join(tmpdir(), 'extension-browser-apis-'))
   f.idleState = 'active'
   f.powerListeners.clear()
+  f.activeBlockers.clear()
+  f.nextBlockerId = 1
 })
 afterEach(async () => {
   await rm(f.root, { recursive: true, force: true })
@@ -522,6 +541,81 @@ it('bridges alarms, contextMenus.update, action enable/disable, zoomSettings, se
     expect(() => call('system.memory.getInfo', undefined, 'denied')).toThrow('permission')
     expect(() => call('system.cpu.getInfo', undefined, 'denied')).toThrow('permission')
     expect(() => call('system.display.getInfo', undefined, 'denied')).toThrow('permission')
+  } finally {
+    adapter.dispose()
+  }
+})
+it('bridges runtime.getPlatformInfo, management, power, readingList, and storage.session', () => {
+  const { call, callArgs, sendEvent, adapter } = fixture('work')
+  try {
+    // runtime.getPlatformInfo
+    const platform = call('runtime.getPlatformInfo') as {
+      os: string
+      arch: string
+      nacl_arch: string
+    }
+    expect(['mac', 'win', 'linux', 'openbsd']).toContain(platform.os)
+    expect(platform.arch).toBe(platform.nacl_arch)
+
+    // management: getSelf works without management permission; getAll/get require it
+    expect(call('management.getSelf', undefined, 'denied')).toMatchObject({
+      id: 'denied',
+      name: 'denied',
+      enabled: true,
+      type: 'extension',
+    })
+    expect((call('management.getAll') as Array<{ id: string }>).length).toBeGreaterThanOrEqual(4)
+    expect(call('management.get', 'allowed')).toMatchObject({ id: 'allowed' })
+    expect(() => call('management.getAll', undefined, 'denied')).toThrow('permission')
+
+    // power: keeps awake and releases cleanly on releaseKeepAwake and close()
+    call('power.requestKeepAwake', 'display')
+    expect(f.activeBlockers.size).toBe(1)
+    call('power.requestKeepAwake', 'system')
+    expect(f.activeBlockers.size).toBe(1)
+    call('power.releaseKeepAwake')
+    expect(f.activeBlockers.size).toBe(0)
+    call('power.requestKeepAwake', 'display')
+    expect(f.activeBlockers.size).toBe(1)
+    adapter.close('allowed')
+    expect(f.activeBlockers.size).toBe(0)
+    expect(() => call('power.requestKeepAwake', 'system', 'denied')).toThrow('permission')
+
+    // readingList
+    call('readingList.addEntry', {
+      url: 'https://dovo.dev/docs',
+      title: 'Dovo Docs',
+      hasBeenRead: false,
+    })
+    expect(sendEvent).toHaveBeenCalledWith(
+      'allowed',
+      'readingList.onEntryAdded',
+      expect.objectContaining({ url: 'https://dovo.dev/docs', hasBeenRead: false }),
+    )
+    expect(call('readingList.query', { hasBeenRead: false })).toHaveLength(1)
+    call('readingList.updateEntry', { url: 'https://dovo.dev/docs', hasBeenRead: true })
+    expect(call('readingList.query', { hasBeenRead: true })).toHaveLength(1)
+    call('readingList.removeEntry', { url: 'https://dovo.dev/docs' })
+    expect(call('readingList.query', {})).toEqual([])
+    expect(() =>
+      call('readingList.addEntry', { url: 'file:///etc/passwd', title: 'No', hasBeenRead: false }),
+    ).toThrow('http and https')
+    expect(() => call('readingList.query', {}, 'denied')).toThrow('permission')
+
+    // storage.session
+    call('storage.session.set', { token: 'abc', count: 3 })
+    expect(call('storage.session.get', 'token')).toEqual({ token: 'abc' })
+    expect(call('storage.session.get', { token: 'x', missing: 42 })).toEqual({
+      token: 'abc',
+      missing: 42,
+    })
+    expect(call('storage.session.getBytesInUse', 'token') as number).toBeGreaterThan(0)
+    call('storage.session.setAccessLevel', { accessLevel: 'TRUSTED_CONTEXTS' })
+    call('storage.session.remove', 'token')
+    expect(call('storage.session.get', null)).toEqual({ count: 3 })
+    call('storage.session.clear')
+    expect(call('storage.session.get', null)).toEqual({})
+    expect(() => callArgs('storage.session.get', [null], 'denied')).toThrow('permission')
   } finally {
     adapter.dispose()
   }

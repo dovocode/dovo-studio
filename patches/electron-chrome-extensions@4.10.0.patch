@@ -115,7 +115,7 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
        }
        class ChromeSetting {
          constructor() {
-@@ -246,7 +263,8 @@
+@@ -246,8 +263,9 @@
            setBadgeBackgroundColor: invokeExtension2("browserAction.setBadgeBackgroundColor"),
            getBadgeBackgroundColor: invokeExtension2("browserAction.getBadgeBackgroundColor"),
            getUserSettings: invokeExtension2("browserAction.getUserSettings"),
@@ -136,7 +136,7 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
                remove: invokeExtension2("contextMenus.remove"),
                removeAll: invokeExtension2("contextMenus.removeAll"),
                onClicked: new ExtensionEvent("contextMenus.onClicked")
-@@ -319,30 +337,100 @@
+@@ -319,30 +337,125 @@
              };
            }
          },
@@ -231,6 +231,31 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +            onStateChanged: new ExtensionEvent("idle.onStateChanged")
 +          })
 +        },
++        management: {
++          factory: () => ({
++            getSelf: invokeBrowserAPI("management.getSelf"),
++            getAll: invokeBrowserAPI("management.getAll"),
++            get: invokeBrowserAPI("management.get"),
++            getPermissionWarningsById: invokeBrowserAPI("management.getPermissionWarningsById")
++          })
++        },
++        power: {
++          factory: () => ({
++            requestKeepAwake: invokeBrowserAPI("power.requestKeepAwake"),
++            releaseKeepAwake: invokeBrowserAPI("power.releaseKeepAwake")
++          })
++        },
++        readingList: {
++          factory: () => ({
++            addEntry: invokeBrowserAPI("readingList.addEntry"),
++            removeEntry: invokeBrowserAPI("readingList.removeEntry"),
++            updateEntry: invokeBrowserAPI("readingList.updateEntry"),
++            query: invokeBrowserAPI("readingList.query"),
++            onEntryAdded: new ExtensionEvent("readingList.onEntryAdded"),
++            onEntryRemoved: new ExtensionEvent("readingList.onEntryRemoved"),
++            onEntryUpdated: new ExtensionEvent("readingList.onEntryUpdated")
++          })
++        },
 +        search: {
 +          factory: () => ({
 +            query: invokeBrowserAPI("search.query")
@@ -260,7 +285,37 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
          },
          extension: {
            factory: (base) => {
-@@ -461,6 +549,13 @@
+@@ -444,23 +557,41 @@
+               },
+               openOptionsPage: invokeExtension2("runtime.openOptionsPage"),
+-              sendNativeMessage: invokeExtension2("runtime.sendNativeMessage")
++              sendNativeMessage: invokeExtension2("runtime.sendNativeMessage"),
++              getPlatformInfo: base?.getPlatformInfo || invokeBrowserAPI("runtime.getPlatformInfo")
+             };
+           }
+         },
+         storage: {
+           factory: (base) => {
+             const local = base && base.local;
+             return {
+               ...base,
+               // TODO: provide a backend for browsers to opt-in to
+               managed: local,
+-              sync: local
++              sync: local,
++              session: base?.session || {
++                QUOTA_BYTES: 10485760,
++                get: invokeBrowserAPI("storage.session.get"),
++                set: invokeBrowserAPI("storage.session.set"),
++                remove: invokeBrowserAPI("storage.session.remove"),
++                clear: invokeBrowserAPI("storage.session.clear"),
++                getBytesInUse: invokeBrowserAPI("storage.session.getBytesInUse"),
++                setAccessLevel: invokeBrowserAPI("storage.session.setAccessLevel"),
++                onChanged: new ExtensionEvent("storage.session.onChanged")
++              }
+             };
+           }
+         },
          tabs: {
            factory: (base) => {
              const api = {
@@ -274,7 +329,7 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +              setZoomSettings: invokeBrowserAPI("tabs.setZoomSettings"),
                create: invokeExtension2("tabs.create"),
                executeScript: async function(arg1, arg2, arg3) {
-@@ -501,7 +596,7 @@
+@@ -500,7 +631,7 @@
          topSites: {
            factory: () => {
              return {
