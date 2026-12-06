@@ -1,5 +1,11 @@
 import { Schema } from 'effect'
-import { dialog, type BaseWindow, type BrowserWindow, type WebContents } from 'electron'
+import {
+  dialog,
+  powerMonitor,
+  type BaseWindow,
+  type BrowserWindow,
+  type WebContents,
+} from 'electron'
 import { clearBrowserHistories, createBrowserHistory } from './browser-history.js'
 import { browserDownloads } from './browser-downloads.js'
 import { createBrowserIdentity } from './browser-identity.js'
@@ -8,8 +14,22 @@ import { webOriginCovered } from './browser-extension-permissions.js'
 type Event = { extension: Pick<Electron.Extension, 'id' | 'name'> }
 type Handler = (event: Event, ...args: unknown[]) => unknown
 type Register = (name: string, callback: Handler, options?: { extensionContext: boolean }) => void
+type IdleState = 'active' | 'idle' | 'locked'
+type ClosedSession = {
+  lastModified: number
+  tab: {
+    sessionId: string
+    url: string
+    title: string
+    windowId?: number
+  }
+}
 const WINDOW_ID_NONE = -1
 const WINDOW_ID_CURRENT = -2
+const MAX_SESSION_RESULTS = 25
+const MIN_IDLE_INTERVAL_SECONDS = 15
+const DEFAULT_IDLE_INTERVAL_SECONDS = 60
+const IDLE_POLL_MS = 5_000
 const internals = Schema.Struct({
   ctx: Schema.Struct({
     router: Schema.Struct({
@@ -30,6 +50,13 @@ const internals = Schema.Struct({
         (v: unknown): v is (window: BaseWindow) => WebContents | undefined =>
           typeof v === 'function',
       ),
+      getTabById: Schema.declare(
+        (v: unknown): v is (tabId: number) => WebContents | undefined => typeof v === 'function',
+      ),
+      createTab: Schema.declare(
+        (v: unknown): v is (details: { url?: string; active?: boolean }) => Promise<WebContents> =>
+          typeof v === 'function',
+      ),
     }),
   }),
   api: Schema.Struct({
@@ -39,6 +66,11 @@ const internals = Schema.Struct({
           v: unknown,
         ): v is (event: Event) => { permissions?: string[]; origins?: string[] } | undefined =>
           typeof v === 'function',
+      ),
+    }),
+    tabs: Schema.Struct({
+      getTabDetails: Schema.declare(
+        (v: unknown): v is (tab: WebContents) => Record<string, unknown> => typeof v === 'function',
       ),
     }),
   }),
@@ -99,6 +131,40 @@ const captureOptions = Schema.Struct({
   format: Schema.optional(Schema.Literals(['jpeg', 'png'])),
   quality: Schema.optional(integer.pipe(Schema.check(Schema.isLessThanOrEqualTo(100)))),
 })
+const idleInterval = integer.pipe(
+  Schema.check(Schema.isGreaterThanOrEqualTo(MIN_IDLE_INTERVAL_SECONDS)),
+)
+const sessionFilter = Schema.Struct({
+  maxResults: Schema.optional(
+    integer.pipe(Schema.check(Schema.isLessThanOrEqualTo(MAX_SESSION_RESULTS))),
+  ),
+})
+const browsingDataRemovalOptions = Schema.Struct({
+  since: Schema.optional(nonnegative),
+  origins: Schema.optional(Schema.Array(Schema.String)),
+})
+const browsingDataTypes = Schema.Struct({
+  cache: Schema.optional(Schema.Boolean),
+  cookies: Schema.optional(Schema.Boolean),
+  history: Schema.optional(Schema.Boolean),
+  localStorage: Schema.optional(Schema.Boolean),
+  serviceWorkers: Schema.optional(Schema.Boolean),
+  indexedDB: Schema.optional(Schema.Boolean),
+  cacheStorage: Schema.optional(Schema.Boolean),
+})
+
+const parseWebUrl = (raw: string): URL | undefined => {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed
+  } catch {
+    // Non-web or malformed URL
+  }
+  return undefined
+}
+
+const normalizeIdleState = (state: string): IdleState =>
+  state === 'idle' || state === 'locked' ? state : 'active'
 
 const liveHistories = new Map<string, ReturnType<typeof createBrowserHistory>>()
 export const clearLocalBrowserHistory = () => clearBrowserHistories(liveHistories)
@@ -123,6 +189,52 @@ export function attachExtensionBrowserAPIs(
     if (granted.permissions?.includes('activeTab')) return true
     return granted.origins?.some((scope) => webOriginCovered(scope, origin)) === true
   }
+  const resolveTab = (tabId?: unknown) => {
+    if (tabId === undefined || tabId === null) {
+      const active = store.getActiveTabOfCurrentWindow()
+      if (!active || active.isDestroyed()) throw new Error('No active browser tab is available.')
+      return active
+    }
+    const id = parse(integer)(tabId)
+    const tab = store.getTabById(id)
+    if (!tab || tab.isDestroyed()) throw new Error(`No tab with id: ${id}.`)
+    return tab
+  }
+  const idleIntervals = new Map<string, number>()
+  const lastIdleStates = new Map<string, IdleState>()
+  const closedSessions: ClosedSession[] = []
+  let sessionCounter = 0
+  const readSystemIdleState = (seconds: number): IdleState =>
+    typeof powerMonitor?.getSystemIdleState === 'function'
+      ? normalizeIdleState(powerMonitor.getSystemIdleState(seconds))
+      : 'active'
+  const syncIdleStates = (forced?: IdleState) => {
+    for (const extension of options.session.extensions.getAllExtensions()) {
+      if (!allowed({ extension }, 'idle')) {
+        lastIdleStates.delete(extension.id)
+        continue
+      }
+      const interval = idleIntervals.get(extension.id) ?? DEFAULT_IDLE_INTERVAL_SECONDS
+      const next = forced ?? readSystemIdleState(interval)
+      const prev = lastIdleStates.get(extension.id)
+      lastIdleStates.set(extension.id, next)
+      if (prev !== undefined && prev !== next)
+        router.sendEvent(extension.id, 'idle.onStateChanged', next)
+    }
+  }
+  const onScreenLock = () => syncIdleStates('locked')
+  const onScreenUnlock = () => syncIdleStates('active')
+  if (typeof powerMonitor?.on === 'function') {
+    powerMonitor.on('lock-screen', onScreenLock)
+    powerMonitor.on('unlock-screen', onScreenUnlock)
+  }
+  const idleTimer = setInterval(() => {
+    const hasIdleListener = options.session.extensions
+      .getAllExtensions()
+      .some((extension) => allowed({ extension }, 'idle'))
+    if (hasIdleListener) syncIdleStates()
+  }, IDLE_POLL_MS)
+  idleTimer.unref?.()
   const emit = (name: string, value: unknown) => {
     const permission = name.split('.')[0]!
     for (const extension of options.session.extensions.getAllExtensions())
@@ -237,14 +349,8 @@ export function attachExtensionBrowserAPIs(
             })()
       if (!tab || tab.isDestroyed())
         throw new Error('No active browser tab is available to capture.')
-      let parsed: URL
-      try {
-        parsed = new URL(tab.getURL())
-      } catch {
-        throw new Error('Only web pages can be captured.')
-      }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
-        throw new Error('Only web pages can be captured.')
+      const parsed = parseWebUrl(tab.getURL())
+      if (!parsed) throw new Error('Only web pages can be captured.')
       const origin = `${parsed.origin}/`
       if (!canCaptureOrigin(event, origin))
         throw new Error(
@@ -259,13 +365,201 @@ export function attachExtensionBrowserAPIs(
     },
     { extensionContext: true },
   )
+  router.apiHandler()('tabs.getZoom', (_event, tabId) => resolveTab(tabId).getZoomFactor(), {
+    extensionContext: true,
+  })
+  router.apiHandler()(
+    'tabs.setZoom',
+    (_event, ...args) => {
+      let tabId: unknown
+      let rawFactor: unknown
+      if (args.length >= 2) {
+        ;[tabId, rawFactor] = args
+      } else {
+        rawFactor = args[0]
+      }
+      const factor = parse(finite)(rawFactor)
+      if (factor !== 0 && (factor < 0.25 || factor > 5))
+        throw new Error('Zoom factor must be 0 (reset) or between 0.25 and 5.')
+      resolveTab(tabId).setZoomFactor(factor === 0 ? 1 : factor)
+    },
+    { extensionContext: true },
+  )
+  handle(
+    'tabs.duplicate',
+    async (_event, tabId) => {
+      const source = resolveTab(parse(integer)(tabId))
+      const parsed = parseWebUrl(source.getURL())
+      if (!parsed) throw new Error('Only web tabs can be duplicated.')
+      const created = await store.createTab({ url: parsed.href, active: true })
+      return library.api.tabs.getTabDetails(created)
+    },
+    'tabs',
+  )
+  router.apiHandler()(
+    'tabs.detectLanguage',
+    async (_event, tabId) => {
+      const tab = resolveTab(tabId)
+      if (!parseWebUrl(tab.getURL())) return 'und'
+      try {
+        const lang = await tab.executeJavaScript(
+          '(() => (document.documentElement?.lang || "").trim())()',
+        )
+        if (typeof lang === 'string' && /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(lang))
+          return lang.split('-')[0]!.toLowerCase()
+      } catch {
+        // Fallback when page script execution is unavailable.
+      }
+      return 'und'
+    },
+    { extensionContext: true },
+  )
+  handle('idle.queryState', (_event, rawSeconds) =>
+    readSystemIdleState(parse(idleInterval)(rawSeconds)),
+  )
+  handle('idle.setDetectionInterval', (event, rawSeconds) => {
+    const seconds = parse(idleInterval)(rawSeconds)
+    idleIntervals.set(event.extension.id, seconds)
+    lastIdleStates.set(event.extension.id, readSystemIdleState(seconds))
+  })
+  handle('topSites.get', () => {
+    const items = history.search({ text: '', startTime: 0, maxResults: 1000 })
+    return [...items]
+      .sort(
+        (a, b) =>
+          (b.visitCount ?? 0) - (a.visitCount ?? 0) ||
+          (b.lastVisitTime ?? 0) - (a.lastVisitTime ?? 0),
+      )
+      .slice(0, 20)
+      .map((item) => ({ url: item.url, title: item.title ?? '' }))
+  })
+  const runBrowsingDataRemoval = async (event: Event, rawOptions: unknown, rawTypes: unknown) => {
+    const removal = parse(browsingDataRemovalOptions)(rawOptions ?? {})
+    const dataToRemove = parse(browsingDataTypes)(rawTypes ?? {})
+    const validatedOrigins = (removal.origins ?? []).map((origin) => {
+      const parsed = parseWebUrl(origin)
+      if (!parsed) throw new Error('Only http and https origins can be cleared.')
+      return parsed.origin
+    })
+    if (!allowed(event, 'browsingData')) throw new Error('browsingData permission was removed.')
+    if (dataToRemove.cache && typeof options.session.clearCache === 'function')
+      await options.session.clearCache()
+    const storages: Array<
+      'cookies' | 'localstorage' | 'serviceworkers' | 'indexdb' | 'cachestorage'
+    > = []
+    if (dataToRemove.cookies) storages.push('cookies')
+    if (dataToRemove.localStorage) storages.push('localstorage')
+    if (dataToRemove.serviceWorkers) storages.push('serviceworkers')
+    if (dataToRemove.indexedDB) storages.push('indexdb')
+    if (dataToRemove.cacheStorage) storages.push('cachestorage')
+    if (storages.length > 0 && typeof options.session.clearStorageData === 'function') {
+      if (validatedOrigins.length > 0) {
+        for (const origin of validatedOrigins)
+          await options.session.clearStorageData({ origin, storages })
+      } else {
+        await options.session.clearStorageData({ storages })
+      }
+    }
+    if (dataToRemove.history) {
+      if (removal.since && removal.since > 0) history.removeRange(removal.since, Date.now())
+      else history.clear()
+    }
+  }
+  handle('browsingData.settings', () => ({
+    options: { since: 0 },
+    dataToRemove: {
+      cache: false,
+      cookies: false,
+      history: false,
+      localStorage: false,
+      serviceWorkers: false,
+      indexedDB: false,
+      cacheStorage: false,
+    },
+    dataRemovalPermitted: {
+      cache: true,
+      cookies: true,
+      history: true,
+      localStorage: true,
+      serviceWorkers: true,
+      indexedDB: true,
+      cacheStorage: true,
+    },
+  }))
+  handle('browsingData.remove', (event, rawOptions, rawTypes) =>
+    runBrowsingDataRemoval(event, rawOptions, rawTypes),
+  )
+  handle('browsingData.removeCache', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { cache: true }),
+  )
+  handle('browsingData.removeCookies', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { cookies: true }),
+  )
+  handle('browsingData.removeHistory', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { history: true }),
+  )
+  handle('browsingData.removeLocalStorage', (event, rawOptions) =>
+    runBrowsingDataRemoval(event, rawOptions, { localStorage: true }),
+  )
+  handle('sessions.getRecentlyClosed', (_event, rawFilter) => {
+    const filter = parse(sessionFilter)(rawFilter ?? {})
+    const max = filter.maxResults ?? MAX_SESSION_RESULTS
+    return closedSessions.slice(0, max)
+  })
+  handle('sessions.restore', async (_event, rawSessionId) => {
+    let index = 0
+    if (rawSessionId !== undefined && rawSessionId !== null) {
+      const id = parse(Schema.String)(rawSessionId)
+      index = closedSessions.findIndex((entry) => entry.tab.sessionId === id)
+    }
+    if (index < 0 || index >= closedSessions.length)
+      throw new Error('No matching recently closed session is available.')
+    const [entry] = closedSessions.splice(index, 1)
+    const created = await store.createTab({ url: entry!.tab.url, active: true })
+    emit('sessions.onChanged', undefined)
+    return {
+      lastModified: Math.floor(Date.now() / 1000),
+      tab: library.api.tabs.getTabDetails(created),
+    }
+  })
   liveHistories.set(options.profileId, history)
   return {
     attachTab: (contents: Electron.WebContents) => history.attach(contents),
-    removeTab: (contents: Electron.WebContents) => history.detach(contents),
+    removeTab: (contents: Electron.WebContents) => {
+      if (
+        typeof contents.isDestroyed === 'function' &&
+        !contents.isDestroyed() &&
+        typeof contents.getURL === 'function'
+      ) {
+        const parsed = parseWebUrl(contents.getURL())
+        if (parsed) {
+          const sessionId = String(++sessionCounter)
+          closedSessions.unshift({
+            lastModified: Math.floor(Date.now() / 1000),
+            tab: {
+              sessionId,
+              url: parsed.href,
+              title: typeof contents.getTitle === 'function' ? contents.getTitle() : '',
+            },
+          })
+          if (closedSessions.length > MAX_SESSION_RESULTS)
+            closedSessions.length = MAX_SESSION_RESULTS
+          emit('sessions.onChanged', undefined)
+        }
+      }
+      history.detach(contents)
+    },
     signingIn: identity.signingIn,
     close: (id: string) => identity.close(id),
     dispose() {
+      clearInterval(idleTimer)
+      if (typeof powerMonitor?.removeListener === 'function') {
+        powerMonitor.removeListener('lock-screen', onScreenLock)
+        powerMonitor.removeListener('unlock-screen', onScreenUnlock)
+      }
+      closedSessions.length = 0
+      idleIntervals.clear()
+      lastIdleStates.clear()
       liveHistories.delete(options.profileId)
       identity.dispose()
       history.dispose()

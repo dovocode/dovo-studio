@@ -3,12 +3,26 @@ import { EventEmitter } from 'node:events'
 import { mkdtemp, rm, mkdir, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-const f = vi.hoisted(() => ({ root: '' }))
+const f = vi.hoisted(() => ({
+  root: '',
+  idleState: 'active' as 'active' | 'idle' | 'locked' | 'unknown',
+  powerListeners: new Map<string, Set<() => void>>(),
+}))
 vi.mock('electron', () => ({
   app: { getPath: () => f.root },
   dialog: {},
   BrowserWindow: class {},
   shell: {},
+  powerMonitor: {
+    getSystemIdleState: vi.fn((_seconds: number) => f.idleState),
+    on: vi.fn((event: string, listener: () => void) => {
+      if (!f.powerListeners.has(event)) f.powerListeners.set(event, new Set())
+      f.powerListeners.get(event)!.add(listener)
+    }),
+    removeListener: vi.fn((event: string, listener: () => void) => {
+      f.powerListeners.get(event)?.delete(listener)
+    }),
+  },
 }))
 import {
   attachExtensionBrowserAPIs,
@@ -21,7 +35,7 @@ type Handler = (event: { extension: Extension }, ...args: unknown[]) => unknown
 function fixture(profileId: string) {
   const handlers = new Map<string, Handler>()
   const grants = new Map([
-    ['allowed', ['history', 'downloads']],
+    ['allowed', ['history', 'downloads', 'idle', 'topSites', 'browsingData', 'sessions', 'tabs']],
     ['active-tab', ['activeTab']],
     ['host-scoped', [] as string[]],
     ['denied', [] as string[]],
@@ -34,22 +48,53 @@ function fixture(profileId: string) {
   ])
   const extensions = [...grants.keys()].map((id) => ({ id, name: id }))
   const sendEvent = vi.fn<(...args: unknown[]) => void>()
+  const clearCache = vi.fn(async () => undefined)
+  const clearStorageData = vi.fn(async (_opts?: unknown) => undefined)
   const session = Object.assign(new EventEmitter(), {
     extensions: { getAllExtensions: () => extensions },
+    clearCache,
+    clearStorageData,
   })
-  const makeTab = (url: string, options?: { empty?: boolean; destroyed?: boolean }) => ({
-    isDestroyed: () => options?.destroyed === true,
-    getURL: () => url,
-    capturePage: vi.fn(async () => ({
-      isEmpty: () => options?.empty === true,
-      toDataURL: () => `data:image/png;base64,PNG(${url})`,
-      toJPEG: (quality: number) => Buffer.from(`JPEG(${url},q=${quality})`),
-    })),
-  })
+  let nextTabId = 100
+  const tabsById = new Map<number, ReturnType<typeof makeTab>>()
+  const makeTab = (
+    url: string,
+    options?: {
+      id?: number
+      title?: string
+      empty?: boolean
+      destroyed?: boolean
+      zoom?: number
+      lang?: string
+    },
+  ) => {
+    const id = options?.id ?? ++nextTabId
+    let zoom = options?.zoom ?? 1
+    const tab = {
+      id,
+      isDestroyed: () => options?.destroyed === true,
+      getURL: () => url,
+      getTitle: () => options?.title ?? `Title(${url})`,
+      getZoomFactor: () => zoom,
+      setZoomFactor: vi.fn((factor: number) => {
+        zoom = factor
+      }),
+      executeJavaScript: vi.fn(async () => options?.lang ?? ''),
+      capturePage: vi.fn(async () => ({
+        isEmpty: () => options?.empty === true,
+        toDataURL: () => `data:image/png;base64,PNG(${url})`,
+        toJPEG: (quality: number) => Buffer.from(`JPEG(${url},q=${quality})`),
+      })),
+    }
+    tabsById.set(id, tab)
+    return tab
+  }
   let activeTab: ReturnType<typeof makeTab> | undefined = makeTab(
     'https://github.com/settings/two_factor_authentication',
+    { id: 1, lang: 'en-US' },
   )
   const windows = new Map<number, { id: number; tab: ReturnType<typeof makeTab> }>()
+  const createdTabs: Array<{ url?: string; active?: boolean }> = []
   const library = {
     ctx: {
       router: {
@@ -60,6 +105,11 @@ function fixture(profileId: string) {
         getActiveTabOfCurrentWindow: () => activeTab,
         getWindowById: (id: number) => windows.get(id),
         getActiveTabFromWindow: (win: { tab: ReturnType<typeof makeTab> }) => win.tab,
+        getTabById: (id: number) => tabsById.get(id),
+        createTab: vi.fn(async (details: { url?: string; active?: boolean }) => {
+          createdTabs.push(details)
+          return makeTab(details.url ?? 'about:blank')
+        }),
       },
     },
     api: {
@@ -67,6 +117,13 @@ function fixture(profileId: string) {
         getAll: ({ extension }: { extension: Extension }) => ({
           permissions: grants.get(extension.id),
           origins: origins.get(extension.id),
+        }),
+      },
+      tabs: {
+        getTabDetails: (tab: ReturnType<typeof makeTab>) => ({
+          id: tab.id,
+          url: tab.getURL(),
+          title: tab.getTitle(),
         }),
       },
     },
@@ -92,10 +149,15 @@ function fixture(profileId: string) {
       activeTab = tab
     },
     windows,
+    clearCache,
+    clearStorageData,
+    createdTabs,
   }
 }
 beforeEach(async () => {
   f.root = await mkdtemp(join(tmpdir(), 'extension-browser-apis-'))
+  f.idleState = 'active'
+  f.powerListeners.clear()
 })
 afterEach(async () => {
   await rm(f.root, { recursive: true, force: true })
@@ -251,6 +313,86 @@ it('captures the active web tab for extensions with host access or activeTab (1P
     await expect(callArgs('tabs.captureVisibleTab', [1.5])).rejects.toThrow('Invalid window ID')
     await expect(callArgs('tabs.captureVisibleTab', [{ format: 'webp' }])).rejects.toThrow(Error)
     await expect(callArgs('tabs.captureVisibleTab', [{ quality: 101 }])).rejects.toThrow(Error)
+  } finally {
+    adapter.dispose()
+  }
+})
+it('bridges idle, topSites, browsingData, sessions, and extra tabs APIs with permission checks', async () => {
+  const { call, callArgs, sendEvent, adapter, makeTab, clearCache, clearStorageData, createdTabs } =
+    fixture('work')
+  try {
+    // idle
+    expect(call('idle.queryState', 60)).toBe('active')
+    f.idleState = 'idle'
+    expect(call('idle.queryState', 60)).toBe('idle')
+    expect(() => call('idle.queryState', 10)).toThrow(Error)
+    expect(() => call('idle.queryState', 60, 'denied')).toThrow('permission')
+    f.idleState = 'active'
+    call('idle.setDetectionInterval', 30)
+    for (const listener of f.powerListeners.get('lock-screen') ?? []) listener()
+    expect(sendEvent).toHaveBeenCalledWith('allowed', 'idle.onStateChanged', 'locked')
+    expect(sendEvent).not.toHaveBeenCalledWith('denied', 'idle.onStateChanged', 'locked')
+
+    // topSites
+    call('history.addUrl', { url: 'https://docs.dovo.dev/guide' })
+    call('history.addUrl', { url: 'https://github.com/dovo/studio' })
+    call('history.addUrl', { url: 'https://github.com/dovo/studio' })
+    const top = call('topSites.get') as Array<{ url: string; title: string }>
+    expect(top[0]?.url).toBe('https://github.com/dovo/studio')
+    expect(top[1]?.url).toBe('https://docs.dovo.dev/guide')
+    expect(() => call('topSites.get', undefined, 'denied')).toThrow('permission')
+
+    // browsingData
+    expect(call('browsingData.settings')).toMatchObject({
+      dataRemovalPermitted: { cache: true, cookies: true, history: true, localStorage: true },
+    })
+    await callArgs('browsingData.remove', [
+      { origins: ['https://example.com/path'] },
+      { cache: true, cookies: true, localStorage: true, history: true },
+    ])
+    expect(clearCache).toHaveBeenCalledOnce()
+    expect(clearStorageData).toHaveBeenCalledWith({
+      origin: 'https://example.com',
+      storages: ['cookies', 'localstorage'],
+    })
+    expect(call('topSites.get')).toEqual([])
+    await expect(
+      callArgs('browsingData.removeCookies', [{ origins: ['file:///etc/passwd'] }]),
+    ).rejects.toThrow('http and https origins')
+    expect(() => call('browsingData.settings', undefined, 'denied')).toThrow('permission')
+
+    // sessions
+    const closedWeb = makeTab('https://dovo.dev/docs', { id: 77, title: 'Dovo Docs' })
+    const closedLocal = makeTab('file:///tmp/secret.txt', { id: 78, title: 'Secret' })
+    adapter.removeTab(closedLocal as never)
+    adapter.removeTab(closedWeb as never)
+    const closed = call('sessions.getRecentlyClosed', { maxResults: 5 }) as Array<{
+      tab: { sessionId: string; url: string; title: string }
+    }>
+    expect(closed).toHaveLength(1)
+    expect(closed[0]?.tab).toMatchObject({ url: 'https://dovo.dev/docs', title: 'Dovo Docs' })
+    const restored = (await call('sessions.restore', closed[0]!.tab.sessionId)) as {
+      tab: { url: string }
+    }
+    expect(restored.tab.url).toBe('https://dovo.dev/docs')
+    expect(call('sessions.getRecentlyClosed')).toEqual([])
+    expect(() => call('sessions.getRecentlyClosed', {}, 'denied')).toThrow('permission')
+
+    // tabs zoom, duplicate, detectLanguage
+    expect(callArgs('tabs.getZoom', [1])).toBe(1)
+    callArgs('tabs.setZoom', [1, 1.5])
+    expect(callArgs('tabs.getZoom', [1])).toBe(1.5)
+    callArgs('tabs.setZoom', [0])
+    expect(callArgs('tabs.getZoom', [])).toBe(1)
+    expect(() => callArgs('tabs.setZoom', [1, 9])).toThrow('between 0.25 and 5')
+    expect(await callArgs('tabs.detectLanguage', [1])).toBe('en')
+    const dup = (await call('tabs.duplicate', 1)) as { url: string }
+    expect(dup.url).toBe('https://github.com/settings/two_factor_authentication')
+    expect(createdTabs.at(-1)).toEqual({
+      url: 'https://github.com/settings/two_factor_authentication',
+      active: true,
+    })
+    expect(() => call('tabs.duplicate', 1, 'denied')).toThrow('permission')
   } finally {
     adapter.dispose()
   }

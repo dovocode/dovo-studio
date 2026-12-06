@@ -115,11 +115,21 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
        }
        class ChromeSetting {
          constructor() {
-@@ -319,30 +336,46 @@
+@@ -319,30 +336,71 @@
              };
            }
          },
 -        // TODO: implement
++        browsingData: {
++          factory: () => ({
++            settings: invokeBrowserAPI("browsingData.settings"),
++            remove: invokeBrowserAPI("browsingData.remove"),
++            removeCache: invokeBrowserAPI("browsingData.removeCache"),
++            removeCookies: invokeBrowserAPI("browsingData.removeCookies"),
++            removeHistory: invokeBrowserAPI("browsingData.removeHistory"),
++            removeLocalStorage: invokeBrowserAPI("browsingData.removeLocalStorage")
++          })
++        },
          downloads: {
 -          factory: (base) => {
 -            return {
@@ -182,17 +192,45 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +            },
 +            launchWebAuthFlow: invokeBrowserAPI("identity.launchWebAuthFlow")
 +          })
++        },
++        idle: {
++          factory: () => ({
++            queryState: invokeBrowserAPI("idle.queryState"),
++            setDetectionInterval: invokeBrowserAPI("idle.setDetectionInterval"),
++            onStateChanged: new ExtensionEvent("idle.onStateChanged")
++          })
++        },
++        sessions: {
++          factory: () => ({
++            MAX_SESSION_RESULTS: 25,
++            getRecentlyClosed: invokeBrowserAPI("sessions.getRecentlyClosed"),
++            restore: invokeBrowserAPI("sessions.restore"),
++            onChanged: new ExtensionEvent("sessions.onChanged")
++          })
          },
          extension: {
            factory: (base) => {
-@@ -461,6 +494,7 @@
+@@ -461,6 +519,11 @@
          tabs: {
            factory: (base) => {
              const api = {
                ...base,
 +              captureVisibleTab: invokeBrowserAPI("tabs.captureVisibleTab"),
++              detectLanguage: invokeBrowserAPI("tabs.detectLanguage"),
++              duplicate: invokeBrowserAPI("tabs.duplicate"),
++              getZoom: invokeBrowserAPI("tabs.getZoom"),
++              setZoom: invokeBrowserAPI("tabs.setZoom"),
                create: invokeExtension2("tabs.create"),
                executeScript: async function(arg1, arg2, arg3) {
+@@ -501,7 +564,7 @@
+         topSites: {
+           factory: () => {
+             return {
+-              get: invokeExtension2("topSites.get", { noop: true, defaultResponse: [] })
++              get: invokeBrowserAPI("topSites.get")
+             };
+           }
+         },
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
 index a91ca8fd07194abb081e9bb35fad0060fefddf91..0e4540bf85be9620cceb7dc1725510f668eecf92 100644
 --- a/dist/cjs/index.js

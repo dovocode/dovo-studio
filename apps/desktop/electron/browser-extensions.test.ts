@@ -110,6 +110,11 @@ vi.mock('electron', () => ({
   webContents: { getAllWebContents: f.pages },
   BrowserWindow: f.PopupWindow,
   dialog: { showOpenDialog: f.dialog, showMessageBox: f.review },
+  powerMonitor: {
+    getSystemIdleState: () => 'active',
+    on: () => undefined,
+    removeListener: () => undefined,
+  },
   session: {
     fromPartition: (partition: string) => {
       let session = f.sessions.get(partition)
@@ -132,11 +137,14 @@ vi.mock('electron-chrome-extensions', () => ({
         getActiveTabOfCurrentWindow: () => undefined,
         getWindowById: () => undefined,
         getActiveTabFromWindow: () => undefined,
+        getTabById: () => undefined,
+        createTab: vi.fn(async () => ({})),
       },
     }
     api = {
       permissions: { getAll: f.grants },
       browserAction: { activateClick: vi.fn<(details: unknown) => void>() },
+      tabs: { getTabDetails: (tab: unknown) => ({ id: 1, tab }) },
     }
     constructor(public options: never) {
       super()

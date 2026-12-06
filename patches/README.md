@@ -30,12 +30,13 @@ without checking the applied patch and its fixture.
   scheduling.
 - **electron-chrome-extensions 4.10.0:** return the caller's tab from `tabs.getCurrent`, leaving
   popups and background workers without a tab. Ignore URL fragments in `tabs.query`. Expose
-  `tabs.captureVisibleTab` through `invokeBrowserAPI` so extensions such as 1Password can scan
-  on-page QR codes. Preserve the active tab when adding a background tab, and ask Studio to select
-  the tab when an extension calls `tabs.update` with `active: true`. Let preferred-size events size
-  action popups. Proton Pass depends on this to size its viewport. Apply to CommonJS and ESM. Verify
-  with `node apps/desktop/scripts/check-browser-extensions-native.mjs` and the optional
-  `--1password` and `--proton` runs.
+  `tabs.captureVisibleTab`, `tabs.getZoom`, `tabs.setZoom`, `tabs.duplicate`, `tabs.detectLanguage`,
+  `idle`, `topSites`, `browsingData`, and `sessions` through `invokeBrowserAPI`. Preserve the active
+  tab when adding a background tab, and ask Studio to select the tab when an extension calls
+  `tabs.update` with `active: true`. Let preferred-size events size action popups. Proton Pass
+  depends on this to size its viewport. Apply to CommonJS and ESM. Verify with
+  `node apps/desktop/scripts/check-browser-extensions-native.mjs` and the optional `--1password` and
+  `--proton` runs.
 - **werift 0.27.0:** retain the opt-in `setLocalDescription(description, { trickle: true })` path so
   answers start ICE checks while discovery continues. Also retain one-time ICE failure completion
   when all pairs fail before end-of-candidates. Upstream now preserves multiple TURN transports,

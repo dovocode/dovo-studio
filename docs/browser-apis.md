@@ -247,6 +247,20 @@ extensions such as the 1Password QR (OTP) scanner can read on-page QR codes. Cap
 to `http:` and `https:` web pages and requires either `activeTab` or a granted host origin covering
 the active tab.
 
+Additional bridged extension APIs in `apps/desktop/electron/browser-extension-browser-apis.ts`:
+
+- `idle`: `queryState`, `setDetectionInterval` (minimum 15s), and `onStateChanged` backed by
+  Electron's `powerMonitor` idle state and screen lock/unlock events.
+- `topSites`: `get` backed by the profile's local browser history ordered by visit count and
+  recency.
+- `browsingData`: `settings`, `remove`, `removeCache`, `removeCookies`, `removeHistory`, and
+  `removeLocalStorage` scoped to the profile's Electron session and local history (with optional
+  `http:`/`https:` origin filtering).
+- `sessions`: `MAX_SESSION_RESULTS` (25), `getRecentlyClosed`, `restore`, and `onChanged` tracking
+  closed web tabs in profile memory.
+- `tabs`: `getZoom`, `setZoom` (`0` to reset or `0.25–5.0`), `duplicate` (web tabs only), and
+  `detectLanguage`.
+
 `pnpm test:browser-extensions:native` verifies the production extension adapter in real MV3 page and
 service-worker contexts, including a local OAuth redirect, history, a real file download, events,
 permission removal, callback `runtime.lastError` and Promise rejection. It does not prove live
