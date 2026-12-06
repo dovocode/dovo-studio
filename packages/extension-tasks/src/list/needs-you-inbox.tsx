@@ -731,6 +731,13 @@ export function NeedsYouInbox({
                 </>
               )}
             </div>
+            {tab === 'inbox' && ordered.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
+                <span>
+                  ↑↓ move · ↵ open · a allow · d deny · 1–3 answer · f fix · v reviewed · l snooze
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}
