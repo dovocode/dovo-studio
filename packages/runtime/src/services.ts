@@ -7,6 +7,7 @@ import { QueueTemplates } from './agents/tasks/queue-templates.js'
 import { piSessionStorage, recoverPiSessionCopies } from './agents/providers/pi/session-copies.js'
 import { reconcileTransferOwnership } from './scm/repositories/project-transfer-fences.js'
 import { LinearSettings } from './scm/work/linear-issues.js'
+import { DeviceReservationStore } from './previews/device-reservations.js'
 import { FleetDeltaLog } from './storage/fleet-delta.js'
 import { McpActionReceiptStore } from './storage/mcp-action-receipts.js'
 import { MoonshotStore } from './storage/moonshots.js'
@@ -254,6 +255,7 @@ export function createServices(
       policy,
       refreshProviderPath,
     ),
+    deviceReservations = new DeviceReservationStore(),
     fleetDelta = new FleetDeltaLog(db),
     mcpActionReceipts = new McpActionReceiptStore(db),
     moonshots = new MoonshotStore(db),
@@ -809,6 +811,7 @@ export function createServices(
     checkouts,
     projectFiles: new ProjectFiles(git),
     sandboxes,
+    deviceReservations,
     fleetDelta,
     mcpActionReceipts,
     moonshots,
@@ -843,6 +846,7 @@ export interface Services {
   artifactFeeds: ArtifactFeeds
   sharedThreads: SharedThreads
   mutations: MutationReceipts
+  deviceReservations: DeviceReservationStore
   fleetDelta: FleetDeltaLog
   mcpActionReceipts: McpActionReceiptStore
   moonshots: MoonshotStore

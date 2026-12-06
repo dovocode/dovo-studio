@@ -202,6 +202,7 @@ import {
   evaluateShadowCiEligibility,
   runEmpiricalExperimentEndpoint,
 } from '../agent-tools/empirical-oracle.js'
+import { runAutonomousBisect, runShadowReplay } from '../agent-tools/shadow-replay.js'
 import { buildBotStandup, verifyClaimsAgainstChecks, workspaceSchema } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { RuntimeServices } from '../runtime-services.js'
@@ -2090,6 +2091,78 @@ export function route(
           yield* serviceResult(body(request, 4096)),
         )
         return evaluateShadowCiEligibility(s, input.taskId)
+      }
+      if (method === 'GET' && path === '/api/devices/reservations') {
+        return { reservations: s.deviceReservations.list() }
+      }
+      if (method === 'POST' && path === '/api/devices/reserve') {
+        const input = decode(
+          mutableStruct({
+            deviceId: minValue(Schema.String, 1),
+            taskId: minValue(Schema.String, 1),
+            ttlMs: Schema.optional(
+              Schema.Int.check(Schema.isBetween({ minimum: 5000, maximum: 3600000 })),
+            ),
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return {
+          reservation: s.deviceReservations.reserve(input.deviceId, input.taskId, input.ttlMs),
+        }
+      }
+      if (method === 'POST' && path === '/api/devices/release') {
+        const input = decode(
+          mutableStruct({
+            deviceId: minValue(Schema.String, 1),
+            taskId: minValue(Schema.String, 1),
+            generation: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return {
+          released: s.deviceReservations.release(input.deviceId, input.taskId, input.generation),
+        }
+      }
+      if (method === 'POST' && path === '/api/tasks/shadow-replay') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Run shadow replays from a paired client.')
+        const input = decode(
+          mutableStruct({
+            baseUrl: minValue(Schema.String, 1),
+            headUrl: minValue(Schema.String, 1),
+            tape: mutableArray(
+              mutableStruct({
+                id: minValue(Schema.String, 1),
+                method: Schema.Literals(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+                path: minValue(Schema.String, 1),
+                body: Schema.optional(Schema.String),
+              }),
+            ),
+          }),
+          yield* serviceResult(body(request, 65536)),
+        )
+        return yield* serviceResult(runShadowReplay(input))
+      }
+      if (method === 'POST' && path === '/api/tasks/bisect') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Run git bisect from a paired client.')
+        const input = decode(
+          mutableStruct({
+            cwd: Schema.optional(minValue(Schema.String, 1)),
+            goodRef: minValue(Schema.String, 1),
+            badRef: minValue(Schema.String, 1),
+            testCommand: minValue(Schema.String, 1),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        const repoCwd = input.cwd ?? s.store.get().repositories.find((r) => !r.kind && r.path)?.path
+        if (!repoCwd) throw new HttpError(400, 'No local git repository available for bisect')
+        return yield* serviceResult(
+          runAutonomousBisect({
+            repoCwd,
+            goodRef: input.goodRef,
+            badRef: input.badRef,
+            testCommand: input.testCommand,
+          }),
+        )
       }
       if (method === 'POST' && path === '/api/tasks/race') {
         if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')

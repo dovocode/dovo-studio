@@ -24,3 +24,8 @@ law race_android_first_wins:
 law race_ios_winner_sticky:
   for dev: MoonshotModel.Device
   {MoonshotModel.release_device(MoonshotModel.WinIos{}, dev) == MoonshotModel.WinIos{} : MoonshotModel.Winner}
+
+# LAW 6: A stale controller from generation 0 is always rejected once generation advances.
+law device_stale_gen0_rejected:
+  for g: Nat
+  {MoonshotModel.accept_device_control(1n+g, 0n) == False{} : Bool}

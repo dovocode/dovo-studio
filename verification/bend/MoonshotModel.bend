@@ -70,3 +70,19 @@ def release_device(current: Winner, dev: Device) -> Winner:
       WinIos{}
     case WinAndroid{}:
       WinAndroid{}
+
+# 4. Device Hub Stale-Controller Fencing
+def accept_device_control(active_gen: Nat, req_gen: Nat) -> Bool:
+  match active_gen:
+    case 0n:
+      match req_gen:
+        case 0n:
+          True{}
+        case 1n+q:
+          False{}
+    case 1n+p:
+      match req_gen:
+        case 0n:
+          False{}
+        case 1n+q:
+          accept_device_control(p, q)

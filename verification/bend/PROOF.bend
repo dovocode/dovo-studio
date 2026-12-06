@@ -37,5 +37,12 @@ def LAWS.race_ios_winner_sticky(dev):
     case MoonshotModel.Android{}:
       {==}
 
+def LAWS.device_stale_gen0_rejected(g):
+  match g:
+    case 0n:
+      {==}
+    case 1n+p:
+      {==}
+
 def main() -> U32:
   0

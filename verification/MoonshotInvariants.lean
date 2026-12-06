@@ -120,6 +120,16 @@ def evaluateTreaty (overlap : Bool) : TreatyStatus :=
 theorem treaty_disjoint_held : evaluateTreaty false = .held := rfl
 theorem treaty_overlap_violated : evaluateTreaty true = .violated := rfl
 
+-- 5. Device Hub Stale-Controller Fencing ------------------------------------
+
+def acceptDeviceControl (activeGen reqGen : Nat) : Bool :=
+  activeGen == reqGen
+
+theorem stale_controller_rejected (activeGen reqGen : Nat) (h : reqGen < activeGen) :
+    acceptDeviceControl activeGen reqGen = false := by
+  have hne : activeGen ≠ reqGen := Nat.ne_of_gt h
+  simp [acceptDeviceControl, hne]
+
 -- JSONL case emitter for regression parity ----------------------------------
 
 private def verdictStr : ClaimVerdict → String
