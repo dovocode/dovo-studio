@@ -6,6 +6,7 @@ import {
   IMPLEMENT_PLAN_PROMPT,
   attentionInboxCounts,
   buildAttentionInbox,
+  buildBotStandup,
   createRuntimeClient,
   groupIdenticalApprovals,
   isBlockingAttentionKind,
@@ -56,6 +57,7 @@ export function NeedsYouInboxBar() {
   const car = useCarMode()
 
   const items = useMemo(() => buildAttentionInbox(overviews), [overviews])
+  const standup = useMemo(() => buildBotStandup(overviews), [overviews])
   const counts = useMemo(() => attentionInboxCounts(items), [items])
   const grouped = useMemo(() => groupIdenticalApprovals(items), [items])
   const blockingItems = useMemo(
@@ -481,6 +483,32 @@ export function NeedsYouInboxBar() {
                     {uiText('Everything else')} ({String(otherItems.length)})
                   </Text>
                   {otherItems.map(renderCard)}
+                </View>
+              )}
+              {standup.length > 0 && (
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.muted, { fontWeight: '600', textTransform: 'uppercase' }]}>
+                    {uiText('Bot standup')} ({String(standup.length)})
+                  </Text>
+                  {standup.map((row) => (
+                    <View
+                      key={`${row.runtimeId}:${row.botId}`}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        backgroundColor: colors.surface,
+                        borderWidth: 0.5,
+                        borderColor: colors.border,
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={[styles.text, { flex: 1, fontSize: 13 }]}>{row.line}</Text>
+                      <Text style={styles.muted}>{row.runtimeName}</Text>
+                    </View>
+                  ))}
                 </View>
               )}
             </View>

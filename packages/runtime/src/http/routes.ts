@@ -197,7 +197,12 @@ import {
   customTurnSchema,
   runtimeConnectionModeSchema,
 } from '@dovo/protocol'
-import { verifyClaimsAgainstChecks, workspaceSchema } from '@dovo/protocol'
+import {
+  buildModelScorecard,
+  evaluateShadowCiEligibility,
+  runEmpiricalExperimentEndpoint,
+} from '../agent-tools/empirical-oracle.js'
+import { buildBotStandup, verifyClaimsAgainstChecks, workspaceSchema } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { RuntimeServices } from '../runtime-services.js'
 import { HttpError, runtimeOperation, type RuntimeFailure } from '../errors.js'
@@ -2045,6 +2050,46 @@ export function route(
         const gate = s.moonshots.resetGate(input.gateId)
         if (!gate) throw new HttpError(404, 'Race gate not found')
         return { gate }
+      }
+      if (method === 'GET' && path === '/api/standup') {
+        const workspace = s.store.publicWorkspace()
+        const entries = buildBotStandup([
+          {
+            profile: {
+              id: s.runtimeId,
+              name: s.runtimeId,
+              connection: { address: 'http://127.0.0.1:0', token: '00000000000000000000' },
+            },
+            connected: true,
+            lastSeen: new Date().toISOString(),
+            error: null,
+            pulls: null,
+            pullError: null,
+            snapshot: {
+              workspace,
+              runs: s.jobs.list(),
+            } as unknown as import('@dovo/protocol').RuntimeSnapshot,
+          },
+        ])
+        return { entries }
+      }
+      if (method === 'GET' && path === '/api/analytics/model-scorecard') {
+        const repositoryId = url.searchParams.get('repositoryId') || undefined
+        return { scorecard: buildModelScorecard(s, repositoryId) }
+      }
+      if (method === 'POST' && path === '/api/tasks/empirical-experiment') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Run empirical experiments from a paired client.')
+        return yield* serviceResult(
+          runEmpiricalExperimentEndpoint(s, yield* serviceResult(body(request, 65536))),
+        )
+      }
+      if (method === 'POST' && path === '/api/tasks/shadow-ci-fix') {
+        const input = decode(
+          mutableStruct({ taskId: minValue(Schema.String, 1) }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return evaluateShadowCiEligibility(s, input.taskId)
       }
       if (method === 'POST' && path === '/api/tasks/race') {
         if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')
