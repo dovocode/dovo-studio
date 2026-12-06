@@ -208,9 +208,8 @@ it('prunes finished delegated subagents from overview snapshots to keep wire pay
     status: 'running',
     delegation: {
       parentTaskId: 'parent',
+      parentRunId: 'run-parent',
       key: 'w1',
-      name: 'worker-running',
-      createdAt: '2026-10-01T00:00:00Z',
     },
   }
   const finishedWorker: Task = {
@@ -219,9 +218,8 @@ it('prunes finished delegated subagents from overview snapshots to keep wire pay
     status: 'done',
     delegation: {
       parentTaskId: 'parent',
+      parentRunId: 'run-parent',
       key: 'w2',
-      name: 'worker-done',
-      createdAt: '2026-10-01T00:00:00Z',
     },
   }
   const failedWorker: Task = {
@@ -230,9 +228,8 @@ it('prunes finished delegated subagents from overview snapshots to keep wire pay
     status: 'failed',
     delegation: {
       parentTaskId: 'parent',
+      parentRunId: 'run-parent',
       key: 'w3',
-      name: 'worker-failed',
-      createdAt: '2026-10-01T00:00:00Z',
     },
   }
   const all = [parent, activeWorker, finishedWorker, failedWorker]

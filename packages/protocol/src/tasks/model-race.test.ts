@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { defaultTaskHarness, type Task } from '../workspace.js'
 import { summarizeModelRace } from './model-race.js'
 
@@ -38,6 +38,10 @@ describe('summarizeModelRace', () => {
         turns: [
           {
             id: 'turn-1',
+            assistantId: 'm1',
+            agentId: 'codex',
+            provider: 'codex',
+            model: 'gpt-5',
             status: 'completed',
             startedAt: '2026-12-06T09:00:00.000Z',
             finishedAt: '2026-12-06T09:00:15.000Z',

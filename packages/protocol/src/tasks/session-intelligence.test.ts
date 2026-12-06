@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { analyzeBlastRadius, detectFileCollisions } from '../scm/collision-and-blast-radius.js'
 import {
   analyzeThreadContext,
@@ -68,7 +68,12 @@ describe('collision radar, blast radius, digest, session brief, linked PR plan, 
           turns: [
             {
               id: 'u1',
+              assistantId: 'm1',
+              agentId: 'codex',
+              provider: 'codex',
+              model: 'gpt-5',
               status: 'completed',
+              startedAt: '2026-12-06T08:59:00Z',
               estimatedCostUsd: 0.42,
               finishedAt: '2026-12-06T09:00:00Z',
             },
@@ -109,7 +114,17 @@ describe('collision radar, blast radius, digest, session brief, linked PR plan, 
       title: 'Fix auth',
       status: 'review',
       files: [{ path: 'src/auth.ts', before: '', after: 'x', viewed: false }],
-      turns: [{ id: 'u1', status: 'completed' }],
+      turns: [
+        {
+          id: 'u1',
+          assistantId: 'm1',
+          agentId: 'codex',
+          provider: 'codex',
+          model: 'gpt-5',
+          status: 'completed',
+          startedAt: '2026-12-06T09:00:00Z',
+        },
+      ],
       messages: [
         { id: 'm1', role: 'user', text: 'Fix login bug', createdAt: '2026-12-06T09:00:00Z' },
         {
@@ -157,11 +172,11 @@ describe('collision radar, blast radius, digest, session brief, linked PR plan, 
       countRunningSubagents('parent-1', [
         {
           status: 'running',
-          delegation: { parentTaskId: 'parent-1', runId: 'r1', key: 'k1', role: 'worker' },
+          delegation: { parentTaskId: 'parent-1', parentRunId: 'r1', key: 'k1' },
         },
         {
           status: 'review',
-          delegation: { parentTaskId: 'parent-1', runId: 'r2', key: 'k2', role: 'worker' },
+          delegation: { parentTaskId: 'parent-1', parentRunId: 'r2', key: 'k2' },
         },
       ]),
     ).toBe(1)

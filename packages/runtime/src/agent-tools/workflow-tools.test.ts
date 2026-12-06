@@ -54,6 +54,9 @@ it('exposes model_race, diff_hunks, and second_model_review with read-only serve
         readOnly: true,
         memoryScopes: [],
         deviceHub: false,
+        artifacts: false,
+        pipelineWatching: false,
+        pullRequestWatching: false,
       },
       signal,
     )
@@ -151,6 +154,9 @@ it('exposes model_race, diff_hunks, and second_model_review with read-only serve
         readOnly: false,
         memoryScopes: [],
         deviceHub: false,
+        artifacts: false,
+        pipelineWatching: false,
+        pullRequestWatching: false,
       },
       signal,
     )

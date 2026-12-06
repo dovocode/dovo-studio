@@ -1,14 +1,25 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { evaluateThreadCostGuardrail } from './cost-guardrail.js'
 import { evaluatePrAutoPilot } from '../scm/pr-autopilot.js'
 import { buildMobilePreviewUrl } from '../runtime/connection/mobile-preview.js'
+
+const makeTurn = (id: string, estimatedCostUsd: number) => ({
+  id,
+  assistantId: `m-${id}`,
+  agentId: 'pro',
+  provider: 'codex' as const,
+  model: 'gpt-5',
+  status: 'completed' as const,
+  startedAt: '2026-12-06T09:00:00Z',
+  estimatedCostUsd,
+})
 
 describe('cost guardrails, PR Auto-Pilot, and mobile preview URLs', () => {
   it('evaluates cumulative turn cost and triggers step-down when budget is exceeded', () => {
     const under = evaluateThreadCostGuardrail(
       {
         agentId: 'pro',
-        turns: [{ id: 't1', status: 'completed', estimatedCostUsd: 0.75 }],
+        turns: [makeTurn('t1', 0.75)],
       },
       { threadCostBudgetUsd: 2, stepDownAgentId: 'flash' },
     )
@@ -23,10 +34,7 @@ describe('cost guardrails, PR Auto-Pilot, and mobile preview URLs', () => {
     const over = evaluateThreadCostGuardrail(
       {
         agentId: 'pro',
-        turns: [
-          { id: 't1', status: 'completed', estimatedCostUsd: 1.25 },
-          { id: 't2', status: 'completed', estimatedCostUsd: 0.9 },
-        ],
+        turns: [makeTurn('t1', 1.25), makeTurn('t2', 0.9)],
       },
       { threadCostBudgetUsd: 2, stepDownAgentId: 'flash' },
     )

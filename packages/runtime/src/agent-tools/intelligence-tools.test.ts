@@ -72,6 +72,9 @@ it('runs all 8 intelligence MCP endpoints safely under a read-only run token', a
         readOnly: true,
         memoryScopes: [],
         deviceHub: false,
+        artifacts: false,
+        pipelineWatching: false,
+        pullRequestWatching: false,
       },
       new AbortController().signal,
     )

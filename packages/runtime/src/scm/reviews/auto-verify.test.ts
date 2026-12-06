@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { maybeAutoVerifyTask } from './auto-verify.js'
 import type { Services } from '../../services.js'
 

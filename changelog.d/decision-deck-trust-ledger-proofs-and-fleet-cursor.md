@@ -3,4 +3,6 @@ category: Added
 clients: desktop, web, mobile, server
 ---
 
-Upgraded the Needs You inbox on desktop and mobile to resolve approvals (including grouped identical approvals across parallel threads), simple questions, plans, CI failures, and reviewed proof cards directly on any paired computer. Added interactive editable plan steps, revision-bound Proof of Done receipts, a cross-device revocable Trust Ledger (closing the mobile "Always allow" one-way door), persisted per-action MCP write receipts, a durable fleet activity cursor, resumable delta project transfer block tracking, and idempotent cross-computer Bot workflow step dispatch.
+Resolve approvals, questions, plans, CI failures, and proof receipts directly in Needs You across
+paired computers, with grouped approvals, editable plans, revocable Trust Ledger, fleet cursor, and
+resumable delta transfers.

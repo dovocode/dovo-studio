@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { discardUnifiedHunk, formatHunkRevisePrompt, parseUnifiedHunks } from './diff-hunks.js'
 
 describe('diff-hunks', () => {

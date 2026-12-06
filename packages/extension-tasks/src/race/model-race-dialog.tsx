@@ -17,6 +17,11 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Textarea,
 } from '@dovo/studio-ui'
 
@@ -168,18 +173,23 @@ export function ModelRaceDialog({
           <div className="space-y-3">
             <div className="space-y-1">
               <label className="text-xs font-medium">{uiText('Project')}</label>
-              <select
-                aria-label={uiText('Project')}
-                className="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs"
+              <Select
                 value={effectiveRepoId}
-                onChange={(event) => setRepositoryId(event.target.value)}
+                onValueChange={(value) => {
+                  if (value) setRepositoryId(value)
+                }}
               >
-                {repositories.map((repo) => (
-                  <option key={repo.id} value={repo.id}>
-                    {repo.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={uiText('Project')} className="w-full text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {repositories.map((repo) => (
+                    <SelectItem key={repo.id} value={repo.id}>
+                      {repo.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1">
               <label className="text-xs font-medium">{uiText('Models (select 2–4)')}</label>
