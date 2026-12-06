@@ -5,6 +5,7 @@ import { chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../packages/extension-tasks/', import.meta.url))
 const mocks = {
   './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
+  './race/model-race-dialog': 'export const ModelRaceDialog=()=>null;',
   './needs-you-inbox': 'export const NeedsYouInbox=()=>null;',
   './task-list-view-state': `export const readTaskListViewState=()=>({environment:JSON.stringify('removed-computer')});export const saveTaskListViewState=()=>{};`,
   './section-order-dialog': 'export const SectionOrderDialog=()=>null;',

@@ -5,6 +5,7 @@ import { chromium } from 'playwright'
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
   './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
+  './race/model-race-dialog': 'export const ModelRaceDialog=()=>null;',
 
   './task-empty-state': 'export const TaskEmptyState=()=>null;',
   './section-order-dialog': 'export const SectionOrderDialog=()=>null;',

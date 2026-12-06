@@ -7,6 +7,7 @@ const handoffMetadata =
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
   './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
+  './race/model-race-dialog': 'export const ModelRaceDialog=()=>null;',
   // Bot settings have their own integrated browser test; this fixture tests ordinary side chats.
   './bots/bot-settings': 'export const BotSettings=()=>null;',
   '@dovo/extension-scm/pull-detail': `export const PullDetail=({number,initialTab,linkedThread})=>{window.askInThread=linkedThread?.onAsk;return <aside aria-label="Pull request details" data-pull-preview={number} data-tab={initialTab}>PR {number} {linkedThread?.task.title}</aside>};`,

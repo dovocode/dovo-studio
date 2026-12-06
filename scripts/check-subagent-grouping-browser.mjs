@@ -64,6 +64,7 @@ window.updatePreferences=changes=>{window.preferences={...window.preferences,...
 async function bundle(contents) {
   const mocks = {
     './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
+    './race/model-race-dialog': 'export const ModelRaceDialog=()=>null;',
     '../bots/bot-create': 'export const CreateBot=()=>null;',
     '@dovo/studio-ui/workspace-row-layout': 'export const WorkspaceRowLayoutSettings=()=>null;',
     '../workspace/row-layout-settings': 'export const WorkspaceRowLayoutSheet=()=>null;',

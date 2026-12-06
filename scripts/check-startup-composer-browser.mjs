@@ -5,6 +5,7 @@ import { chromium } from 'playwright'
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
   './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
+  './race/model-race-dialog': 'export const ModelRaceDialog=()=>null;',
   // Bot settings have their own browser coverage; this fixture checks normal-thread startup.
   './bots/bot-settings': 'export const BotSettings=()=>null;',
   './detail/side-thread-changes': 'export const ReviewSideThreadChangesButton=()=>null;',
