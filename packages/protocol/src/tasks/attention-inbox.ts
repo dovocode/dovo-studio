@@ -156,8 +156,12 @@ export function buildAttentionInbox(
 
       const unviewed = hasUnviewedTaskCompletion(task)
       const isBotThread = !!(task.bot || task.botJob || task.botMention || task.botConversation)
+      const failedWakeup = task.bot?.wakeups?.find((wakeup) => Boolean(wakeup.lastError))
       const botWakeupFired = !!task.bot?.wakeups?.some((wakeup) => wakeup.lastFiredAt)
-      if (task.bot && botWakeupFired && (task.status === 'failed' || task.waitingForFeedback)) {
+      if (
+        task.bot &&
+        (failedWakeup || (botWakeupFired && (task.status === 'failed' || task.waitingForFeedback)))
+      ) {
         items.push({
           id: `bot_wakeup:${runtimeId}:${task.id}`,
           kind: 'bot_wakeup',
@@ -166,11 +170,12 @@ export function buildAttentionInbox(
           runtimeName,
           taskId: task.id,
           title: task.title,
-          summary:
-            task.status === 'failed'
+          summary: failedWakeup
+            ? `Wake-up "${failedWakeup.label}" failed: ${failedWakeup.lastError}`
+            : task.status === 'failed'
               ? 'Scheduled Bot wake-up failed'
               : 'Bot wake-up waiting for your feedback',
-          updatedAt: taskTimestamp(task),
+          updatedAt: failedWakeup?.updatedAt ?? taskTimestamp(task),
           isBot: true,
         })
         continue

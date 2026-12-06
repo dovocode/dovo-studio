@@ -31,6 +31,13 @@ export const botWakeupSchema = mutableStruct({
   source: botWakeupSourceSchema,
   lastFiredAt: Schema.optional(isoDateTime(Schema.String)),
   lastError: Schema.optional(maxValue(Schema.String, 500)),
+  consecutiveFailures: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
+  ),
+  retryAfter: Schema.optional(isoDateTime(Schema.String)),
   createdAt: isoDateTime(Schema.String),
   updatedAt: isoDateTime(Schema.String),
 })
@@ -88,3 +95,5 @@ export const botWakeupToolInputSchema = strictStruct({
 export type BotWakeupToolInput = Schema.Schema.Type<typeof botWakeupToolInputSchema>
 
 export const BOT_WAKEUP_MAX_PER_BOT = 20
+export const BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES = 5
+export const BOT_WAKEUP_BACKOFF_MS = [30_000, 120_000, 300_000, 900_000, 1_800_000] as const

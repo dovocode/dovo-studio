@@ -1,6 +1,13 @@
 import { CronExpressionParser } from 'cron-parser'
-import type { BotWakeup, BotWakeupUpsert } from './bot-wakeups-schema.js'
+import {
+  BOT_WAKEUP_BACKOFF_MS,
+  BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES,
+  type BotWakeup,
+  type BotWakeupUpsert,
+} from './bot-wakeups-schema.js'
 export {
+  BOT_WAKEUP_BACKOFF_MS,
+  BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES,
   BOT_WAKEUP_MAX_PER_BOT,
   botWakeupDeleteSchema,
   botWakeupKindSchema,
@@ -78,4 +85,80 @@ export function resolveWakeupTime(
 
 export function botWakeupMessageText(wakeup: Pick<BotWakeup, 'label' | 'prompt'>) {
   return `[Scheduled wake-up: ${wakeup.label}]\n\n${wakeup.prompt}`
+}
+
+export function botWakeupBackoffMs(consecutiveFailures: number): number {
+  const index = Math.max(
+    0,
+    Math.min(BOT_WAKEUP_BACKOFF_MS.length - 1, Math.floor(consecutiveFailures) - 1),
+  )
+  return BOT_WAKEUP_BACKOFF_MS[index]!
+}
+
+export function isBotWakeupDue(
+  wakeup: Pick<BotWakeup, 'enabled' | 'wakeAt' | 'retryAfter'>,
+  nowMs: number,
+): boolean {
+  if (!wakeup.enabled) return false
+  const scheduledMs = Date.parse(wakeup.wakeAt)
+  if (!Number.isFinite(scheduledMs) || scheduledMs > nowMs) return false
+  if (wakeup.retryAfter) {
+    const retryMs = Date.parse(wakeup.retryAfter)
+    if (Number.isFinite(retryMs) && retryMs > nowMs) return false
+  }
+  return true
+}
+
+export type BotWakeupDispatchOutcome =
+  | { ok: true; nextWakeAt?: string; scheduleError?: string }
+  | { ok: false; error: string }
+
+export function applyBotWakeupDispatchOutcome(
+  wakeup: BotWakeup,
+  outcome: BotWakeupDispatchOutcome,
+  nowMs: number,
+): BotWakeup {
+  const nowIso = new Date(nowMs).toISOString()
+  if (!outcome.ok) {
+    const failures = (wakeup.consecutiveFailures ?? 0) + 1
+    if (failures >= BOT_WAKEUP_MAX_CONSECUTIVE_FAILURES) {
+      return {
+        ...wakeup,
+        enabled: false,
+        consecutiveFailures: failures,
+        retryAfter: undefined,
+        lastError: outcome.error,
+        updatedAt: nowIso,
+      }
+    }
+    return {
+      ...wakeup,
+      enabled: true,
+      consecutiveFailures: failures,
+      retryAfter: new Date(nowMs + botWakeupBackoffMs(failures)).toISOString(),
+      lastError: outcome.error,
+      updatedAt: nowIso,
+    }
+  }
+  if (wakeup.kind === 'recurring' && wakeup.schedule) {
+    return {
+      ...wakeup,
+      enabled: !outcome.scheduleError,
+      wakeAt: outcome.nextWakeAt ?? wakeup.wakeAt,
+      lastFiredAt: nowIso,
+      lastError: outcome.scheduleError,
+      consecutiveFailures: undefined,
+      retryAfter: undefined,
+      updatedAt: nowIso,
+    }
+  }
+  return {
+    ...wakeup,
+    enabled: false,
+    lastFiredAt: nowIso,
+    lastError: undefined,
+    consecutiveFailures: undefined,
+    retryAfter: undefined,
+    updatedAt: nowIso,
+  }
 }

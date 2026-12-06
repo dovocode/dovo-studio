@@ -26,7 +26,7 @@ import {
   type Attachment,
   type AttachmentRead,
 } from '@dovo/protocol'
-import { useRuntime } from '../../../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector } from '../../../runtime/connection/provider'
 import { IconButton } from '../../../ui/controls/icon-button'
 import { Icon, type IconName } from '../../../ui/controls/icon'
 import { useTheme } from '../../../ui/theme'
@@ -58,7 +58,15 @@ export function MessageAttachments({
   const { styles, colors } = useTheme()
   const generation = useRef(0)
 
-  const { connected, callEffect, snapshot } = useRuntime()
+  const { connected, callEffect, documentAttachmentPreviewSupported } = useRuntimeSelector(
+    (runtime) => ({
+      connected: runtime.connected,
+      callEffect: runtime.callEffect,
+      documentAttachmentPreviewSupported:
+        runtime.snapshot?.documentAttachmentPreviewSupported === true,
+    }),
+    sameRuntimeFields,
+  )
   const [archive, setArchive] = useApplicationState<Attachment | null>(null)
   const [preview, setPreview] = useApplicationState<AttachmentRead | null>(null),
     [busy, setBusy] = useApplicationState(false),
@@ -158,8 +166,7 @@ export function MessageAttachments({
               })}
               onPress={() => {
                 const previewDocument =
-                  snapshot?.documentAttachmentPreviewSupported === true &&
-                  !!attachmentDocumentKind(file.name)
+                  documentAttachmentPreviewSupported && !!attachmentDocumentKind(file.name)
                 if (!previewDocument && isZipAttachment(file)) {
                   setArchive(file)
                   return
@@ -525,7 +532,10 @@ function AttachmentAction({
 function AttachmentThumbnail({ taskId, file }: { taskId: string; file: Attachment }) {
   const uiText = useInterfaceText()
 
-  const { connected, readEffect } = useRuntime()
+  const { connected, readEffect } = useRuntimeSelector(
+    (runtime) => ({ connected: runtime.connected, readEffect: runtime.readEffect }),
+    sameRuntimeFields,
+  )
   const [uri, setUri] = useApplicationState('')
   const [thumbnailError, setThumbnailError] = useApplicationState('')
   useEffect(() => {

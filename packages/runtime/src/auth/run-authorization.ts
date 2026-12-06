@@ -145,6 +145,12 @@ export function authorizeRunRoute(
       (grant.readOnly && record(input.command).action !== 'list'))
   )
     denied()
+  if (
+    path === '/api/agent/bot-wakeup' &&
+    (!grant.memoryScopes.includes('bot') ||
+      (grant.readOnly && record(input.command).action !== 'list'))
+  )
+    denied()
   if (path.startsWith('/api/agent/')) return grant
   if (path === '/api/studio/tools') {
     if (!ownsRun) denied()

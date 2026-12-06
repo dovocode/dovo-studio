@@ -63,8 +63,8 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     },
     {
       path: '../runtime/connection/provider',
-      importer: mobile + 'resources/',
-      contents: `import {Effect} from 'effect';import {decode} from '@dovo/protocol';export const useRuntime=()=>({connected:true,overviews:[],callEffect:(path,_,schema)=>Effect.sync(()=>{if(path!=='/api/agents/mcp/test')throw Error('Unexpected runtime request: '+path);return decode(schema,{server:'Fixture MCP',tools:['details'],events:[{name:'incident.created',delivery:['poll','push']}]});})});`,
+      importer: mobile,
+      contents: `import {Effect} from 'effect';import {decode} from '@dovo/protocol';export const useRuntime=()=>({connected:true,overviews:[],callEffect:(path,_,schema)=>Effect.sync(()=>{if(path!=='/api/agents/mcp/test')throw Error('Unexpected runtime request: '+path);return decode(schema,{server:'Fixture MCP',tools:['details'],events:[{name:'incident.created',delivery:['poll','push']}]});})});export const useRuntimeSelector=select=>select(useRuntime());export const sameRuntimeFields=()=>true;`,
     },
     {
       path: '../ui/content/open-link',

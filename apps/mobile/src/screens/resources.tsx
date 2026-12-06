@@ -27,11 +27,13 @@ import { Switch } from '../ui/controls/switch'
 import { Text } from '../ui/content/text'
 import { Schema, Effect } from 'effect'
 import {
+  mcpTestResultSchema,
   resourceSettingsSchema,
   type McpServer,
   type ManagedSkill,
   type ResourceSettings,
 } from '@dovo/protocol'
+import { triggerNotificationHaptic } from '../ui/haptics'
 import { useRuntime } from '../runtime/connection/provider'
 import { runClientEffect } from '@dovo/client-runtime'
 import { SettingsSheet as Sheet } from './settings-theme'
@@ -67,7 +69,7 @@ function ComputerResources({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
 
   const { snapshot, connected, activeId } = useRuntime()
   const [selected, setSelected] = useApplicationState('')
@@ -200,7 +202,7 @@ function OrganizationNameEditor(
   ),
 ) {
   const uiText = useInterfaceText()
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
   const { connected, callEffect, refresh, snapshot } = useRuntime()
   const { act, busy, error } = useAction()
   const [draft, setDraft] = useApplicationState<string | null>(null)
@@ -264,7 +266,7 @@ function OrganizationNameEditor(
 function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
 
   const { snapshot, connected, callEffect } = useRuntime(),
     { act, busy, error } = useAction()
@@ -298,6 +300,33 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
     ? resolveScopedSettings(scopeEditorDefaults(snapshot?.defaults), scope.repository, scope.scope)
         .resources
     : undefined
+  const [testingName, setTestingName] = useApplicationState('')
+  const [testHealth, setTestHealth] = useApplicationState<
+    Record<string, { ok: boolean; label: string }>
+  >({})
+  const testServer = async (server: McpServer) => {
+    if (!connected || testingName) return
+    setTestingName(server.name)
+    try {
+      const result = await runClientEffect(
+        callEffect('/api/agents/mcp/test', server, mcpTestResultSchema),
+      )
+      const label = uiText('{value0} tools', { value0: String(result.tools.length) })
+      setTestHealth((current) => ({ ...current, [server.name]: { ok: true, label } }))
+      triggerNotificationHaptic('success')
+    } catch (cause) {
+      setTestHealth((current) => ({
+        ...current,
+        [server.name]: {
+          ok: false,
+          label: cause instanceof Error ? cause.message : String(cause),
+        },
+      }))
+      triggerNotificationHaptic('error')
+    } finally {
+      setTestingName('')
+    }
+  }
   const save = (update: (value: ResourceSettings) => ResourceSettings) => {
     setSaved(false)
     return runClientEffect(
@@ -518,7 +547,28 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
                 {scope.scope && (
                   <SettingSource label={server.name} source={scope.scope} overridden />
                 )}
+                {testHealth[server.name] && (
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: testHealth[server.name]!.ok ? colors.success : colors.error,
+                    }}
+                  >
+                    {testHealth[server.name]!.ok ? uiText('Healthy') : uiText('Error')}:{' '}
+                    {testHealth[server.name]!.label}
+                  </Text>
+                )}
                 <View style={styles.row}>
+                  <Action
+                    label={
+                      testingName === server.name
+                        ? uiText('Testing…')
+                        : uiText('Test MCP {value0}', { value0: server.name })
+                    }
+                    secondary
+                    disabled={!connected || busy || Boolean(testingName)}
+                    onPress={() => void testServer(server)}
+                  />
                   <Action
                     label={uiText('Edit MCP {value0}', { value0: server.name })}
                     secondary

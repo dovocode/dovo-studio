@@ -1557,12 +1557,40 @@ function WorkbenchContent({
                     {
                       id: 'dovo.open.needs-you',
                       title: uiText('Needs you'),
+                      category: uiText('Inbox'),
                       aliases: ['inbox', 'triage', 'approvals', 'attention'],
                       run: () => {
                         navigateSection('tasks')
                         queueMicrotask(() => window.dispatchEvent(new Event('dovo:open-needs-you')))
                       },
                     },
+                    ...(
+                      [
+                        ['general', 'General settings', ['preferences', 'language']],
+                        [
+                          'appearance',
+                          'Appearance settings',
+                          ['theme', 'dark', 'light', 'sidebar'],
+                        ],
+                        ['notifications', 'Notification settings', ['alerts', 'push', 'sound']],
+                        ['shortcuts', 'Keyboard shortcuts', ['hotkeys', 'keys']],
+                      ] as const
+                    ).map(([sectionId, label, aliases]) => ({
+                      id: `dovo.settings.${sectionId}`,
+                      title: uiText(label),
+                      category: uiText('Settings'),
+                      aliases,
+                      run: () => navigate({ viewId: 'settings', entityId: sectionId }),
+                    })),
+                    ...(snapshot?.workspace.tasks ?? [])
+                      .filter((task) => task.bot && !task.archivedAt && !task.replica)
+                      .map((task) => ({
+                        id: `dovo.bot.${task.id}`,
+                        title: task.title,
+                        category: uiText('Bot'),
+                        aliases: [task.bot?.role ?? '', 'bot', 'assistant'].filter(Boolean),
+                        run: () => navigate({ viewId: 'tasks', entityId: task.id }),
+                      })),
                     ...readAppPreferences().savedFilterViews.map((view) => ({
                       id: `saved-view.${view.id}`,
                       title: `Open saved ${view.kind} view: ${view.name}`,

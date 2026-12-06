@@ -5,7 +5,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { useEffect } from 'react'
-import { ScrollView, View } from 'react-native'
+import { FlatList, View } from 'react-native'
 import { Text } from '../../ui/content/text'
 import {
   githubRepositoryPageSchema,
@@ -123,7 +123,9 @@ export function GithubRepositoryPicker({
           />
         </>
       )}
-      <ScrollView
+      <FlatList
+        data={repositories}
+        keyExtractor={(repo) => repo.fullName}
         style={{
           maxHeight: 350,
         }}
@@ -132,10 +134,10 @@ export function GithubRepositoryPicker({
         }}
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
-      >
-        {repositories.map((repo) => (
+        initialNumToRender={12}
+        windowSize={7}
+        renderItem={({ item: repo }) => (
           <View
-            key={repo.fullName}
             style={{
               gap: 4,
             }}
@@ -152,15 +154,17 @@ export function GithubRepositoryPicker({
               </Text>
             )}
           </View>
-        ))}
-        {!busy && !error && !repositories.length && (
-          <Text style={styles.muted}>
-            {data?.repositories.length
-              ? uiText('No matches in loaded repositories. Load more or change the filter.')
-              : uiText('No accessible repositories found.')}
-          </Text>
         )}
-      </ScrollView>
+        ListEmptyComponent={
+          !busy && !error ? (
+            <Text style={styles.muted}>
+              {data?.repositories.length
+                ? uiText('No matches in loaded repositories. Load more or change the filter.')
+                : uiText('No accessible repositories found.')}
+            </Text>
+          ) : undefined
+        }
+      />
       {busy && (
         <Text style={styles.muted}>
           <InterfaceText>{'Loading GitHub repositories…'}</InterfaceText>

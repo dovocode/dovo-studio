@@ -467,6 +467,33 @@ function PrimaryReviewPane({
           }
           return
         }
+        if (event.key === 'n' || event.key === 'p') {
+          if (!files.length) return
+          const currentIndex = files.findIndex((entry) => entry.path === file?.path)
+          const step = event.key === 'n' ? 1 : -1
+          for (let offset = 1; offset <= files.length; offset++) {
+            const candidate =
+              files[(currentIndex + step * offset + files.length * 2) % files.length]
+            if (!candidate) continue
+            const mark = fileState(candidate)
+            if (!mark?.viewed && candidate.path !== file?.path) {
+              event.preventDefault()
+              chooseFile(candidate.path)
+              return
+            }
+          }
+          return
+        }
+        if (event.key === 'c') {
+          const input = event.currentTarget.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+            'input[aria-label*="Commit"], textarea[aria-label*="Commit"]',
+          )
+          if (input) {
+            event.preventDefault()
+            input.focus()
+          }
+          return
+        }
         if (event.key === 'v' && review.ready && file && !task.example) {
           const mark = fileState(file)
           if (mark) {

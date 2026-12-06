@@ -22,11 +22,10 @@ import {
   type AttentionInboxKind,
   type RuntimeOverview,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import type { TaskEntry, TaskSource } from './task-collection'
-import { taskActionClient } from './task-row-actions'
+import { taskActionClient, useTaskActionStore } from './task-row-actions'
 
 const KIND_ICON: Record<AttentionInboxKind, typeof ShieldAlert> = {
   approval: ShieldAlert,
@@ -47,7 +46,7 @@ export function NeedsYouInbox({
   onSelect: (entry: TaskEntry) => void
 }) {
   const uiText = useInterfaceText()
-  const store = useWorkspace()
+  const store = useTaskActionStore()
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState<AttentionInboxFilter>('all')
   const [activeIndex, setActiveIndex] = useState(0)

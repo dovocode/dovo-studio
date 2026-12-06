@@ -16,6 +16,49 @@ function optionId(id: string) {
   return `command-option-${encodeURIComponent(id)}`
 }
 
+function fuzzyTokenMatch(haystack: string, token: string): number {
+  const index = haystack.indexOf(token)
+  if (index === 0) return 3
+  if (index > 0) return haystack[index - 1] === ' ' || haystack[index - 1] === ':' ? 2 : 1
+  let cursor = 0
+  for (let i = 0; i < token.length; i++) {
+    const found = haystack.indexOf(token[i]!, cursor)
+    if (found < 0) return 0
+    cursor = found + 1
+  }
+  return 0.5
+}
+
+function scoreCommand(
+  title: string,
+  category: string,
+  aliases: readonly string[] | undefined,
+  tokens: readonly string[],
+): number {
+  if (!tokens.length) return 1
+  let total = 0
+  for (const token of tokens) {
+    const titleScore = fuzzyTokenMatch(title, token)
+    if (titleScore > 0) {
+      total += titleScore * 4
+      continue
+    }
+    const categoryScore = category ? fuzzyTokenMatch(category, token) : 0
+    if (categoryScore > 0) {
+      total += categoryScore * 2
+      continue
+    }
+    const aliasScore =
+      aliases?.reduce((best, alias) => Math.max(best, fuzzyTokenMatch(alias, token)), 0) ?? 0
+    if (aliasScore > 0) {
+      total += aliasScore
+      continue
+    }
+    return 0
+  }
+  return total
+}
+
 const CommandOption = memo(function CommandOption({
   command,
   selected,
@@ -34,10 +77,22 @@ const CommandOption = memo(function CommandOption({
       aria-selected={selected}
       onMouseMove={() => select(command.id)}
       variant="ghost"
-      className={`w-full justify-start rounded-lg border px-2.5 text-xs ${selected ? 'border-primary/30 bg-[var(--studio-selected-fill)] text-foreground [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-transparent text-muted-foreground'}`}
+      className={`w-full justify-between gap-2 rounded-lg border px-2.5 text-xs ${selected ? 'border-primary/30 bg-[var(--studio-selected-fill)] text-foreground [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-transparent text-muted-foreground'}`}
       onClick={() => run(command)}
     >
-      {command.title}
+      <span className="flex min-w-0 items-center gap-2 truncate">
+        {command.category && (
+          <span className="shrink-0 rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {command.category}
+          </span>
+        )}
+        <span className="truncate">{command.title}</span>
+      </span>
+      {command.shortcut && (
+        <kbd className="shrink-0 rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          {command.shortcut}
+        </kbd>
+      )}
     </Button>
   )
 })
@@ -61,18 +116,21 @@ export function CommandPalette({
       commands.map((command) => ({
         command,
         title: command.title.toLowerCase(),
+        category: command.category?.toLowerCase() ?? '',
         aliases: command.aliases?.map((alias) => alias.toLowerCase()),
       })),
     [commands],
   )
   const filtered = useMemo(() => {
-    const titleMatches: StudioCommand[] = []
-    const aliasMatches: StudioCommand[] = []
-    for (const { command, title, aliases } of items) {
-      if (title.includes(search)) titleMatches.push(command)
-      else if (aliases?.some((alias) => alias.includes(search))) aliasMatches.push(command)
+    const tokens = search ? search.split(/\s+/).filter(Boolean) : []
+    if (!tokens.length) return items.map((item) => item.command)
+    const scored: Array<{ command: StudioCommand; score: number }> = []
+    for (const { command, title, category, aliases } of items) {
+      const score = scoreCommand(title, category, aliases, tokens)
+      if (score > 0) scored.push({ command, score })
     }
-    return [...titleMatches, ...aliasMatches]
+    scored.sort((a, b) => b.score - a.score)
+    return scored.map((entry) => entry.command)
   }, [items, search])
   const index = Math.max(
     0,

@@ -12,10 +12,11 @@ import {
   type AttentionInboxKind,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useRuntime } from '../../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
 import { taskHref } from '../../shell/task-route'
 import { Text } from '../../ui/content/text'
 import { Icon, type IconName } from '../../ui/controls/icon'
+import { triggerNotificationHaptic } from '../../ui/haptics'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 
@@ -30,7 +31,14 @@ const KIND_ICON: Record<AttentionInboxKind, IconName> = {
 
 export function NeedsYouInboxBar() {
   const uiText = useInterfaceText()
-  const { overviews, profile, call } = useRuntime()
+  const { overviews, profile, call } = useRuntimeSelector(
+    (runtime) => ({
+      overviews: runtime.overviews,
+      profile: runtime.profile,
+      call: runtime.call,
+    }),
+    sameRuntimeFields,
+  )
   const { colors, styles } = useTheme()
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState<AttentionInboxFilter>('all')
@@ -59,6 +67,7 @@ export function NeedsYouInboxBar() {
 
   const decideApproval = (item: AttentionInboxItem, decision: 'once' | 'deny') => {
     if (!item.requestId || busyId || profile?.id !== item.runtimeId) return
+    triggerNotificationHaptic(decision === 'deny' ? 'warning' : 'success')
     setBusyId(item.id)
     setError('')
     void call(

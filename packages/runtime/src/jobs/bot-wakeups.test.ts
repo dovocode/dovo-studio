@@ -155,28 +155,70 @@ it('triggers an immediate manual wake-up and rejects paused Bots', async () => {
   }
 })
 
-it('does not skip a wake-up slot when dispatch fails before acceptance', async () => {
+it('backs off after dispatch failure, auto-disables after repeated failures, and preserves bot.revision', async () => {
   const { db, store, wakeups, botId, sent } = setup()
   try {
-    const dueAt = new Date(Date.now() - 60_000).toISOString()
-    wakeups.upsert(
+    const initialRevision = store.taskSummary(botId).bot!.revision
+    const baseMs = Date.parse('2026-12-06T10:00:00.000Z')
+    const dueAt = new Date(baseMs - 60_000).toISOString()
+    const created = wakeups.upsert(
       botId,
       { label: 'Retry slot', prompt: 'Check status', kind: 'once', wakeAt: dueAt },
       'human',
     )
+    expect(store.taskSummary(botId).bot!.revision).toBe(initialRevision)
+
     const failingTasks = (
       wakeups as unknown as { deps: { tasks: { send: ReturnType<typeof vi.fn> } } }
     ).deps.tasks
     failingTasks.send.mockRejectedValueOnce(new Error('transient disconnect'))
-    await wakeups.tick()
+
+    await wakeups.tick(baseMs)
     expect(sent).toHaveLength(0)
     const afterFail = store.taskSummary(botId).bot?.wakeups?.[0]
     expect(afterFail?.enabled).toBe(true)
+    expect(afterFail?.consecutiveFailures).toBe(1)
+    expect(afterFail?.retryAfter).toBeTruthy()
     expect(afterFail?.lastError).toContain('transient disconnect')
+    expect(store.taskSummary(botId).bot!.revision).toBe(initialRevision)
 
-    await wakeups.tick()
+    // Immediate next tick (15s later) respects backoff and does not retry yet.
+    await wakeups.tick(baseMs + 15_000)
+    expect(failingTasks.send).toHaveBeenCalledTimes(1)
+
+    // Once backoff elapses, retry succeeds and clears failure state.
+    await wakeups.tick(Date.parse(afterFail!.retryAfter!) + 1_000)
     expect(sent).toHaveLength(1)
-    expect(store.taskSummary(botId).bot?.wakeups?.[0]?.enabled).toBe(false)
+    const afterSuccess = store.taskSummary(botId).bot?.wakeups?.[0]
+    expect(afterSuccess?.enabled).toBe(false)
+    expect(afterSuccess?.consecutiveFailures).toBeUndefined()
+    expect(afterSuccess?.retryAfter).toBeUndefined()
+    expect(afterSuccess?.lastError).toBeUndefined()
+
+    // Re-enabling and hitting 5 consecutive failures auto-disables the wake-up.
+    wakeups.toggle(botId, created.id, true)
+    failingTasks.send.mockRejectedValue(new Error('persistent outage'))
+    let cursor = baseMs + 120_000
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await wakeups.tick(cursor)
+      const current = store.taskSummary(botId).bot?.wakeups?.[0]
+      expect(current?.consecutiveFailures).toBe(attempt)
+      if (attempt < 5) {
+        expect(current?.enabled).toBe(true)
+        cursor = Date.parse(current!.retryAfter!) + 1_000
+      } else {
+        expect(current?.enabled).toBe(false)
+        expect(current?.retryAfter).toBeUndefined()
+      }
+    }
+
+    // Re-enabling clears failure counters and preserves bot.revision.
+    const reenabled = wakeups.toggle(botId, created.id, true)
+    expect(reenabled.enabled).toBe(true)
+    expect(reenabled.consecutiveFailures).toBeUndefined()
+    expect(reenabled.retryAfter).toBeUndefined()
+    expect(reenabled.lastError).toBeUndefined()
+    expect(store.taskSummary(botId).bot!.revision).toBe(initialRevision)
   } finally {
     wakeups.dispose()
     db.close()

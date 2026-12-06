@@ -1,9 +1,11 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useWorkspaceSelector } from '@dovo/studio-core'
 import { useState } from 'react'
 import {
   applyBotResources,
   botResourcesSchema,
   decode,
+  mcpTestResultSchema,
   toggleBotResourceEnabled,
   type BotResources,
   type ManagedSkill,
@@ -37,11 +39,33 @@ export function BotResourceEditor({
   onChange: (value: BotResources) => Promise<void>
 }) {
   const uiText = useInterfaceText()
+  const request = useWorkspaceSelector((state) => state.request)
 
   const [editing, setEditing] = useState<Editing | null>(null)
   const [error, setError] = useState('')
   const [catalog, setCatalog] = useState<'mcp' | 'skill' | null>(null)
   const [presetsOpen, setPresetsOpen] = useState(false)
+  const [testingName, setTestingName] = useState('')
+  const [testHealth, setTestHealth] = useState<Record<string, { ok: boolean; label: string }>>({})
+  const testServer = async (server: McpServer) => {
+    if (disabled || testingName) return
+    setTestingName(server.name)
+    try {
+      const result = await request('/api/agents/mcp/test', server, mcpTestResultSchema)
+      const label = uiText('{value0} tools', { value0: String(result.tools.length) })
+      setTestHealth((current) => ({ ...current, [server.name]: { ok: true, label } }))
+    } catch (cause) {
+      setTestHealth((current) => ({
+        ...current,
+        [server.name]: {
+          ok: false,
+          label: cause instanceof Error ? cause.message : String(cause),
+        },
+      }))
+    } finally {
+      setTestingName('')
+    }
+  }
   const change = async (next: BotResources) => {
     setError('')
     try {
@@ -96,14 +120,28 @@ export function BotResourceEditor({
           {effective.mcpServers.map((server) => {
             const own = value.mcpServers.some((item) => item.name === server.name)
             const overrides = inherited.mcpServers.some((item) => item.name === server.name)
+            const health = testHealth[server.name]
             return (
               <div key={server.name} className="grid gap-2 rounded border p-2">
-                <span className="break-words">
-                  {server.name}{' '}
-                  <small className="text-muted-foreground">
-                    {own ? (overrides ? 'Replaces inherited' : 'This Bot') : 'Inherited'}
-                  </small>
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="break-words">
+                    {server.name}{' '}
+                    <small className="text-muted-foreground">
+                      {own ? (overrides ? 'Replaces inherited' : 'This Bot') : 'Inherited'}
+                    </small>
+                  </span>
+                  {health && (
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        health.ok
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-destructive/15 text-destructive'
+                      }`}
+                    >
+                      {health.ok ? uiText('Healthy') : uiText('Error')}: {health.label}
+                    </span>
+                  )}
+                </div>
                 <Switch
                   aria-label={`Enable MCP server ${server.name}`}
                   disabled={disabled}
@@ -113,6 +151,14 @@ export function BotResourceEditor({
                   }
                 />
                 <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled || Boolean(testingName)}
+                    onClick={() => void testServer(server)}
+                  >
+                    {testingName === server.name ? uiText('Testing…') : uiText('Test')}
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"

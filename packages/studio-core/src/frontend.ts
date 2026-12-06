@@ -94,6 +94,10 @@ export interface StudioView {
 export interface StudioCommand {
   id: string
   title: string
+  /** Optional grouping label displayed subtly in the command palette. */
+  readonly category?: string
+  /** Optional keyboard shortcut hint displayed right-aligned in the command palette. */
+  readonly shortcut?: string
   /** Deliberate search terms; title matches stay ahead of alias-only results. */
   readonly aliases?: readonly string[]
   run: () => void

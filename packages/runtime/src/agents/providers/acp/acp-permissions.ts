@@ -80,6 +80,8 @@ const DOVO_TASK_READ_ONLY_GATED_TOOLS = new Set([
   'subagent_send',
   'subagent_answer',
   'subagent_cancel',
+  'bot_mcp',
+  'bot_wakeup',
 ])
 
 /** Merge ACP tool updates without letting null/undefined patch fields erase earlier metadata. */

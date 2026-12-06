@@ -5,14 +5,25 @@ import { useEffect, useRef } from 'react'
 import { AppState } from 'react-native'
 import { clientScopeKey, runClientEffect } from '@dovo/client-runtime'
 import { latestCompletedTaskTurn, responses, type Task } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
 import { useNavigation } from '../../shell/navigation'
 import { viewedTaskTurn } from '../list/task-view-eligibility'
 
 /** Viewing completion is metadata owned by the source runtime, never by collection prefetch. */
 export function useTaskViewed(task: Task, chatVisible: boolean) {
   const { focused } = useNavigation()
-  const { connected, connection, activeId, profile, snapshot, callEffect } = useRuntime()
+  const { connected, connection, activeId, profileId, ownerHasTask, callEffect } =
+    useRuntimeSelector(
+      (runtime) => ({
+        connected: runtime.connected,
+        connection: runtime.connection,
+        activeId: runtime.activeId,
+        profileId: runtime.profile?.id,
+        ownerHasTask: !!runtime.snapshot?.workspace.tasks.includes(task),
+        callEffect: runtime.callEffect,
+      }),
+      sameRuntimeFields,
+    )
   const [appActive, setAppActive] = useApplicationState(AppState.currentState === 'active')
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) =>
@@ -20,8 +31,7 @@ export function useTaskViewed(task: Task, chatVisible: boolean) {
     )
     return () => subscription.remove()
   }, [])
-  const ownerMatches =
-    !!activeId && activeId === profile?.id && !!snapshot?.workspace.tasks.includes(task)
+  const ownerMatches = !!activeId && activeId === profileId && ownerHasTask
   const visible = focused && chatVisible && appActive && connected && ownerMatches
   const turnId = viewedTaskTurn(task, {
     focused,

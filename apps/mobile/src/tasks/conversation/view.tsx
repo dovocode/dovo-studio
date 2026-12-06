@@ -81,7 +81,7 @@ import { ThreadMcpSignIn } from './components/mcp-sign-in'
 import { TaskApprovals } from '../detail/approvals'
 import { Pill } from '../../ui/controls/pill'
 import { ConnectionPill } from '../../runtime/connection/connection-status'
-import { useRuntime } from '../../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
 import { createConversationScroll } from './state/scroll'
 import { createNotificationViewport } from '../../notifications/viewport'
 import { NotificationViewportContext } from '../../notifications/viewport-view'
@@ -632,10 +632,22 @@ export function Conversation({
   const onRecentLayout = useConversationSelector((value) => value.onRecentLayout)
   const bookmarks = history.bookmarks
   const car = useCarMode()
-  const { activeId, connected, snapshot, connection } = useRuntime()
+  const { activeId, connected, connection, project } = useRuntimeSelector(
+    useCallback(
+      (runtime) => ({
+        activeId: runtime.activeId,
+        connected: runtime.connected,
+        connection: runtime.connection,
+        project: runtime.snapshot?.workspace.repositories.find(
+          (repo) => repo.id === task.repositoryId,
+        ),
+      }),
+      [task.repositoryId],
+    ),
+    sameRuntimeFields,
+  )
   const reveal = useMessageReveal()
   const positionKey = JSON.stringify([connection?.address, connection?.token, task.id])
-  const project = snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
   const messageIds = unstable_useThreadMessageIds()
   const messageCount = messageIds.length
   const emptyDraft =

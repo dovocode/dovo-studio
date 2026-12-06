@@ -7,14 +7,19 @@ import {
   decode,
   botResourcesSchema,
   botResourceItems,
+  mcpTestResultSchema,
   toggleBotResourceEnabled,
   type ResourceSettings,
   type BotResources as BotResourceSettings,
+  type McpServer,
 } from '@dovo/protocol'
+import { runClientEffect } from '@dovo/client-runtime'
+import { sameRuntimeFields, useRuntimeSelector } from '../runtime/connection/provider'
 import { ResourceEditor, type ResourceSelection } from '../resources/editor'
 import { CatalogPicker } from '../resources/catalog-picker'
 import { McpPresetPicker } from '../resources/mcp-presets'
 import { Action } from '../ui/controls/action'
+import { triggerNotificationHaptic, triggerSelectionHaptic } from '../ui/haptics'
 import { Text } from '../ui/content/text'
 import { Sheet } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
@@ -48,12 +53,41 @@ export function BotResources({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
+  const { connected, callEffect } = useRuntimeSelector(
+    (runtime) => ({ connected: runtime.connected, callEffect: runtime.callEffect }),
+    sameRuntimeFields,
+  )
   const { act, busy, error } = useAction()
   const [editing, setEditing] = useState<Editing>()
   const [catalog, setCatalog] = useState<'mcp' | 'skill'>()
   const [presetsOpen, setPresetsOpen] = useState(false)
+  const [testingName, setTestingName] = useState('')
+  const [testHealth, setTestHealth] = useState<Record<string, { ok: boolean; label: string }>>({})
   const blocked = disabled || busy
+  const testServer = async (server: McpServer) => {
+    if (!connected || testingName) return
+    setTestingName(server.name)
+    try {
+      const result = await runClientEffect(
+        callEffect('/api/agents/mcp/test', server, mcpTestResultSchema),
+      )
+      const label = uiText('{value0} tools', { value0: String(result.tools.length) })
+      setTestHealth((current) => ({ ...current, [server.name]: { ok: true, label } }))
+      triggerNotificationHaptic('success')
+    } catch (cause) {
+      setTestHealth((current) => ({
+        ...current,
+        [server.name]: {
+          ok: false,
+          label: cause instanceof Error ? cause.message : String(cause),
+        },
+      }))
+      triggerNotificationHaptic('error')
+    } finally {
+      setTestingName('')
+    }
+  }
   const update = (change: (current: BotResourceSettings) => BotResourceSettings) => {
     if (disabled) return Promise.reject(new Error('Reconnect the owning computer before saving.'))
     return save((current) => decode(botResourcesSchema, change(current)))
@@ -114,18 +148,46 @@ export function BotResources({
       {botResourceItems(inherited, { resources: value })
         .filter((item) => !kind || item.kind === kind)
         .map((item) => (
-          <View key={`${item.kind}:${item.name}`} style={{ gap: 6 }}>
-            <Text>
-              {item.name} · {item.kind === 'mcp' ? uiText('MCP server') : uiText('Skill')} ·{' '}
-              {item.source === 'inherited'
-                ? uiText('Inherited')
-                : item.source === 'replaces-inherited'
-                  ? uiText('Bot override')
-                  : uiText('This Bot')}{' '}
-              · {item.enabled ? uiText('Enabled') : uiText('Disabled')}
-            </Text>
+          <View key={`${item.kind}:${item.name}`} style={[styles.card, { gap: 8 }]}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text style={[styles.text, { fontWeight: '600', flex: 1 }]}>
+                {item.name} · {item.kind === 'mcp' ? uiText('MCP server') : uiText('Skill')}
+              </Text>
+              <View
+                style={{
+                  borderRadius: 999,
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  backgroundColor: colors.selection,
+                }}
+              >
+                <Text style={[styles.muted, { fontSize: 11 }]}>
+                  {item.source === 'inherited'
+                    ? uiText('Inherited')
+                    : item.source === 'replaces-inherited'
+                      ? uiText('Bot override')
+                      : uiText('This Bot')}
+                </Text>
+              </View>
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: item.enabled ? colors.success : colors.muted,
+                }}
+              >
+                {item.enabled ? uiText('Enabled') : uiText('Disabled')}
+              </Text>
+            </View>
             {item.source === 'inherited' && (
-              <>
+              <View style={styles.row}>
                 <Action
                   label={uiText('{value0} inherited {value1} {value2}', {
                     value0: item.disabledForBot ? 'Restore' : item.enabled ? 'Disable' : 'Enable',
@@ -134,7 +196,8 @@ export function BotResources({
                   })}
                   disabled={blocked}
                   secondary
-                  onPress={() =>
+                  onPress={() => {
+                    triggerSelectionHaptic()
                     act(() =>
                       update((current) =>
                         toggleBotResourceEnabled(
@@ -146,7 +209,7 @@ export function BotResources({
                         ),
                       ),
                     )
-                  }
+                  }}
                 />
                 <Action
                   label={uiText('{value0} inherited {value1} {value2}', {
@@ -166,7 +229,7 @@ export function BotResources({
                     }
                   }}
                 />
-              </>
+              </View>
             )}
           </View>
         ))}
@@ -195,57 +258,101 @@ export function BotResources({
               <InterfaceText>{'No MCP servers.'}</InterfaceText>
             </Text>
           )}
-          {value.mcpServers.map((server) => (
-            <View key={server.name} style={{ gap: 8, paddingVertical: 8 }}>
-              <Text>
-                {server.name} · {server.enabled ? uiText('Enabled') : uiText('Disabled')}
-              </Text>
-              <Action
-                label={uiText('Edit MCP {value0}', { value0: server.name })}
-                secondary
-                disabled={blocked}
-                onPress={() => setEditing({ kind: 'mcp', value: server })}
-              />
-              <Action
-                label={uiText('{value0} MCP {value1}', {
-                  value0: server.enabled ? 'Disable' : 'Enable',
-                  value1: server.name,
-                })}
-                secondary
-                disabled={blocked}
-                onPress={() =>
-                  act(() =>
-                    update((current) => ({
-                      ...current,
-                      mcpServers: current.mcpServers.map((item) =>
-                        item.name === server.name ? { ...item, enabled: !server.enabled } : item,
-                      ),
-                    })),
-                  )
-                }
-              />
-              <Action
-                destructive={
-                  inherited.mcpServers.some((item) => item.name === server.name) ? false : true
-                }
-                label={
-                  inherited.mcpServers.some((item) => item.name === server.name)
-                    ? uiText('Reset MCP {value0} to inherited', { value0: server.name })
-                    : uiText('Remove MCP {value0}', { value0: server.name })
-                }
-                secondary
-                disabled={blocked}
-                onPress={() =>
-                  act(() =>
-                    update((current) => ({
-                      ...current,
-                      mcpServers: current.mcpServers.filter((item) => item.name !== server.name),
-                    })),
-                  )
-                }
-              />
-            </View>
-          ))}
+          {value.mcpServers.map((server) => {
+            const health = testHealth[server.name]
+            return (
+              <View key={server.name} style={[styles.card, { gap: 8 }]}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <Text style={[styles.text, { fontWeight: '600', flex: 1 }]}>{server.name}</Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: server.enabled ? colors.success : colors.muted,
+                    }}
+                  >
+                    {server.enabled ? uiText('Enabled') : uiText('Disabled')}
+                  </Text>
+                </View>
+                {health && (
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: health.ok ? colors.success : colors.error,
+                    }}
+                  >
+                    {health.ok ? uiText('Healthy') : uiText('Error')}: {health.label}
+                  </Text>
+                )}
+                <View style={styles.row}>
+                  <Action
+                    label={
+                      testingName === server.name
+                        ? uiText('Testing…')
+                        : uiText('Test MCP {value0}', { value0: server.name })
+                    }
+                    secondary
+                    disabled={blocked || !connected || Boolean(testingName)}
+                    onPress={() => void testServer(server)}
+                  />
+                  <Action
+                    label={uiText('Edit MCP {value0}', { value0: server.name })}
+                    secondary
+                    disabled={blocked}
+                    onPress={() => setEditing({ kind: 'mcp', value: server })}
+                  />
+                  <Action
+                    label={uiText('{value0} MCP {value1}', {
+                      value0: server.enabled ? 'Disable' : 'Enable',
+                      value1: server.name,
+                    })}
+                    secondary
+                    disabled={blocked}
+                    onPress={() => {
+                      triggerSelectionHaptic()
+                      act(() =>
+                        update((current) => ({
+                          ...current,
+                          mcpServers: current.mcpServers.map((item) =>
+                            item.name === server.name
+                              ? { ...item, enabled: !server.enabled }
+                              : item,
+                          ),
+                        })),
+                      )
+                    }}
+                  />
+                  <Action
+                    destructive={!inherited.mcpServers.some((item) => item.name === server.name)}
+                    label={
+                      inherited.mcpServers.some((item) => item.name === server.name)
+                        ? uiText('Reset MCP {value0} to inherited', { value0: server.name })
+                        : uiText('Remove MCP {value0}', { value0: server.name })
+                    }
+                    secondary
+                    disabled={blocked}
+                    onPress={() =>
+                      act(() =>
+                        update((current) => ({
+                          ...current,
+                          mcpServers: current.mcpServers.filter(
+                            (item) => item.name !== server.name,
+                          ),
+                        })),
+                      )
+                    }
+                  />
+                </View>
+              </View>
+            )
+          })}
         </>
       )}
       {kind !== 'mcp' && (
@@ -268,55 +375,72 @@ export function BotResources({
             </Text>
           )}
           {value.skills.map((skill) => (
-            <View key={skill.name} style={{ gap: 8, paddingVertical: 8 }}>
-              <Text>
-                {skill.name} · {skill.enabled ? uiText('Enabled') : uiText('Disabled')}
-              </Text>
+            <View key={skill.name} style={[styles.card, { gap: 8 }]}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <Text style={[styles.text, { fontWeight: '600', flex: 1 }]}>{skill.name}</Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: skill.enabled ? colors.success : colors.muted,
+                  }}
+                >
+                  {skill.enabled ? uiText('Enabled') : uiText('Disabled')}
+                </Text>
+              </View>
               <Text style={styles.muted}>{skill.description}</Text>
-              <Action
-                label={uiText('Edit skill {value0}', { value0: skill.name })}
-                secondary
-                disabled={blocked}
-                onPress={() => setEditing({ kind: 'skill', value: skill })}
-              />
-              <Action
-                label={uiText('{value0} skill {value1}', {
-                  value0: skill.enabled ? 'Disable' : 'Enable',
-                  value1: skill.name,
-                })}
-                secondary
-                disabled={blocked}
-                onPress={() =>
-                  act(() =>
-                    update((current) => ({
-                      ...current,
-                      skills: current.skills.map((item) =>
-                        item.name === skill.name ? { ...item, enabled: !skill.enabled } : item,
-                      ),
-                    })),
-                  )
-                }
-              />
-              <Action
-                destructive={
-                  inherited.skills.some((item) => item.name === skill.name) ? false : true
-                }
-                label={
-                  inherited.skills.some((item) => item.name === skill.name)
-                    ? uiText('Reset skill {value0} to inherited', { value0: skill.name })
-                    : uiText('Remove skill {value0}', { value0: skill.name })
-                }
-                secondary
-                disabled={blocked}
-                onPress={() =>
-                  act(() =>
-                    update((current) => ({
-                      ...current,
-                      skills: current.skills.filter((item) => item.name !== skill.name),
-                    })),
-                  )
-                }
-              />
+              <View style={styles.row}>
+                <Action
+                  label={uiText('Edit skill {value0}', { value0: skill.name })}
+                  secondary
+                  disabled={blocked}
+                  onPress={() => setEditing({ kind: 'skill', value: skill })}
+                />
+                <Action
+                  label={uiText('{value0} skill {value1}', {
+                    value0: skill.enabled ? 'Disable' : 'Enable',
+                    value1: skill.name,
+                  })}
+                  secondary
+                  disabled={blocked}
+                  onPress={() => {
+                    triggerSelectionHaptic()
+                    act(() =>
+                      update((current) => ({
+                        ...current,
+                        skills: current.skills.map((item) =>
+                          item.name === skill.name ? { ...item, enabled: !skill.enabled } : item,
+                        ),
+                      })),
+                    )
+                  }}
+                />
+                <Action
+                  destructive={!inherited.skills.some((item) => item.name === skill.name)}
+                  label={
+                    inherited.skills.some((item) => item.name === skill.name)
+                      ? uiText('Reset skill {value0} to inherited', { value0: skill.name })
+                      : uiText('Remove skill {value0}', { value0: skill.name })
+                  }
+                  secondary
+                  disabled={blocked}
+                  onPress={() =>
+                    act(() =>
+                      update((current) => ({
+                        ...current,
+                        skills: current.skills.filter((item) => item.name !== skill.name),
+                      })),
+                    )
+                  }
+                />
+              </View>
             </View>
           ))}
         </>

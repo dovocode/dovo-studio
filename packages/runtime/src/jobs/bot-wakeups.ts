@@ -3,9 +3,11 @@ import { Effect } from 'effect'
 import { startPolling } from '@dovo/client-runtime'
 import {
   BOT_WAKEUP_MAX_PER_BOT,
+  applyBotWakeupDispatchOutcome,
   botPaused,
   botPausedMessage,
   botWakeupMessageText,
+  isBotWakeupDue,
   nextWakeupTime,
   resolveWakeupTime,
   type BotWakeup,
@@ -95,9 +97,7 @@ export class BotWakeups {
         : [...current, saved]
       this.deps.store.updateTask(botId, (t) => ({
         ...t,
-        bot: t.bot
-          ? { ...t.bot, wakeups: nextWakeups, revision: randomUUID(), updatedAt: nowIso }
-          : t.bot,
+        bot: t.bot ? { ...t.bot, wakeups: nextWakeups, updatedAt: nowIso } : t.bot,
       }))
       this.deps.activity.add(
         'task',
@@ -124,14 +124,21 @@ export class BotWakeups {
           wakeAt = nextWakeupTime(existing.schedule, existing.timezone, now)
         }
       }
-      saved = { ...existing, enabled, wakeAt, updatedAt: nowIso, lastError: undefined }
+      saved = {
+        ...existing,
+        enabled,
+        wakeAt,
+        updatedAt: nowIso,
+        lastError: undefined,
+        consecutiveFailures: undefined,
+        retryAfter: undefined,
+      }
       this.deps.store.updateTask(botId, (t) => ({
         ...t,
         bot: t.bot
           ? {
               ...t.bot,
               wakeups: current.map((item) => (item.id === wakeupId ? saved : item)),
-              revision: randomUUID(),
               updatedAt: nowIso,
             }
           : t.bot,
@@ -160,7 +167,6 @@ export class BotWakeups {
           ? {
               ...t.bot,
               wakeups: next.length ? next : undefined,
-              revision: randomUUID(),
               updatedAt: nowIso,
             }
           : t.bot,
@@ -199,10 +205,16 @@ export class BotWakeups {
               ...t.bot,
               wakeups: (t.bot.wakeups ?? []).map((item) =>
                 item.id === wakeup.id
-                  ? { ...item, lastFiredAt: nowIso, lastError: undefined, updatedAt: nowIso }
+                  ? {
+                      ...item,
+                      lastFiredAt: nowIso,
+                      lastError: undefined,
+                      consecutiveFailures: undefined,
+                      retryAfter: undefined,
+                      updatedAt: nowIso,
+                    }
                   : item,
               ),
-              revision: randomUUID(),
               updatedAt: nowIso,
             }
           : t.bot,
@@ -226,9 +238,8 @@ export class BotWakeups {
       for (const task of this.deps.store.get().tasks) {
         if (!task.bot || task.archivedAt || task.replica || botPaused(task)) continue
         for (const wakeup of task.bot.wakeups ?? []) {
-          if (!wakeup.enabled) continue
+          if (!isBotWakeupDue(wakeup, nowMs)) continue
           const scheduledMs = Date.parse(wakeup.wakeAt)
-          if (!Number.isFinite(scheduledMs) || scheduledMs > nowMs) continue
           candidates.push({ botId: task.id, wakeup, scheduledMs })
         }
       }
@@ -258,42 +269,28 @@ export class BotWakeups {
           const current = task.bot.wakeups ?? []
           const nextWakeups = current.map((item) => {
             if (item.id !== wakeup.id) return item
-            // If dispatch failed before acceptance, keep the slot enabled and do not skip it.
             if (nextError) {
-              return {
-                ...item,
-                lastError: nextError,
-                updatedAt: nowIso,
-              }
+              return applyBotWakeupDispatchOutcome(item, { ok: false, error: nextError }, nowMs)
             }
             if (item.kind === 'recurring' && item.schedule) {
-              let nextAt = item.wakeAt
+              let nextWakeAt: string | undefined
+              let scheduleError: string | undefined
               try {
-                nextAt = nextWakeupTime(item.schedule, item.timezone, now)
+                nextWakeAt = nextWakeupTime(item.schedule, item.timezone, now)
               } catch (error) {
-                nextError = errorMessage(error).slice(0, 500)
+                scheduleError = errorMessage(error).slice(0, 500)
               }
-              return {
-                ...item,
-                wakeAt: nextAt,
-                lastFiredAt: nowIso,
-                ...(nextError ? { lastError: nextError } : { lastError: undefined }),
-                updatedAt: nowIso,
-              }
+              return applyBotWakeupDispatchOutcome(
+                item,
+                { ok: true, nextWakeAt, scheduleError },
+                nowMs,
+              )
             }
-            return {
-              ...item,
-              enabled: false,
-              lastFiredAt: nowIso,
-              lastError: undefined,
-              updatedAt: nowIso,
-            }
+            return applyBotWakeupDispatchOutcome(item, { ok: true }, nowMs)
           })
           this.deps.store.updateTask(botId, (t) => ({
             ...t,
-            bot: t.bot
-              ? { ...t.bot, wakeups: nextWakeups, revision: randomUUID(), updatedAt: nowIso }
-              : t.bot,
+            bot: t.bot ? { ...t.bot, wakeups: nextWakeups, updatedAt: nowIso } : t.bot,
           }))
         })
       }

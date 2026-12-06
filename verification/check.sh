@@ -37,3 +37,4 @@ check_cases McpOAuthFlow.lean mcp-oauth-flow-cases.jsonl
 check_cases SharedResourceOpen.lean shared-resource-open-cases.jsonl
 check_cases ScheduledDelivery.lean scheduled-delivery-cases.jsonl
 check_cases BotResources.lean bot-resources-cases.jsonl
+check_cases BotWakeups.lean bot-wakeups-cases.jsonl

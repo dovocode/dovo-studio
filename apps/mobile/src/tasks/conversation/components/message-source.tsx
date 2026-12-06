@@ -4,7 +4,7 @@ import { Alert, Pressable } from 'react-native'
 import { router } from 'expo-router'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
-import { useRuntime } from '../../../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector } from '../../../runtime/connection/provider'
 import { taskHref } from '../../../shell/task-route'
 import { automationHref } from '../../../shell/source-route'
 import { openAppLink } from '../../../ui/content/open-link'
@@ -15,7 +15,14 @@ export function MessageSource({ source, taskId }: { source: Source; taskId: stri
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
-  const { activeId, profiles, overviews } = useRuntime()
+  const { activeId, profiles, overviews } = useRuntimeSelector(
+    (runtime) => ({
+      activeId: runtime.activeId,
+      profiles: runtime.profiles,
+      overviews: runtime.overviews,
+    }),
+    sameRuntimeFields,
+  )
   const origin = useLinkOrigin(taskId)
   const navigateAfterSheet = useSheetNavigation()
   const label = messageSourceLabel(source)

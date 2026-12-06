@@ -12,7 +12,7 @@ import {
   responses,
   type Task,
 } from '@dovo/protocol'
-import { useRuntime } from '../../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
 import { useAction } from '../../ui/controls/use-action'
 import { PullRequestIcon } from '../../ui/content/pull-request-icon'
 import { Icon } from '../../ui/controls/icon'
@@ -38,7 +38,10 @@ function PrimaryPullStatus({
   const openLink = useOpenAppLink(task.id)
   const { colors } = useTheme()
 
-  const { connected, callEffect } = useRuntime()
+  const { connected, callEffect } = useRuntimeSelector(
+    (runtime) => ({ connected: runtime.connected, callEffect: runtime.callEffect }),
+    sameRuntimeFields,
+  )
   const { act, busy, error } = useAction()
   const status = url ? taskPullStatusFor(task, url) : task.pullStatus
   if (!status) return null

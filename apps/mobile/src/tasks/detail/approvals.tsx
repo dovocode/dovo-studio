@@ -17,6 +17,7 @@ import { Text } from '../../ui/content/text'
 import { responses } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Action } from '../../ui/controls/action'
+import { triggerNotificationHaptic } from '../../ui/haptics'
 import { useTheme } from '../../ui/theme'
 import { useAction } from '../../ui/controls/use-action'
 import { ApprovalDetails } from './approval-details'
@@ -225,7 +226,10 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
                         label={uiText(action.label)}
                         variant={action.decision === 'approve' ? 'default' : 'outline'}
                         disabled={busy || !connected}
-                        onPress={() =>
+                        onPress={() => {
+                          triggerNotificationHaptic(
+                            action.decision === 'deny' ? 'warning' : 'success',
+                          )
                           act(() =>
                             current() && connected
                               ? callEffect(
@@ -239,7 +243,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
                                 )
                               : Effect.void,
                           )
-                        }
+                        }}
                       />
                     ))}
                   </View>

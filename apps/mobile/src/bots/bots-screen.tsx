@@ -3,7 +3,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useState } from 'react'
 import { compareBotActivity } from '@dovo/protocol'
 import { FlatList, View } from 'react-native'
-import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import { RuntimeScope, sameRuntimeFields, useRuntimeSelector } from '../runtime/connection/provider'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { useNavigation } from '../shell/navigation'
 import { useMoreActions } from '../shell/more-actions'
@@ -20,7 +20,10 @@ import { useAction } from '../ui/controls/use-action'
 export default function BotsScreen() {
   const uiText = useInterfaceText()
 
-  const runtime = useRuntime()
+  const { overviews, refreshAll } = useRuntimeSelector(
+    (runtime) => ({ overviews: runtime.overviews, refreshAll: runtime.refreshAll }),
+    sameRuntimeFields,
+  )
   const preferences = useMobilePreferences()
   const { navigate } = useNavigation()
   const more = useMoreActions(navigate)
@@ -29,10 +32,7 @@ export default function BotsScreen() {
   const [creating, setCreating] = useState(false)
   const [settings, setSettings] = useState<{ runtimeId: string; taskId: string }>()
   const { act, busy, error } = useAction()
-  const projection = useMemo(
-    () => taskListProjection(runtime.overviews, Date.now()),
-    [runtime.overviews],
-  )
+  const projection = useMemo(() => taskListProjection(overviews, Date.now()), [overviews])
   const rows = [...projection.values()]
     .filter(
       ({ row }) =>
@@ -48,11 +48,11 @@ export default function BotsScreen() {
       (a, b) => compareBotActivity(a.row.task, b.row.task) || a.row.key.localeCompare(b.row.key),
     )
   const task = settings
-    ? runtime.overviews
+    ? overviews
         .find((owner) => owner.profile.id === settings.runtimeId)
         ?.snapshot?.workspace.tasks.find((task) => task.id === settings.taskId)
     : undefined
-  const supported = runtime.overviews.some((owner) => owner.snapshot?.botsSupported)
+  const supported = overviews.some((owner) => owner.snapshot?.botsSupported)
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -61,9 +61,7 @@ export default function BotsScreen() {
           {
             label: uiText('New Bot'),
             icon: 'add',
-            disabled: !runtime.overviews.some(
-              (owner) => owner.connected && owner.snapshot?.botsSupported,
-            ),
+            disabled: !overviews.some((owner) => owner.connected && owner.snapshot?.botsSupported),
             onPress: () => setCreating(true),
           },
           ...more,
@@ -91,7 +89,7 @@ export default function BotsScreen() {
         keyExtractor={(item) => item.row.key}
         contentContainerStyle={{ padding: 16, gap: 8 }}
         refreshing={busy}
-        onRefresh={() => act(() => runtime.refreshAll())}
+        onRefresh={() => act(() => refreshAll())}
         ListEmptyComponent={
           <Text style={styles.muted}>
             {query
