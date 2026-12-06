@@ -1589,8 +1589,8 @@ function WorkbenchContent({
                           const tasks = (entry.snapshot?.workspace.tasks ?? [])
                             .filter((task) => !task.archivedAt && !task.replica)
                             .sort((a, b) =>
-                              (b.updatedAt ?? b.createdAt).localeCompare(
-                                a.updatedAt ?? a.createdAt,
+                              (b.updatedAt ?? b.createdAt ?? '').localeCompare(
+                                a.updatedAt ?? a.createdAt ?? '',
                               ),
                             )
                             .slice(0, 40)

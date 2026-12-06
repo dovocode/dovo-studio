@@ -110,9 +110,9 @@ try {
   assert.equal(declarationOrder.length, 7)
   await input.fill('  ThReAd  ')
   assert.deepEqual(await titles(), [
+    'Thread history',
     'New thread',
     'Go to thread…',
-    'Thread history',
     'Open workspace',
     'Search conversations…',
   ])
@@ -126,13 +126,13 @@ try {
   await input.press('Home')
   await input.press('ArrowDown')
   assert.equal(
-    await options.filter({ hasText: /^Go to thread…$/ }).getAttribute('aria-selected'),
+    await options.filter({ hasText: /^New thread$/ }).getAttribute('aria-selected'),
     'true',
   )
   await input.press('ArrowUp')
   await input.press('Enter')
   await input.waitFor({ state: 'detached' })
-  assert.deepEqual(await page.evaluate(() => window.executed), ['new'])
+  assert.deepEqual(await page.evaluate(() => window.executed), ['history'])
   await page.waitForFunction(() => document.activeElement?.matches('.studio-main'))
   await opener.click()
   await input.fill('  NEW THREAD  ')
@@ -155,11 +155,11 @@ try {
       }),
     )
   })
-  assert.deepEqual(await page.evaluate(() => window.executed), ['new'])
+  assert.deepEqual(await page.evaluate(() => window.executed), ['history'])
   assert.equal(await input.isVisible(), true)
   await input.press('Enter')
   await input.waitFor({ state: 'detached' })
-  assert.deepEqual(await page.evaluate(() => window.executed), ['new', 'new'])
+  assert.deepEqual(await page.evaluate(() => window.executed), ['history', 'new'])
   await opener.click()
   await input.fill('  ')
   assert.deepEqual(await titles(), declarationOrder)
@@ -171,7 +171,7 @@ try {
   await input.press('End')
   await input.press('ArrowDown')
   await input.press('Enter')
-  assert.deepEqual(await page.evaluate(() => window.executed), ['new', 'new'])
+  assert.deepEqual(await page.evaluate(() => window.executed), ['history', 'new'])
   await input.press('Escape')
   await input.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.activeElement?.textContent === 'Open commands')
@@ -180,7 +180,7 @@ try {
   await input.fill('console')
   await options.filter({ hasText: /^Toggle terminal$/ }).click()
   await input.waitFor({ state: 'detached' })
-  assert.deepEqual(await page.evaluate(() => window.executed), ['new', 'new', 'terminal'])
+  assert.deepEqual(await page.evaluate(() => window.executed), ['history', 'new', 'terminal'])
   await opener.click()
   await input.fill('fonts')
   await input.press('Enter')

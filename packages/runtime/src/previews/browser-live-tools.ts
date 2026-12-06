@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import {
   TabRewindBuffer,
@@ -189,7 +191,28 @@ export class BrowserLiveTools {
           if (candidates.length >= 3) break
         }
       } catch {
-        // Zero matches
+        // Fallback when ripgrep is not installed on the host.
+        const walk = (dir: string) => {
+          if (candidates.length >= 3) return
+          for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            if (candidates.length >= 3) return
+            if (entry.name === 'node_modules' || entry.name === '.git') continue
+            const full = join(dir, entry.name)
+            if (entry.isDirectory()) walk(full)
+            else if (/\.(?:ts|tsx|js|jsx|html|vue|svelte)$/.test(entry.name)) {
+              const lines = readFileSync(full, 'utf8').split('\n')
+              for (let i = 0; i < lines.length && candidates.length < 3; i++) {
+                if (lines[i]!.includes(needle))
+                  candidates.push({ file: relative(input.repoCwd, full), line: i + 1 })
+              }
+            }
+          }
+        }
+        try {
+          walk(input.repoCwd)
+        } catch {
+          // Directory unreadable
+        }
       }
     }
     return {

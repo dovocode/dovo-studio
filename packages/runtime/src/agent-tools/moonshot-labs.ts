@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import type { RevisionVerificationState } from '@dovo/protocol'
 
@@ -176,7 +178,32 @@ export async function locateComponentsFromVisionOcr(
         hits.push({ file: match[1]!, line: Number(match[2]), matchedText: needle })
       }
     } catch {
-      // No matches for this OCR line
+      // Fallback when ripgrep is not installed on the host.
+      const walk = (dir: string) => {
+        if (hits.length >= 10) return
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (hits.length >= 10) return
+          if (entry.name === 'node_modules' || entry.name === '.git') continue
+          const full = join(dir, entry.name)
+          if (entry.isDirectory()) walk(full)
+          else if (/\.(?:ts|tsx|js|jsx)$/.test(entry.name)) {
+            const rel = relative(repoCwd, full)
+            const lines = readFileSync(full, 'utf8').split('\n')
+            for (let i = 0; i < lines.length && hits.length < 10; i++) {
+              if (!lines[i]!.includes(needle)) continue
+              const key = `${rel}:${i + 1}`
+              if (seen.has(key)) continue
+              seen.add(key)
+              hits.push({ file: rel, line: i + 1, matchedText: needle })
+            }
+          }
+        }
+      }
+      try {
+        walk(repoCwd)
+      } catch {
+        // Directory unreadable
+      }
     }
   }
   return hits.slice(0, 10)

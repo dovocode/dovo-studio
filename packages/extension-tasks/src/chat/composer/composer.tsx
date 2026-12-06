@@ -1748,7 +1748,10 @@ export function Composer({
                                 <ArrowUp className="size-3.5" />
                                 Send now
                               </span>
-                              <kbd className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              <kbd
+                                aria-hidden="true"
+                                className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
+                              >
                                 ⌃↵
                               </kbd>
                             </DropdownMenu.Item>

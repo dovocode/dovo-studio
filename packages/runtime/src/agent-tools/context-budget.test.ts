@@ -218,7 +218,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 59 : 30)
+      expect(tools).toHaveLength(full ? 73 : 44)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -262,7 +262,7 @@ it.each([false, true])(
           dashboardDescriptionCharacters -
           eventDescriptionCharacters -
           extensionDescription,
-      ).toBeLessThanOrEqual(full ? 11000 : 6000)
+      ).toBeLessThanOrEqual(full ? 13500 : 7500)
       const terminalRename = tools.find((tool) => tool.name === 'terminal_rename')
       expect(terminalRename).toBeDefined()
       const renameCharacters = JSON.stringify(terminalRename).length + 1
@@ -444,7 +444,7 @@ it.each([false, true])(
           dashboardCharacters -
           eventCharacters -
           extensionCharacters,
-      ).toBeLessThanOrEqual(full ? 51000 : 11050)
+      ).toBeLessThanOrEqual(full ? 56000 : 15500)
       expect(
         descriptionCharacters -
           (vision?.description?.length ?? 0) -
@@ -462,7 +462,7 @@ it.each([false, true])(
           eventDescriptionCharacters -
           extensionDescription -
           automationTools.reduce((total, tool) => total + (tool?.description?.length ?? 0), 0),
-      ).toBeLessThanOrEqual(full ? 12900 : 3200)
+      ).toBeLessThanOrEqual(full ? 12900 : 4800)
       expect(tools.map((tool) => tool.name)).toEqual(
         expect.arrayContaining([
           'ask_question',

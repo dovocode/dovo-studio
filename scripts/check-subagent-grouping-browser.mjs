@@ -13,7 +13,8 @@ export const Message=({children,from})=><div data-native-role={from}>{children}<
 export const Button=({children,onClick,disabled,...props})=><button disabled={disabled} onClick={onClick} {...props}>{children}</button>;
 export const Toggle=({label,checked,onChange})=><button role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}/>;
 export const Switch=({accessibilityLabel,value,onValueChange})=><Toggle label={accessibilityLabel} checked={value} onChange={onValueChange}/>;
-export const Input=props=><input {...props}/>;
+export const Input=props=><input {...props}/>;export const TextInput=({value,onChangeText,placeholder,...props})=><input value={value} placeholder={placeholder} onChange={e=>onChangeText?.(e.target.value)} {...props}/>;
+export const triggerNotificationHaptic=()=>{};export const speakText=()=>{};export const stopSpeaking=()=>{};
 export const Field=({label,value,editable,onChangeText})=><label>{label}<input aria-label={label} value={value} disabled={editable===false} onChange={event=>onChangeText(event.target.value)}/></label>;
 export const ChoicePicker=({children,value,onValueChange,...props})=><select value={value} onChange={e=>onValueChange(e.target.value)} {...props}>{children}</select>;
 export const cn=(...values)=>values.filter(Boolean).join(' ');

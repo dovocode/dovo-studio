@@ -10,7 +10,16 @@ import { WebSocketServer } from 'ws'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const reactMode = process.argv.includes('--production') ? 'production' : 'development'
-const workspaceCommands = ['tasks.new', 'tasks.search', 'tasks.switch', 'tasks.terminal']
+const workspaceCommands = [
+  'tasks.new',
+  'tasks.search',
+  'tasks.switch',
+  'tasks.terminal',
+  'tasks.split-toggle',
+  'tasks.split-swap',
+  'tasks.race',
+  'tasks.frontierLabs',
+]
 const runningThreadCommands = [
   ...workspaceCommands,
   'tasks.pin-current',

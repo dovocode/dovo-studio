@@ -969,16 +969,19 @@ export default function TasksView({
       }),
     [registerCommand, toggleTerminal, uiText],
   )
+  const splitContextRef = useRef({ tasks: workspace.tasks, taskId: task?.id, splitId })
+  splitContextRef.current = { tasks: workspace.tasks, taskId: task?.id, splitId }
   const toggleSplitPane = useCallback(() => {
-    if (splitId) {
+    const current = splitContextRef.current
+    if (current.splitId) {
       setSplitId('')
       return
     }
-    const candidate = workspace.tasks.find(
-      (entry) => entry.id !== task?.id && !entry.archivedAt && !entry.replica,
+    const candidate = current.tasks.find(
+      (entry) => entry.id !== current.taskId && !entry.archivedAt && !entry.replica,
     )
     if (candidate) setSplitId(candidate.id)
-  }, [splitId, setSplitId, workspace.tasks, task?.id])
+  }, [setSplitId])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -998,27 +1001,24 @@ export default function TasksView({
     const disposers = [
       registerCommand({
         id: 'tasks.split-toggle',
-        title: uiText(splitId ? 'Close split pane' : 'Open split pane (side-by-side)'),
+        title: uiText('Toggle split pane (side-by-side)'),
         category: uiText('Layout'),
         shortcut: '⌘\\',
         aliases: ['split', 'side by side', 'pane', 'mission control'],
         run: toggleSplitPane,
       }),
-      ...(splitId && task
-        ? [
-            registerCommand({
-              id: 'tasks.split-swap',
-              title: uiText('Swap split panes'),
-              category: uiText('Layout'),
-              aliases: ['split', 'swap', 'pane'],
-              run: () => {
-                const previousPrimary = task.id
-                setSelectedId(splitId)
-                setSplitId(previousPrimary)
-              },
-            }),
-          ]
-        : []),
+      registerCommand({
+        id: 'tasks.split-swap',
+        title: uiText('Swap split panes'),
+        category: uiText('Layout'),
+        aliases: ['split', 'swap', 'pane'],
+        run: () => {
+          const { splitId: currentSplit, taskId: previousPrimary } = splitContextRef.current
+          if (!currentSplit || !previousPrimary) return
+          setSelectedId(currentSplit)
+          setSplitId(previousPrimary)
+        },
+      }),
       registerCommand({
         id: 'tasks.race',
         title: uiText('Race multiple models in parallel worktrees'),
@@ -1046,17 +1046,7 @@ export default function TasksView({
     return () => {
       for (const dispose of disposers) dispose()
     }
-  }, [
-    registerCommand,
-    splitId,
-    task,
-    toggleSplitPane,
-    setSelectedId,
-    setSplitId,
-    setRaceOpen,
-    setLabsOpen,
-    uiText,
-  ])
+  }, [registerCommand, toggleSplitPane, setSelectedId, setSplitId, uiText])
   // Sidebar order, reported by the visible task list, for switching tasks from the keyboard.
   const order = useRef<TaskEntry[]>([])
   const reportOrder = useCallback((entries: TaskEntry[]) => {
