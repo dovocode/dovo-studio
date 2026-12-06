@@ -73,7 +73,9 @@ it('lets a Bot list, toggle inherited/own, upsert while preserving secrets, and 
     expect(
       disabled.mcpServers.find((item) => item.name === 'google-workspace')?.disabledForBot,
     ).toBe(true)
-    expect(s.defaults.get().scopedSettings?.environment.resources.mcpServers[0]?.enabled).toBe(true)
+    expect(s.defaults.get().scopedSettings?.environment.resources?.mcpServers[0]?.enabled).toBe(
+      true,
+    )
     expect(
       runBotMcpTool(s, other.id, { action: 'list' }).mcpServers.find(
         (item) => item.name === 'google-workspace',
@@ -181,6 +183,7 @@ it('enforces Bot-only and read-only authorization on /api/agent/bot-mcp', async 
         artifacts: false,
         pipelineWatching: false,
         pullRequestWatching: false,
+        deviceHub: false,
         permissions: { provider: 'codex', permission: 'workspace-write' },
       },
       signal,
@@ -203,6 +206,7 @@ it('enforces Bot-only and read-only authorization on /api/agent/bot-mcp', async 
         artifacts: false,
         pipelineWatching: false,
         pullRequestWatching: false,
+        deviceHub: false,
         permissions: { provider: 'codex', permission: 'read-only' },
       },
       signal,
@@ -240,6 +244,7 @@ it('enforces Bot-only and read-only authorization on /api/agent/bot-mcp', async 
         artifacts: false,
         pipelineWatching: false,
         pullRequestWatching: false,
+        deviceHub: false,
         permissions: { provider: 'codex', permission: 'workspace-write' },
       },
       signal,
