@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import { verifyClaimsAgainstChecks } from '@dovo/protocol'
 import { openDatabase } from './database'
@@ -64,7 +63,10 @@ describe('MoonshotStore (Precedents, Treaties, Race Gate) + Lean 4 case parity',
   })
 
   it('matches every Lean 4 generated Claims Court fixture case', () => {
-    const fixturePath = resolve(process.cwd(), '../../verification/moonshot-invariants-cases.jsonl')
+    const fixturePath = new URL(
+      '../../../../verification/moonshot-invariants-cases.jsonl',
+      import.meta.url,
+    )
     const lines = readFileSync(fixturePath, 'utf8').trim().split('\n')
     expect(lines.length).toBe(16)
     for (const line of lines) {
