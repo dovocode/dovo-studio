@@ -10,6 +10,8 @@ import {
   retainRuntimeConnections,
   runtimeComputerName,
   runtimeHasCustomName,
+  sortRuntimeProfiles,
+  toggleRuntimePinned,
   upsertRuntime,
 } from './runtime-fleet'
 import type { RuntimeOverview, RuntimeRegistry } from './runtime-fleet'
@@ -775,4 +777,28 @@ it('shows owner-scoped rows and drops old mirrors rather than falling back to an
       },
     ]),
   ).toEqual([])
+})
+
+it('toggles pinned favorite computers reversibly, preserves pin on upsert, and sorts pinned first', () => {
+  const first = runtimeProfile(
+    { address: 'http://alpha.local:3000', token: 'token-alpha-0123456789' },
+    'Alpha',
+  )
+  const second = runtimeProfile(
+    { address: 'http://beta.local:3000', token: 'token-beta-01234567890' },
+    'Beta',
+  )
+  let registry: RuntimeRegistry = {
+    version: 1,
+    activeId: first.id,
+    profiles: [first, second],
+  }
+  registry = toggleRuntimePinned(registry, second.id)
+  expect(sortRuntimeProfiles(registry.profiles).map((p) => p.id)).toEqual([second.id, first.id])
+  // Upserting the same computer without specifying pinned preserves its pinned state.
+  registry = upsertRuntime(registry, { ...second, name: 'Beta Renamed' }, false)
+  expect(registry.profiles.find((p) => p.id === second.id)?.pinned).toBe(true)
+  // Unpinning reverses cleanly.
+  registry = toggleRuntimePinned(registry, second.id)
+  expect(sortRuntimeProfiles(registry.profiles).map((p) => p.id)).toEqual([first.id, second.id])
 })

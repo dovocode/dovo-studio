@@ -901,7 +901,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               'Update Dovo or refresh this thread before steering its current run',
             )
           if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
-          return yield* s.tasks.steerEffect(
+          const steered = yield* s.tasks.steerEffect(
             input.id,
             input.messageId,
             input.text,
@@ -910,6 +910,16 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             s.runtimeId,
             input.draftIdentity,
           )
+          for (const pending of s.secureInputs.list()) {
+            if (pending.taskId === input.id) {
+              try {
+                s.secureInputs.cancel(input.id, pending.id, 'user')
+              } catch {
+                // Ignore if resolved or cancelled concurrently.
+              }
+            }
+          }
+          return steered
         }
         if (input.createTask)
           yield* startThreadEffect(s, { messageId: input.messageId, createTask: input.createTask })

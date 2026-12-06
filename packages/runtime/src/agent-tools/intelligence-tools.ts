@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile, statfs } from 'node:fs/promises'
+import { readFile, realpath, statfs } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -146,7 +146,8 @@ export async function runEnvDoctorTool(s: Services, taskId: string, raw: unknown
   }
 
   try {
-    const fsStats = await statfs(cwd)
+    const resolvedDir = await realpath(cwd).catch(() => cwd)
+    const fsStats = await statfs(resolvedDir)
     const freeGb = Math.round(((fsStats.bavail * fsStats.bsize) / 1024 ** 3) * 10) / 10
     checks.push({
       name: 'disk_space',

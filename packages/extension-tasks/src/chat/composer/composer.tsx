@@ -12,7 +12,12 @@ import {
 import { createPortal } from 'react-dom'
 import { ThreadContextPicker } from './thread-context-picker'
 import { DraftStash } from './draft-stash'
-import { canChangeTaskCheckout, conversationPageSchema, draftStashScope } from '@dovo/protocol'
+import {
+  canChangeTaskCheckout,
+  conversationPageSchema,
+  draftStashScope,
+  trimComposerMessage,
+} from '@dovo/protocol'
 import { Effect } from 'effect'
 import { QueueEditContext } from './queue-edit'
 import { useThreadInfoContext } from '../../detail/thread-info-context'
@@ -748,7 +753,7 @@ export function Composer({
     !editing && !stopping && altPressed && task.status === 'running' && !turnSettings && !plan
   const retryAutomaticAddition =
     attempt.current?.preserveQueuePause === true &&
-    attempt.current.text === composerDraft.controller.text.trim() &&
+    attempt.current.text === trimComposerMessage(composerDraft.controller.text) &&
     sameTurnSettings(attempt.current.turnSettings, turnSettings) &&
     !!attempt.current.plan === plan &&
     JSON.stringify(attempt.current.attachmentIds) ===
@@ -916,7 +921,7 @@ export function Composer({
       setError(policyIssue || planIssue || '')
       return
     }
-    const text = composerDraft.controller.text.trim()
+    const text = trimComposerMessage(composerDraft.controller.text)
     const attachmentIds = attachments.submissionFiles.map((f) => f.id)
     if (
       (!text && !attachmentIds.length) ||
@@ -1177,7 +1182,7 @@ export function Composer({
       setError(policyIssue)
       return
     }
-    const text = composerDraft.controller.text.trim()
+    const text = trimComposerMessage(composerDraft.controller.text)
     const draftRevision = composerDraft.controller.revision
     const attachmentIds = attachments.files.map((file) => file.id)
     if (
@@ -1733,14 +1738,19 @@ export function Composer({
                           task.status !== 'running' &&
                           (task.queuePaused || task.queue?.[0]?.paused) && (
                             <DropdownMenu.Item
-                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                              className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
                               disabled={
                                 !!policyIssue || !!planIssue || !!task.archived || !hasInput
                               }
                               onSelect={() => void send('direct')}
                             >
-                              <ArrowUp className="size-3.5" />
-                              Send now
+                              <span className="flex items-center gap-2">
+                                <ArrowUp className="size-3.5" />
+                                Send now
+                              </span>
+                              <kbd className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                ⌃↵
+                              </kbd>
                             </DropdownMenu.Item>
                           )}
                         {snapshot?.promptQueueStagingSupported === true && !stageFirst && (
@@ -1849,6 +1859,32 @@ export function Composer({
           ) {
             event.preventDefault()
             void attachments.upload(browserSnapshot ?? files)
+          }
+        }}
+        onKeyDown={(e) => {
+          if (
+            e.key === 'Enter' &&
+            e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey &&
+            !e.shiftKey &&
+            !e.nativeEvent.isComposing &&
+            hasInput &&
+            !policyIssue &&
+            !planIssue &&
+            !task.archived
+          ) {
+            if (
+              snapshot?.directMessageSupported === true &&
+              task.status !== 'running' &&
+              (task.queuePaused || task.queue?.[0]?.paused)
+            ) {
+              e.preventDefault()
+              void send('direct', backgroundPreview)
+            } else if (steerFirst) {
+              e.preventDefault()
+              void send('steer', backgroundPreview)
+            }
           }
         }}
         onSubmit={(e) => {

@@ -44,6 +44,7 @@ const profileSchema = mutableStruct({
   id: minValue(Schema.String, 1),
   name: minValue(Schema.String, 1),
   nameIsCustom: Schema.optional(Schema.Boolean),
+  pinned: Schema.optional(Schema.Boolean),
   connection: connectionSchema,
 })
 
@@ -102,10 +103,13 @@ export function upsertRuntime(
   profile: RuntimeProfile,
   activate = true,
 ): RuntimeRegistry {
-  const normalized = {
+  const existing = registry.profiles.find((item) => item.id === profile.id)
+  const pinned = profile.pinned ?? existing?.pinned
+  const normalized: RuntimeProfile = {
     ...runtimeProfile(profile.connection, profile.name),
     id: profile.id,
     nameIsCustom: runtimeHasCustomName(profile),
+    ...(pinned !== undefined ? { pinned } : {}),
   }
   if (
     registry.profiles.some(
@@ -116,7 +120,7 @@ export function upsertRuntime(
     throw new Error(
       'This address is already saved as another computer. Manage that connection instead.',
     )
-  const exists = registry.profiles.some((item) => item.id === normalized.id)
+  const exists = !!existing
   return {
     ...registry,
     version: 1,
@@ -125,6 +129,28 @@ export function upsertRuntime(
       ? registry.profiles.map((item) => (item.id === normalized.id ? normalized : item))
       : [...registry.profiles, normalized],
   }
+}
+/** Toggle a saved computer's pinned favorite state (reversible). */
+export function toggleRuntimePinned(registry: RuntimeRegistry, id: string): RuntimeRegistry {
+  return {
+    ...registry,
+    version: 1,
+    profiles: registry.profiles.map((profile) =>
+      profile.id === id ? { ...profile, pinned: !profile.pinned } : profile,
+    ),
+  }
+}
+/** Order pinned favorite computers ahead of unpinned ones while preserving relative order. */
+export function sortRuntimeProfiles<T extends Pick<RuntimeProfile, 'id' | 'pinned'>>(
+  profiles: readonly T[],
+): T[] {
+  const pinned: T[] = []
+  const unpinned: T[] = []
+  for (const profile of profiles) {
+    if (profile.pinned) pinned.push(profile)
+    else unpinned.push(profile)
+  }
+  return [...pinned, ...unpinned]
 }
 export function removeRuntime(registry: RuntimeRegistry, id: string): RuntimeRegistry {
   return {

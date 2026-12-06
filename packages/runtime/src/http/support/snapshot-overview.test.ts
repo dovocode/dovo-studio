@@ -199,3 +199,58 @@ it.each(['plain', 'linked', 'error', 'undone', 'pending', 'pending-error', 'shar
     }
   },
 )
+
+it('prunes finished delegated subagents from overview snapshots to keep wire payloads compact', () => {
+  const parent: Task = { ...task, id: 'parent', status: 'running' }
+  const activeWorker: Task = {
+    ...task,
+    id: 'worker-running',
+    status: 'running',
+    delegation: {
+      parentTaskId: 'parent',
+      key: 'w1',
+      name: 'worker-running',
+      createdAt: '2026-10-01T00:00:00Z',
+    },
+  }
+  const finishedWorker: Task = {
+    ...task,
+    id: 'worker-done',
+    status: 'done',
+    delegation: {
+      parentTaskId: 'parent',
+      key: 'w2',
+      name: 'worker-done',
+      createdAt: '2026-10-01T00:00:00Z',
+    },
+  }
+  const failedWorker: Task = {
+    ...task,
+    id: 'worker-failed',
+    status: 'failed',
+    delegation: {
+      parentTaskId: 'parent',
+      key: 'w3',
+      name: 'worker-failed',
+      createdAt: '2026-10-01T00:00:00Z',
+    },
+  }
+  const all = [parent, activeWorker, finishedWorker, failedWorker]
+  const host = { ...workspace, tasks: all.map(summarizeTask) }
+  const histories = {
+    publicTask: (id: string) => all.find((item) => item.id === id)!,
+    *publicCompleteTasks() {
+      for (const [index, summary] of host.tasks.entries()) yield { summary, task: all[index]! }
+    },
+  }
+  const overview = snapshotWorkspace(host, histories, { overview: true })
+  expect(overview.tasks.map((item) => item.id)).toEqual(['parent', 'worker-running'])
+  const scoped = snapshotWorkspace(host, histories, { taskIds: ['parent'] })
+  expect(scoped.tasks.map((item) => item.id)).toEqual([
+    'parent',
+    'worker-running',
+    'worker-done',
+    'worker-failed',
+  ])
+  expect(JSON.stringify(overview).length).toBeLessThan(JSON.stringify(scoped).length)
+})

@@ -212,3 +212,57 @@ export function formatTerminalErrorForAgent(output: string, command?: string): s
     ? `Fix the error from running \`${redactCredentialText(command.trim())}\`:\n\n\`\`\`\n${cleaned}\n\`\`\``
     : `Fix this terminal error:\n\n\`\`\`\n${cleaned}\n\`\`\``
 }
+
+/**
+ * Trim only leading blank lines and trailing whitespace so pasted YAML, Python, or indented code
+ * preserves the indentation of its first line when sent.
+ */
+export function trimComposerMessage(text: string): string {
+  const withoutLeadingBlankLines = text.replace(/^(?:[ \t]*\r?\n)+/, '')
+  const trimmedEnd = withoutLeadingBlankLines.replace(/[\s]+$/, '')
+  return trimmedEnd.trim() ? trimmedEnd : ''
+}
+
+/** Resolve relative markdown file links containing `..` segments against an optional base directory. */
+export function normalizeRelativeFileLink(linkPath: string, baseFile?: string): string {
+  const cleaned = linkPath.replace(/\\/g, '/')
+  const baseDir = baseFile ? baseFile.replace(/\\/g, '/').split('/').slice(0, -1) : []
+  const parts = cleaned.startsWith('/') ? cleaned.split('/') : [...baseDir, ...cleaned.split('/')]
+  const stack: string[] = []
+  for (const part of parts) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (stack.length) stack.pop()
+      continue
+    }
+    stack.push(part)
+  }
+  return stack.join('/')
+}
+
+/**
+ * Extract GitHub/GitLab PR or MR URLs from shell output even when the command included a heredoc
+ * (`<<'EOF'`) or here-string (`<<<`) body.
+ */
+export function extractPullRequestUrls(text: string): string[] {
+  const matches = text.match(/https?:\/\/[^\s"'`<>]+\/(?:pull|merge_requests)\/\d+/g) ?? []
+  return [...new Set(matches)]
+}
+
+/** Count currently running delegated subagent threads belonging to `parentTaskId`. */
+export function countRunningSubagents(
+  parentTaskId: string,
+  tasks: readonly Pick<Task, 'status' | 'delegation' | 'archivedAt'>[],
+): number {
+  let count = 0
+  for (const task of tasks) {
+    if (
+      !task.archivedAt &&
+      task.delegation?.parentTaskId === parentTaskId &&
+      task.status === 'running'
+    ) {
+      count++
+    }
+  }
+  return count
+}

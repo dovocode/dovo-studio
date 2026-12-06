@@ -13,6 +13,7 @@ import {
   taskThreadInputSummary,
   taskPullStatusFor,
   providerDisplayName,
+  countRunningSubagents,
 } from '@dovo/protocol'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
@@ -148,6 +149,7 @@ export function TaskHeader({
 }) {
   const { workspace, snapshot, connected, connection, runtimes, activeRuntimeId } = useWorkspace()
   const childThreads = useThreadChildren(task.id)
+  const runningSubagents = countRunningSubagents(task.id, workspace.tasks)
   const host = useStudioHost()
   const threadInfo = useThreadInfoContext()
   const parent =
@@ -536,6 +538,17 @@ export function TaskHeader({
               <span className="studio-thread-status truncate" data-tone={presentation.tone}>
                 {status}
               </span>
+            )}
+            {runningSubagents > 0 && (
+              <button
+                type="button"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/70 px-1.5 py-0.5 text-[0.625rem] font-medium text-foreground transition-colors hover:bg-accent"
+                title={`${runningSubagents} running ${runningSubagents === 1 ? 'worker' : 'workers'}`}
+                onClick={() => onSurface('agents')}
+              >
+                <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+                {runningSubagents} {runningSubagents === 1 ? 'worker' : 'workers'}
+              </button>
             )}
             {!task.bot && !projectPanelOpen && (
               <>

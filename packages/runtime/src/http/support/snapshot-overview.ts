@@ -115,6 +115,14 @@ function wireSummary(summary: TaskSummary, overview: boolean): Task {
   return task
 }
 
+function isFinishedDelegatedSubagent(summary: TaskSummary): boolean {
+  return (
+    summary.delegation !== undefined &&
+    (summary.status === 'done' || summary.status === 'failed' || summary.status === 'cancelled') &&
+    !summary.queue?.length
+  )
+}
+
 /** Project summaries without hydrating unrelated histories. Legacy full snapshots materialize
  * complete tasks without retaining them in this cache after their readers release them. */
 export function snapshotWorkspace(
@@ -153,8 +161,13 @@ export function snapshotWorkspace(
       const detail = pagedHistory && !histories.publicPagedTask ? pagedTask(task) : task
       return checkpointMetadata ? deferTaskCheckpointPreviews(detail) : detail
     })
-  } else if (overview) tasks = workspace.tasks.map((summary) => wireSummary(summary, true))
-  else {
+  } else if (overview) {
+    tasks = []
+    for (const summary of workspace.tasks) {
+      if (isFinishedDelegatedSubagent(summary)) continue
+      tasks.push(wireSummary(summary, true))
+    }
+  } else {
     tasks = []
     for (const { summary, task } of histories.publicCompleteTasks((summary) =>
       fullTasks.get(summary)?.deref(),

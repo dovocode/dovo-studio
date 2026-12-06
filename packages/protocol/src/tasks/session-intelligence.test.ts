@@ -5,7 +5,11 @@ import {
   buildDailyDigest,
   buildLinkedPrPlan,
   buildSessionBriefMarkdown,
+  countRunningSubagents,
+  extractPullRequestUrls,
   formatTerminalErrorForAgent,
+  normalizeRelativeFileLink,
+  trimComposerMessage,
 } from './session-intelligence.js'
 
 describe('collision radar, blast radius, digest, session brief, linked PR plan, context & terminal fix', () => {
@@ -136,5 +140,30 @@ describe('collision radar, blast radius, digest, session brief, linked PR plan, 
     const formatted = formatTerminalErrorForAgent('\u001b[31mError: failed\u001b[0m', 'pnpm test')
     expect(formatted).toContain('pnpm test')
     expect(formatted).not.toContain('\u001b[31m')
+
+    expect(trimComposerMessage('\n\n  def foo():\n    return 1\n  ')).toBe(
+      '  def foo():\n    return 1',
+    )
+    expect(trimComposerMessage('   \n  ')).toBe('')
+    expect(normalizeRelativeFileLink('../shared/utils.ts', 'packages/app/src/index.ts')).toBe(
+      'packages/app/shared/utils.ts',
+    )
+    expect(
+      extractPullRequestUrls(
+        "gh pr create --body <<'EOF'\nFix\nEOF\nhttps://github.com/dovocode/dovo-studio/pull/42\n",
+      ),
+    ).toEqual(['https://github.com/dovocode/dovo-studio/pull/42'])
+    expect(
+      countRunningSubagents('parent-1', [
+        {
+          status: 'running',
+          delegation: { parentTaskId: 'parent-1', runId: 'r1', key: 'k1', role: 'worker' },
+        },
+        {
+          status: 'review',
+          delegation: { parentTaskId: 'parent-1', runId: 'r2', key: 'k2', role: 'worker' },
+        },
+      ]),
+    ).toBe(1)
   })
 })
