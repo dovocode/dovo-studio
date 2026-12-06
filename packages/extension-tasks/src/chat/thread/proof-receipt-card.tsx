@@ -1,6 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Camera, CheckCircle2, ChevronDown, ChevronRight, Terminal, XCircle } from 'lucide-react'
-import { buildProofOfDoneReceipt, type recentTools, type TaskTurn } from '@dovo/protocol'
+import {
+  buildProofOfDoneReceipt,
+  verifyClaimsAgainstChecks,
+  type recentTools,
+  type RevisionCheckRecord,
+  type TaskTurn,
+} from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 
@@ -22,6 +28,29 @@ export function ProofReceiptCard({
     () => buildProofOfDoneReceipt({ pullStatus: task?.pullStatus }, turn, tools),
     [task?.pullStatus, turn, tools],
   )
+  const claimsAudit = useMemo(() => {
+    const assistantMsg = task?.messages?.find((m) => m.id === turn.assistantId)
+    if (!assistantMsg?.text) return null
+    const checks: RevisionCheckRecord[] = receipt.checks
+      .filter((c) => c.status === 'passed' || c.status === 'failed')
+      .map((c) => ({
+        id: c.id,
+        revision: c.revision ?? receipt.revision ?? '',
+        command: c.command,
+        status: c.status as 'passed' | 'failed',
+        verifiedAt: turn.finishedAt ?? turn.startedAt,
+      }))
+      .filter((c) => !!c.revision)
+    const result = verifyClaimsAgainstChecks(assistantMsg.text, receipt.revision, checks)
+    return result.claims.length ? result : null
+  }, [
+    task?.messages,
+    turn.assistantId,
+    turn.finishedAt,
+    turn.startedAt,
+    receipt.checks,
+    receipt.revision,
+  ])
 
   if (
     turn.status === 'running' ||
@@ -82,6 +111,42 @@ export function ProofReceiptCard({
           {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         </span>
       </button>
+      {expanded && claimsAudit && (
+        <ul className="mt-1.5 space-y-1 border-t border-[var(--studio-border)] pt-1.5 text-[11px]">
+          {claimsAudit.claims.map((claim) => (
+            <li key={claim.id} className="flex items-start gap-1.5" title={claim.reason}>
+              <span
+                className={
+                  claim.verdict === 'backed'
+                    ? 'text-[var(--studio-accent)]'
+                    : claim.verdict === 'contradicted'
+                      ? 'text-[var(--studio-danger)]'
+                      : 'text-[var(--studio-muted)]'
+                }
+              >
+                {claim.verdict === 'backed'
+                  ? '✓'
+                  : claim.verdict === 'contradicted'
+                    ? '✗'
+                    : claim.verdict === 'stale'
+                      ? '↻'
+                      : '?'}
+              </span>
+              <span
+                className={
+                  claim.verdict === 'backed'
+                    ? 'underline decoration-[var(--studio-accent)] underline-offset-2'
+                    : claim.verdict === 'contradicted'
+                      ? 'underline decoration-[var(--studio-danger)] underline-offset-2'
+                      : 'underline decoration-dotted decoration-[var(--studio-muted)] underline-offset-2'
+                }
+              >
+                {claim.sentence}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {expanded && receipt.checks.length > 0 && (
         <ul className="mt-1.5 space-y-1 border-t border-[var(--studio-border)] pt-1.5 text-[11px]">
           {receipt.checks.map((check) => (

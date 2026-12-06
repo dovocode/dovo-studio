@@ -1,6 +1,20 @@
-import { ATTENTION_INBOX_LABELS, type AttentionInboxItem } from '@dovo/protocol'
+import {
+  ATTENTION_INBOX_LABELS,
+  parseVoicePrecedent,
+  type AttentionInboxItem,
+  type PrecedentRule,
+} from '@dovo/protocol'
 
 export type VoiceTriageCommand = 'approve' | 'deny' | 'skip' | 'repeat' | 'stop'
+
+export type VoiceTriageIntent = {
+  command: VoiceTriageCommand
+  precedent?: {
+    category: PrecedentRule['category']
+    weekday?: number
+    rationale: string
+  }
+}
 
 const COMMAND_PATTERNS: ReadonlyArray<[VoiceTriageCommand, RegExp]> = [
   ['stop', /\b(stop|cancel|quiet|exit|quit)\b/i],
@@ -17,6 +31,17 @@ export function parseVoiceTriageCommand(transcript: string): VoiceTriageCommand 
     if (pattern.test(cleaned)) return command
   }
   return null
+}
+
+/** Parse a Car Mode voice command while preserving any spoken denial rationale as a revocable Precedent. */
+export function parseVoiceTriageIntent(transcript: string): VoiceTriageIntent | null {
+  const command = parseVoiceTriageCommand(transcript)
+  if (!command) return null
+  if (command === 'deny') {
+    const precedent = parseVoicePrecedent(transcript)
+    return precedent ? { command, precedent } : { command }
+  }
+  return { command }
 }
 
 export function formatVoiceTriagePrompt(

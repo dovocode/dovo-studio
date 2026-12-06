@@ -479,6 +479,12 @@ export const snapshotSchema = mutableStruct({
   fleetCursorSupported: Schema.optional(Schema.Literal(true)),
   /** Revision-bound Proof of Done receipts and compact inbox proof summaries. */
   revisionProofSupported: Schema.optional(Schema.Literal(true)),
+  /** Claims Court per-sentence evidence underlines against exact revision checks. */
+  claimEvidenceSupported: Schema.optional(Schema.Literal(true)),
+  /** Revocable deny-only Precedent rules in the Trust Ledger. */
+  precedentsSupported: Schema.optional(Schema.Literal(true)),
+  /** Pre-emptive multi-thread ownership Treaties. */
+  treatiesSupported: Schema.optional(Schema.Literal(true)),
   /** `unattendedSpendLimitUsd` preference, `Task.spendPause` and `/api/tasks/spend-limit/continue`. */
   unattendedSpendLimitSupported: Schema.optional(Schema.Literal(true)),
   /** Computer-wide unattended spend limit in USD; null when off. */

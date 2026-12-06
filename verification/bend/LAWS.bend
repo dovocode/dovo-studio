@@ -1,0 +1,26 @@
+import Base
+import ./MoonshotModel.bend as MoonshotModel
+
+# LAW 1: A check on a mismatched revision is always Stale (never a false green Backed).
+law claim_stale_on_mismatch:
+  for passed: Bool
+  {MoonshotModel.verify_claim(True{}, False{}, passed) == MoonshotModel.Stale{} : MoonshotModel.ClaimVerdict}
+
+# LAW 2: A revoked precedent always evaluates to NoAction.
+law precedent_revoked_is_none:
+  for cat_match: Bool
+  for day_match: Bool
+  {MoonshotModel.evaluate_precedent(True{}, cat_match, day_match) == MoonshotModel.NoAction{} : MoonshotModel.PrecedentDecision}
+
+# LAW 3: Releasing iOS then Android gives WinIos.
+law race_ios_first_wins:
+  {MoonshotModel.release_device(MoonshotModel.release_device(MoonshotModel.NoWinner{}, MoonshotModel.Ios{}), MoonshotModel.Android{}) == MoonshotModel.WinIos{} : MoonshotModel.Winner}
+
+# LAW 4: Releasing Android then iOS flips the winner to WinAndroid.
+law race_android_first_wins:
+  {MoonshotModel.release_device(MoonshotModel.release_device(MoonshotModel.NoWinner{}, MoonshotModel.Android{}), MoonshotModel.Ios{}) == MoonshotModel.WinAndroid{} : MoonshotModel.Winner}
+
+# LAW 5: Once a winner is decided, releasing any device again never changes the winner.
+law race_ios_winner_sticky:
+  for dev: MoonshotModel.Device
+  {MoonshotModel.release_device(MoonshotModel.WinIos{}, dev) == MoonshotModel.WinIos{} : MoonshotModel.Winner}

@@ -9,6 +9,7 @@ import { reconcileTransferOwnership } from './scm/repositories/project-transfer-
 import { LinearSettings } from './scm/work/linear-issues.js'
 import { FleetDeltaLog } from './storage/fleet-delta.js'
 import { McpActionReceiptStore } from './storage/mcp-action-receipts.js'
+import { MoonshotStore } from './storage/moonshots.js'
 import { RevisionCheckStore } from './storage/revision-checks.js'
 import { DatabaseSpaceRecovery } from './storage/database-space.js'
 import { applyBotBackup } from './agents/tasks/bot-backup.js'
@@ -255,6 +256,7 @@ export function createServices(
     ),
     fleetDelta = new FleetDeltaLog(db),
     mcpActionReceipts = new McpActionReceiptStore(db),
+    moonshots = new MoonshotStore(db),
     revisionChecks = new RevisionCheckStore(db),
     approvals = new Approvals(activity, store, preferences, (taskId, requestId) => {
       const task = store.get().tasks.find((item) => item.id === taskId)
@@ -809,6 +811,7 @@ export function createServices(
     sandboxes,
     fleetDelta,
     mcpActionReceipts,
+    moonshots,
     revisionChecks,
   }
   // Transition any pending MCP write receipts from a crashed run to outcome_unknown.
@@ -842,6 +845,7 @@ export interface Services {
   mutations: MutationReceipts
   fleetDelta: FleetDeltaLog
   mcpActionReceipts: McpActionReceiptStore
+  moonshots: MoonshotStore
   revisionChecks: RevisionCheckStore
   mcpApps: McpApps
   dashboards: Dashboards

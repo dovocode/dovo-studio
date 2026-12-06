@@ -197,7 +197,7 @@ import {
   customTurnSchema,
   runtimeConnectionModeSchema,
 } from '@dovo/protocol'
-import { workspaceSchema } from '@dovo/protocol'
+import { verifyClaimsAgainstChecks, workspaceSchema } from '@dovo/protocol'
 import type { Services } from '../services.js'
 import { RuntimeServices } from '../runtime-services.js'
 import { HttpError, runtimeOperation, type RuntimeFailure } from '../errors.js'
@@ -1930,6 +1930,121 @@ export function route(
           })
         }
         return { check: recorded, proofSummary: summary }
+      }
+      if (method === 'POST' && path === '/api/tasks/claims-verify') {
+        const input = decode(
+          mutableStruct({
+            taskId: minValue(Schema.String, 1),
+            text: Schema.String,
+            revision: Schema.optional(Schema.String),
+          }),
+          yield* serviceResult(body(request, 65536)),
+        )
+        const checks = s.revisionChecks.listForTask(input.taskId)
+        return verifyClaimsAgainstChecks(input.text, input.revision, checks)
+      }
+      if (method === 'GET' && path === '/api/trust-ledger/precedents') {
+        return { precedents: s.moonshots.listPrecedents(false) }
+      }
+      if (method === 'POST' && path === '/api/trust-ledger/precedents') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Save precedents from a paired client.')
+        const input = decode(
+          mutableStruct({
+            category: Schema.Literals([
+              'auth',
+              'migration',
+              'ci_cd',
+              'infra',
+              'lockfile',
+              'security',
+              'any',
+            ]),
+            weekday: Schema.optional(
+              Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
+            ),
+            rationale: maxValue(minValue(Schema.String, 1), 300),
+            source: Schema.Literals(['voice', 'desktop', 'mobile']),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        return { precedent: s.moonshots.addPrecedent(input) }
+      }
+      if (method === 'POST' && path === '/api/trust-ledger/precedents/revoke') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Revoke precedents from a paired client.')
+        const input = decode(
+          mutableStruct({ id: minValue(Schema.String, 1) }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        return { ok: s.moonshots.revokePrecedent(input.id) }
+      }
+      if (method === 'GET' && path === '/api/tasks/treaties') {
+        return { treaties: s.moonshots.listTreaties() }
+      }
+      if (method === 'POST' && path === '/api/tasks/treaties') {
+        const input = decode(
+          mutableStruct({
+            threadAId: minValue(Schema.String, 1),
+            threadBId: minValue(Schema.String, 1),
+            filePath: minValue(Schema.String, 1),
+            threadAOwnedPaths: mutableArray(Schema.String),
+            threadBOwnedPaths: mutableArray(Schema.String),
+            summary: minValue(Schema.String, 1),
+          }),
+          yield* serviceResult(body(request, 16384)),
+        )
+        return { treaty: s.moonshots.proposeTreaty(input) }
+      }
+      if (method === 'POST' && path === '/api/tasks/treaties/decide') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Sign or decline treaties from a paired client.')
+        const input = decode(
+          mutableStruct({
+            id: minValue(Schema.String, 1),
+            status: Schema.Literals(['signed', 'declined', 'held', 'violated']),
+          }),
+          yield* serviceResult(body(request, 4096)),
+        )
+        const treaty = s.moonshots.updateTreatyStatus(input.id, input.status)
+        if (!treaty) throw new HttpError(404, 'Treaty not found')
+        return { treaty }
+      }
+      if (method === 'POST' && path === '/api/dev/race-gate') {
+        if (agentDeviceAccess) throw new HttpError(403, 'Control race gates from a paired client.')
+        const input = decode(
+          mutableStruct({
+            action: Schema.Literals(['create', 'hold', 'release', 'reset']),
+            gateId: minValue(Schema.String, 1),
+            resource: Schema.optional(Schema.String),
+            requestId: Schema.optional(Schema.String),
+            deviceId: Schema.optional(Schema.String),
+            label: Schema.optional(Schema.String),
+            releaseId: Schema.optional(Schema.String),
+          }),
+          yield* serviceResult(body(request, 8192)),
+        )
+        if (input.action === 'create')
+          return { gate: s.moonshots.createGate(input.gateId, input.resource ?? 'resource') }
+        if (input.action === 'hold') {
+          if (!input.requestId || !input.deviceId)
+            throw new HttpError(400, 'requestId and deviceId are required')
+          const gate = s.moonshots.holdOnGate(input.gateId, {
+            requestId: input.requestId,
+            deviceId: input.deviceId,
+            label: input.label ?? 'Request',
+          })
+          if (!gate) throw new HttpError(404, 'Race gate not found')
+          return { gate }
+        }
+        if (input.action === 'release') {
+          if (!input.requestId || !input.releaseId)
+            throw new HttpError(400, 'requestId and releaseId are required')
+          const gate = s.moonshots.releaseOnGate(input.gateId, input.requestId, input.releaseId)
+          if (!gate) throw new HttpError(404, 'Race gate not found')
+          return { gate }
+        }
+        const gate = s.moonshots.resetGate(input.gateId)
+        if (!gate) throw new HttpError(404, 'Race gate not found')
+        return { gate }
       }
       if (method === 'POST' && path === '/api/tasks/race') {
         if (agentDeviceAccess) throw new HttpError(403, 'Start model races from a paired client.')

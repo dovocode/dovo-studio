@@ -1,0 +1,16 @@
+{"hasCheck":false,"checkRev":1,"targetRev":1,"checkPassed":false,"verdict":"unbacked"}
+{"hasCheck":false,"checkRev":1,"targetRev":1,"checkPassed":true,"verdict":"unbacked"}
+{"hasCheck":false,"checkRev":1,"targetRev":2,"checkPassed":false,"verdict":"unbacked"}
+{"hasCheck":false,"checkRev":1,"targetRev":2,"checkPassed":true,"verdict":"unbacked"}
+{"hasCheck":false,"checkRev":2,"targetRev":1,"checkPassed":false,"verdict":"unbacked"}
+{"hasCheck":false,"checkRev":2,"targetRev":1,"checkPassed":true,"verdict":"unbacked"}
+{"hasCheck":false,"checkRev":2,"targetRev":2,"checkPassed":false,"verdict":"unbacked"}
+{"hasCheck":false,"checkRev":2,"targetRev":2,"checkPassed":true,"verdict":"unbacked"}
+{"hasCheck":true,"checkRev":1,"targetRev":1,"checkPassed":false,"verdict":"contradicted"}
+{"hasCheck":true,"checkRev":1,"targetRev":1,"checkPassed":true,"verdict":"backed"}
+{"hasCheck":true,"checkRev":1,"targetRev":2,"checkPassed":false,"verdict":"stale"}
+{"hasCheck":true,"checkRev":1,"targetRev":2,"checkPassed":true,"verdict":"stale"}
+{"hasCheck":true,"checkRev":2,"targetRev":1,"checkPassed":false,"verdict":"stale"}
+{"hasCheck":true,"checkRev":2,"targetRev":1,"checkPassed":true,"verdict":"stale"}
+{"hasCheck":true,"checkRev":2,"targetRev":2,"checkPassed":false,"verdict":"contradicted"}
+{"hasCheck":true,"checkRev":2,"targetRev":2,"checkPassed":true,"verdict":"backed"}
