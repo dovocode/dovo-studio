@@ -47,6 +47,7 @@ export async function compactBotSession(
     limit?: number
     attempts: number
     nativeWork: boolean
+    pinnedSummary?: string
     attempt: () => void
     completed: () => void
   },
@@ -70,7 +71,7 @@ export async function compactBotSession(
     await adapter.run({
       ...run,
       signal: AbortSignal.any([run.signal, AbortSignal.timeout(120_000)]),
-      prompt: '/compact',
+      prompt: input.pinnedSummary ? `/compact\n\n${input.pinnedSummary}` : '/compact',
       compact: true,
       goal: undefined,
       attachments: undefined,

@@ -1,8 +1,22 @@
 import type { ReactNode } from 'react'
-import { type RuntimeOverview, type TerminalInfo } from '@dovo/protocol'
+import {
+  formatTerminalErrorForAgent,
+  type RuntimeOverview,
+  type TerminalInfo,
+} from '@dovo/protocol'
 import { ContextMenu } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
-import { ArrowUpRight, Columns2, Copy, Folder, Pencil, Plus, Rows2, X } from 'lucide-react'
+import {
+  ArrowUpRight,
+  Columns2,
+  Copy,
+  Folder,
+  Pencil,
+  Plus,
+  Rows2,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import { TerminalRename } from './terminal-rename'
 import type { TerminalPaneCommand } from './terminal-pane'
 
@@ -83,6 +97,22 @@ export function TerminalContextMenu({
               <ContextMenu.Item className={itemClass} onSelect={onNew}>
                 <Plus />
                 New terminal
+              </ContextMenu.Item>
+              <ContextMenu.Item
+                className={itemClass}
+                onSelect={() =>
+                  copy(
+                    formatTerminalErrorForAgent(
+                      session.exited
+                        ? `Terminal "${session.title}" exited with code ${session.exitCode ?? 'non-zero'}.`
+                        : `Terminal "${session.title}" in ${session.directory ?? 'workspace'}.`,
+                      session.title,
+                    ),
+                  )
+                }
+              >
+                <Sparkles />
+                Copy for Agent fix
               </ContextMenu.Item>
               <ContextMenu.Separator className="my-1 h-px bg-border/70" />
               {directory && (

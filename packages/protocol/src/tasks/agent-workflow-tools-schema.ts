@@ -63,3 +63,26 @@ export const livePreviewToolInputSchema = strictStruct({
   action: Schema.Literals(['list']),
 })
 export type LivePreviewToolInput = Schema.Schema.Type<typeof livePreviewToolInputSchema>
+
+export const checkFileCollisionsToolInputSchema = strictStruct({})
+export const analyzeBlastRadiusToolInputSchema = strictStruct({})
+export const dailyDigestToolInputSchema = strictStruct({
+  windowHours: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 1, maximum: 168 })),
+    ),
+  ),
+})
+export const exportSessionBriefToolInputSchema = strictStruct({})
+export const linkedPrPlanToolInputSchema = strictStruct({})
+export const proposeProjectRuleToolInputSchema = strictStruct({
+  file: Schema.Literals(['AGENTS.md', 'CLAUDE.md']),
+  rule: maxValue(minValue(Schema.String, 4), 1000),
+  rationale: maxValue(minValue(Schema.String, 4), 1000),
+})
+export const envDoctorToolInputSchema = strictStruct({})
+export const visualDiffToolInputSchema = strictStruct({
+  beforePath: maxValue(minValue(Schema.String, 1), 2000),
+  afterPath: maxValue(minValue(Schema.String, 1), 2000),
+})

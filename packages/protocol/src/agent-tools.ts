@@ -60,4 +60,12 @@ export {
   recallContextToolInputSchema,
   checkpointRewindToolInputSchema,
   livePreviewToolInputSchema,
+  checkFileCollisionsToolInputSchema,
+  analyzeBlastRadiusToolInputSchema,
+  dailyDigestToolInputSchema,
+  exportSessionBriefToolInputSchema,
+  linkedPrPlanToolInputSchema,
+  proposeProjectRuleToolInputSchema,
+  envDoctorToolInputSchema,
+  visualDiffToolInputSchema,
 } from './tasks/agent-workflow-tools-schema.js'

@@ -1,4 +1,4 @@
-import { nativeGoalSchema } from '@dovo/protocol'
+import { analyzeThreadContext, nativeGoalSchema } from '@dovo/protocol'
 import { containerSandboxEnabled, type Agent, type ContainerSandbox } from '@dovo/protocol'
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
@@ -1337,6 +1337,8 @@ export class TaskTurnRunner {
                       ...current.contextUsage,
                       attempts,
                       nativeWork: nativeWorkAtDispatch || nativeWorkActive(),
+                      pinnedSummary: analyzeThreadContext(this.store.task(id).messages)
+                        .pinnedSummary,
                       attempt: () =>
                         this.store.updateTask(id, (t) => ({
                           ...t,

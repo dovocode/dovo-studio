@@ -32,6 +32,14 @@ import {
   recallContextToolInputSchema,
   checkpointRewindToolInputSchema,
   livePreviewToolInputSchema,
+  checkFileCollisionsToolInputSchema,
+  analyzeBlastRadiusToolInputSchema,
+  dailyDigestToolInputSchema,
+  exportSessionBriefToolInputSchema,
+  linkedPrPlanToolInputSchema,
+  proposeProjectRuleToolInputSchema,
+  envDoctorToolInputSchema,
+  visualDiffToolInputSchema,
   mutableStruct,
   previewDevicesSchema,
   previewResultSchema,
@@ -968,6 +976,78 @@ const tools: Array<
       return { ...document.schema, type: 'object' as const, $defs: document.definitions }
     })(),
   },
+  {
+    name: 'check_file_collisions',
+    description:
+      'Check if any files modified in this thread are also actively edited in other open threads on the same repository.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(checkFileCollisionsToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'analyze_blast_radius',
+    description:
+      'Classify the risk level of changed files in this thread (auth, migrations, CI/CD, infra, security, lockfiles) and return a context window breakdown including pinned/bookmarked decisions.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(analyzeBlastRadiusToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'daily_digest',
+    description:
+      'Return a 24h (or custom windowHours) activity & blast-radius digest across all threads and Bots: active threads, turns, files modified, failing wake-ups, and estimated spend.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(dailyDigestToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'export_session_brief',
+    description:
+      'Generate a credential-redacted Markdown session brief (Goal, Files Changed, Key Decisions, Latest Summary) ready to paste into a PR or issue.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(exportSessionBriefToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'linked_pr_plan',
+    description:
+      'Generate an ordered cross-repo PR merge checklist for this thread and all of its linked checkouts.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(linkedPrPlanToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'propose_project_rule',
+    description:
+      'Propose a concise human-reviewable addition to AGENTS.md or CLAUDE.md with a unified diff preview. Never modifies the file directly.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(proposeProjectRuleToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'env_doctor',
+    description:
+      'Run a fast read-only environment & auth health check (git status, gh auth, free disk space) on this thread’s checkout.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(envDoctorToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
+  {
+    name: 'visual_diff',
+    description:
+      'Compare two screenshot files inside this thread’s checkout and return byte/size difference metrics.',
+    inputSchema: (() => {
+      const document = Schema.toJsonSchemaDocument(visualDiffToolInputSchema)
+      return { ...document.schema, type: 'object' as const, $defs: document.definitions }
+    })(),
+  },
   ...(memoryScopes.length
     ? [
         ...(['list', 'read', ...(!readOnly ? ['write', 'delete'] : [])] as const).map((action) => ({
@@ -1630,6 +1710,70 @@ async function callTool(name: string, arguments_: unknown): Promise<CallToolResu
             taskId: task,
             parentRunId,
             command: decode(livePreviewToolInputSchema, input),
+          }),
+        )
+      case 'check_file_collisions':
+        return text(
+          await post('/api/agent/check-file-collisions', {
+            taskId: task,
+            parentRunId,
+            command: decode(checkFileCollisionsToolInputSchema, input),
+          }),
+        )
+      case 'analyze_blast_radius':
+        return text(
+          await post('/api/agent/analyze-blast-radius', {
+            taskId: task,
+            parentRunId,
+            command: decode(analyzeBlastRadiusToolInputSchema, input),
+          }),
+        )
+      case 'daily_digest':
+        return text(
+          await post('/api/agent/daily-digest', {
+            taskId: task,
+            parentRunId,
+            command: decode(dailyDigestToolInputSchema, input),
+          }),
+        )
+      case 'export_session_brief':
+        return text(
+          await post('/api/agent/export-session-brief', {
+            taskId: task,
+            parentRunId,
+            command: decode(exportSessionBriefToolInputSchema, input),
+          }),
+        )
+      case 'linked_pr_plan':
+        return text(
+          await post('/api/agent/linked-pr-plan', {
+            taskId: task,
+            parentRunId,
+            command: decode(linkedPrPlanToolInputSchema, input),
+          }),
+        )
+      case 'propose_project_rule':
+        return text(
+          await post('/api/agent/propose-project-rule', {
+            taskId: task,
+            parentRunId,
+            command: decode(proposeProjectRuleToolInputSchema, input),
+          }),
+        )
+      case 'env_doctor':
+        return text(
+          await post('/api/agent/env-doctor', {
+            taskId: task,
+            parentRunId,
+            command: decode(envDoctorToolInputSchema, input),
+          }),
+        )
+      case 'visual_diff':
+        return text(
+          await post('/api/agent/visual-diff', {
+            taskId: task,
+            parentRunId,
+            command: decode(visualDiffToolInputSchema, input),
           }),
         )
       case 'conversation_read':

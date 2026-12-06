@@ -59,6 +59,14 @@ const DOVO_TASK_ALWAYS_SAFE_TOOLS = new Set([
   'subagent_list',
   'subagent_read',
   'subagent_wait',
+  'check_file_collisions',
+  'analyze_blast_radius',
+  'daily_digest',
+  'export_session_brief',
+  'linked_pr_plan',
+  'propose_project_rule',
+  'env_doctor',
+  'visual_diff',
 ])
 
 // Multi-action or delegation Dovo tools whose write actions are rejected by Dovo's

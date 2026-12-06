@@ -24,6 +24,16 @@ import {
   runRecallContextTool,
   runSecondModelReviewTool,
 } from '../agent-tools/workflow-tools.js'
+import {
+  runAnalyzeBlastRadiusTool,
+  runCheckFileCollisionsTool,
+  runDailyDigestTool,
+  runEnvDoctorTool,
+  runExportSessionBriefTool,
+  runLinkedPrPlanTool,
+  runProposeProjectRuleTool,
+  runVisualDiffTool,
+} from '../agent-tools/intelligence-tools.js'
 import { workflowTool } from '../agent-tools/workflows.js'
 import { dictationRoute } from './endpoints/dictation-routes.js'
 import { searchRuntimeHistory } from './support/history-search.js'
@@ -587,6 +597,56 @@ export function route(
         const origin = host ? `http://${host}` : undefined
         return yield* serviceResult(
           runLivePreviewTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024)), origin),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/check-file-collisions') {
+        if (!run) throw new HttpError(403, 'File collision checks require an active agent run.')
+        return runCheckFileCollisionsTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/analyze-blast-radius') {
+        if (!run) throw new HttpError(403, 'Blast radius analysis requires an active agent run.')
+        return runAnalyzeBlastRadiusTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/daily-digest') {
+        if (!run) throw new HttpError(403, 'Daily digest requires an active agent run.')
+        return runDailyDigestTool(s, yield* serviceResult(body(request, 16 * 1024)))
+      }
+      if (method === 'POST' && path === '/api/agent/export-session-brief') {
+        if (!run) throw new HttpError(403, 'Session brief export requires an active agent run.')
+        return runExportSessionBriefTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/linked-pr-plan') {
+        if (!run) throw new HttpError(403, 'Linked PR planning requires an active agent run.')
+        return runLinkedPrPlanTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024)))
+      }
+      if (method === 'POST' && path === '/api/agent/propose-project-rule') {
+        if (!run) throw new HttpError(403, 'Rule proposals require an active agent run.')
+        return yield* serviceResult(
+          runProposeProjectRuleTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024))),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/env-doctor') {
+        if (!run) throw new HttpError(403, 'Environment doctor requires an active agent run.')
+        return yield* serviceResult(
+          runEnvDoctorTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024))),
+        )
+      }
+      if (method === 'POST' && path === '/api/agent/visual-diff') {
+        if (!run) throw new HttpError(403, 'Visual diff requires an active agent run.')
+        return yield* serviceResult(
+          runVisualDiffTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024))),
         )
       }
       if (method === 'POST' && path === '/api/agent/skill') {
