@@ -511,6 +511,22 @@ export function NeedsYouInboxBar() {
                   ))}
                 </View>
               )}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setOpen(false)
+                  router.push('/frontier-labs')
+                }}
+                style={({ pressed }) => ({
+                  paddingVertical: 8,
+                  alignItems: 'center',
+                  opacity: pressed ? 0.65 : 1,
+                })}
+              >
+                <Text style={[styles.muted, { color: colors.accent, fontWeight: '600' }]}>
+                  {uiText('Open Frontier Labs')}
+                </Text>
+              </Pressable>
             </View>
           )}
         </Sheet>

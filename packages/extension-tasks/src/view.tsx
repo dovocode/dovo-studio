@@ -106,6 +106,7 @@ import {
 } from './list/task-collection'
 import { TaskSearchDialog, type TaskSearchMode } from './dialogs/task-search-dialog'
 import { ModelRaceDialog } from './race/model-race-dialog'
+import { FrontierLabsDialog } from './detail/frontier-labs-dialog'
 import { StartupDraft } from './task-creation/startup-draft'
 import { ProjectSelectionDialog } from './task-creation/project-selection-dialog'
 import { SideQuestion } from './chat/thread/side-question'
@@ -228,6 +229,7 @@ export default function TasksView({
   // Split view: a second task from the connected computer, next to the selected one.
   const [splitId, setSplitId] = useApplicationState('')
   const [raceOpen, setRaceOpen] = useApplicationState(false)
+  const [labsOpen, setLabsOpen] = useApplicationState(false)
   const splitSummary =
     !compact && splitId && splitId !== task?.id
       ? localTasks.find((item) => item.id === splitId && !item.archivedAt)
@@ -1024,6 +1026,22 @@ export default function TasksView({
         aliases: ['race', 'best of n', 'compare models', 'parallel', 'worktree'],
         run: () => setRaceOpen(true),
       }),
+      registerCommand({
+        id: 'tasks.frontierLabs',
+        title: uiText('Open Frontier Labs (Oracle, Bisect, Race Gate, Release Gate, Tactile)'),
+        category: uiText('Labs'),
+        aliases: [
+          'labs',
+          'oracle',
+          'bisect',
+          'shadow',
+          'race gate',
+          'tactile',
+          'chaos',
+          'scorecard',
+        ],
+        run: () => setLabsOpen(true),
+      }),
     ]
     return () => {
       for (const dispose of disposers) dispose()
@@ -1036,6 +1054,7 @@ export default function TasksView({
     setSelectedId,
     setSplitId,
     setRaceOpen,
+    setLabsOpen,
     uiText,
   ])
   // Sidebar order, reported by the visible task list, for switching tasks from the keyboard.
@@ -2487,6 +2506,7 @@ export default function TasksView({
         onOpenChange={setRaceOpen}
         onSelectTask={(taskId) => setSelectedId(taskId)}
       />
+      <FrontierLabsDialog open={labsOpen} onOpenChange={setLabsOpen} />
       <ProjectSelectionDialog
         open={choosingProject}
         onOpenChange={(open) => {
