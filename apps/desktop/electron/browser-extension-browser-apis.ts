@@ -1,12 +1,15 @@
 import { Schema } from 'effect'
-import { dialog, type BrowserWindow } from 'electron'
+import { dialog, type BaseWindow, type BrowserWindow, type WebContents } from 'electron'
 import { clearBrowserHistories, createBrowserHistory } from './browser-history.js'
 import { browserDownloads } from './browser-downloads.js'
 import { createBrowserIdentity } from './browser-identity.js'
+import { webOriginCovered } from './browser-extension-permissions.js'
 
 type Event = { extension: Pick<Electron.Extension, 'id' | 'name'> }
 type Handler = (event: Event, ...args: unknown[]) => unknown
 type Register = (name: string, callback: Handler, options?: { extensionContext: boolean }) => void
+const WINDOW_ID_NONE = -1
+const WINDOW_ID_CURRENT = -2
 const internals = Schema.Struct({
   ctx: Schema.Struct({
     router: Schema.Struct({
@@ -16,11 +19,25 @@ const internals = Schema.Struct({
           typeof v === 'function',
       ),
     }),
+    store: Schema.Struct({
+      getActiveTabOfCurrentWindow: Schema.declare(
+        (v: unknown): v is () => WebContents | undefined => typeof v === 'function',
+      ),
+      getWindowById: Schema.declare(
+        (v: unknown): v is (windowId: number) => BaseWindow | undefined => typeof v === 'function',
+      ),
+      getActiveTabFromWindow: Schema.declare(
+        (v: unknown): v is (window: BaseWindow) => WebContents | undefined =>
+          typeof v === 'function',
+      ),
+    }),
   }),
   api: Schema.Struct({
     permissions: Schema.Struct({
       getAll: Schema.declare(
-        (v: unknown): v is (event: Event) => { permissions?: string[] } | undefined =>
+        (
+          v: unknown,
+        ): v is (event: Event) => { permissions?: string[]; origins?: string[] } | undefined =>
           typeof v === 'function',
       ),
     }),
@@ -78,6 +95,10 @@ const authOptions = Schema.Struct({
     nonnegative.pipe(Schema.check(Schema.isLessThanOrEqualTo(60_000))),
   ),
 })
+const captureOptions = Schema.Struct({
+  format: Schema.optional(Schema.Literals(['jpeg', 'png'])),
+  quality: Schema.optional(integer.pipe(Schema.check(Schema.isLessThanOrEqualTo(100)))),
+})
 
 const liveHistories = new Map<string, ReturnType<typeof createBrowserHistory>>()
 export const clearLocalBrowserHistory = () => clearBrowserHistories(liveHistories)
@@ -93,9 +114,15 @@ export function attachExtensionBrowserAPIs(
 ) {
   if (!Schema.is(internals)(library))
     throw new Error('Extension browser APIs are unavailable in this build.')
-  const { router } = library.ctx
+  const { router, store } = library.ctx
   const allowed = (event: Event, permission: string) =>
     library.api.permissions.getAll(event)?.permissions?.includes(permission) === true
+  const canCaptureOrigin = (event: Event, origin: string) => {
+    const granted = library.api.permissions.getAll(event)
+    if (!granted) return false
+    if (granted.permissions?.includes('activeTab')) return true
+    return granted.origins?.some((scope) => webOriginCovered(scope, origin)) === true
+  }
   const emit = (name: string, value: unknown) => {
     const permission = name.split('.')[0]!
     for (const extension of options.session.extensions.getAllExtensions())
@@ -181,6 +208,57 @@ export function attachExtensionBrowserAPIs(
     if (!allowed(event, 'identity')) throw new Error('Identity permission was removed.')
     return result
   })
+  router.apiHandler()(
+    'tabs.captureVisibleTab',
+    async (event, ...args) => {
+      let windowId: number | undefined
+      let rawOptions: unknown
+      if (args.length > 0) {
+        const [first, second] = args
+        if (typeof first === 'number') {
+          if (!Number.isInteger(first)) throw new Error('Invalid window ID.')
+          windowId = first
+          rawOptions = second
+        } else if (first === null || first === undefined) {
+          rawOptions = second
+        } else {
+          rawOptions = first
+        }
+      }
+      const details = parse(captureOptions)(rawOptions ?? {})
+      if (windowId === WINDOW_ID_NONE)
+        throw new Error('No active browser tab is available to capture.')
+      const tab =
+        windowId === undefined || windowId === WINDOW_ID_CURRENT
+          ? store.getActiveTabOfCurrentWindow()
+          : (() => {
+              const win = store.getWindowById(windowId)
+              return win ? store.getActiveTabFromWindow(win) : undefined
+            })()
+      if (!tab || tab.isDestroyed())
+        throw new Error('No active browser tab is available to capture.')
+      let parsed: URL
+      try {
+        parsed = new URL(tab.getURL())
+      } catch {
+        throw new Error('Only web pages can be captured.')
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+        throw new Error('Only web pages can be captured.')
+      const origin = `${parsed.origin}/`
+      if (!canCaptureOrigin(event, origin))
+        throw new Error(
+          'tabs.captureVisibleTab requires the activeTab permission or host access to this page.',
+        )
+      const image = await tab.capturePage(undefined, { stayHidden: true })
+      if (image.isEmpty()) throw new Error('The active tab has no image to capture yet.')
+      if (!canCaptureOrigin(event, origin)) throw new Error('Tab capture permission was removed.')
+      if (details.format === 'png') return image.toDataURL()
+      const quality = details.quality ?? 92
+      return `data:image/jpeg;base64,${image.toJPEG(quality).toString('base64')}`
+    },
+    { extensionContext: true },
+  )
   liveHistories.set(options.profileId, history)
   return {
     attachTab: (contents: Electron.WebContents) => history.attach(contents),

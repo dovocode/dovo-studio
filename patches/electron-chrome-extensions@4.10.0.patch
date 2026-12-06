@@ -185,6 +185,14 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
          },
          extension: {
            factory: (base) => {
+@@ -461,6 +494,7 @@
+         tabs: {
+           factory: (base) => {
+             const api = {
+               ...base,
++              captureVisibleTab: invokeBrowserAPI("tabs.captureVisibleTab"),
+               create: invokeExtension2("tabs.create"),
+               executeScript: async function(arg1, arg2, arg3) {
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
 index a91ca8fd07194abb081e9bb35fad0060fefddf91..0e4540bf85be9620cceb7dc1725510f668eecf92 100644
 --- a/dist/cjs/index.js

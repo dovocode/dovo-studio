@@ -241,6 +241,12 @@ authorization endpoints are accepted. Google account integration, `getAuthToken`
 account/profile identity are excluded. This OAuth endpoint policy does not change LAN/VPN runtime
 HTTP support.
 
+Tab capture supports `tabs.captureVisibleTab` (both `chrome.tabs.captureVisibleTab` and
+`browser.tabs.captureVisibleTab` with Promise and callback semantics, PNG and JPEG formats) so
+extensions such as the 1Password QR (OTP) scanner can read on-page QR codes. Capture is restricted
+to `http:` and `https:` web pages and requires either `activeTab` or a granted host origin covering
+the active tab.
+
 `pnpm test:browser-extensions:native` verifies the production extension adapter in real MV3 page and
 service-worker contexts, including a local OAuth redirect, history, a real file download, events,
 permission removal, callback `runtime.lastError` and Promise rejection. It does not prove live

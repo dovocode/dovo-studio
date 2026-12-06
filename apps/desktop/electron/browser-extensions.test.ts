@@ -128,6 +128,11 @@ vi.mock('electron-chrome-extensions', () => ({
         apiHandler: () => vi.fn<(...args: unknown[]) => void>(),
         sendEvent: vi.fn<(...args: unknown[]) => void>(),
       },
+      store: {
+        getActiveTabOfCurrentWindow: () => undefined,
+        getWindowById: () => undefined,
+        getActiveTabFromWindow: () => undefined,
+      },
     }
     api = {
       permissions: { getAll: f.grants },

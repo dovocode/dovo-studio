@@ -22,24 +22,51 @@ function fixture(profileId: string) {
   const handlers = new Map<string, Handler>()
   const grants = new Map([
     ['allowed', ['history', 'downloads']],
+    ['active-tab', ['activeTab']],
+    ['host-scoped', [] as string[]],
     ['denied', [] as string[]],
+  ])
+  const origins = new Map<string, string[]>([
+    ['allowed', ['<all_urls>']],
+    ['active-tab', []],
+    ['host-scoped', ['https://github.com/*']],
+    ['denied', []],
   ])
   const extensions = [...grants.keys()].map((id) => ({ id, name: id }))
   const sendEvent = vi.fn<(...args: unknown[]) => void>()
   const session = Object.assign(new EventEmitter(), {
     extensions: { getAllExtensions: () => extensions },
   })
+  const makeTab = (url: string, options?: { empty?: boolean; destroyed?: boolean }) => ({
+    isDestroyed: () => options?.destroyed === true,
+    getURL: () => url,
+    capturePage: vi.fn(async () => ({
+      isEmpty: () => options?.empty === true,
+      toDataURL: () => `data:image/png;base64,PNG(${url})`,
+      toJPEG: (quality: number) => Buffer.from(`JPEG(${url},q=${quality})`),
+    })),
+  })
+  let activeTab: ReturnType<typeof makeTab> | undefined = makeTab(
+    'https://github.com/settings/two_factor_authentication',
+  )
+  const windows = new Map<number, { id: number; tab: ReturnType<typeof makeTab> }>()
   const library = {
     ctx: {
       router: {
         apiHandler: () => (name: string, fn: Handler) => handlers.set(name, fn),
         sendEvent,
       },
+      store: {
+        getActiveTabOfCurrentWindow: () => activeTab,
+        getWindowById: (id: number) => windows.get(id),
+        getActiveTabFromWindow: (win: { tab: ReturnType<typeof makeTab> }) => win.tab,
+      },
     },
     api: {
       permissions: {
         getAll: ({ extension }: { extension: Extension }) => ({
           permissions: grants.get(extension.id),
+          origins: origins.get(extension.id),
         }),
       },
     },
@@ -51,7 +78,21 @@ function fixture(profileId: string) {
   })
   const call = (name: string, raw?: unknown, id = 'allowed') =>
     handlers.get(name)!({ extension: { id, name: id } }, raw)
-  return { call, sendEvent, grants, adapter }
+  const callArgs = (name: string, args: unknown[], id = 'allowed') =>
+    handlers.get(name)!({ extension: { id, name: id } }, ...args)
+  return {
+    call,
+    callArgs,
+    sendEvent,
+    grants,
+    origins,
+    adapter,
+    makeTab,
+    setActiveTab: (tab: ReturnType<typeof makeTab> | undefined) => {
+      activeTab = tab
+    },
+    windows,
+  }
 }
 beforeEach(async () => {
   f.root = await mkdtemp(join(tmpdir(), 'extension-browser-apis-'))
@@ -144,4 +185,73 @@ it('matches only the calling extension OAuth origin and treats redirect input as
   expect(isExtensionAuthRedirect(id, `https://${'b'.repeat(32)}.chromiumapp.org/callback`)).toBe(
     false,
   )
+})
+it('captures the active web tab for extensions with host access or activeTab (1Password QR/OTP)', async () => {
+  const { callArgs, makeTab, setActiveTab, windows, adapter } = fixture('work')
+  try {
+    // Default JPEG capture with no args (using <all_urls> host access)
+    const defaultJpeg = await callArgs('tabs.captureVisibleTab', [])
+    expect(defaultJpeg).toBe(
+      `data:image/jpeg;base64,${Buffer.from('JPEG(https://github.com/settings/two_factor_authentication,q=92)').toString('base64')}`,
+    )
+
+    // PNG capture with (options) overload (1Password QR scanner style)
+    const png = await callArgs('tabs.captureVisibleTab', [{ format: 'png' }], 'active-tab')
+    expect(png).toBe(
+      'data:image/png;base64,PNG(https://github.com/settings/two_factor_authentication)',
+    )
+
+    // PNG capture with (null, options) and (WINDOW_ID_CURRENT, options)
+    expect(await callArgs('tabs.captureVisibleTab', [null, { format: 'png' }], 'host-scoped')).toBe(
+      'data:image/png;base64,PNG(https://github.com/settings/two_factor_authentication)',
+    )
+    expect(await callArgs('tabs.captureVisibleTab', [-2, { format: 'jpeg', quality: 80 }])).toBe(
+      `data:image/jpeg;base64,${Buffer.from('JPEG(https://github.com/settings/two_factor_authentication,q=80)').toString('base64')}`,
+    )
+
+    // Explicit windowId lookup
+    const otherTab = makeTab('https://example.com/2fa')
+    windows.set(42, { id: 42, tab: otherTab })
+    expect(await callArgs('tabs.captureVisibleTab', [42, { format: 'png' }])).toBe(
+      'data:image/png;base64,PNG(https://example.com/2fa)',
+    )
+    expect(otherTab.capturePage).toHaveBeenCalledWith(undefined, { stayHidden: true })
+
+    // Host-scoped extension is blocked on uncovered origins
+    await expect(
+      callArgs('tabs.captureVisibleTab', [42, { format: 'png' }], 'host-scoped'),
+    ).rejects.toThrow('activeTab permission or host access')
+
+    // Denied extension is blocked
+    await expect(callArgs('tabs.captureVisibleTab', [], 'denied')).rejects.toThrow(
+      'activeTab permission or host access',
+    )
+
+    // Restricted non-web URLs are always blocked
+    for (const restricted of [
+      'file:///etc/passwd',
+      'chrome://settings',
+      'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html',
+      'about:blank',
+    ]) {
+      setActiveTab(makeTab(restricted))
+      await expect(callArgs('tabs.captureVisibleTab', [])).rejects.toThrow(
+        'Only web pages can be captured.',
+      )
+    }
+
+    // Empty / destroyed / missing tabs and invalid options are rejected
+    setActiveTab(makeTab('https://example.com/2fa', { empty: true }))
+    await expect(callArgs('tabs.captureVisibleTab', [])).rejects.toThrow('no image to capture')
+    setActiveTab(makeTab('https://example.com/2fa', { destroyed: true }))
+    await expect(callArgs('tabs.captureVisibleTab', [])).rejects.toThrow('No active browser tab')
+    setActiveTab(undefined)
+    await expect(callArgs('tabs.captureVisibleTab', [])).rejects.toThrow('No active browser tab')
+    await expect(callArgs('tabs.captureVisibleTab', [-1])).rejects.toThrow('No active browser tab')
+    await expect(callArgs('tabs.captureVisibleTab', [1.5])).rejects.toThrow('Invalid window ID')
+    await expect(callArgs('tabs.captureVisibleTab', [{ format: 'webp' }])).rejects.toThrow(Error)
+    await expect(callArgs('tabs.captureVisibleTab', [{ quality: 101 }])).rejects.toThrow(Error)
+  } finally {
+    adapter.dispose()
+  }
 })
