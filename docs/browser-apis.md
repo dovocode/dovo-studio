@@ -263,11 +263,16 @@ Additional bridged extension APIs in `apps/desktop/electron/browser-extension-br
 - `alarms`: `create`, `get`, `getAll`, `clear`, `clearAll`, and `onAlarm` scoped per extension and
   cleaned up on unload/dispose.
 - `contextMenus`: `update` mutating live menu items in place.
-- `action` / `browserAction`: `enable`, `disable`, and `isEnabled` tracking per-extension global and
-  per-tab state.
+- `action` / `browserAction`: `enable`, `disable`, `isEnabled`, `setBadgeTextColor`, and
+  `getBadgeTextColor` tracking per-extension global and per-tab state.
+- `bookmarks`: `get`, `getChildren`, `getRecent`, `getTree`, `getSubTree`, `search`, `create`,
+  `update`, `move`, `remove`, `removeTree`, and change events persisted per non-private profile
+  (restricted to `http:`/`https:` URLs).
+- `fontSettings`: `getFontList`, `getFont`/`setFont`/`clearFont`, and default/minimum font-size
+  getters and setters.
 - `search`: `query` opening search results in the current or a new tab.
-- `system`: `system.memory.getInfo`, `system.cpu.getInfo`, and `system.display.getInfo` backed by
-  Node `os` and Electron `screen`.
+- `system`: `system.memory.getInfo`, `system.cpu.getInfo`, `system.display.getInfo`, and
+  `system.storage.getInfo` backed by Node `os`/`fs` and Electron `screen`.
 - `management`: `getSelf` (no extra permission required) plus `getAll`, `get`, and
   `getPermissionWarningsById` scoped to the profile's loaded extensions.
 - `power`: `requestKeepAwake` and `releaseKeepAwake` backed by Electron's `powerSaveBlocker` and

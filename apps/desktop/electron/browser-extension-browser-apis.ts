@@ -1,4 +1,5 @@
-import { cpus, freemem, totalmem } from 'node:os'
+import { statfsSync } from 'node:fs'
+import { cpus, freemem, homedir, totalmem } from 'node:os'
 import { Schema } from 'effect'
 import {
   dialog,
@@ -9,6 +10,7 @@ import {
   type BrowserWindow,
   type WebContents,
 } from 'electron'
+import { createBrowserBookmarks } from './browser-bookmarks.js'
 import { clearBrowserHistories, createBrowserHistory } from './browser-history.js'
 import { browserDownloads } from './browser-downloads.js'
 import { createBrowserIdentity } from './browser-identity.js'
@@ -79,6 +81,25 @@ const internals = Schema.Struct({
         (v: unknown): v is (details: { url?: string; active?: boolean }) => Promise<WebContents> =>
           typeof v === 'function',
       ),
+      tabs: Schema.optional(
+        Schema.declare((v: unknown): v is Set<WebContents> => v instanceof Set),
+      ),
+      tabToWindow: Schema.optional(
+        Schema.declare((v: unknown): v is WeakMap<WebContents, BaseWindow> => v instanceof WeakMap),
+      ),
+      setActiveTab: Schema.optional(
+        Schema.declare((v: unknown): v is (tab: WebContents) => void => typeof v === 'function'),
+      ),
+      impl: Schema.optional(
+        Schema.Struct({
+          selectTab: Schema.optional(
+            Schema.declare(
+              (v: unknown): v is (tab: WebContents, window: BaseWindow) => void =>
+                typeof v === 'function',
+            ),
+          ),
+        }),
+      ),
     }),
   }),
   api: Schema.Struct({
@@ -95,6 +116,14 @@ const internals = Schema.Struct({
         (v: unknown): v is (tab: WebContents) => Record<string, unknown> => typeof v === 'function',
       ),
     }),
+    windows: Schema.optional(
+      Schema.Struct({
+        getWindowDetails: Schema.declare(
+          (v: unknown): v is (window: BaseWindow) => Record<string, unknown> =>
+            typeof v === 'function',
+        ),
+      }),
+    ),
     contextMenus: Schema.optional(
       Schema.Struct({
         menus: Schema.declare(
@@ -231,6 +260,98 @@ const readingListQuery = Schema.Struct({
 const sessionAccessLevel = Schema.Struct({
   accessLevel: Schema.Literals(['TRUSTED_CONTEXTS', 'TRUSTED_AND_UNTRUSTED_CONTEXTS']),
 })
+const bookmarkCreateInput = Schema.Struct({
+  parentId: Schema.optional(Schema.String),
+  index: Schema.optional(integer),
+  title: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+})
+const bookmarkUpdateInput = Schema.Struct({
+  title: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+})
+const bookmarkMoveInput = Schema.Struct({
+  parentId: Schema.optional(Schema.String),
+  index: Schema.optional(integer),
+})
+const bookmarkSearchObject = Schema.Struct({
+  query: Schema.optional(Schema.String),
+  url: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.String),
+})
+const fontDetails = Schema.Struct({
+  genericFamily: Schema.Literals([
+    'standard',
+    'sansserif',
+    'serif',
+    'fixed',
+    'cursive',
+    'fantasy',
+    'math',
+  ]),
+  script: Schema.optional(Schema.String),
+})
+const fontSetDetails = Schema.Struct({
+  genericFamily: Schema.Literals([
+    'standard',
+    'sansserif',
+    'serif',
+    'fixed',
+    'cursive',
+    'fantasy',
+    'math',
+  ]),
+  script: Schema.optional(Schema.String),
+  fontId: Schema.String,
+})
+const fontSizeDetails = Schema.Struct({
+  pixelSize: integer.pipe(
+    Schema.check(Schema.isGreaterThanOrEqualTo(6)),
+    Schema.check(Schema.isLessThanOrEqualTo(72)),
+  ),
+})
+const highlightInfo = Schema.Struct({
+  windowId: Schema.optional(Schema.Number),
+  tabs: Schema.Union([integer, Schema.Array(integer)]),
+})
+type Rgba = [number, number, number, number]
+const parseBadgeColor = (raw: unknown): Rgba => {
+  if (Array.isArray(raw) && raw.length === 4) {
+    const nums = raw.map((v) =>
+      typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 255 ? v : -1,
+    )
+    if (nums.every((v) => v >= 0)) return nums as Rgba
+    throw new Error('Badge color array must contain 4 integers between 0 and 255.')
+  }
+  if (typeof raw === 'string') {
+    const hex = raw.trim().replace(/^#/, '')
+    if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+      return [
+        parseInt(hex[0]! + hex[0]!, 16),
+        parseInt(hex[1]! + hex[1]!, 16),
+        parseInt(hex[2]! + hex[2]!, 16),
+        255,
+      ]
+    }
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      return [
+        parseInt(hex.slice(0, 2), 16),
+        parseInt(hex.slice(2, 4), 16),
+        parseInt(hex.slice(4, 6), 16),
+        255,
+      ]
+    }
+    if (/^[0-9a-fA-F]{8}$/.test(hex)) {
+      return [
+        parseInt(hex.slice(0, 2), 16),
+        parseInt(hex.slice(2, 4), 16),
+        parseInt(hex.slice(4, 6), 16),
+        parseInt(hex.slice(6, 8), 16),
+      ]
+    }
+  }
+  throw new Error('Invalid badge text color.')
+}
 
 const parseWebUrl = (raw: string): URL | undefined => {
   try {
@@ -289,6 +410,10 @@ export function attachExtensionBrowserAPIs(
   const powerBlockers = new Map<string, number>()
   const readingList = new Map<string, ReadingListEntry>()
   const sessionStorage = new Map<string, Map<string, unknown>>()
+  const badgeTextColors = new Map<string, { default: Rgba; tabs: Map<number, Rgba> }>()
+  const fontOverrides = new Map<string, string>()
+  let defaultFontSize = 16
+  let minimumFontSize = 0
   const releasePowerBlocker = (extensionId: string) => {
     const blockerId = powerBlockers.get(extensionId)
     if (blockerId === undefined) return
@@ -370,12 +495,13 @@ export function attachExtensionBrowserAPIs(
     }, IDLE_POLL_MS)
     idleTimer.unref?.()
   }
-  const emit = (name: string, value: unknown) => {
+  const emit = (name: string, ...values: unknown[]) => {
     const permission = name.split('.')[0]!
     for (const extension of options.session.extensions.getAllExtensions())
-      if (allowed({ extension }, permission)) router.sendEvent(extension.id, name, value)
+      if (allowed({ extension }, permission)) router.sendEvent(extension.id, name, ...values)
   }
   const history = createBrowserHistory(options.profileId, emit)
+  const bookmarks = createBrowserBookmarks(options.profileId, emit)
   const downloads = browserDownloads(options.session, options.profileId)
   const unsubscribeDownloads = downloads.subscribe(emit)
   const identity = createBrowserIdentity(options.session)
@@ -1137,6 +1263,175 @@ export function attachExtensionBrowserAPIs(
     },
     'storage',
   )
+  router.apiHandler()(
+    'browserAction.setBadgeTextColor',
+    (event, raw) => {
+      if (!raw || typeof raw !== 'object') throw new Error('Invalid badge text color details.')
+      const details = raw as { color?: unknown; tabId?: unknown }
+      const color = parseBadgeColor(details.color)
+      let state = badgeTextColors.get(event.extension.id)
+      if (!state) {
+        state = { default: [0, 0, 0, 0], tabs: new Map() }
+        badgeTextColors.set(event.extension.id, state)
+      }
+      if (details.tabId === undefined || details.tabId === null) state.default = color
+      else state.tabs.set(parse(integer)(details.tabId), color)
+    },
+    { extensionContext: true },
+  )
+  router.apiHandler()(
+    'browserAction.getBadgeTextColor',
+    (event, raw) => {
+      const details = (raw && typeof raw === 'object' ? raw : {}) as { tabId?: unknown }
+      const state = badgeTextColors.get(event.extension.id)
+      if (!state) return [0, 0, 0, 0]
+      if (details.tabId !== undefined && details.tabId !== null) {
+        const id = parse(integer)(details.tabId)
+        if (state.tabs.has(id)) return [...state.tabs.get(id)!]
+      }
+      return [...state.default]
+    },
+    { extensionContext: true },
+  )
+  router.apiHandler()(
+    'tabs.highlight',
+    (_event, raw) => {
+      const info = parse(highlightInfo)(raw)
+      const indices = Array.isArray(info.tabs) ? info.tabs : [info.tabs]
+      if (indices.length === 0) throw new Error('No highlighted tab index specified.')
+      const targetWin =
+        info.windowId === undefined || info.windowId === WINDOW_ID_CURRENT
+          ? (() => {
+              const active = store.getActiveTabOfCurrentWindow()
+              return active ? store.tabToWindow?.get(active) : undefined
+            })()
+          : store.getWindowById(info.windowId)
+      if (!targetWin) throw new Error('No matching browser window is available.')
+      const windowTabs = [...(store.tabs ?? [])].filter(
+        (tab) => !tab.isDestroyed() && store.tabToWindow?.get(tab) === targetWin,
+      )
+      const targetTab = windowTabs[indices[0]!]
+      if (!targetTab) throw new Error(`Tab index ${indices[0]} out of range.`)
+      store.setActiveTab?.(targetTab)
+      store.impl?.selectTab?.(targetTab, targetWin)
+      return (
+        library.api.windows?.getWindowDetails(targetWin) ?? {
+          id: targetWin.id,
+          focused: true,
+          tabs: windowTabs.map((tab) => library.api.tabs.getTabDetails(tab)),
+        }
+      )
+    },
+    { extensionContext: true },
+  )
+  handle('bookmarks.get', (_event, rawIds) => {
+    if (typeof rawIds === 'string') return bookmarks.get(rawIds)
+    if (Array.isArray(rawIds) && rawIds.every((id) => typeof id === 'string'))
+      return bookmarks.get(rawIds)
+    throw new Error('bookmarks.get requires a bookmark id or array of ids.')
+  })
+  handle('bookmarks.getChildren', (_event, rawId) =>
+    bookmarks.getChildren(parse(Schema.String)(rawId)),
+  )
+  handle('bookmarks.getRecent', (_event, rawCount) =>
+    bookmarks.getRecent(
+      parse(integer.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(1))))(rawCount),
+    ),
+  )
+  handle('bookmarks.getTree', () => bookmarks.getTree())
+  handle('bookmarks.getSubTree', (_event, rawId) =>
+    bookmarks.getSubTree(parse(Schema.String)(rawId)),
+  )
+  handle('bookmarks.search', (_event, rawQuery) => {
+    if (typeof rawQuery === 'string') return bookmarks.search(rawQuery)
+    return bookmarks.search(parse(bookmarkSearchObject)(rawQuery ?? {}))
+  })
+  handle('bookmarks.create', (_event, raw) =>
+    bookmarks.create(parse(bookmarkCreateInput)(raw ?? {})),
+  )
+  handle('bookmarks.update', (_event, rawId, rawChanges) =>
+    bookmarks.update(parse(Schema.String)(rawId), parse(bookmarkUpdateInput)(rawChanges ?? {})),
+  )
+  handle('bookmarks.move', (_event, rawId, rawDest) =>
+    bookmarks.move(parse(Schema.String)(rawId), parse(bookmarkMoveInput)(rawDest ?? {})),
+  )
+  handle('bookmarks.remove', (_event, rawId) =>
+    bookmarks.remove(parse(Schema.String)(rawId), false),
+  )
+  handle('bookmarks.removeTree', (_event, rawId) =>
+    bookmarks.remove(parse(Schema.String)(rawId), true),
+  )
+  const fontKey = (genericFamily: string, script?: string) => `${script ?? 'Zyyy'}:${genericFamily}`
+  const defaultFonts: Record<string, string> = {
+    standard: 'sans-serif',
+    sansserif: 'sans-serif',
+    serif: 'serif',
+    fixed: 'monospace',
+    cursive: 'cursive',
+    fantasy: 'fantasy',
+    math: 'serif',
+  }
+  handle('fontSettings.getFontList', () => [
+    { fontId: 'system-ui', displayName: 'System UI' },
+    { fontId: 'sans-serif', displayName: 'Sans-Serif' },
+    { fontId: 'serif', displayName: 'Serif' },
+    { fontId: 'monospace', displayName: 'Monospace' },
+  ])
+  handle('fontSettings.getFont', (_event, raw) => {
+    const details = parse(fontDetails)(raw)
+    const key = fontKey(details.genericFamily, details.script)
+    return {
+      fontId: fontOverrides.get(key) ?? defaultFonts[details.genericFamily] ?? 'sans-serif',
+      levelOfControl: 'controllable_by_this_extension',
+    }
+  })
+  handle('fontSettings.setFont', (_event, raw) => {
+    const details = parse(fontSetDetails)(raw)
+    fontOverrides.set(fontKey(details.genericFamily, details.script), details.fontId)
+  })
+  handle('fontSettings.clearFont', (_event, raw) => {
+    const details = parse(fontDetails)(raw)
+    fontOverrides.delete(fontKey(details.genericFamily, details.script))
+  })
+  handle('fontSettings.getDefaultFontSize', () => ({
+    pixelSize: defaultFontSize,
+    levelOfControl: 'controllable_by_this_extension',
+  }))
+  handle('fontSettings.setDefaultFontSize', (_event, raw) => {
+    defaultFontSize = parse(fontSizeDetails)(raw).pixelSize
+  })
+  handle('fontSettings.clearDefaultFontSize', () => {
+    defaultFontSize = 16
+  })
+  handle('fontSettings.getMinimumFontSize', () => ({
+    pixelSize: minimumFontSize,
+    levelOfControl: 'controllable_by_this_extension',
+  }))
+  handle('fontSettings.setMinimumFontSize', (_event, raw) => {
+    minimumFontSize = parse(fontSizeDetails)(raw).pixelSize
+  })
+  handle('fontSettings.clearMinimumFontSize', () => {
+    minimumFontSize = 0
+  })
+  handle(
+    'system.storage.getInfo',
+    () => {
+      try {
+        const stats = statfsSync(homedir())
+        return [
+          {
+            id: 'primary',
+            name: homedir(),
+            type: 'fixed' as const,
+            capacity: stats.blocks * stats.bsize,
+          },
+        ]
+      } catch {
+        return []
+      }
+    },
+    'system.storage',
+  )
   liveHistories.set(options.profileId, history)
   return {
     attachTab: (contents: Electron.WebContents) => history.attach(contents),
@@ -1169,6 +1464,7 @@ export function attachExtensionBrowserAPIs(
       clearExtensionAlarms(id)
       releasePowerBlocker(id)
       actionEnabled.delete(id)
+      badgeTextColors.delete(id)
       sessionStorage.delete(id)
       identity.close(id)
     },
@@ -1182,6 +1478,8 @@ export function attachExtensionBrowserAPIs(
       for (const id of [...alarms.keys()]) clearExtensionAlarms(id)
       for (const id of [...powerBlockers.keys()]) releasePowerBlocker(id)
       actionEnabled.clear()
+      badgeTextColors.clear()
+      fontOverrides.clear()
       readingList.clear()
       sessionStorage.clear()
       closedSessions.length = 0

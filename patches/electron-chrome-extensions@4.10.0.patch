@@ -115,19 +115,21 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
        }
        class ChromeSetting {
          constructor() {
-@@ -246,8 +263,9 @@
+@@ -246,8 +263,11 @@
            setBadgeBackgroundColor: invokeExtension2("browserAction.setBadgeBackgroundColor"),
            getBadgeBackgroundColor: invokeExtension2("browserAction.getBadgeBackgroundColor"),
            getUserSettings: invokeExtension2("browserAction.getUserSettings"),
 -          enable: invokeExtension2("browserAction.enable", { noop: true }),
 -          disable: invokeExtension2("browserAction.disable", { noop: true }),
++          setBadgeTextColor: invokeBrowserAPI("browserAction.setBadgeTextColor"),
++          getBadgeTextColor: invokeBrowserAPI("browserAction.getBadgeTextColor"),
 +          enable: invokeBrowserAPI("browserAction.enable"),
 +          disable: invokeBrowserAPI("browserAction.disable"),
 +          isEnabled: invokeBrowserAPI("browserAction.isEnabled"),
            openPopup: invokeExtension2("browserAction.openPopup"),
            onClicked: new ExtensionEvent("browserAction.onClicked")
          };
-@@ -298,7 +316,7 @@
+@@ -298,7 +318,7 @@
                  menuCreate(createProperties, callback);
                  return createProperties.id;
                },
@@ -136,7 +138,7 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
                remove: invokeExtension2("contextMenus.remove"),
                removeAll: invokeExtension2("contextMenus.removeAll"),
                onClicked: new ExtensionEvent("contextMenus.onClicked")
-@@ -319,30 +337,125 @@
+@@ -319,30 +339,161 @@
              };
            }
          },
@@ -149,6 +151,25 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +            clear: invokeBrowserAPI("alarms.clear"),
 +            clearAll: invokeBrowserAPI("alarms.clearAll"),
 +            onAlarm: new ExtensionEvent("alarms.onAlarm")
++          })
++        },
++        bookmarks: {
++          factory: () => ({
++            get: invokeBrowserAPI("bookmarks.get"),
++            getChildren: invokeBrowserAPI("bookmarks.getChildren"),
++            getRecent: invokeBrowserAPI("bookmarks.getRecent"),
++            getTree: invokeBrowserAPI("bookmarks.getTree"),
++            getSubTree: invokeBrowserAPI("bookmarks.getSubTree"),
++            search: invokeBrowserAPI("bookmarks.search"),
++            create: invokeBrowserAPI("bookmarks.create"),
++            move: invokeBrowserAPI("bookmarks.move"),
++            update: invokeBrowserAPI("bookmarks.update"),
++            remove: invokeBrowserAPI("bookmarks.remove"),
++            removeTree: invokeBrowserAPI("bookmarks.removeTree"),
++            onCreated: new ExtensionEvent("bookmarks.onCreated"),
++            onRemoved: new ExtensionEvent("bookmarks.onRemoved"),
++            onChanged: new ExtensionEvent("bookmarks.onChanged"),
++            onMoved: new ExtensionEvent("bookmarks.onMoved")
 +          })
 +        },
 +        browsingData: {
@@ -199,6 +220,20 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +            onChanged: new ExtensionEvent("downloads.onChanged"),
 +            onCreated: new ExtensionEvent("downloads.onCreated"),
 +            onErased: new ExtensionEvent("downloads.onErased")
++          })
++        },
++        fontSettings: {
++          factory: () => ({
++            getFontList: invokeBrowserAPI("fontSettings.getFontList"),
++            getFont: invokeBrowserAPI("fontSettings.getFont"),
++            setFont: invokeBrowserAPI("fontSettings.setFont"),
++            clearFont: invokeBrowserAPI("fontSettings.clearFont"),
++            getDefaultFontSize: invokeBrowserAPI("fontSettings.getDefaultFontSize"),
++            setDefaultFontSize: invokeBrowserAPI("fontSettings.setDefaultFontSize"),
++            clearDefaultFontSize: invokeBrowserAPI("fontSettings.clearDefaultFontSize"),
++            getMinimumFontSize: invokeBrowserAPI("fontSettings.getMinimumFontSize"),
++            setMinimumFontSize: invokeBrowserAPI("fontSettings.setMinimumFontSize"),
++            clearMinimumFontSize: invokeBrowserAPI("fontSettings.clearMinimumFontSize")
 +          })
 +        },
 +        history: {
@@ -280,12 +315,15 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +            },
 +            memory: {
 +              getInfo: invokeBrowserAPI("system.memory.getInfo")
++            },
++            storage: {
++              getInfo: invokeBrowserAPI("system.storage.getInfo")
 +            }
 +          })
          },
          extension: {
            factory: (base) => {
-@@ -444,23 +557,41 @@
+@@ -444,23 +595,42 @@
                },
                openOptionsPage: invokeExtension2("runtime.openOptionsPage"),
 -              sendNativeMessage: invokeExtension2("runtime.sendNativeMessage")
@@ -327,9 +365,10 @@ index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..f9cc0b713ee2df916da9a38fba80be1b
 +              setZoom: invokeBrowserAPI("tabs.setZoom"),
 +              getZoomSettings: invokeBrowserAPI("tabs.getZoomSettings"),
 +              setZoomSettings: invokeBrowserAPI("tabs.setZoomSettings"),
++              highlight: invokeBrowserAPI("tabs.highlight"),
                create: invokeExtension2("tabs.create"),
                executeScript: async function(arg1, arg2, arg3) {
-@@ -500,7 +631,7 @@
+@@ -500,7 +670,7 @@
          topSites: {
            factory: () => {
              return {

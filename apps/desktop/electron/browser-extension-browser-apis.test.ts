@@ -66,9 +66,11 @@ function fixture(profileId: string) {
       'allowed',
       [
         'alarms',
+        'bookmarks',
         'browsingData',
         'contextMenus',
         'downloads',
+        'fontSettings',
         'history',
         'idle',
         'management',
@@ -80,6 +82,7 @@ function fixture(profileId: string) {
         'system.cpu',
         'system.display',
         'system.memory',
+        'system.storage',
         'tabs',
         'topSites',
       ],
@@ -143,6 +146,17 @@ function fixture(profileId: string) {
     { id: 1, lang: 'en-US' },
   )
   const windows = new Map<number, { id: number; tab: ReturnType<typeof makeTab> }>()
+  const tabSet = new Set<ReturnType<typeof makeTab>>()
+  const tabToWindow = new WeakMap<ReturnType<typeof makeTab>, { id: number }>()
+  const mainWin = { id: 1 }
+  if (activeTab) {
+    tabSet.add(activeTab)
+    tabToWindow.set(activeTab, mainWin)
+  }
+  const setActiveTabSpy = vi.fn((tab: ReturnType<typeof makeTab>) => {
+    activeTab = tab
+  })
+  const selectTabSpy = vi.fn()
   const createdTabs: Array<{ url?: string; active?: boolean }> = []
   const menus = new Map<string, Map<string | number, Record<string, unknown>>>([
     ['allowed', new Map([['save-otp', { id: 'save-otp', title: 'Save OTP', enabled: true }]])],
@@ -155,13 +169,17 @@ function fixture(profileId: string) {
       },
       store: {
         getActiveTabOfCurrentWindow: () => activeTab,
-        getWindowById: (id: number) => windows.get(id),
+        getWindowById: (id: number) => windows.get(id) ?? (id === 1 ? mainWin : undefined),
         getActiveTabFromWindow: (win: { tab: ReturnType<typeof makeTab> }) => win.tab,
         getTabById: (id: number) => tabsById.get(id),
         createTab: vi.fn(async (details: { url?: string; active?: boolean }) => {
           createdTabs.push(details)
           return makeTab(details.url ?? 'about:blank')
         }),
+        tabs: tabSet,
+        tabToWindow,
+        setActiveTab: setActiveTabSpy,
+        impl: { selectTab: selectTabSpy },
       },
     },
     api: {
@@ -207,6 +225,11 @@ function fixture(profileId: string) {
     createdTabs,
     menus,
     activeTab: () => activeTab,
+    tabSet,
+    tabToWindow,
+    mainWin,
+    setActiveTabSpy,
+    selectTabSpy,
   }
 }
 beforeEach(async () => {
@@ -616,6 +639,97 @@ it('bridges runtime.getPlatformInfo, management, power, readingList, and storage
     call('storage.session.clear')
     expect(call('storage.session.get', null)).toEqual({})
     expect(() => callArgs('storage.session.get', [null], 'denied')).toThrow('permission')
+  } finally {
+    adapter.dispose()
+  }
+})
+it('bridges bookmarks, fontSettings, badgeTextColor, tabs.highlight, and system.storage', () => {
+  const {
+    call,
+    callArgs,
+    sendEvent,
+    adapter,
+    makeTab,
+    tabSet,
+    tabToWindow,
+    mainWin,
+    setActiveTabSpy,
+    selectTabSpy,
+  } = fixture('work')
+  try {
+    // bookmarks CRUD, search, move, remove, and persistence
+    const folder = call('bookmarks.create', { parentId: '1', title: 'Work' }) as { id: string }
+    const item = call('bookmarks.create', {
+      parentId: folder.id,
+      title: 'Dovo',
+      url: 'https://dovo.dev/',
+    }) as { id: string; url: string }
+    expect(item.url).toBe('https://dovo.dev/')
+    expect(sendEvent).toHaveBeenCalledWith(
+      'allowed',
+      'bookmarks.onCreated',
+      item.id,
+      expect.objectContaining({ title: 'Dovo' }),
+    )
+    expect(call('bookmarks.get', item.id)).toHaveLength(1)
+    expect(call('bookmarks.getChildren', folder.id)).toHaveLength(1)
+    expect(call('bookmarks.getRecent', 5)).toHaveLength(1)
+    expect(call('bookmarks.search', 'dovo')).toHaveLength(1)
+    callArgs('bookmarks.update', [item.id, { title: 'Dovo Studio' }])
+    expect((call('bookmarks.get', item.id) as Array<{ title: string }>)[0]?.title).toBe(
+      'Dovo Studio',
+    )
+    callArgs('bookmarks.move', [item.id, { parentId: '2', index: 0 }])
+    expect(call('bookmarks.getChildren', '2')).toHaveLength(1)
+    expect(() => call('bookmarks.remove', '1')).toThrow('root bookmark')
+    expect(() =>
+      call('bookmarks.create', { parentId: '1', title: 'Bad', url: 'file:///etc/passwd' }),
+    ).toThrow('http and https')
+    call('bookmarks.remove', item.id)
+    call('bookmarks.removeTree', folder.id)
+    expect(call('bookmarks.getChildren', '1')).toEqual([])
+    expect(() => call('bookmarks.getTree', undefined, 'denied')).toThrow('permission')
+
+    // fontSettings
+    expect((call('fontSettings.getFontList') as unknown[]).length).toBeGreaterThan(0)
+    call('fontSettings.setFont', { genericFamily: 'fixed', fontId: 'JetBrains Mono' })
+    expect(call('fontSettings.getFont', { genericFamily: 'fixed' })).toMatchObject({
+      fontId: 'JetBrains Mono',
+    })
+    call('fontSettings.clearFont', { genericFamily: 'fixed' })
+    expect(call('fontSettings.getFont', { genericFamily: 'fixed' })).toMatchObject({
+      fontId: 'monospace',
+    })
+    call('fontSettings.setDefaultFontSize', { pixelSize: 18 })
+    expect(call('fontSettings.getDefaultFontSize')).toMatchObject({ pixelSize: 18 })
+    call('fontSettings.clearDefaultFontSize')
+    expect(call('fontSettings.getDefaultFontSize')).toMatchObject({ pixelSize: 16 })
+    expect(() => call('fontSettings.getFontList', undefined, 'denied')).toThrow('permission')
+
+    // browserAction badgeTextColor
+    expect(call('browserAction.getBadgeTextColor', {})).toEqual([0, 0, 0, 0])
+    call('browserAction.setBadgeTextColor', { color: '#fff' })
+    expect(call('browserAction.getBadgeTextColor', {})).toEqual([255, 255, 255, 255])
+    call('browserAction.setBadgeTextColor', { color: [10, 20, 30, 255], tabId: 1 })
+    expect(call('browserAction.getBadgeTextColor', { tabId: 1 })).toEqual([10, 20, 30, 255])
+    expect(() => call('browserAction.setBadgeTextColor', { color: 'not-a-color' })).toThrow(
+      'Invalid badge text color',
+    )
+
+    // tabs.highlight
+    const secondTab = makeTab('https://example.com/second', { id: 2 })
+    tabSet.add(secondTab)
+    tabToWindow.set(secondTab, mainWin)
+    const win = call('tabs.highlight', { windowId: 1, tabs: 1 }) as { id: number }
+    expect(win.id).toBe(1)
+    expect(setActiveTabSpy).toHaveBeenCalledWith(secondTab)
+    expect(selectTabSpy).toHaveBeenCalledWith(secondTab, mainWin)
+
+    // system.storage
+    const storage = call('system.storage.getInfo') as Array<{ capacity: number; type: string }>
+    expect(storage.length).toBeGreaterThanOrEqual(1)
+    expect(storage[0]?.capacity).toBeGreaterThan(0)
+    expect(() => call('system.storage.getInfo', undefined, 'denied')).toThrow('permission')
   } finally {
     adapter.dispose()
   }
