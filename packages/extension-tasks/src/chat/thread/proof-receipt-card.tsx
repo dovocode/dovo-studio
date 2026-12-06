@@ -74,7 +74,7 @@ export function ProofReceiptCard({
         : uiText('Verified')
 
   return (
-    <div className="mt-1 rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] px-2.5 py-1.5 text-xs">
+    <div className="mt-1 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs">
       <button
         type="button"
         onClick={() => setExpanded((open) => !open)}

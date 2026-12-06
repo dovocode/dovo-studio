@@ -482,7 +482,7 @@ export function NeedsYouInbox({
             aria-modal="true"
             aria-label={uiText('Needs you')}
             tabIndex={-1}
-            className="w-full max-w-lg rounded-lg border border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 shadow-lg outline-none"
+            className="w-full max-w-lg rounded-lg border border-border bg-card p-4 text-card-foreground shadow-xl outline-none"
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.preventDefault()
