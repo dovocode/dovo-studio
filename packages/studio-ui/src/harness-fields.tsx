@@ -2,6 +2,8 @@ import { Disclosure } from './disclosure'
 import {
   acpInstallationLabel,
   claudeAutoRestrictionText,
+  harnessDisplayName,
+  isAntigravityHarness,
   selectPermissionPreset,
   permissionPolicyLabel,
   type ClaudeAutoRestriction,
@@ -113,7 +115,9 @@ export function HarnessFields({
                 value={provider}
                 disabled={!!lockedProvider && provider !== lockedProvider}
               >
-                {providers[provider].short}
+                {provider === 'acp' && isAntigravityHarness(value) && !value.acpInstallationId
+                  ? 'Antigravity'
+                  : providers[provider].short}
               </option>
             ))}
           {installations
@@ -137,8 +141,11 @@ export function HarnessFields({
       </FormField>
       {lockedProvider && (
         <p className="text-xs text-muted-foreground">
-          The provider is fixed to {providers[lockedProvider].short} after the first message. Models
-          and settings can still change.
+          The provider is fixed to{' '}
+          {lockedProvider === value.provider
+            ? harnessDisplayName(value, installations)
+            : providers[lockedProvider].short}{' '}
+          after the first message. Models and settings can still change.
         </p>
       )}
       <ModelSettings
@@ -146,7 +153,7 @@ export function HarnessFields({
         agent={{
           ...value,
           id: 'task-harness',
-          name: providers[value.provider].short,
+          name: harnessDisplayName(value, installations),
         }}
         connected={connected}
         loadModels={load}

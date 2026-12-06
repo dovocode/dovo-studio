@@ -47,7 +47,12 @@ export function TaskEmptyState({
         />
       )}
       {onBrowse && (
-        <Button variant="ghost" size="sm" onClick={onBrowse} className="text-muted-foreground">
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onBrowse}
+          className="h-7 rounded-full px-2.5 text-xs font-normal text-muted-foreground/75 hover:text-foreground"
+        >
           Browse threads
         </Button>
       )}

@@ -21,10 +21,7 @@ export function BrowserStarter({
       className="startup-draft flex h-full min-h-0 w-full flex-col overflow-y-auto"
       data-browser-starter
     >
-      <StartupHeading
-        heading="Where would you like to go?"
-        description="Open a website, search the web, or preview a local app."
-      />
+      <StartupHeading heading="Where would you like to go?" />
       <div className="mb-auto w-full shrink-0 pb-8">
         <div className="task-composer">
           <ComposerSurface
@@ -49,25 +46,25 @@ export function BrowserStarter({
               address.onNavigate(address.value, false)
             }}
           >
-            <div data-composer-input className="relative flex min-h-20 px-3 py-4">
+            <div data-composer-input className="relative flex min-h-12 items-center px-3 py-2.5">
               <BrowserAddressInput {...address} suggestOnFocus={false} />
             </div>
           </ComposerSurface>
           <ComposerWorkspaceBar>{controls}</ComposerWorkspaceBar>
           <div
-            className="mx-auto mt-4 flex max-w-[var(--chat-max)] flex-wrap justify-center gap-2"
+            className="mx-auto mt-3 flex max-w-[var(--chat-max)] flex-wrap justify-center gap-1.5"
             aria-label="Development servers"
           >
             {['localhost:3000', 'localhost:5173'].map((value) => (
               <Button
                 key={value}
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                className="gap-2 text-xs font-normal"
+                className="h-7 gap-1.5 rounded-full px-2.5 text-xs font-normal text-muted-foreground/80 hover:text-foreground"
                 onClick={() => address.onNavigate(value, false)}
                 disabled={busy || address.disabled}
               >
-                <Globe2 className="size-3.5" />
+                <Globe2 className="size-3" />
                 {value}
               </Button>
             ))}

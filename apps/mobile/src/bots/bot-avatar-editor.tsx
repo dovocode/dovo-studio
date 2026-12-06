@@ -8,7 +8,7 @@ import {
   botResultSchema,
   randomUUID,
   harnessAvailabilityCandidates,
-  providerDisplayName,
+  harnessDisplayName,
   type BotAvatarGenerate,
   responses,
   type BotResult,
@@ -58,7 +58,7 @@ export function BotAvatarEditor({
     snapshot?.acpInstallations ?? [],
   ).map(({ id, agent }) => ({
     id,
-    name: id.startsWith('harness:') ? providerDisplayName(agent.provider) : agent.name,
+    name: id.startsWith('harness:') ? harnessDisplayName(agent) : agent.name,
   }))
   if (draft.harnessId && !harnesses.some((choice) => choice.id === draft.harnessId))
     harnesses.push({ id: draft.harnessId, name: uiText('Unavailable harness') })

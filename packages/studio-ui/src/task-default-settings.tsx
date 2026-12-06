@@ -1,6 +1,10 @@
 import { useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from './disclosure'
 import {
+  acpHarnessChoiceId,
+  acpInstallationHarness,
+  acpInstallationLabel,
+  harnessDisplayName,
   settingsChangeCount,
   settingsChanges,
   selectDefaultPermissionPreset,
@@ -362,7 +366,7 @@ function TaskDefaultSettingsForm({
           )}
           <SettingRow
             label="Agent configuration"
-            description={`${providerDisplayName((harness ?? inheritedHarness).provider)} · ${modelDisplayName((harness ?? inheritedHarness).model) || 'Provider default model'}`}
+            description={`${harnessDisplayName(harness ?? inheritedHarness, snapshot?.acpInstallations ?? [])} · ${modelDisplayName((harness ?? inheritedHarness).model) || 'Provider default model'}`}
             source={source('harness')}
           >
             <ChoicePicker
@@ -392,10 +396,12 @@ function TaskDefaultSettingsForm({
               }}
             >
               <option value="inherit">
-                Inherit ({providerDisplayName(inheritedHarness.provider)})
+                Inherit ({harnessDisplayName(inheritedHarness, snapshot?.acpInstallations ?? [])})
               </option>
               {harness && (
-                <option value="custom">Custom · {providerDisplayName(harness.provider)}</option>
+                <option value="custom">
+                  Custom · {harnessDisplayName(harness, snapshot?.acpInstallations ?? [])}
+                </option>
               )}
               {!harness && <option value="custom">Customize inherited agent</option>}
               {configurations.map(({ agent }) => (
@@ -487,8 +493,33 @@ function TaskDefaultSettingsForm({
           >
             <SettingRow label="Provider">
               <Select
-                value={harness.provider}
+                value={
+                  harness.provider === 'acp' && harness.acpInstallationId
+                    ? acpHarnessChoiceId(harness.acpInstallationId)
+                    : harness.provider
+                }
                 onValueChange={(value) => {
+                  const installation = (snapshot?.acpInstallations ?? []).find(
+                    (item) => acpHarnessChoiceId(item.id) === value,
+                  )
+                  if (installation) {
+                    const next = changeAgentProvider(
+                      { ...harness, ...defaultPolicy, id: 'defaults', name: 'Defaults' },
+                      'acp',
+                    )
+                    change({
+                      ...draft,
+                      permission: next.permission,
+                      approvalPolicy: next.approvalPolicy ?? (policySupported ? null : undefined),
+                      sandboxMode: next.sandboxMode ?? (policySupported ? null : undefined),
+                      harness: {
+                        ...acpInstallationHarness(installation, next.permission),
+                        approvalPolicy: next.approvalPolicy,
+                        sandboxMode: next.sandboxMode,
+                      },
+                    })
+                    return
+                  }
                   const next = changeAgentProvider(
                     { ...harness, ...defaultPolicy, id: 'defaults', name: 'Defaults' },
                     decode(providerSchema, value),
@@ -513,7 +544,14 @@ function TaskDefaultSettingsForm({
                 <SelectContent>
                   {providerSchema.literals.map((provider) => (
                     <SelectItem key={provider} value={provider}>
-                      {providerDisplayName(provider)}
+                      {provider === 'acp' && !harness.acpInstallationId
+                        ? harnessDisplayName(harness, snapshot?.acpInstallations ?? [])
+                        : providerDisplayName(provider)}
+                    </SelectItem>
+                  ))}
+                  {(snapshot?.acpInstallations ?? []).map((installation) => (
+                    <SelectItem key={installation.id} value={acpHarnessChoiceId(installation.id)}>
+                      {acpInstallationLabel(installation)}
                     </SelectItem>
                   ))}
                 </SelectContent>

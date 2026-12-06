@@ -1437,10 +1437,10 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
                     onBrowser={openBrowserLink}
                   >
                     <details
-                      className="mx-auto mt-3 w-full max-w-[var(--chat-max)] text-xs text-muted-foreground"
+                      className="mx-auto mt-2 w-full max-w-[var(--chat-max)] text-xs text-muted-foreground"
                       data-workspace-browse
                     >
-                      <summary className="mx-auto w-fit cursor-pointer rounded-md px-3 py-2 text-sm outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                      <summary className="mx-auto w-fit cursor-pointer rounded-full px-3 py-1.5 text-xs text-muted-foreground/75 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
                         Browse workspace
                       </summary>
                       <div className="pt-4">

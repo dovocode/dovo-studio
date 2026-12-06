@@ -1,5 +1,6 @@
 import type { AcpInstallation } from '../auth/acp-registry.js'
 import { defaultTaskHarness, type TaskHarness } from '../workspace.js'
+import { providerDisplayName } from './agent-presets.js'
 import type { HarnessIconProvider } from './harness-icon-data.js'
 
 export const acpHarnessChoiceId = (id: string) => `acp:${id}`
@@ -16,6 +17,7 @@ export function isAntigravityAcp(
 ) {
   return (
     installationId === 'antigravity-acp' ||
+    installationId === 'antigravity' ||
     (/^agy(?:\.exe|\.cmd)?$/i.test(command.split(/[\\/]/).at(-1) ?? '') && args.includes('acp'))
   )
 }
@@ -62,4 +64,11 @@ export function acpHarnessName(
     ? (installations.find((entry) => entry.id === harness.acpInstallationId)?.name ??
         harness.acpInstallationId)
     : undefined
+}
+
+export function harnessDisplayName(
+  harness: HarnessBrandTarget,
+  installations: readonly AcpInstallation[] = [],
+) {
+  return acpHarnessName(harness, installations) ?? providerDisplayName(harness.provider)
 }

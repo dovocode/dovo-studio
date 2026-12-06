@@ -1,5 +1,9 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
+  acpHarnessChoiceId,
+  acpInstallationHarness,
+  acpInstallationLabel,
+  harnessDisplayName,
   settingsChangeCount,
   settingsChanges,
   selectDefaultPermissionPreset,
@@ -341,7 +345,10 @@ function TaskDefaultSettingsForm({
               {
                 id: 'inherit',
                 name: uiText('Inherit ({value0})', {
-                  value0: providerDisplayName(inherited?.harness?.provider ?? 'codex'),
+                  value0: harnessDisplayName(
+                    inherited?.harness ?? defaultTaskHarness('codex'),
+                    snapshot?.acpInstallations ?? [],
+                  ),
                 }),
               },
               { id: 'custom', name: uiText('Override at this scope') },
@@ -447,9 +454,46 @@ function TaskDefaultSettingsForm({
                 row
                 label={uiText('Harness')}
                 disabled={disabled}
-                value={harness.provider}
-                items={providerSchema.literals.map((id) => ({ id, name: providerDisplayName(id) }))}
+                value={
+                  harness.provider === 'acp' && harness.acpInstallationId
+                    ? acpHarnessChoiceId(harness.acpInstallationId)
+                    : harness.provider
+                }
+                items={[
+                  ...providerSchema.literals.map((id) => ({
+                    id,
+                    name:
+                      id === 'acp' && !harness.acpInstallationId
+                        ? harnessDisplayName(harness, snapshot?.acpInstallations ?? [])
+                        : providerDisplayName(id),
+                  })),
+                  ...(snapshot?.acpInstallations ?? []).map((installation) => ({
+                    id: acpHarnessChoiceId(installation.id),
+                    name: acpInstallationLabel(installation),
+                  })),
+                ]}
                 onChange={(value) => {
+                  const installation = (snapshot?.acpInstallations ?? []).find(
+                    (item) => acpHarnessChoiceId(item.id) === value,
+                  )
+                  if (installation) {
+                    const next = changeAgentProvider(
+                      { ...harness, ...defaultPolicy, id: 'defaults', name: uiText('Defaults') },
+                      'acp',
+                    )
+                    change({
+                      ...draft,
+                      permission: next.permission,
+                      approvalPolicy: next.approvalPolicy ?? (policySupported ? null : undefined),
+                      sandboxMode: next.sandboxMode ?? (policySupported ? null : undefined),
+                      harness: {
+                        ...acpInstallationHarness(installation, next.permission),
+                        approvalPolicy: next.approvalPolicy,
+                        sandboxMode: next.sandboxMode,
+                      },
+                    })
+                    return
+                  }
                   const next = changeAgentProvider(
                     { ...harness, ...defaultPolicy, id: 'defaults', name: uiText('Defaults') },
                     decode(providerSchema, value),

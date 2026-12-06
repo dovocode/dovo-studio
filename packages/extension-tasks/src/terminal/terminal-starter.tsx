@@ -96,7 +96,7 @@ export function TerminalStarter({
   const pickerClass = 'h-7 w-auto max-w-full border-0 bg-transparent text-xs shadow-none'
   return (
     <div className="startup-draft flex h-full min-h-0 w-full flex-col overflow-y-auto text-left">
-      <StartupHeading description="Choose a folder and shell. Add a command, or open an empty shell.">
+      <StartupHeading heading="Start a terminal">
         <div
           role="group"
           aria-label="Start a terminal"
@@ -112,29 +112,33 @@ export function TerminalStarter({
               setError('')
             }}
             className={cn(
-              'startup-no-project inline-flex min-h-11 min-w-20 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-              !repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
+              'startup-no-project inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border px-3 text-xs outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
+              !repositoryId
+                ? 'border-foreground/20 bg-accent/60 text-foreground'
+                : 'border-border/60 bg-transparent text-muted-foreground',
             )}
           >
-            <House className="size-4" aria-hidden="true" /> Home folder
+            <House className="size-3.5" aria-hidden="true" /> Home folder
           </button>
           <div
             data-selected={!!repositoryId || undefined}
             className={cn(
-              'startup-project-selector inline-flex min-w-0 max-w-full items-stretch',
-              repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
+              'startup-project-selector inline-flex min-w-0 max-w-full items-stretch rounded-full border transition-colors',
+              repositoryId
+                ? 'border-foreground/20 bg-accent/60 text-foreground'
+                : 'border-border/60 bg-transparent text-muted-foreground',
             )}
           >
             <ChoicePicker
               aria-label="Terminal working directory"
               icons={Object.fromEntries([
-                ['', <Folder className="size-4" />],
+                ['', <Folder className="size-3.5" />],
                 ...(owner?.snapshot?.workspace.repositories ?? []).map((repo) => [
                   repo.id,
-                  <ProjectIcon repository={repo} className="size-4" />,
+                  <ProjectIcon repository={repo} className="size-3.5" />,
                 ]),
               ])}
-              className="h-9 w-auto max-w-full border-0 bg-transparent text-sm shadow-none"
+              className="h-8 w-auto max-w-full border-0 bg-transparent text-xs shadow-none"
               value={repositoryId}
               disabled={busy || !connected}
               onValueChange={(id) => {
