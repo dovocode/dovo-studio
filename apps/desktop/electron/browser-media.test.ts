@@ -1095,9 +1095,9 @@ it('allows device enumeration and speaker-selection once audio media is granted 
   const { browserPermissions } = await import('./browser-permissions')
   const origin = 'https://meet.example'
 
-  expect(
-    session.check?.(call, 'media', origin, { isMainFrame: true, mediaType: 'unknown' }),
-  ).toBe(false)
+  expect(session.check?.(call, 'media', origin, { isMainFrame: true, mediaType: 'unknown' })).toBe(
+    false,
+  )
   expect(session.check?.(call, 'speaker-selection', origin, { isMainFrame: true })).toBe(false)
 
   const ask = vi.fn<(allow: boolean) => void>()
@@ -1111,9 +1111,9 @@ it('allows device enumeration and speaker-selection once audio media is granted 
   expect(ask).toHaveBeenCalledExactlyOnceWith(true)
 
   // Chromium checks mediaType 'unknown' for enumerateDevices() and speaker-selection for setSinkId().
-  expect(
-    session.check?.(call, 'media', origin, { isMainFrame: true, mediaType: 'unknown' }),
-  ).toBe(true)
+  expect(session.check?.(call, 'media', origin, { isMainFrame: true, mediaType: 'unknown' })).toBe(
+    true,
+  )
   expect(session.check?.(call, 'speaker-selection', origin, { isMainFrame: true })).toBe(true)
   expect(session.check?.(call, 'speaker-selection', origin, { isMainFrame: false })).toBe(false)
 

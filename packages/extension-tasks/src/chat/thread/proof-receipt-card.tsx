@@ -27,10 +27,7 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
   const [expanded, setExpanded] = useState(false)
 
   const receipt = useMemo(
-    () =>
-      turn.status === 'running'
-        ? null
-        : buildProofOfDoneReceipt({ pullStatus }, turn, tools),
+    () => (turn.status === 'running' ? null : buildProofOfDoneReceipt({ pullStatus }, turn, tools)),
     [pullStatus, turn, tools],
   )
   const claimsAudit = useMemo(() => {

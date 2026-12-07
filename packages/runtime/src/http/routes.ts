@@ -2597,7 +2597,8 @@ export function route(
             409,
             'Conversation changed. Wait for the latest snapshot, then reload history.',
           )
-        const defer = input.checkpoints === 'metadata' ? deferConversationPageCheckpoints : undefined
+        const defer =
+          input.checkpoints === 'metadata' ? deferConversationPageCheckpoints : undefined
         const rawPage = input.recent
           ? s.store.recentHistory(input.id, input.before, input.recent.targetMessages, defer)
           : s.store.historyPage(input.id, input.before)

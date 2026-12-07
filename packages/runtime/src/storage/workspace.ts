@@ -19,7 +19,13 @@ import { RuntimeDefaults, validateDefaultHarness } from './runtime-defaults.js'
 import { McpSecrets } from './mcp-secrets.js'
 import { newSecret } from '../auth/devices.js'
 import { mutableStruct, mutableArray } from '@dovo/protocol'
-import { decode, decodeResult, SCRATCH_PROJECT_ID, type Bot, type ConversationPage } from '@dovo/protocol'
+import {
+  decode,
+  decodeResult,
+  SCRATCH_PROJECT_ID,
+  type Bot,
+  type ConversationPage,
+} from '@dovo/protocol'
 import { migrateJiraSources } from './jira-migration.js'
 import type Database from 'better-sqlite3'
 import { Schema, Struct } from 'effect'
