@@ -43,13 +43,24 @@ export const runtimeFailure = (cause: unknown): RuntimeFailure =>
     ? cause
     : new RuntimeOperationError({ cause })
 
-/** Explicit boundary around filesystem, native APIs and third-party SDK operations. */
-export const runtimeOperation = <A>(run: () => A): Effect.Effect<Awaited<A>, RuntimeFailure> =>
-  Effect.try({ try: run, catch: runtimeFailure }).pipe(
+/** Explicit boundary around filesystem, native APIs and third-party SDK operations.
+ * Rejects Effect values so callers yield Effects directly instead of wrapping them. */
+export function runtimeOperation<A>(
+  run: () => A,
+): [Awaited<A>] extends [Effect.Effect<unknown, unknown, unknown>]
+  ? never
+  : Effect.Effect<Awaited<A>, RuntimeFailure>
+export function runtimeOperation<A>(run: () => A): Effect.Effect<Awaited<A>, RuntimeFailure> {
+  return Effect.try({ try: run, catch: runtimeFailure }).pipe(
     Effect.flatMap((value) =>
-      Effect.tryPromise({ try: () => Promise.resolve(value), catch: runtimeFailure }),
+      Effect.isEffect(value)
+        ? Effect.die(
+            new TypeError('Yield Effects directly instead of wrapping them in runtimeOperation.'),
+          )
+        : Effect.tryPromise({ try: () => Promise.resolve(value), catch: runtimeFailure }),
     ),
   )
+}
 
 /** Keep known synchronous domain failures typed while preserving unexpected defects. */
 export const runtimeProgram = <A, E, R>(program: Effect.Effect<A, E, R>) =>
