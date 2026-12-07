@@ -25,7 +25,7 @@ const built = await build({
 import {createRoot} from 'react-dom/client';import {useState} from 'react';
 import {Effect} from 'effect';
 import {ApplicationStateProvider} from '@dovo/studio-core/state';
-import {WorkspaceContext} from '../studio-core/src/workspace/context';
+import {WorkspaceValueProvider} from '../studio-core/src/workspace/selector';
 import {updateAppPreferences} from '@dovo/studio-core';
 import {TaskActivity,useTaskActivity} from './src/chat/thread/task-activity.tsx';import {recentTools,compactActivityEvents} from '@dovo/protocol';
 ${archiveFixture}
@@ -45,7 +45,7 @@ window.hideWork=()=>updateAppPreferences({toolActivity:'hidden'});function App()
 const archiveRoot=createRoot(document.getElementById('archive'));
 window.renderArchiveActivity=()=>{
   updateAppPreferences({toolActivity:'expanded',showToolDetails:true});
-  archiveRoot.render(<ApplicationStateProvider><WorkspaceContext.Provider value={{connected:true,connection:null,requestEffect:readActivity}}><ArchiveFixture/></WorkspaceContext.Provider></ApplicationStateProvider>);
+  archiveRoot.render(<ApplicationStateProvider><WorkspaceValueProvider value={{connected:true,connection:null,requestEffect:readActivity}}><ArchiveFixture/></WorkspaceValueProvider></ApplicationStateProvider>);
 };`,
     resolveDir: fileURLToPath(new URL('../packages/extension-tasks/', import.meta.url)),
     loader: 'tsx',
