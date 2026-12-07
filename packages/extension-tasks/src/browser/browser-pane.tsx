@@ -749,6 +749,7 @@ function BrowserContent({
   }, [scope, tabs, activeTab, closed])
   const workspaceControlRef = useRef(workspaceControl)
   workspaceControlRef.current = workspaceControl
+  const pendingWorkspaceFocus = useRef(false)
   const reportedActivity = useRef('')
   useEffect(() => {
     const report = workspaceControlRef.current?.onActivityChange
@@ -1637,29 +1638,30 @@ function BrowserContent({
               const target = currentTabs.current.find(
                 (tab) => nativeKey(tab.id) === state.focusedTabKey,
               )
-              if (target) {
-                const revealInWorkspace =
-                  !!workspaceControlRef.current && !workspaceControlRef.current.visible
-                if (target.id !== activeTab || revealInWorkspace) {
-                  if (state.openedLinks?.length) {
-                    const additions = state.openedLinks
-                      .slice(0, Math.max(0, 100 - currentTabs.current.length))
-                      .map((url) => ({
-                        id: randomUUID(),
-                        url,
-                        title: '',
-                        kind: 'web' as const,
-                        profileId:
-                          browserLinkProfile(url, routingProfiles.current, profileId) ?? profileId,
-                        visitedAt: 0,
-                        previewOf: previewLinks.current ? activeTab : undefined,
-                      }))
-                    setTabs((previous) => [...previous, ...additions])
-                  }
-                  selectTab(target)
-                  if (revealInWorkspace) workspaceControlRef.current?.onSelect(target.id)
-                  return
+              const revealInWorkspace =
+                pendingWorkspaceFocus.current &&
+                !!workspaceControlRef.current &&
+                !workspaceControlRef.current.visible
+              if (revealInWorkspace) pendingWorkspaceFocus.current = false
+              if (target && (target.id !== activeTab || revealInWorkspace)) {
+                if (state.openedLinks?.length) {
+                  const additions = state.openedLinks
+                    .slice(0, Math.max(0, 100 - currentTabs.current.length))
+                    .map((url) => ({
+                      id: randomUUID(),
+                      url,
+                      title: '',
+                      kind: 'web' as const,
+                      profileId:
+                        browserLinkProfile(url, routingProfiles.current, profileId) ?? profileId,
+                      visitedAt: 0,
+                      previewOf: previewLinks.current ? activeTab : undefined,
+                    }))
+                  setTabs((previous) => [...previous, ...additions])
                 }
+                selectTab(target)
+                if (revealInWorkspace) workspaceControlRef.current?.onSelect(target.id)
+                return
               }
             }
             if (
@@ -1746,7 +1748,12 @@ function BrowserContent({
     })
     // The destination already has a native view, but cannot display it until
     // its tab state is adopted. Do not leave that waiting for the next 1s tick.
-    const stopHandoff = shared ? onBrowserWorkspaceFocus?.(polling.refresh) : undefined
+    const stopHandoff = shared
+      ? onBrowserWorkspaceFocus?.(() => {
+          pendingWorkspaceFocus.current = true
+          polling.refresh()
+        })
+      : undefined
     return () => {
       alive = false
       stopHandoff?.()
