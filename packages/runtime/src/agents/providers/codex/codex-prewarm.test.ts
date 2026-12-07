@@ -81,3 +81,25 @@ it('skips prewarming under memory pressure and caches failures per key', async (
 
   await prewarmer.dispose()
 })
+
+it('handles ENOENT cleanly when the configured codex binary is missing', async () => {
+  vi.spyOn(warmProcesses, 'releaseIdleProvider').mockReturnValue(false)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const prewarmer = new CodexPrewarmer()
+  prewarmer.remember({
+    key: 'key-enoent',
+    endpoint: '__dovo_missing_codex_binary__',
+    args: [],
+    cwd: '/tmp',
+  })
+
+  prewarmer.prepare()
+  await prewarmer.waitForPending()
+  expect(prewarmer.has()).toBe(false)
+  expect(warn).toHaveBeenCalledWith(
+    'Codex prewarming unavailable:',
+    expect.stringMatching(/ENOENT|__dovo_missing_codex_binary__/i),
+  )
+
+  await prewarmer.dispose()
+})

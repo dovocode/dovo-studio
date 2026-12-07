@@ -27,6 +27,9 @@ const mocks = {
     export {WorkspaceValueProvider,useWorkspaceSelector,sameWorkspaceFields} from '../studio-core/src/workspace/selector';
     export {useCachedTask} from '../studio-core/src/workspace/use-cached-task';
     export {useTaskWaiting} from '../studio-core/src/use-task-waiting';
+    export * from '../studio-core/src/needs-you';
+    export {applyQueueOrderOverlay} from '../studio-core/src/composer-queue';
+    export {ToastContext,useToast} from '../studio-core/src/toast';
     export {useCodexSessionImport} from '../studio-core/src/use-codex-session-import';
     export const WorkspaceScope=({children})=>children;
     export const useStudioHost=()=>window.host;
@@ -59,6 +62,9 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const ModelSettings=()=>null;
     export const ProjectIcon=()=>null;
     export {SearchField} from '../studio-ui/src/search-field';export {Button} from '../studio-ui/src/components/ui/button';
+    export {Checkbox} from '../studio-ui/src/components/ui/checkbox';
+    export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
+    export const StudioToastProvider=({children})=>children;
     export {Select,SelectContent,SelectGroup,SelectItem,SelectLabel,SelectTrigger,SelectValue} from '../studio-ui/src/components/ui/select';
     export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
     export const Input=props=><input {...props}/>;

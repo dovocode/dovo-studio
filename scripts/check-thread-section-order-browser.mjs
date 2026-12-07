@@ -218,8 +218,10 @@ try {
     window.render()
   })
   await workingSummary.getByText('Current', { exact: true }).waitFor({ state: 'hidden' })
+  if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'Display options', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
-  const dialog = page.getByRole('dialog')
+  const dialog = page.getByRole('dialog', { name: 'Organize sections', exact: true })
   const resetOrder = dialog.getByRole('button', { name: 'Reset section order', exact: true })
   assert.equal(await resetOrder.isDisabled(), true, 'Reset is disabled at the default order')
   assert.match(
@@ -298,6 +300,8 @@ try {
     false,
     'Collapsed sections retain their state across cold starts',
   )
+  if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'Display options', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
   const pinnedOrderRow = dialog.getByRole('listitem').filter({ hasText: 'Pinned' })
   await pinnedOrderRow.getByText('Fixed first', { exact: true }).waitFor()
@@ -321,6 +325,8 @@ try {
   })
   assert.deepEqual(await page.evaluate(() => window.savedOrder()), orderBeforeSettings)
   assert.deepEqual(await page.evaluate(() => window.collapsedSections()), collapsedBeforeSettings)
+  if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'Display options', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
   await resetOrder.click()
   assert.equal(
@@ -393,6 +399,8 @@ try {
     }))
     await window.remount()
   })
+  if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
+    await page.getByRole('button', { name: 'Display options', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
   await dialog.getByRole('button', { name: 'Move waiting up', exact: true }).click()
   await dialog.getByRole('button', { name: 'Move waiting up', exact: true }).click()

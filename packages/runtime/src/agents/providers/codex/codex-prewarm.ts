@@ -40,10 +40,24 @@ async function defaultStartCodexSpare(
       stdio: ['pipe', 'pipe', 'pipe'],
     },
   )
+  let rejectSpawn!: (error: Error) => void
+  const spawnFailed = new Promise<never>((_resolve, reject) => {
+    rejectSpawn = reject
+  })
+  spawnFailed.catch(() => {})
+  const onSpawnError = (error: Error) => rejectSpawn(error)
+  const onEarlyExit = (code: number | null, sig: NodeJS.Signals | null) =>
+    rejectSpawn(new Error(`Codex prewarm exited early (${code ?? sig ?? 'unknown'})`))
+  child.on('error', onSpawnError)
+  child.once('exit', onEarlyExit)
   if (!child.stdout || !child.stdin || !child.stderr) {
     await stopOwnedChild(child).catch(() => undefined)
     throw new Error('Codex prewarm stdio pipes are unavailable')
   }
+  // Prevent EPIPE/pipe error events from becoming uncaught exceptions when the binary is absent.
+  child.stdin.on('error', () => {})
+  child.stdout.on('error', () => {})
+  child.stderr.on('error', () => {})
   child.stderr.resume()
   const rpc = createMessageConnection(
     new JsonLineReader(child.stdout),
@@ -61,6 +75,7 @@ async function defaultStartCodexSpare(
   const aborted = new Promise<never>((_resolve, reject) => {
     rejectAbort = reject
   })
+  aborted.catch(() => {})
   const onAbort = () => {
     shutdown()
     rejectAbort(new Error('Codex prewarm aborted'))
@@ -74,11 +89,17 @@ async function defaultStartCodexSpare(
         capabilities: { experimentalApi: true },
       }),
       aborted,
+      spawnFailed,
     ])
     if (combined.aborted) throw new Error('Codex prewarm aborted')
-    await rpc.sendNotification('initialized', {})
+    await Promise.race([rpc.sendNotification('initialized', {}), aborted, spawnFailed])
+    child.off('exit', onEarlyExit)
+    child.off('error', onSpawnError)
+    // Keep a fallback error listener while parked so unexpected child errors never crash the host.
+    child.on('error', () => {})
     return { key: template.key, child, rpc, initialized }
   } catch (error) {
+    child.off('exit', onEarlyExit)
     rpc.dispose()
     child.stdin?.end()
     await stopOwnedChild(child).catch(() => undefined)

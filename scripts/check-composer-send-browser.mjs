@@ -15,11 +15,11 @@ const mocks = {
   './use-harness-availability': `export const useHarnessAvailability=()=>({claudeAutoLimits:new Map(),available:new Set(['harness:codex']),loading:false,sandboxNotes:[],refresh:()=>{}});`,
   './agent-avatar': `export const AgentAvatar=()=>null;`,
   './harness-icon': `export const HarnessIcon=()=>null;`,
-  '@dovo/studio-core': `export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey,recoverStartupComposer} from '../studio-core/src/workspace/composer-recovery';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;import {createContext,useContext} from 'react';export * from '@dovo/protocol';export {providers} from '../studio-core/src/providers';const Context=createContext(null);export const WorkspaceHarness=Context.Provider;export const useWorkspace=()=>useContext(Context);
+  '@dovo/studio-core': `export {applyQueueOrderOverlay} from '../studio-core/src/composer-queue';export {ToastContext,useToast} from '../studio-core/src/toast';export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey,recoverStartupComposer} from '../studio-core/src/workspace/composer-recovery';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;import {createContext,useContext} from 'react';export * from '@dovo/protocol';export {providers} from '../studio-core/src/providers';const Context=createContext(null);export const WorkspaceHarness=Context.Provider;export const useWorkspace=()=>useContext(Context);
 export const useStudioHost=()=>({navigate:target=>window.navigations.push(target),taskNavigationGuard:()=>{const selected=window.selectedThread;return ()=>window.selectedThread===selected}});
 export const updateTask=(workspace,id,update)=>({...workspace,tasks:workspace.tasks.map(task=>task.id===id?update(task):task)});export const resolveTaskAgent=()=>({id:'agent',name:'Agent',provider:'codex',model:'model',permission:'ask',instructions:'',args:[],endpoint:''});export const useResolvedTheme=()=> 'dark'; export {studioSyntaxTheme} from '../studio-core/src/themes'; const preferences={showPlanButton:true,showSendOptions:true,followUp:'queue',confirmStop:false};window.setComposerPreferences=value=>Object.assign(preferences,value);export const useAppPreferences=()=>preferences;export const readAppPreferences=()=>preferences;export const updateAppPreferences=value=>Object.assign(preferences,value);export const useWorkspaceSelector=select=>select(useContext(Context));export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-ui': `export {BotAvatar} from '../studio-ui/src/bot-avatar';export {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter,DialogHeader} from '../studio-ui/src/components/ui/dialog';export {Input} from '../studio-ui/src/components/ui/input';export {SearchField} from '../studio-ui/src/search-field';export {ComposerSettingsControls} from '../studio-ui/src/composer-settings-controls';export * as Popover from '@radix-ui/react-popover';export {ChoicePicker} from '../studio-ui/src/choice-picker';export const useHarnessCatalog=()=>({catalog:{models:[{id:'fast-model',name:'Fast model'},{id:'large-model',name:'Large model'}],reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}});export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {permissionPolicyUIIssue} from '../studio-ui/src/permission-policy-fields';export {Queue,QueueSectionTrigger,QueueList,QueueItem,QueueItemIndicator,QueueItemContent} from '../studio-ui/src/components/ai-elements/queue.tsx';import React from 'react';export const cn=(...values)=>values.filter(Boolean).join(' ');export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><Button aria-label={label} {...props}>{children}</Button>;export {ComposerSurface,ComposerSubmit} from '../studio-ui/src/composer-surface';`,
+  '@dovo/studio-ui': `export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';export {BotAvatar} from '../studio-ui/src/bot-avatar';export {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter,DialogHeader} from '../studio-ui/src/components/ui/dialog';export {Input} from '../studio-ui/src/components/ui/input';export {SearchField} from '../studio-ui/src/search-field';export {ComposerSettingsControls} from '../studio-ui/src/composer-settings-controls';export * as Popover from '@radix-ui/react-popover';export {ChoicePicker} from '../studio-ui/src/choice-picker';export const useHarnessCatalog=()=>({catalog:{models:[{id:'fast-model',name:'Fast model'},{id:'large-model',name:'Large model'}],reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}});export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {permissionPolicyUIIssue} from '../studio-ui/src/permission-policy-fields';export {Queue,QueueSectionTrigger,QueueList,QueueItem,QueueItemIndicator,QueueItemContent} from '../studio-ui/src/components/ai-elements/queue.tsx';import React from 'react';export const cn=(...values)=>values.filter(Boolean).join(' ');export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><Button aria-label={label} {...props}>{children}</Button>;export {ComposerSurface,ComposerSubmit} from '../studio-ui/src/composer-surface';`,
   './use-attachments': `export const useAttachments=task=>({submissionFiles:task.draftAttachments??[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},prepare:async()=>{},files:task.draftAttachments??[],previews:[],uploading:[],busy:false,error:'',...window.attachmentState,upload:files=>{window.dropped.push(files.map(file=>({name:file.name,size:file.size})))},remove:()=>{}});`,
   './composer-editor': `import {useState,useSyncExternalStore} from 'react';export const ComposerEditor=({controller,submitBusy,submittedText,disabled,taskId,input})=>{const[mount]=useState(()=>++window.editorMounts);const text=useSyncExternalStore(controller.subscribe,()=>controller.text);return <textarea ref={input} data-task-id={taskId} data-editor-mount={mount} aria-label="Message" value={submitBusy&&text.trim()===submittedText?'':text} readOnly={submitBusy} disabled={disabled} onChange={event=>controller.update(event.target.value)}/>};`,
 }
@@ -899,32 +899,34 @@ async function checkComposerSend() {
   })
   assert.equal(edit.input.expectedTurnSettings, null)
   // Duplicate leaves the composer alone. Durable journal retry identity is covered in protocol tests; this fixture mocks requests before that layer.
-  const duplicateButton = page.getByRole('button', {
-    name: 'Duplicate queued message 1',
-    exact: true,
-  })
+  const triggerDuplicate = async () => {
+    const more = page.getByRole('button', {
+      name: 'More actions for queued message 1',
+      exact: true,
+    })
+    await more.focus()
+    await more.click()
+    await page.getByRole('menuitem', { name: 'Duplicate queued message 1', exact: true }).click()
+  }
   const draftBeforeDuplicate = await input.inputValue()
   await page.evaluate(() => {
     window.failDuplicate = true
   })
-  await duplicateButton.focus()
-  await duplicateButton.click()
+  await triggerDuplicate()
   await page.getByRole('alert').filter({ hasText: 'Duplicate failed' }).waitFor()
   const duplicateId = await page.evaluate(() => window.requests.at(-1).input.duplicateMessageId)
   assert.ok(duplicateId)
   await page.evaluate(() => {
     window.failDuplicate = false
   })
-  await duplicateButton.focus()
-  await duplicateButton.click()
+  await triggerDuplicate()
   await page.waitForFunction(() => !document.querySelector('[role="alert"]'))
   const retriedCandidateId = await page.evaluate(
     () => window.requests.at(-1).input.duplicateMessageId,
   )
   assert.ok(retriedCandidateId)
   assert.notEqual(retriedCandidateId, duplicateId)
-  await duplicateButton.focus()
-  await duplicateButton.click()
+  await triggerDuplicate()
   await page.waitForFunction(
     (id) => window.requests.at(-1).input.duplicateMessageId !== id,
     retriedCandidateId,
@@ -995,19 +997,30 @@ async function checkComposerSend() {
     .dragTo(input)
   if ((await moves()).length !== 4) throw Error('Canceled drag sent a mutation')
   assert.equal(await page.getByRole('button', { name: 'Pause queue', exact: true }).count(), 1)
-  assert.equal(await queued.getByRole('button', { name: /Move queued message/ }).count(), 8)
-  await queued.getByRole('button', { name: 'Pause queued message 2', exact: true }).focus()
-  await queued.getByRole('button', { name: 'Pause queued message 2', exact: true }).click()
-  await queued.getByRole('button', { name: 'Resume queued message 2', exact: true }).waitFor()
+  const openMore2 = async () => {
+    const more = queued.getByRole('button', {
+      name: 'More actions for queued message 2',
+      exact: true,
+    })
+    await more.focus()
+    await more.click()
+  }
+  await openMore2()
+  assert.equal(await page.getByRole('menuitem', { name: /Move queued message 2/ }).count(), 2)
+  await page.getByRole('menuitem', { name: 'Pause queued message 2', exact: true }).click()
+  await page.waitForFunction(() => window.current.queue[1].paused === true)
   assert.equal(
     await queued.getByRole('img', { name: 'Waiting behind paused message 2', exact: true }).count(),
     2,
   )
   assert.equal(await page.evaluate(() => window.current.queue[1].paused), true)
   assert.equal(await page.evaluate(() => window.current.queue[0].paused ?? false), false)
-  await queued.getByRole('button', { name: 'Resume queued message 2', exact: true }).focus()
-  await queued.getByRole('button', { name: 'Resume queued message 2', exact: true }).click()
-  await queued.getByRole('button', { name: 'Pause queued message 2', exact: true }).waitFor()
+  await openMore2()
+  await page.getByRole('menuitem', { name: 'Resume queued message 2', exact: true }).click()
+  await page.waitForFunction(() => !window.current.queue[1].paused)
+  await openMore2()
+  await page.getByRole('menuitem', { name: 'Pause queued message 2', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
   assert.equal(await queued.getByRole('img', { name: /Waiting behind paused message/ }).count(), 0)
   const keyboardHandle = queued.getByRole('button', {
     name: 'Drag queued message 3 to reorder',
@@ -1077,18 +1090,13 @@ async function checkComposerSend() {
     for (const name of [
       `Drag queued message ${index} to reorder`,
       `Edit queued message ${index}`,
-      `Duplicate queued message ${index}`,
       `Steer with queued message ${index}`,
-      `Pause queued message ${index}`,
       `Cancel queued message ${index} and return it to the composer`,
+      `More actions for queued message ${index}`,
     ])
       if (!(await page.getByRole('button', { name, exact: true }).isDisabled()))
         throw new Error('Unconfirmed queue item exposed an authoritative action: ' + name)
   }
-  assert.equal(
-    await page.getByRole('button', { name: /Move queued message .* (up|down)/ }).count(),
-    0,
-  )
   assert.equal(
     await page
       .getByRole('button', { name: 'Drag queued message 1 to reorder', exact: true })
@@ -1591,8 +1599,13 @@ async function checkComposerSend() {
     exact: true,
   })
   if (await watchExpandActivity.isVisible()) await watchExpandActivity.click()
-  await page.getByRole('button', { name: 'View queued update 1', exact: true }).focus()
-  await page.getByRole('button', { name: 'View queued update 1', exact: true }).click()
+  const watchMore = page.getByRole('button', {
+    name: 'More actions for queued message 1',
+    exact: true,
+  })
+  await watchMore.focus()
+  await watchMore.click()
+  await page.getByRole('menuitem', { name: 'View queued update 1', exact: true }).click()
   const watchDialog = page.getByRole('dialog')
   await watchDialog.getByRole('heading', { name: 'Queued update' }).waitFor()
   await watchDialog.getByText('View job results', { exact: true }).click()

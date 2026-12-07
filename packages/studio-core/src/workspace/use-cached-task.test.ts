@@ -14,6 +14,15 @@ vi.mock('./context', () => ({
     runtimeRegistry: { profiles: [] },
   }),
 }))
+vi.mock('./selector', () => ({
+  useWorkspaceSelector: (select: (value: unknown) => unknown) =>
+    select({
+      snapshot,
+      readCache: { read },
+      runtimeRegistry: { profiles: [] },
+    }),
+  sameWorkspaceFields: Object.is,
+}))
 vi.mock('@dovo/protocol', async (original) => ({
   ...(await original<typeof import('@dovo/protocol')>()),
   cachedRuntimeThread: () => replica,

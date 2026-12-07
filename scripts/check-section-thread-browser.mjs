@@ -44,7 +44,7 @@ export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],i
       return <WorkspaceContext.Provider value={store}>{children}</WorkspaceContext.Provider>;
     }
   `,
-  '@dovo/studio-ui': `export {StudioConfirmationProvider} from '${root}packages/studio-ui/src/confirmation-provider.tsx';export * from '${root}packages/studio-ui/src/sidebar-header.tsx';export * from '${root}packages/studio-ui/src/components/ui/dialog.tsx';export const Button=({children,onClick,disabled,...props})=><button onClick={onClick} disabled={disabled} aria-label={props['aria-label']}>{children}</button>;export const ErrorBoundary=({children})=>children;export const TooltipProvider=({children})=>children;export const useCompactLayout=()=>false;`,
+  '@dovo/studio-ui': `export {StudioConfirmationProvider} from '${root}packages/studio-ui/src/confirmation-provider.tsx';export const StudioToastProvider=({children})=>children;export * from '${root}packages/studio-ui/src/sidebar-header.tsx';export * from '${root}packages/studio-ui/src/components/ui/dialog.tsx';export const Button=({children,onClick,disabled,...props})=><button onClick={onClick} disabled={disabled} aria-label={props['aria-label']}>{children}</button>;export const ErrorBoundary=({children})=>children;export const TooltipProvider=({children})=>children;export const useCompactLayout=()=>false;`,
   // Pair registration has its own browser suite; this fixture tests thread navigation.
   './studio-paired-computers-bridge': 'export const StudioPairedComputersBridge=()=>null;',
   // External-link destinations are covered by check-browser-profile-settings-browser.mjs.

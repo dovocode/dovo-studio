@@ -549,8 +549,15 @@ try {
       .focus()
     await page.keyboard.press('ArrowUp')
     await page.getByRole('listitem', { name: /^Queued message 1 of/ }).hover()
-    await page.getByRole('button', { name: 'Pause queued message 1', exact: true }).click()
-    await page.getByRole('button', { name: 'Resume queued message 1', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'More actions for queued message 1', exact: true })
+      .click()
+    await page.getByRole('menuitem', { name: 'Pause queued message 1', exact: true }).click()
+    await page.getByRole('listitem', { name: /^Queued message 1 of/ }).hover()
+    await page
+      .getByRole('button', { name: 'More actions for queued message 1', exact: true })
+      .click()
+    await page.getByRole('menuitem', { name: 'Resume queued message 1', exact: true }).click()
     await page.getByRole('button', { name: 'Steer with queued message 1', exact: true }).click()
     await page
       .getByRole('alert')

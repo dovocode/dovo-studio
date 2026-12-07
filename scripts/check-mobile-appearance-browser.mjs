@@ -167,7 +167,7 @@ try {
   await page.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
   const rowEditor = page.getByRole('dialog', { name: 'Customize workspace rows', exact: true })
   await rowEditor.getByText('No rows of this type yet.', { exact: true }).waitFor()
-  await rowEditor.getByRole('combobox', { name: 'Row preview' }).selectOption('examples')
+  await rowEditor.getByRole('button', { name: 'One environment', exact: true }).click()
   await rowEditor.getByText('Review the new onboarding flow', { exact: true }).waitFor()
   await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
   for (const layout of ['grid-2', 'grid-3', 'grid-4', 'rows', 'horizontal']) {
@@ -303,7 +303,8 @@ try {
   await page.waitForFunction(() => window.currentTheme.mode === 'light')
   await page.evaluate(() => window.setSystemScheme('dark'))
   await page.waitForFunction(() => window.currentTheme.mode === 'dark')
-  await page.getByLabel('Terminal font', { exact: true }).selectOption('JetBrains Mono Nerd Font')
+  await page.getByLabel('Monospace font', { exact: true }).selectOption('JetBrains Mono Nerd Font')
+  await page.getByRole('switch', { name: 'Custom font size', exact: true }).click()
   await page.getByLabel('Terminal font size').selectOption('18')
   await page.getByLabel('Color scheme').selectOption('light')
   await page.evaluate(() => window.setSystemScheme('dark'))
@@ -317,7 +318,7 @@ try {
   assert.equal(await input.inputValue(), 'Draft survives theme changes')
   assert.equal(await page.evaluate(() => window.preferences.confirmArchive), true)
   assert.equal(
-    await page.getByLabel('Terminal font', { exact: true }).inputValue(),
+    await page.getByLabel('Monospace font', { exact: true }).inputValue(),
     'JetBrains Mono Nerd Font',
   )
   assert.equal(await page.getByLabel('Terminal font size').inputValue(), '18')

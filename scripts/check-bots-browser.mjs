@@ -27,6 +27,9 @@ const mocks = {
     export {WorkspaceValueProvider,useWorkspaceSelector,sameWorkspaceFields} from '../studio-core/src/workspace/selector';
     export {useCachedTask} from '../studio-core/src/workspace/use-cached-task';
     export {useTaskWaiting} from '../studio-core/src/use-task-waiting';
+    export * from '../studio-core/src/needs-you';
+    export {applyQueueOrderOverlay} from '../studio-core/src/composer-queue';
+    export {ToastContext,useToast} from '../studio-core/src/toast';
     export const useStudioHost=()=>window.host;
     export {WorkspaceScope} from '../studio-core/src/workspace/scope';
     export {WorkspaceRuntimeScope} from '../studio-core/src/workspace/runtime-scope';
@@ -60,6 +63,8 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box;
     export const ProjectIcon=()=>null;
     export {Button} from '@dovo/web-ui/button';
+    export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
+    export const StudioToastProvider=({children})=>children;
     export const IconButton=({children,label,className,...props})=><button aria-label={label} title={label} {...props}>{children}</button>;
     export {Input} from '@dovo/web-ui/input';
     export {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@dovo/web-ui/select';

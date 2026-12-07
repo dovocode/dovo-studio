@@ -774,7 +774,10 @@ export class TaskTurnRunner {
             `Registered child worktrees inside this thread’s directory: ${JSON.stringify(nestedWorktrees)}. Follow the thread’s current access settings.`,
           )
         let prompt = composePrompt(messages)
-        const [before, linkedSnapshots, prefetchedAdapter] = yield* runtimeOperation(() =>
+        const prefetchedAdapterPromise = this.registry.get(agent.provider)
+        // Observe rejections early so an error before `deferHistorySearch` never triggers unhandledRejection.
+        prefetchedAdapterPromise.catch(() => {})
+        const [before, linkedSnapshots] = yield* runtimeOperation(() =>
           Promise.all([
             primaryBeforeTask,
             captureChanges
@@ -790,7 +793,6 @@ export class TaskTurnRunner {
                   return linkedBefore(this.git, turnId, linked, nested)
                 })()
               : Promise.resolve([]),
-            this.registry.get(agent.provider),
           ]),
         )
         if (taskToolsToken)
@@ -1215,7 +1217,7 @@ export class TaskTurnRunner {
           ]
             .filter(Boolean)
             .join('\n\n')
-          const adapter = prefetchedAdapter
+          const adapter = yield* runtimeOperation(() => prefetchedAdapterPromise)
           controller.signal.throwIfAborted()
           let usageAccount: ReturnType<typeof reportedUsageAccount>
           const saveLimits = (limits: ReturnType<typeof reportedPlanLimits>) => {

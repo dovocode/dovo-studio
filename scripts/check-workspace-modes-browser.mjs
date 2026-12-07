@@ -783,6 +783,7 @@ async function checkWorkspaceRowLayouts() {
     await done.click()
     await page.setViewportSize({ width: 1280, height: 900 })
     await selectMode('Threads')
+    await page.getByRole('button', { name: 'Display options', exact: true }).click()
     await shortcut.click()
     assert.equal((await rowType.innerText()).trim(), 'Threads')
     await preview.getByText('Mode switch thread', { exact: true }).waitFor()

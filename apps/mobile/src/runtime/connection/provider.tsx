@@ -263,6 +263,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       if (state === 'background') {
         backgrounded = true
         cancelMobileResumeTiming()
+        setPeerConnectionsAppState(state)
       } else if (state === 'active' && backgrounded) {
         backgrounded = false
         beginMobileResumeTiming()

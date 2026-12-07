@@ -36,7 +36,10 @@ function GhosttyTerminalSession({
   const { styles, colors } = useTheme()
   const { terminalFontFamily, terminalFontSize, terminalCustomFontSize, uiTextSize } =
     useMobilePreferences()
-  const effectiveFontSize = terminalCustomFontSize ? terminalFontSize : Math.max(11, uiTextSize - 3)
+  const effectiveFontSize =
+    terminalCustomFontSize === false && typeof uiTextSize === 'number'
+      ? Math.max(11, uiTextSize - 3)
+      : terminalFontSize
   const { call, connection, connected } = useRuntime()
   const [state, setState] = useApplicationState<NativeTerminalStatus>({
     status: 'Loading terminal…',
