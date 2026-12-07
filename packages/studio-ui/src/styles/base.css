@@ -85,9 +85,6 @@
   line-height: 1.25;
   letter-spacing: -0.02em;
 }
-.startup-description {
-  margin-bottom: 8px;
-}
 .startup-draft [aria-label='Start a thread'] {
   margin-top: 0;
 }

@@ -659,78 +659,74 @@ export function WorkspaceInput({
       }}
     >
       <StartupHeading>
-        <div className="flex min-h-9 max-w-full items-center justify-center">
-          {mode !== 'browser' && !(mode === 'thread' && threadId) && (
-            <div
-              role="group"
-              aria-label="Start in a project"
-              className="flex max-w-full flex-wrap items-center justify-center gap-1.5"
-            >
-              <button
-                type="button"
-                aria-pressed={!repositoryId}
-                disabled={busy || !connected}
-                onClick={() => {
-                  invalidate()
-                  setRepositoryId('')
-                }}
-                className={cn(
-                  'startup-no-project inline-flex items-center justify-center gap-2 rounded-lg border px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-                  !repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
-                )}
-              >
-                {mode === 'terminal' ? (
-                  <House className="size-4" />
-                ) : (
-                  <MessageCircleDashed className="size-4" />
-                )}
-                {mode === 'terminal' ? 'Home folder' : 'No Project'}
-              </button>
+        {mode !== 'browser' && (
+          <div className="flex min-h-9 max-w-full items-center justify-center">
+            {!(mode === 'thread' && threadId) && (
               <div
-                data-selected={!!repositoryId || undefined}
-                className="startup-project-selector inline-flex min-w-0 max-w-full items-stretch"
+                role="group"
+                aria-label="Start in a project"
+                className="flex max-w-full flex-wrap items-center justify-center gap-1.5"
               >
-                <ChoicePicker
-                  aria-label="Workspace input project"
-                  className="h-9 w-auto max-w-64 border-0 bg-transparent text-sm shadow-none"
-                  icons={Object.fromEntries([
-                    ['', <Folder className="size-4" />],
-                    ...(workspace?.repositories ?? []).map((repo) => [
-                      repo.id,
-                      <ProjectIcon repository={repo} className="size-4" />,
-                    ]),
-                  ])}
-                  value={repositoryId}
+                <button
+                  type="button"
+                  aria-pressed={!repositoryId}
                   disabled={busy || !connected}
-                  onValueChange={(id) => {
+                  onClick={() => {
                     invalidate()
-                    setRepositoryId(id)
+                    setRepositoryId('')
                   }}
+                  className={cn(
+                    'startup-no-project inline-flex items-center justify-center gap-2 rounded-lg border px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
+                    !repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
+                  )}
                 >
-                  <option value="">Choose project</option>
-                  {workspace?.repositories
-                    .filter((repo) => repo.kind !== 'scratch')
-                    .map((repo) => (
-                      <option key={repo.id} value={repo.id}>
-                        {repo.name}
-                      </option>
-                    ))}
-                </ChoicePicker>
+                  {mode === 'terminal' ? (
+                    <House className="size-4" />
+                  ) : (
+                    <MessageCircleDashed className="size-4" />
+                  )}
+                  {mode === 'terminal' ? 'Home folder' : 'No Project'}
+                </button>
+                <div
+                  data-selected={!!repositoryId || undefined}
+                  className="startup-project-selector inline-flex min-w-0 max-w-full items-stretch"
+                >
+                  <ChoicePicker
+                    aria-label="Workspace input project"
+                    className="h-9 w-auto max-w-64 border-0 bg-transparent text-sm shadow-none"
+                    icons={Object.fromEntries([
+                      ['', <Folder className="size-4" />],
+                      ...(workspace?.repositories ?? []).map((repo) => [
+                        repo.id,
+                        <ProjectIcon repository={repo} className="size-4" />,
+                      ]),
+                    ])}
+                    value={repositoryId}
+                    disabled={busy || !connected}
+                    onValueChange={(id) => {
+                      invalidate()
+                      setRepositoryId(id)
+                    }}
+                  >
+                    <option value="">Choose project</option>
+                    {workspace?.repositories
+                      .filter((repo) => repo.kind !== 'scratch')
+                      .map((repo) => (
+                        <option key={repo.id} value={repo.id}>
+                          {repo.name}
+                        </option>
+                      ))}
+                  </ChoicePicker>
+                </div>
               </div>
-            </div>
-          )}
-          {mode === 'browser' && (
-            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-              <Globe2 className="size-4" />
-              New browser page
-            </span>
-          )}
-          {mode === 'thread' && threadId && (
-            <span className="max-w-lg truncate text-sm text-muted-foreground">
-              Continue: {thread?.title ?? 'Unavailable thread'}
-            </span>
-          )}
-        </div>
+            )}
+            {mode === 'thread' && threadId && (
+              <span className="max-w-lg truncate text-sm text-muted-foreground">
+                Continue: {thread?.title ?? 'Unavailable thread'}
+              </span>
+            )}
+          </div>
+        )}
       </StartupHeading>
       <div className="mb-auto w-full shrink-0 pb-8">
         <div className="task-composer min-w-0">
@@ -879,7 +875,7 @@ export function WorkspaceInput({
                     : mode === 'thread'
                       ? threadId
                         ? 'Write a message to this thread…'
-                        : 'What would you like to work on?'
+                        : 'Describe what to build or fix…'
                       : 'Search the web, run a command, or start a thread…'
               }
               className={mode === 'terminal' ? 'font-mono' : undefined}

@@ -100,7 +100,7 @@ export function TerminalStarter({
         <div
           role="group"
           aria-label="Start a terminal"
-          className="flex max-w-full flex-wrap items-center justify-center gap-1.5"
+          className="flex max-w-full flex-wrap items-center justify-center gap-2"
         >
           <button
             type="button"
@@ -112,33 +112,29 @@ export function TerminalStarter({
               setError('')
             }}
             className={cn(
-              'startup-no-project inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full border px-3 text-xs outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-              !repositoryId
-                ? 'border-foreground/20 bg-accent/60 text-foreground'
-                : 'border-border/60 bg-transparent text-muted-foreground',
+              'startup-no-project inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
+              !repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
             )}
           >
-            <House className="size-3.5" aria-hidden="true" /> Home folder
+            <House className="size-4" aria-hidden="true" /> Home folder
           </button>
           <div
             data-selected={!!repositoryId || undefined}
             className={cn(
-              'startup-project-selector inline-flex min-w-0 max-w-full items-stretch rounded-full border transition-colors',
-              repositoryId
-                ? 'border-foreground/20 bg-accent/60 text-foreground'
-                : 'border-border/60 bg-transparent text-muted-foreground',
+              'startup-project-selector inline-flex min-w-0 max-w-full items-stretch rounded-lg border transition-colors',
+              repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
             )}
           >
             <ChoicePicker
               aria-label="Terminal working directory"
               icons={Object.fromEntries([
-                ['', <Folder className="size-3.5" />],
+                ['', <Folder className="size-4" />],
                 ...(owner?.snapshot?.workspace.repositories ?? []).map((repo) => [
                   repo.id,
-                  <ProjectIcon repository={repo} className="size-3.5" />,
+                  <ProjectIcon repository={repo} className="size-4" />,
                 ]),
               ])}
-              className="h-8 w-auto max-w-full border-0 bg-transparent text-xs shadow-none"
+              className="h-9 w-auto max-w-full border-0 bg-transparent text-sm shadow-none"
               value={repositoryId}
               disabled={busy || !connected}
               onValueChange={(id) => {
@@ -181,7 +177,11 @@ export function TerminalStarter({
                 disabled={busy || !connected || !shells}
                 onValueChange={setShellId}
               >
-                {!shells && <option value="default">Default shell</option>}
+                {!shells && (
+                  <option value="default">
+                    {connected && !catalog.error ? 'Loading shells…' : 'Default shell'}
+                  </option>
+                )}
                 {shells?.map((shell) => (
                   <option key={shell.id} value={shell.id}>
                     {shell.label}
@@ -297,11 +297,6 @@ export function TerminalStarter({
             {owner
               ? 'Computer offline. Reconnect to open a terminal.'
               : 'Pair a computer to open a terminal.'}
-          </p>
-        )}
-        {connected && !shells && !catalog.error && (
-          <p role="status" className="mt-3 px-3 text-xs text-muted-foreground">
-            Loading shells…
           </p>
         )}
         {connected && catalog.ownerId === runtimeId && catalog.error && (

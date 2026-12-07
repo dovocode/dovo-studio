@@ -5,7 +5,7 @@ import { StartupHeading } from './startup-heading'
 
 export function TaskEmptyState({
   onBrowse,
-  projectName,
+  projectName: _projectName,
   welcome = false,
   task,
   disabled = false,
@@ -35,7 +35,6 @@ export function TaskEmptyState({
     )
   return (
     <StartupHeading data-thread-start="" welcome={welcome}>
-      {projectName && !task && <p className="text-xs text-muted-foreground">In {projectName}</p>}
       {task && (
         <ComposerProject
           task={task}

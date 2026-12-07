@@ -303,6 +303,7 @@ export function TaskMessageResponse({
         <TaskFileDialog
           taskId={taskId}
           path={previewPath}
+          localFiles={localFiles}
           onClose={() => setPreviewPath(undefined)}
         />
       )}
@@ -476,20 +477,33 @@ function TaskVideo({
 function TaskFileDialog({
   taskId,
   path,
+  localFiles,
   onClose,
 }: {
   taskId: string
   path: string
+  localFiles?: {
+    open: (path: string) => void
+    image: (path: string, alt: string) => ReactNode
+    remoteImage: (uri: string, alt: string) => ReactNode
+  }
   onClose: () => void
 }) {
   const { request, connection, connected } = useWorkspaceSelector(
     selectConversationConnection,
     sameWorkspaceFields,
   )
+  const line = localMarkdownLine(path)
+  const isMarkdown = /\.(?:md|markdown)(?:$|[?#])/i.test(path)
+  const [showSource, setShowSource] = useState(() => !isMarkdown || Boolean(line))
+  useEffect(() => {
+    setShowSource(!isMarkdown || Boolean(line))
+  }, [isMarkdown, line, path])
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{
     key: string
     url?: string
+    markdown?: string
     bridgeId?: string
     error?: string
   }>()
@@ -511,11 +525,20 @@ function TaskFileDialog({
     if (!connected || !connection) return
     let active = true
     void request('/api/tasks/files/share', { taskId, path }, taskFileShareSchema)
-      .then(({ url }) => {
-        if (active) {
-          const bridgeId = randomUUID()
-          setResult({ key, url: createRuntimeClient(connection).url(url), bridgeId })
+      .then(async ({ url }) => {
+        if (!active) return
+        const resolvedUrl = createRuntimeClient(connection).url(url)
+        const bridgeId = randomUUID()
+        let markdown: string | undefined
+        if (isMarkdown) {
+          try {
+            const response = await fetch(`${resolvedUrl}?content=1`)
+            if (response.ok) markdown = await response.text()
+          } catch {
+            // Fall back to the iframe preview if raw content fetch fails.
+          }
         }
+        if (active) setResult({ key, url: resolvedUrl, markdown, bridgeId })
       })
       .catch((cause: unknown) => {
         if (active)
@@ -524,7 +547,7 @@ function TaskFileDialog({
     return () => {
       active = false
     }
-  }, [request, connected, connection, taskId, path, key])
+  }, [request, connected, connection, taskId, path, key, isMarkdown])
   const current = result?.key === key ? result : undefined
   const sendRestore = useCallback(() => {
     if (!current?.url || !current.bridgeId || currentKey.current !== key) return
@@ -551,7 +574,7 @@ function TaskFileDialog({
     return () => window.removeEventListener('message', receive)
   }, [current, key, sendRestore])
   const error = !connected ? 'Reconnect to the file’s computer to preview it.' : current?.error
-  const line = localMarkdownLine(path)
+  const hasRenderedMarkdown = isMarkdown && current?.markdown !== undefined
   return (
     <Dialog
       open
@@ -562,21 +585,28 @@ function TaskFileDialog({
       <DialogContent className="flex h-[85dvh] max-w-5xl flex-col" aria-describedby={undefined}>
         <div className="flex items-center justify-between gap-3 pr-6">
           <DialogTitle>{markdownFileName(path)}</DialogTitle>
-          {/\.(png|jpe?g|webp|gif|heic|heif)$/i.test(path) && (
-            <EditChatImage
-              source={{ taskId, path }}
-              label={markdownFileName(path)}
-              onEdit={onClose}
-            />
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!connected || (!current?.url && !current?.error)}
-            onClick={() => setRevision((value) => value + 1)}
-          >
-            Refresh preview
-          </Button>
+          <div className="flex items-center gap-2">
+            {/\.(png|jpe?g|webp|gif|heic|heif)$/i.test(path) && (
+              <EditChatImage
+                source={{ taskId, path }}
+                label={markdownFileName(path)}
+                onEdit={onClose}
+              />
+            )}
+            {hasRenderedMarkdown && (
+              <Button variant="outline" size="sm" onClick={() => setShowSource((value) => !value)}>
+                {showSource ? 'Rendered' : 'Source'}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!connected || (!current?.url && !current?.error)}
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              Refresh preview
+            </Button>
+          </div>
         </div>
         {error ? (
           <div role="alert">
@@ -584,6 +614,13 @@ function TaskFileDialog({
             <Button variant="outline" onClick={() => setRevision((value) => value + 1)}>
               Retry preview
             </Button>
+          </div>
+        ) : hasRenderedMarkdown && !showSource ? (
+          <div
+            data-markdown-preview
+            className="min-h-0 flex-1 overflow-auto rounded-md border bg-background px-5 py-4"
+          >
+            <MessageResponse localFiles={localFiles}>{current.markdown!}</MessageResponse>
           </div>
         ) : current?.url ? (
           <iframe

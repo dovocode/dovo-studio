@@ -46,7 +46,7 @@ export function BrowserStarter({
               address.onNavigate(address.value, false)
             }}
           >
-            <div data-composer-input className="relative flex min-h-12 items-center px-3 py-2.5">
+            <div data-composer-input className="relative flex min-h-20 px-3 py-4">
               <BrowserAddressInput {...address} suggestOnFocus={false} />
             </div>
           </ComposerSurface>
