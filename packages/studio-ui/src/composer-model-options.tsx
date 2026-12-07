@@ -14,7 +14,7 @@ import {
   type ModelCatalog,
   type TaskHarness,
 } from '@dovo/protocol'
-import { Check, CircleHelp, Rocket, Zap } from 'lucide-react'
+import { CircleHelp, Rocket, Zap } from 'lucide-react'
 import { cn } from './lib/utils'
 import { Schema } from 'effect'
 import { ChoicePicker } from './choice-picker'
@@ -125,7 +125,7 @@ export function ComposerEffortColumn({
           <div
             role="radiogroup"
             aria-label={automatic ? 'Difficulty' : 'Reasoning level'}
-            className="flex flex-wrap gap-1"
+            className="flex w-full items-center gap-0.5 rounded-lg bg-muted/50 p-0.5"
             onKeyDown={(event) => {
               if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
               const rows = Array.from(
@@ -143,38 +143,40 @@ export function ComposerEffortColumn({
               rows[next]?.focus()
             }}
           >
-            {choices.map((effort) => (
-              <button
-                key={effort.id}
-                type="button"
-                role="radio"
-                aria-checked={effort.id === current}
-                disabled={disabled || (automatic && !onSelectDifficulty)}
-                tabIndex={effort.id === tabStop ? 0 : -1}
-                title={
-                  'description' in effort && typeof effort.description === 'string'
-                    ? effort.description
-                    : undefined
-                }
-                className={cn(
-                  'flex min-h-7 items-center gap-1 rounded-md border border-transparent px-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-                  effort.id === current && 'bg-accent text-foreground',
-                )}
-                onClick={() =>
-                  void (automatic
-                    ? onSelectDifficulty?.(effort.id)
-                    : onChange(changeModelSettings(value, { reasoning: effort.id }, catalog)))
-                }
-              >
-                {icons?.[effort.id]}
-                <span className="min-w-0 flex-1 truncate">{effort.name}</span>
-                {effort.id === current ? (
-                  <Check className="size-3.5 shrink-0" />
-                ) : !automatic && effort.id === selected?.defaultReasoning ? (
-                  <span className="text-xs text-muted-foreground">Default</span>
-                ) : null}
-              </button>
-            ))}
+            {choices.map((effort) => {
+              const isDefault = !automatic && effort.id === selected?.defaultReasoning
+              const description =
+                'description' in effort && typeof effort.description === 'string'
+                  ? effort.description
+                  : undefined
+              return (
+                <button
+                  key={effort.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={effort.id === current}
+                  disabled={disabled || (automatic && !onSelectDifficulty)}
+                  tabIndex={effort.id === tabStop ? 0 : -1}
+                  title={
+                    isDefault ? (description ? `${description} (Default)` : 'Default') : description
+                  }
+                  className={cn(
+                    'flex h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
+                    effort.id === current
+                      ? 'bg-background font-medium text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                  onClick={() =>
+                    void (automatic
+                      ? onSelectDifficulty?.(effort.id)
+                      : onChange(changeModelSettings(value, { reasoning: effort.id }, catalog)))
+                  }
+                >
+                  {icons?.[effort.id]}
+                  <span className="truncate">{effort.name}</span>
+                </button>
+              )
+            })}
           </div>
         )}
         {modes && !automatic && value.provider === 'acp' && catalog?.acp && (
