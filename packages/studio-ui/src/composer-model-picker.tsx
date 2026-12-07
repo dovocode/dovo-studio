@@ -466,7 +466,7 @@ export function ComposerModelPicker({
             )}
           </span>
           {settings && (
-            <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+            <span className="flex shrink-0 items-center gap-1 font-light text-foreground/75">
               {fast && <Zap className="size-3 fill-current" aria-hidden="true" />}
               {effortLabel === 'ultra' && <Rocket className="size-3" aria-hidden="true" />}
               {effortLabel
