@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, useWorkspaceSelector, sameWorkspaceFields, type Task } from '@dovo/studio-core'
+import { selectRequestConnection } from './workspace-selection'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 
 export function PullLinkActions({
@@ -13,7 +14,7 @@ export function PullLinkActions({
   onOpen: (url: string) => boolean
   onClose: () => void
 }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useWorkspaceSelector(selectRequestConnection, sameWorkspaceFields)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const linked =

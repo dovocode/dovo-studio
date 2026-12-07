@@ -187,6 +187,7 @@ export function snapshotWorkspace(
 
 const olderTurnSchema = mutableStruct({
   id: Schema.String,
+  ordinal: Schema.optional(Schema.Number),
   started: Schema.String,
   finished: Schema.NullOr(Schema.String),
   tokens: Schema.NullOr(Schema.Number),
@@ -194,44 +195,109 @@ const olderTurnSchema = mutableStruct({
   backup: Schema.Number,
   pending: Schema.Number,
 })
+const turnStatsCountSchema = mutableStruct({ count: Schema.Number })
+const hasTurnStatsTable = new WeakMap<Database.Database, boolean>()
+function turnStatsTableReady(db: Database.Database): boolean {
+  let ready = hasTurnStatsTable.get(db)
+  if (ready === undefined) {
+    ready = !!db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE name = 'conversation_turn_stats' AND type = 'table'",
+      )
+      .get()
+    hasTurnStatsTable.set(db, ready)
+  }
+  return ready
+}
 const storedPages = new WeakMap<TaskSummary, Task>()
 const olderBudgets = new WeakMap<object, Map<string, Task['historyTotals']>>()
 
 /** Read only small turn facts for aggregate totals; file bodies and older messages stay in SQLite.
  * Cache while the earlier-turn summary and page ownership are unchanged during streaming. */
 function olderHistoryTotals(db: Database.Database, summary: TaskSummary, page: ConversationPage) {
-  if ((summary.history.turns ?? 0) === page.turns.length) return undefined
+  const totalTurns = summary.history.turns ?? 0
+  if (totalTurns === page.turns.length) return undefined
   const visible = page.turns.map((turn) => turn.id)
+  const visibleSet = new Set(visible)
   const key = JSON.stringify([summary.id, visible])
   const earlier = summary.history.earlier
   const latestVisible =
     !summary.history.latestTurn || visible.includes(summary.history.latestTurn.id)
   let cached = earlier && latestVisible ? olderBudgets.get(earlier) : undefined
   if (cached?.has(key)) return cached.get(key)
-  const rows = db.prepare(`SELECT item_id AS id,
-    json_extract(item.value, '$.startedAt') AS started,
-    json_extract(item.value, '$.finishedAt') AS finished,
-    json_extract(item.value, '$.tokens') AS tokens,
-    (COALESCE(json_array_length(item.value, '$.checkpoint.files'), 0)
-      + COALESCE(json_array_length(item.value, '$.checkpoint.omitted'), 0)
-      + COALESCE((SELECT SUM(COALESCE(json_array_length(link.value, '$.files'), 0)
-          + COALESCE(json_array_length(link.value, '$.omitted'), 0))
-        FROM json_each(item.value, '$.checkpoint.linked') AS link), 0) > 0) AS changed,
-    COALESCE(json_extract(item.value, '$.checkpoint.restorePending'), 0) AS pending,
-    (COALESCE(json_extract(item.value, '$.checkpoint.undoBackupReviewed'), 0) = 0 AND
-      (json_extract(item.value, '$.checkpoint.undone.backup') IS NOT NULL OR
-       EXISTS (SELECT 1 FROM json_each(item.value, '$.checkpoint.linked') AS link
-         WHERE json_extract(link.value, '$.undone.backup') IS NOT NULL))) AS backup
-    FROM conversation_items AS item WHERE task_id = ? AND kind = 'turn'
-      AND item_id NOT IN (SELECT value FROM json_each(?)) ORDER BY ordinal`)
+  const hasStats = turnStatsTableReady(db)
+  const statsCount = hasStats
+    ? decode(
+        turnStatsCountSchema,
+        db
+          .prepare('SELECT COUNT(*) AS count FROM conversation_turn_stats WHERE task_id = ?')
+          .get(summary.id),
+      ).count
+    : -1
+  let turnRows: Array<Schema.Schema.Type<typeof olderTurnSchema>>
+  if (hasStats && statsCount === totalTurns) {
+    turnRows = db
+      .prepare(
+        `SELECT item_id AS id, started_at AS started, finished_at AS finished, tokens,
+          changed, pending, backup
+        FROM conversation_turn_stats
+        WHERE task_id = ? AND item_id NOT IN (SELECT value FROM json_each(?))
+        ORDER BY ordinal`,
+      )
+      .all(summary.id, JSON.stringify(visible))
+      .map((value) => decode(olderTurnSchema, value))
+  } else {
+    const allTurns = db
+      .prepare(
+        `SELECT item_id AS id, ordinal,
+        json_extract(item.value, '$.startedAt') AS started,
+        json_extract(item.value, '$.finishedAt') AS finished,
+        json_extract(item.value, '$.tokens') AS tokens,
+        (COALESCE(json_array_length(item.value, '$.checkpoint.files'), 0)
+          + COALESCE(json_array_length(item.value, '$.checkpoint.omitted'), 0)
+          + COALESCE((SELECT SUM(COALESCE(json_array_length(link.value, '$.files'), 0)
+              + COALESCE(json_array_length(link.value, '$.omitted'), 0))
+            FROM json_each(item.value, '$.checkpoint.linked') AS link), 0) > 0) AS changed,
+        COALESCE(json_extract(item.value, '$.checkpoint.restorePending'), 0) AS pending,
+        (COALESCE(json_extract(item.value, '$.checkpoint.undoBackupReviewed'), 0) = 0 AND
+          (json_extract(item.value, '$.checkpoint.undone.backup') IS NOT NULL OR
+           EXISTS (SELECT 1 FROM json_each(item.value, '$.checkpoint.linked') AS link
+             WHERE json_extract(link.value, '$.undone.backup') IS NOT NULL))) AS backup
+        FROM conversation_items AS item WHERE task_id = ? AND kind = 'turn' ORDER BY ordinal`,
+      )
+      .all(summary.id)
+      .map((value) => decode(olderTurnSchema, value))
+    if (hasStats && !db.readonly) {
+      const write = db.prepare(`INSERT INTO conversation_turn_stats
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(task_id, item_id) DO UPDATE SET
+          ordinal = excluded.ordinal, started_at = excluded.started_at, finished_at = excluded.finished_at,
+          tokens = excluded.tokens, changed = excluded.changed, pending = excluded.pending, backup = excluded.backup`)
+      db.transaction(() => {
+        db.prepare('DELETE FROM conversation_turn_stats WHERE task_id = ?').run(summary.id)
+        for (const turn of allTurns)
+          write.run(
+            summary.id,
+            turn.id,
+            turn.ordinal ?? 0,
+            turn.started,
+            turn.finished,
+            turn.tokens,
+            turn.changed,
+            turn.pending,
+            turn.backup,
+          )
+      })()
+    }
+    turnRows = allTurns.filter((turn) => !visibleSet.has(turn.id))
+  }
   let tokens: number | undefined
   let milliseconds = 0
   let hasChanges = false
   let undoBackupTurnId: string | undefined
   let pendingUndoTurnId: string | undefined
   const now = Date.now()
-  for (const value of rows.iterate(summary.id, JSON.stringify(visible))) {
-    const turn = decode(olderTurnSchema, value)
+  for (const turn of turnRows) {
     if (turn.tokens !== null) tokens = (tokens ?? 0) + turn.tokens
     const start = Date.parse(turn.started)
     const end = turn.finished ? Date.parse(turn.finished) : now

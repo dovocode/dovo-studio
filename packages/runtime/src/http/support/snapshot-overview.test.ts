@@ -251,3 +251,57 @@ it('prunes finished delegated subagents from overview snapshots to keep wire pay
   ])
   expect(JSON.stringify(overview).length).toBeLessThan(JSON.stringify(scoped).length)
 })
+
+it('backfills conversation_turn_stats for legacy threads and matches full historyTotals', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const source: Task = {
+      ...task,
+      id: 'legacy-stats',
+      messages: Array.from({ length: 44 }, (_, index) => ({
+        id: `m${index}`,
+        role: index % 2 ? 'assistant' : 'user',
+        text: `message ${index}`,
+        turnId: `turn${Math.floor(index / 2)}`,
+      })),
+      turns: Array.from({ length: 22 }, (_, index) => ({
+        id: `turn${index}`,
+        userId: `m${index * 2}`,
+        assistantId: `m${index * 2 + 1}`,
+        agentId: 'codex',
+        provider: 'codex' as const,
+        model: 'gpt-5',
+        status: 'completed' as const,
+        startedAt: `2026-10-01T00:${String(index).padStart(2, '0')}:00Z`,
+        finishedAt: `2026-10-01T00:${String(index).padStart(2, '0')}:30Z`,
+        tokens: 100 + index,
+      })),
+    }
+    const writer = new WorkspaceStore(db)
+    writer.update(() => ({ ...workspace, tasks: [source] }))
+    // Simulate a pre-upgrade database that has conversation_items without materialized stats.
+    db.prepare('DELETE FROM conversation_turn_stats').run()
+    expect(
+      (
+        db
+          .prepare('SELECT COUNT(*) AS count FROM conversation_turn_stats WHERE task_id = ?')
+          .get(source.id) as { count: number }
+      ).count,
+    ).toBe(0)
+
+    const store = new WorkspaceStore(db)
+    const summary = store.publicWorkspace().tasks[0]!
+    const paged = pagedSummaryTask(db, summary, () => store.historyPage(source.id)!)
+    const expected = scopedWorkspace({ ...workspace, tasks: [source] }, [source.id], true).tasks[0]!
+    expect(paged.historyTotals).toEqual(expected.historyTotals)
+    expect(
+      (
+        db
+          .prepare('SELECT COUNT(*) AS count FROM conversation_turn_stats WHERE task_id = ?')
+          .get(source.id) as { count: number }
+      ).count,
+    ).toBe(22)
+  } finally {
+    db.close()
+  }
+})

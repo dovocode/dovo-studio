@@ -10,7 +10,13 @@ import {
   sharedCheckoutCheckpointNotice,
 } from '@dovo/protocol'
 import { fileStats } from '../../files/presentation'
-import { responses, useWorkspace, useAppPreferences } from '@dovo/studio-core'
+import {
+  responses,
+  useWorkspaceSelector,
+  sameWorkspaceFields,
+  useAppPreferences,
+} from '@dovo/studio-core'
+import { selectRequestConnection } from './workspace-selection'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useMemo } from 'react'
 import { ChevronRight, Undo2 } from 'lucide-react'
@@ -51,7 +57,7 @@ export function TurnCheckpoint({
   const [kind, setKind] = useApplicationState<FileKind | undefined>(undefined)
   const [restoring, setRestoring] = useApplicationState(false)
   const [restoreError, setRestoreError] = useApplicationState('')
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useWorkspaceSelector(selectRequestConnection, sameWorkspaceFields)
   const files = useMemo(
     () =>
       turn.checkpoint

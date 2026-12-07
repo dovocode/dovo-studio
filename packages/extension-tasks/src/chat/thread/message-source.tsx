@@ -1,9 +1,10 @@
 import { messageSourceLabel, type MessageSource as Source } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, useWorkspaceSelector } from '@dovo/studio-core'
+import { selectActiveRuntimeId } from './workspace-selection'
 
 export function MessageSource({ source }: { source: Source }) {
   const host = useStudioHost()
-  const { activeRuntimeId } = useWorkspace()
+  const activeRuntimeId = useWorkspaceSelector(selectActiveRuntimeId)
   const label = messageSourceLabel(source)
   const className = 'min-w-0 truncate text-xs text-muted-foreground'
   if (source.kind === 'pipeline' || source.kind === 'pull-request')

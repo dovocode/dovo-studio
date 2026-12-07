@@ -8,12 +8,13 @@ import {
   randomUUID,
   type PlanStepEdit,
 } from '@dovo/protocol'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { responses, useWorkspaceSelector, sameWorkspaceFields, type Task } from '@dovo/studio-core'
+import { selectRequestConnection } from './workspace-selection'
 import { Button } from '@dovo/studio-ui'
 
 /** Interactive plan approval: strike steps to skip, attach inline notes, and send a compact delta. */
 export function PlanApproval({ task }: { task: Task }) {
-  const { request, connected } = useWorkspace()
+  const { request, connected } = useWorkspaceSelector(selectRequestConnection, sameWorkspaceFields)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [edits, setEdits] = useState<Record<number, PlanStepEdit>>({})

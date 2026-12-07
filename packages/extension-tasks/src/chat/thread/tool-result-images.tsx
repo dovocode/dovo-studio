@@ -2,7 +2,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ImageViewer } from '@dovo/studio-ui/image-viewer'
 import { useEffect, useState } from 'react'
 import { ChatImageFrame, EditChatImage } from '../composer/chat-image-edit-context'
-import { useWorkspace } from '@dovo/studio-core'
+import { useWorkspaceSelector, sameWorkspaceFields } from '@dovo/studio-core'
+import { selectConversationConnection } from './workspace-selection'
 import {
   taskImageReadSchema,
   toolImageReferences,
@@ -25,7 +26,10 @@ function ResultImage({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, connected, connection } = useWorkspace()
+  const { request, connected, connection } = useWorkspaceSelector(
+    selectConversationConnection,
+    sameWorkspaceFields,
+  )
   const [open, setOpen] = useState(false)
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{ identity: string; uri?: string; error?: string }>()

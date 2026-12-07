@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { taskSearchSchema, type Task } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useWorkspaceSelector, sameWorkspaceFields } from '@dovo/studio-core'
+import { selectConversationConnection } from './workspace-selection'
 import { searchThread } from './thread-search'
 /** Search stored history as well as the live window; offline search uses cached messages. */
 export function useThreadSearch(
   task: Pick<Task, 'id' | 'messages' | 'historyBefore' | 'historyRevision'>,
   query: string,
 ) {
-  const { connection, request, connected } = useWorkspace()
+  const { connection, request, connected } = useWorkspaceSelector(
+    selectConversationConnection,
+    sameWorkspaceFields,
+  )
   const scope = JSON.stringify([
     connection?.address,
     connection?.token,

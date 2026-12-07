@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { Schema } from 'effect'
 import {
+  checkpointFileCount,
   conversationPageMessages,
   conversationWindowPage,
   decode,
@@ -14,6 +15,7 @@ import {
   type ConversationPage,
   type Task,
   type TaskSearchResult,
+  type TaskTurn,
 } from '@dovo/protocol'
 const valuesSchema = mutableArray(mutableStruct({ value: Schema.String }))
 const ordinalSchema = Schema.UndefinedOr(mutableStruct({ ordinal: Schema.Number }))
@@ -61,7 +63,37 @@ const searchTriggers = `
  * `conversation_index` is derived from `conversation_items` in the same transactions: it keeps
  * ordering, turn ownership and folded message text out of the large JSON rows so paging and
  * search read only the records they return. */
+function turnStatsRow(turn: TaskTurn) {
+  const checkpoint = turn.checkpoint
+  const changed = checkpoint && checkpointFileCount(checkpoint) > 0 ? 1 : 0
+  const pending = checkpoint?.restorePending ? 1 : 0
+  const backup =
+    checkpoint &&
+    !checkpoint.undoBackupReviewed &&
+    (checkpoint.undone?.backup !== undefined ||
+      !!checkpoint.linked?.some((link) => link.undone?.backup !== undefined))
+      ? 1
+      : 0
+  return {
+    started: turn.startedAt,
+    finished: turn.finishedAt ?? null,
+    tokens: turn.tokens ?? null,
+    changed,
+    pending,
+    backup,
+  }
+}
+
 export class Conversations {
+  private readonly pageCache = new Map<string, ConversationPage>()
+  private invalidatePages(taskId?: string) {
+    if (!taskId) {
+      this.pageCache.clear()
+      return
+    }
+    const prefix = `${taskId}\0`
+    for (const key of this.pageCache.keys()) if (key.startsWith(prefix)) this.pageCache.delete(key)
+  }
   private readonly deferredSearch = new Map<string, number>()
   message(taskId: string, messageId: string) {
     const row = this.db
@@ -165,6 +197,13 @@ export class Conversations {
       CREATE INDEX IF NOT EXISTS conversation_index_assistant ON conversation_index(task_id, kind, assistant_id);
       CREATE TABLE IF NOT EXISTS conversation_search_pending (
         task_id TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY(task_id, item_id));
+      CREATE TABLE IF NOT EXISTS conversation_turn_stats (
+        task_id TEXT NOT NULL, item_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+        started_at TEXT NOT NULL, finished_at TEXT, tokens INTEGER,
+        changed INTEGER NOT NULL, pending INTEGER NOT NULL, backup INTEGER NOT NULL,
+        PRIMARY KEY(task_id, item_id));
+      CREATE INDEX IF NOT EXISTS conversation_turn_stats_order
+        ON conversation_turn_stats(task_id, ordinal);
       CREATE VIRTUAL TABLE IF NOT EXISTS conversation_search USING fts5(
         search_text, content='conversation_index', content_rowid='rowid',
         tokenize='trigram case_sensitive 1', detail='none');`)
@@ -339,12 +378,22 @@ export class Conversations {
   }
   record(tasks: readonly Task[], previous: ReadonlyMap<string, Task>, seed: boolean) {
     if (seed) {
+      this.invalidatePages()
       this.db.prepare('DELETE FROM conversation_items').run()
       this.db.prepare('DELETE FROM conversation_index').run()
       this.db.prepare('DELETE FROM conversation_search_pending').run()
+      this.db.prepare('DELETE FROM conversation_turn_stats').run()
     }
     const write = this.db.prepare(`INSERT INTO conversation_items VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(task_id, kind, item_id) DO UPDATE SET ordinal = excluded.ordinal, value = excluded.value`)
+    const writeTurnStats = this.db.prepare(`INSERT INTO conversation_turn_stats
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(task_id, item_id) DO UPDATE SET
+        ordinal = excluded.ordinal, started_at = excluded.started_at, finished_at = excluded.finished_at,
+        tokens = excluded.tokens, changed = excluded.changed, pending = excluded.pending, backup = excluded.backup`)
+    const removeTurnStats = this.db.prepare(
+      'DELETE FROM conversation_turn_stats WHERE task_id = ? AND item_id = ?',
+    )
     const index = this.indexStatement()
     const deferredIndex = this.db
       .prepare(`INSERT INTO conversation_index VALUES (?, 'message', ?, ?, NULL, NULL)
@@ -379,7 +428,22 @@ export class Conversations {
           retained.add(item.id)
           const prior = previousItems.get(item.id)
           if (seed || prior?.item !== item || prior.index !== position) {
+            this.invalidatePages(task.id)
             write.run(task.id, kind, item.id, position, JSON.stringify(item))
+            if (kind === 'turn') {
+              const stats = turnStatsRow(item as TaskTurn)
+              writeTurnStats.run(
+                task.id,
+                item.id,
+                position,
+                stats.started,
+                stats.finished,
+                stats.tokens,
+                stats.changed,
+                stats.pending,
+                stats.backup,
+              )
+            }
             if (kind === 'message' && this.deferredSearch.has(task.id)) {
               deferredIndex.run(task.id, item.id, position)
               pending.run(task.id, item.id)
@@ -398,18 +462,22 @@ export class Conversations {
         })
         for (const id of previousItems.keys())
           if (!retained.has(id)) {
+            this.invalidatePages(task.id)
             remove.run(task.id, kind, id)
             unindex.run(task.id, kind, id)
             if (kind === 'message') clearPending.run(task.id, id)
+            else removeTurnStats.run(task.id, id)
           }
       }
     }
     const retained = new Set(tasks.map((task) => task.id))
     for (const id of previous.keys())
       if (!retained.has(id)) {
+        this.invalidatePages(id)
         this.db.prepare('DELETE FROM conversation_items WHERE task_id = ?').run(id)
         this.db.prepare('DELETE FROM conversation_index WHERE task_id = ?').run(id)
         this.db.prepare('DELETE FROM conversation_search_pending WHERE task_id = ?').run(id)
+        this.db.prepare('DELETE FROM conversation_turn_stats WHERE task_id = ?').run(id)
       }
     // Bound live search work even for runs producing many separate assistant messages.
     const count = decode(
@@ -425,6 +493,13 @@ export class Conversations {
     historyRevision: number | undefined,
     includeTurns = true,
   ): ConversationPage | undefined {
+    const cacheKey = `${taskId}\0${before ?? ''}\0${historyRevision ?? ''}\0${includeTurns ? 1 : 0}`
+    const cached = this.pageCache.get(cacheKey)
+    if (cached) {
+      this.pageCache.delete(cacheKey)
+      this.pageCache.set(cacheKey, cached)
+      return cached
+    }
     let end = Number.MAX_SAFE_INTEGER
     if (before !== undefined) {
       const cursor = decode(
@@ -473,7 +548,13 @@ export class Conversations {
               JSON.stringify(messages.map((message) => message.id)),
             ),
         ).map((row) => decode(turnSchema, JSON.parse(row.value)))
-    return conversationWindowPage({ messages, turns, historyRevision })
+    const result = conversationWindowPage({ messages, turns, historyRevision })
+    this.pageCache.set(cacheKey, result)
+    if (this.pageCache.size > 32) {
+      const oldest = this.pageCache.keys().next().value
+      if (oldest !== undefined) this.pageCache.delete(oldest)
+    }
+    return result
   }
   /** `searchTaskMessages` over stored history. Every matching task is listed; hits are bounded. */
   search(

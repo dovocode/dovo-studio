@@ -20,7 +20,8 @@ import {
   retainActivityEvents,
   activitySummary,
   toolPresentation,
-  useWorkspace,
+  useWorkspaceSelector,
+  sameWorkspaceFields,
   type TaskTurn,
   formatDateTime,
   useAppPreferences,
@@ -45,8 +46,14 @@ import {
   taskActivityOutcome,
   type ActivityState,
 } from './task-activity-state'
+import { selectActivityConnection } from './workspace-selection'
 export function useTaskActivity(taskId: string, running: boolean, archivedAt?: string) {
-  const { requestEffect: request, connected, connection, activeRuntimeId } = useWorkspace()
+  const {
+    requestEffect: request,
+    connected,
+    connection,
+    activeRuntimeId,
+  } = useWorkspaceSelector(selectActivityConnection, sameWorkspaceFields)
   const projectTools = useMemo(createRecentTools, [])
   const { showToolDetails } = useAppPreferences()
   const identity = JSON.stringify([
