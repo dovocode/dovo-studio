@@ -1588,3 +1588,74 @@ it('preserves a discarded repeated draft against an old matching history message
     db.close()
   }
 })
+
+it('offloads settled and archived task file bodies out of workspace_tasks and restores them losslessly', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const store = new WorkspaceStore(db)
+    const files: Task['files'] = [
+      {
+        path: 'src/app.ts',
+        before: 'const before = 1\n'.repeat(200),
+        after: 'const after = 2\n'.repeat(200),
+        diskContents: 'const after = 2\n'.repeat(200),
+        viewed: true,
+      },
+    ]
+    const task: Task = {
+      id: 'settled-files',
+      title: 'Settled files',
+      agentId: '',
+      repositoryId: '',
+      status: 'review',
+      createdAt: '2026-12-07T00:00:00Z',
+      draft: '',
+      files,
+      example: false,
+      messages: [],
+    }
+    store.update((w) => ({ ...w, tasks: [task] }))
+    // Active tasks keep inline files in workspace_tasks.
+    expect(store.taskSummary(task.id).files[0]?.after).toBe(files[0]!.after)
+
+    // Settling offloads full bodies to workspace_task_files and compacts workspace_tasks + RAM.
+    store.updateTask(task.id, (current) => ({ ...current, archived: true }))
+    expect(store.taskSummary(task.id).files[0]).toMatchObject({
+      path: 'src/app.ts',
+      before: '',
+      after: '',
+      viewed: true,
+    })
+    expect(store.taskSummary(task.id).files[0]?.diskContents).toBeUndefined()
+    const rawRow = db
+      .prepare('SELECT value FROM workspace_tasks WHERE task_id = ?')
+      .get(task.id) as { value: string }
+    expect(rawRow.value).not.toContain('const after = 2')
+    const offloaded = db
+      .prepare('SELECT value FROM workspace_task_files WHERE task_id = ?')
+      .get(task.id) as { value: string } | undefined
+    expect(offloaded?.value).toContain('const after = 2')
+
+    // On-demand detail reads and reopening hydrate the exact original files losslessly.
+    expect(store.task(task.id).files).toEqual(files)
+    store.updateTask(task.id, (current) => ({ ...current, archived: false }))
+    expect(store.taskSummary(task.id).files).toEqual(files)
+    expect(
+      db.prepare('SELECT value FROM workspace_task_files WHERE task_id = ?').get(task.id),
+    ).toBeUndefined()
+
+    // Pre-upgrade DB migration: inline bodies on an archived row offload automatically on startup.
+    store.updateTask(task.id, (current) => ({
+      ...current,
+      archivedAt: '2026-12-07T01:00:00Z',
+    }))
+    const legacyRow = JSON.stringify({ ...task, archivedAt: '2026-12-07T01:00:00Z', files })
+    db.prepare('DELETE FROM workspace_task_files WHERE task_id = ?').run(task.id)
+    db.prepare('UPDATE workspace_tasks SET value = ? WHERE task_id = ?').run(legacyRow, task.id)
+    const reopened = new WorkspaceStore(db)
+    expect(reopened.taskSummary(task.id).files[0]?.after).toBe('')
+    expect(reopened.task(task.id).files).toEqual(files)
+  } finally {
+    db.close()
+  }
+})

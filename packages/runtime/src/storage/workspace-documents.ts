@@ -10,6 +10,32 @@ import {
   taskSchema,
 } from '@dovo/protocol'
 import type { TaskSummary, WorkspaceSummary } from '@dovo/protocol'
+const filesSchema = taskSchema.fields.files
+
+export function isInactiveTask(task: Pick<TaskSummary, 'archived' | 'archivedAt'>) {
+  return !!(task.archived || task.archivedAt)
+}
+
+export function hasInlineTaskFileBodies(files: readonly TaskSummary['files'][number][]) {
+  return files.some(
+    (file) => file.before !== '' || file.after !== '' || file.diskContents !== undefined,
+  )
+}
+
+export function compactTaskFiles(
+  files: readonly TaskSummary['files'][number][],
+): TaskSummary['files'] {
+  if (!hasInlineTaskFileBodies(files)) return [...files]
+  return files.map(({ path, viewed, gitStatus, changedSinceViewed, preview }) => ({
+    path,
+    viewed,
+    before: '',
+    after: '',
+    ...(gitStatus !== undefined ? { gitStatus } : {}),
+    ...(changedSinceViewed !== undefined ? { changedSinceViewed } : {}),
+    ...(preview !== undefined ? { preview } : {}),
+  }))
+}
 const valueSchema = Schema.UndefinedOr(mutableStruct({ value: Schema.String }))
 const countSchema = Schema.Number.pipe(
   Schema.check(Schema.isInt()),
@@ -142,7 +168,18 @@ export class WorkspaceDocuments {
       task_id TEXT PRIMARY KEY, value TEXT NOT NULL,
       messages INTEGER NOT NULL, turns INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS workspace_task_histories (
+      task_id TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS workspace_task_files (
       task_id TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+  }
+  taskFiles(taskId: string): TaskSummary['files'] | undefined {
+    const row = decode(
+      valueSchema,
+      this.db.prepare('SELECT value FROM workspace_task_files WHERE task_id = ?').get(taskId),
+    )
+    if (!row) return undefined
+    const parsed = decodeResult(filesSchema, JSON.parse(row.value))
+    return parsed.success ? parsed.data : undefined
   }
   preserveUnreadableTasks(stored: StoredWorkspace | undefined, tasks: readonly { id: string }[]) {
     if (!stored) return
@@ -304,6 +341,7 @@ export class WorkspaceDocuments {
         this.db.prepare('SELECT task_id, value FROM workspace_task_histories').all(),
       ).map((row) => [row.task_id, row.value]),
     )
+    const migratedFiles: Array<{ id: string; fullFiles: string; compactRow: string }> = []
     const tasks = envelope.data.taskIds.map((id) => {
       const row = rows.get(id)
       if (!row)
@@ -320,8 +358,43 @@ export class WorkspaceDocuments {
         return row.value
       }
       if (task && typeof task === 'object' && 'id' in task && task.id !== id) throw corrupt()
+      if (
+        task &&
+        typeof task === 'object' &&
+        'files' in task &&
+        Array.isArray(task.files) &&
+        (('archived' in task && task.archived === true) ||
+          ('archivedAt' in task &&
+            typeof task.archivedAt === 'string' &&
+            task.archivedAt.length > 0))
+      ) {
+        const parsedFiles = decodeResult(filesSchema, task.files)
+        if (parsedFiles.success && hasInlineTaskFileBodies(parsedFiles.data)) {
+          const compact = compactTaskFiles(parsedFiles.data)
+          const updated = { ...task, files: compact }
+          migratedFiles.push({
+            id,
+            fullFiles: JSON.stringify(parsedFiles.data),
+            compactRow: JSON.stringify(updated),
+          })
+          taskRows.set(id, JSON.stringify(updated))
+          return updated
+        }
+      }
       return task
     })
+    if (migratedFiles.length && !this.db.readonly) {
+      const saveFiles = this.db.prepare(
+        'INSERT INTO workspace_task_files VALUES (?, ?) ON CONFLICT(task_id) DO UPDATE SET value = excluded.value',
+      )
+      const compactTask = this.db.prepare('UPDATE workspace_tasks SET value = ? WHERE task_id = ?')
+      this.db.transaction(() => {
+        for (const item of migratedFiles) {
+          saveFiles.run(item.id, item.fullFiles)
+          compactTask.run(item.compactRow, item.id)
+        }
+      })()
+    }
     return {
       version: 3,
       raw,
@@ -355,6 +428,11 @@ export class WorkspaceDocuments {
           'DELETE FROM workspace_task_histories WHERE task_id NOT IN (SELECT value FROM json_each(?))',
         )
         .run(preserved)
+      this.db
+        .prepare(
+          'DELETE FROM workspace_task_files WHERE task_id NOT IN (SELECT value FROM json_each(?))',
+        )
+        .run(preserved)
     }
     for (const [id, row] of this.recoveredTasks)
       this.db
@@ -374,14 +452,31 @@ export class WorkspaceDocuments {
       turns = excluded.turns`)
     const upsertHistory = this.db.prepare(`INSERT INTO workspace_task_histories VALUES (?, ?)
       ON CONFLICT(task_id) DO UPDATE SET value = excluded.value`)
+    const upsertTaskFiles = this.db.prepare(`INSERT INTO workspace_task_files VALUES (?, ?)
+      ON CONFLICT(task_id) DO UPDATE SET value = excluded.value`)
+    const deleteTaskFiles = this.db.prepare('DELETE FROM workspace_task_files WHERE task_id = ?')
     for (const task of next.tasks) {
       const old = before.get(task.id)
       if (!full && task === old) continue
-      const value = this.serializeTask(task)
+      const inactive = isInactiveTask(task)
+      const hasBodies = hasInlineTaskFileBodies(task.files)
+      const storedTask =
+        inactive && hasBodies ? { ...task, files: compactTaskFiles(task.files) } : task
+      const value = this.serializeTask(storedTask)
       const historyChanged = full || old?.history !== task.history
       if (historyChanged) upsertHistory.run(task.id, this.serializeHistory(task.history))
+      if (inactive) {
+        if (hasBodies) upsertTaskFiles.run(task.id, JSON.stringify(task.files))
+        else if (task.files.length === 0) deleteTaskFiles.run(task.id)
+      } else {
+        deleteTaskFiles.run(task.id)
+      }
       if (!full && old && !historyChanged) {
-        const prior = this.serializeTask(old)
+        const prior = this.serializeTask(
+          isInactiveTask(old) && hasInlineTaskFileBodies(old.files)
+            ? { ...old, files: compactTaskFiles(old.files) }
+            : old,
+        )
         if (prior.metadata === value.metadata && prior.files === value.files) continue
       }
       upsert.run(
@@ -397,6 +492,7 @@ export class WorkspaceDocuments {
         if (!retained.has(id)) {
           this.db.prepare('DELETE FROM workspace_tasks WHERE task_id = ?').run(id)
           this.db.prepare('DELETE FROM workspace_task_histories WHERE task_id = ?').run(id)
+          deleteTaskFiles.run(id)
         }
     const shellChanged =
       full ||

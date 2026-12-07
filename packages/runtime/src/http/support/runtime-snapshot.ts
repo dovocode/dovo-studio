@@ -131,7 +131,7 @@ export function runtimeSnapshot(
         publicTask: (id) => s.store.publicTask(id),
         publicCompleteTasks: (reuse) => s.store.publicCompleteTasks(reuse),
         publicPagedTask: (summary) =>
-          pagedSummaryTask(s.db, summary, () => {
+          pagedSummaryTask(s.db, s.store.hydrateTaskFiles(summary), () => {
             const page = s.store.historyPage(summary.id)
             if (!page) throw new Error(`History for ${summary.id} could not be read.`)
             return page

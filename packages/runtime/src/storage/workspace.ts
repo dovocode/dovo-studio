@@ -5,7 +5,13 @@ import { projectDelegatedAgents } from '../agents/tasks/delegation-state.js'
 import { versionReviewedFiles } from './file-review-versions.js'
 import { Conversations } from './conversations.js'
 import { TaskHistories, type HistoryBudget } from './task-histories.js'
-import { WorkspaceDocuments, type StoredWorkspace } from './workspace-documents.js'
+import {
+  compactTaskFiles,
+  hasInlineTaskFileBodies,
+  isInactiveTask,
+  WorkspaceDocuments,
+  type StoredWorkspace,
+} from './workspace-documents.js'
 import { ProviderActions, type ProviderAction } from './provider-actions.js'
 import {
   externalGitReceiptsSchema,
@@ -856,15 +862,38 @@ export class WorkspaceStore {
   ) {
     this.taskWatchLifecycle = reconcile
   }
+  /** Hydrate full file bodies for an inactive task from out-of-line storage when needed. */
+  hydrateTaskFiles(summary: TaskSummary): TaskSummary {
+    if (!isInactiveTask(summary) || !summary.files.length || hasInlineTaskFileBodies(summary.files))
+      return summary
+    const stored = this.documents.taskFiles(summary.id)
+    if (!stored?.length) return summary
+    const byPath = new Map(stored.map((file) => [file.path, file]))
+    const files = summary.files.map((stub) => {
+      const full = byPath.get(stub.path)
+      return full
+        ? {
+            ...full,
+            viewed: stub.viewed,
+            ...(stub.changedSinceViewed !== undefined
+              ? { changedSinceViewed: stub.changedSinceViewed }
+              : {}),
+          }
+        : stub
+    })
+    return { ...summary, files }
+  }
   /** The complete task for a committed summary, without retaining it. */
   private loadComplete(summary: TaskSummary): Task {
-    const seeded = this.seed?.get(summary.id)
-    return seeded ? withHistory(summary, seeded) : this.histories.load(summary)
+    const hydrated = this.hydrateTaskFiles(summary)
+    const seeded = this.seed?.get(hydrated.id)
+    return seeded ? withHistory(hydrated, seeded) : this.histories.load(hydrated)
   }
   /** The complete task for a summary, retained in the bounded history cache. */
   private complete(summary: TaskSummary): Task {
-    const seeded = this.seed?.get(summary.id)
-    return seeded ? withHistory(summary, seeded) : this.histories.get(summary)
+    const hydrated = this.hydrateTaskFiles(summary)
+    const seeded = this.seed?.get(hydrated.id)
+    return seeded ? withHistory(hydrated, seeded) : this.histories.get(hydrated)
   }
   /** Commits a workspace change. Tasks given as summaries keep their stored history; complete
    * tasks replace it, and are the only histories this update reads or writes. */
@@ -937,7 +966,7 @@ export class WorkspaceStore {
     }
     let defaults: ReturnType<RuntimeDefaults['get']> | undefined
     const getDefaults = () => (defaults ??= new RuntimeDefaults(this.db).get())
-    const next: WorkspaceSummary = {
+    let next: WorkspaceSummary = {
       ...parsed,
       tasks: summaries
         .filter((task) => !task.example)
@@ -1229,7 +1258,36 @@ export class WorkspaceStore {
                 JSON.stringify({ deletedAt: new Date().toISOString() }),
               )
       }
+      const beforeById = new Map(this.workspace.tasks.map((task) => [task.id, task]))
+      let restoredFiles = false
+      const preparedTasks = next.tasks.map((task) => {
+        const prior = beforeById.get(task.id)
+        if (
+          prior &&
+          isInactiveTask(prior) &&
+          !isInactiveTask(task) &&
+          task.files.length > 0 &&
+          !hasInlineTaskFileBodies(task.files)
+        ) {
+          const hydrated = this.hydrateTaskFiles({ ...task, archived: true })
+          if (hydrated.files !== task.files) {
+            restoredFiles = true
+            return { ...task, files: hydrated.files }
+          }
+        }
+        return task
+      })
+      if (restoredFiles) next = { ...next, tasks: preparedTasks }
       this.documents.write(next, this.workspace, this.rewriteDocuments)
+      let compacted = false
+      const residentTasks = next.tasks.map((task) => {
+        if (isInactiveTask(task) && hasInlineTaskFileBodies(task.files)) {
+          compacted = true
+          return { ...task, files: compactTaskFiles(task.files) }
+        }
+        return task
+      })
+      if (compacted) next = { ...next, tasks: residentTasks }
       this.onUpdate?.({ before: this.workspace, after: next, histories: changes })
     })()
     this.seedHistory = false
