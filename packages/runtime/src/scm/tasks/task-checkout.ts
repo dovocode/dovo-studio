@@ -15,6 +15,8 @@ import { defaultWorktreeBase, canChangeTaskCheckout } from '@dovo/protocol'
 import { listBranches } from '../git/branches.js'
 import { fetchPullHead } from '../pulls/pull-head.js'
 import { createPullBranchWorktree, pullSourceBranch } from '../pulls/pull-branch.js'
+import { isPurePackageInstallCommand, lockfilesMatch } from '../git/cow-clone.js'
+import { StandbyWorktreePool } from './standby-worktrees.js'
 import { mkdir, stat, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { WorkspaceStore } from '../../storage/workspace.js'
@@ -24,6 +26,7 @@ export { taskWorktreeKeys, isTaskWorktree } from './task-worktree-keys.js'
 import { taskWorktreeKeys, isTaskWorktree, worktreesRoot } from './task-worktree-keys.js'
 export class TaskCheckout {
   readonly linked: LinkedCheckouts
+  readonly standby: StandbyWorktreePool
   private pending = new PendingCheckouts<string>()
   private originFetches = new PendingCheckouts<void>()
   private prepared = new Map<
@@ -43,8 +46,30 @@ export class TaskCheckout {
     private branchPrefix: () => string = () => 'dovo/',
     private scratch?: ScratchWorkspaces,
     private worktrees: () => string = worktreesRoot,
+    private standbyEnabled: () => boolean = () => false,
   ) {
     this.linked = new LinkedCheckouts(store, git, worktrees)
+    this.standby = new StandbyWorktreePool(git, worktrees)
+  }
+  /** Proactively warm a standby worktree while the user drafts their first prompt. */
+  maybeWarmStandby(repositoryId: string) {
+    if (!this.standbyEnabled()) return
+    const repo = this.store.get().repositories.find((item) => item.id === repositoryId)
+    if (!repo || repo.kind) return
+    void (async () => {
+      try {
+        const { path: root } = await this.git.inspect(repo.path)
+        const [commonRaw, headRaw] = await Promise.all([
+          this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+          this.git.command(root, ['rev-parse', '--verify', '--quiet', 'HEAD']),
+        ])
+        const common = commonRaw.trim()
+        const head = headRaw.trim()
+        if (common && head) await this.standby.warm(common, root, head)
+      } catch {
+        // Background pre-warming must never surface errors or block thread creation.
+      }
+    })()
   }
   /** Delegated runs keep primary-project defaults but may execute in a linked project. */
   executionRepository(id: string) {
@@ -301,14 +326,24 @@ export class TaskCheckout {
     }
     if (canChangeTaskCheckout(task))
       throw new HttpError(409, 'Send the first prompt before creating the worktree')
-    const common = (
-      await this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-    ).trim()
+    const fetching =
+      !task.pullRequest &&
+      !task.worktreeBaseBranch &&
+      !task.worktreeIncludeChanges &&
+      !!task.worktreeFromOrigin
+    const eagerRefs = !fetching && !task.pullRequest
+    const [commonRaw, worktreeListRaw, eagerRefsResult, eagerIdentity] = await Promise.all([
+      this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+      this.git.command(root, ['worktree', 'list', '--porcelain', '-z']),
+      eagerRefs ? listBranches({ git: this.git }, root) : Promise.resolve(undefined),
+      eagerRefs
+        ? this.git.repositoryIdentity(root, true).catch(() => undefined)
+        : Promise.resolve(undefined),
+    ])
+    const common = commonRaw.trim()
     const keys = taskWorktreeKeys(common, id, this.worktrees())
     const { key, suffix, worktrees } = keys
-    const records = worktreeRecords(
-      await this.git.command(root, ['worktree', 'list', '--porcelain', '-z']),
-    )
+    const records = worktreeRecords(worktreeListRaw)
     const matching = records.filter(
       (record) => record.path && isTaskWorktree(record.path, keys, record.branch),
     )
@@ -367,9 +402,19 @@ export class TaskCheckout {
     }
     // A removed worktree keeps its branch (Settings → Worktrees, or the archive cleanup). Reattach
     // that branch so committed work carries on, even if the title or prefix changed since.
-    const branches = (
-      await this.git.command(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
-    ).split('\n')
+    let prefetchedRefs: Awaited<ReturnType<typeof listBranches>> | undefined = eagerRefsResult
+    let branches: string[]
+    let identity: string | undefined = eagerIdentity
+    if (prefetchedRefs) {
+      branches = prefetchedRefs.branches.filter((item) => !item.remote).map((item) => item.name)
+    } else {
+      const [branchesRaw, identityResult] = await Promise.all([
+        this.git.command(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']),
+        this.git.repositoryIdentity(root, true).catch(() => undefined),
+      ])
+      branches = branchesRaw.split('\n')
+      identity = identityResult
+    }
     let kept =
       task.checkoutBranch?.endsWith(`-${suffix}`) && branches.includes(task.checkoutBranch)
         ? task.checkoutBranch
@@ -392,7 +437,6 @@ export class TaskCheckout {
         branch = taskBranchName(task.title, `worktree-${index++}-${suffix}`, prefix)
       } while (names.has(branch))
     }
-    const identity = await this.git.repositoryIdentity(root, true).catch(() => undefined)
     const directory = join(worktrees, taskWorktreePath(identity, root, branch, prefix))
     // Never reset an existing branch or remove a checkout. A collision/missing checkout needs repair.
     signal?.throwIfAborted()
@@ -415,11 +459,6 @@ export class TaskCheckout {
         400,
         'Copying uncommitted changes starts from the current checkout. Clear the selected base branch first.',
       )
-    const fetching =
-      !task.pullRequest &&
-      !task.worktreeBaseBranch &&
-      !task.worktreeIncludeChanges &&
-      !!task.worktreeFromOrigin
     const steps = [
       ...(task.pullRequest ? ['pull'] : fetching ? ['fetch'] : []),
       'worktree',
@@ -429,10 +468,12 @@ export class TaskCheckout {
     ]
     this.progress(id, steps, steps[0], branch)
     // "Start from origin": fetch first so the worktree starts from origin's latest commit.
-    if (fetching) await this.fetchOrigin(root, signal)
+    if (fetching) await this.fetchOrigin(root, signal, common)
     // Only post-fetch refs can choose the base. Inspecting every branch beforehand
     // launches another complete round of Git reads whose result is immediately discarded.
-    const refs = task.pullRequest ? undefined : await listBranches({ git: this.git }, root)
+    const refs = task.pullRequest
+      ? undefined
+      : (prefetchedRefs ?? (await listBranches({ git: this.git }, root)))
     const selection =
       task.worktreeBaseBranch ??
       (refs &&
@@ -480,8 +521,20 @@ export class TaskCheckout {
       }))
     }
     // Resolve once, so the recorded base is exactly where the branch starts even if the
-    // project folder switches branches or the base moves meanwhile.
-    head = (await this.git.command(root, ['rev-parse', '--verify', `${head}^{commit}`])).trim()
+    // project folder switches branches or the base moves meanwhile. Reuse the HEAD SHA from
+    // `listBranches` when the selected base is the folder's current branch.
+    const revisionHead = refs?.revision.split(':')[0]
+    const matchesCurrentHead =
+      !task.pullRequest &&
+      !task.forkedFrom?.head &&
+      !task.worktreeInitialSnapshot &&
+      !unborn &&
+      !!revisionHead &&
+      /^[0-9a-f]{40}$/i.test(revisionHead) &&
+      head === `refs/heads/${refs?.current}`
+    head = matchesCurrentHead
+      ? revisionHead
+      : (await this.git.command(root, ['rev-parse', '--verify', `${head}^{commit}`])).trim()
     if (!task.pullRequest) {
       // Copied changes start from the folder's current commit, not from the selected base.
       // A fork at a source commit compares with that commit, never the folder's own branch.
@@ -507,14 +560,24 @@ export class TaskCheckout {
     signal?.throwIfAborted()
     this.resetPreparation(id)
     // Starting at origin's base is not an instruction to push task commits back to that base.
-    await this.git.addWorktree(
-      root,
-      directory,
-      ['--no-track', '-b', branch, directory, head],
-      signal,
-    )
+    const claimed =
+      this.standbyEnabled() &&
+      !task.pullRequest &&
+      !task.worktreeIncludeChanges &&
+      (await this.standby.claim(common, root, directory, branch, head, signal))
+    if (!claimed) {
+      await this.git.addWorktree(
+        root,
+        directory,
+        ['--no-track', '-b', branch, directory, head],
+        signal,
+      )
+    }
+    if (this.standbyEnabled() && !task.pullRequest) {
+      this.standby.scheduleWarm(common, root, head, 1500)
+    }
     this.store.updateTask(id, (current) => ({ ...current, checkoutBranch: branch }))
-    return this.prepare(id, directory, steps, branch, signal)
+    return this.prepare(id, directory, steps, branch, signal, true)
   }
   private resetPreparation(id: string) {
     // Persist before creation: a crash or cancellation must not reuse completion flags from an old folder.
@@ -551,10 +614,12 @@ export class TaskCheckout {
     }
   }
   /** Offline or credential-less fetches are not fatal: the last fetched origin refs are used. */
-  private async fetchOrigin(root: string, signal?: AbortSignal) {
-    const common = (
-      await this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-    ).trim()
+  private async fetchOrigin(root: string, signal?: AbortSignal, commonDir?: string) {
+    const common =
+      commonDir ??
+      (
+        await this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+      ).trim()
     const key = await realpath(common)
     return this.originFetches.run(
       key,
@@ -596,6 +661,7 @@ export class TaskCheckout {
     steps: string[] = [],
     branch?: string,
     signal?: AbortSignal,
+    justCreated = false,
   ) {
     const task = this.store.taskSummary(id)
     const needsPreparation =
@@ -603,6 +669,7 @@ export class TaskCheckout {
       !!task.worktreeInitialSnapshot ||
       (!!task.setupCommand?.trim() && !task.worktreeSetupComplete) ||
       (!!task.submodules && task.submodules !== 'none' && !task.worktreeSubmodulesComplete)
+    if (justCreated && !needsPreparation) return realpath(directory).catch(() => directory)
     const prepare = () => this.finishPreparation(id, directory, steps, branch, signal)
     return needsPreparation
       ? this.git.withWorktreePreparation(directory, prepare, signal)
@@ -673,19 +740,26 @@ export class TaskCheckout {
     }
     const setupCommand = task.setupCommand
     if (setupCommand?.trim() && !task.worktreeSetupComplete) {
-      this.progress(id, steps, 'setup', branch)
-      try {
-        signal?.throwIfAborted()
-        await this.git.measureCheckout(cwd, 'setup', () =>
-          this.git.setupWorktree(cwd, setupCommand, signal),
-        )
-        signal?.throwIfAborted()
-      } catch (error) {
-        if (error instanceof OwnedProcessShutdownError || signal?.aborted) throw error
-        throw new HttpError(
-          400,
-          `Worktree setup failed. Fix the command or checkout, then retry the task. ${error instanceof Error ? error.message : String(error)}`,
-        )
+      const cowCaches = this.git.takeClonedWorktreeCaches(cwd)
+      const skipRedundantInstall =
+        !!cowCaches?.cloned.includes('node_modules') &&
+        isPurePackageInstallCommand(setupCommand) &&
+        (await lockfilesMatch(cowCaches.sourceRoot, cwd)).matched
+      if (!skipRedundantInstall) {
+        this.progress(id, steps, 'setup', branch)
+        try {
+          signal?.throwIfAborted()
+          await this.git.measureCheckout(cwd, 'setup', () =>
+            this.git.setupWorktree(cwd, setupCommand, signal),
+          )
+          signal?.throwIfAborted()
+        } catch (error) {
+          if (error instanceof OwnedProcessShutdownError || signal?.aborted) throw error
+          throw new HttpError(
+            400,
+            `Worktree setup failed. Fix the command or checkout, then retry the task. ${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
       }
       this.store.updateTask(id, (current) => ({ ...current, worktreeSetupComplete: true }))
     }

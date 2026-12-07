@@ -31,10 +31,17 @@ export class AgentRegistry {
     private acpLaunch?: (id: string) => AcpLaunch,
     private policy?: ManagedPolicy,
     readonly refreshPath?: () => Promise<void>,
+    private prewarmCodex: () => boolean = () => false,
   ) {
     const providers = [
       ['vibe', () => import('../providers/vibe/vibe.js').then((m) => m.createVibeAdapter())],
-      ['codex', () => import('../providers/codex/codex.js').then((m) => m.createCodexAdapter())],
+      [
+        'codex',
+        () =>
+          import('../providers/codex/codex.js').then((m) =>
+            m.createCodexAdapter(120_000, { prewarm: () => this.prewarmCodex() }),
+          ),
+      ],
       ['pi', () => import('../providers/pi/pi.js').then((m) => m.createPiAdapter())],
       [
         'opencode',
@@ -58,7 +65,13 @@ export class AgentRegistry {
         'cursor',
         () => import('../providers/cursor/cursor.js').then((m) => m.createCursorAdapter()),
       ],
-      ['acp', () => import('../providers/acp/acp.js').then((m) => m.createAcpAdapter())],
+      [
+        'acp',
+        () =>
+          import('../providers/acp/acp.js').then((m) =>
+            m.createAcpAdapter({ prewarm: () => this.prewarmCodex() }),
+          ),
+      ],
     ] as const
     for (const [id, load] of providers)
       this.host.register({
@@ -269,8 +282,30 @@ export class AgentRegistry {
       ? command
       : undefined
   }
+  private disposed = false
   get(provider: Agent['provider']) {
     return runClientEffect(this.getEffect(provider))
+  }
+  /** Best-effort background warmup for providers that support prewarmed spare processes. */
+  prewarm(agent: Agent, options?: { cwd?: string; claudePlugins?: string[] }) {
+    if (this.disposed || !this.prewarmCodex()) return
+    if (agent.provider !== 'codex' && agent.provider !== 'claude' && agent.provider !== 'acp')
+      return
+    void (async () => {
+      await this.host.activate(`dovo.provider.${agent.provider}`)
+      if (this.disposed) return
+      const adapter = this.adapters.get(agent.provider)
+      if (!adapter?.prewarm) return
+      const resolved = await this.secretReferences.resolve(
+        this.configure(agent),
+        AbortSignal.timeout(5_000),
+      )
+      if (this.disposed) return
+      const launch = this.launch(resolved)
+      const blocked = await this.sandboxWritableCommand(resolved, launch)
+      if (blocked || this.disposed) return
+      adapter.prewarm(resolved, { ...options, ...(launch ? { acpLaunch: launch } : {}) })
+    })().catch(() => undefined)
   }
   async releaseTask(taskId: string) {
     const results = await Promise.allSettled(
@@ -282,6 +317,7 @@ export class AgentRegistry {
     if (failures.length) throw new AggregateError(failures, 'Could not release task providers')
   }
   async dispose() {
+    this.disposed = true
     const secrets = await Promise.allSettled([this.secretReferences.close()])
     const adapters = [...this.adapters.values()]
     const results = await Promise.allSettled(adapters.map(async (adapter) => adapter.dispose?.()))

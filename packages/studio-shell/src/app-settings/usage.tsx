@@ -1,6 +1,7 @@
 import { UsageStorage } from './usage-storage'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { hubPlanLimitSources, limitPace } from '@dovo/protocol'
+import { hubPlanLimitSources, limitPace, mutableArray, mutableStruct } from '@dovo/protocol'
+import { Schema } from 'effect'
 import { UsageHubs } from './usage-hubs'
 import { UsagePool } from './usage-pool'
 import { runtimeComputerName } from '@dovo/protocol'
@@ -26,6 +27,96 @@ import {
 import { Button, ChoicePicker } from '@dovo/studio-ui'
 import { SettingsSelect } from './settings-select'
 import { SettingsGroup, SettingsPage, Segmented } from './layout'
+
+const modelScorecardSchema = mutableStruct({
+  scorecard: mutableArray(
+    mutableStruct({
+      provider: Schema.String,
+      model: Schema.String,
+      runs: Schema.Number,
+      totalCostUsd: Schema.Number,
+      avgTokens: Schema.optional(Schema.Number),
+    }),
+  ),
+})
+
+function LocalModelScorecard() {
+  const { connected, request } = useWorkspace()
+  const [rows, setRows] = useState<Schema.Schema.Type<typeof modelScorecardSchema>['scorecard']>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!connected) return
+    let active = true
+    setLoading(true)
+    setError('')
+    void request('/api/analytics/model-scorecard', undefined, modelScorecardSchema, 'GET')
+      .then((res) => {
+        if (active) setRows(res.scorecard)
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [connected, request])
+  if (!connected || (!rows.length && !loading && !error)) return null
+  return (
+    <SettingsGroup title="Local model scorecard">
+      {error ? (
+        <p role="alert" className="p-4 text-xs text-destructive">
+          {error}
+        </p>
+      ) : loading && !rows.length ? (
+        <p className="p-4 text-xs text-muted-foreground">Loading scorecard…</p>
+      ) : (
+        <div className="overflow-x-auto p-4">
+          <table className="w-full min-w-[28rem] text-xs">
+            <caption className="sr-only">
+              Local model runs, average tokens per run and total cost
+            </caption>
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="py-1.5 font-normal">
+                  Model
+                </th>
+                <th scope="col" className="py-1.5 text-right font-normal">
+                  Runs
+                </th>
+                <th scope="col" className="py-1.5 text-right font-normal">
+                  Avg tokens
+                </th>
+                <th scope="col" className="py-1.5 text-right font-normal">
+                  Total cost
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={`${row.provider}:${row.model}`} className="border-t border-border/60">
+                  <td className="py-1.5 pr-2 font-mono text-[11px]">
+                    {row.provider} / {row.model}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums">{row.runs}</td>
+                  <td className="py-1.5 text-right tabular-nums">
+                    {formatUsageTokens(Math.round(row.avgTokens ?? 0))}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums">
+                    {formatUsageCost(row.totalCostUsd)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </SettingsGroup>
+  )
+}
 
 const periods = { day: 1, week: 7, month: 30, quarter: 90 } as const
 
@@ -558,6 +649,7 @@ export default function UsageSettings() {
             Cost uses reported tokens and cached API rates. Unreported usage is excluded, so actual
             usage may be higher.
           </p>
+          <LocalModelScorecard />
         </section>
       )}
     </SettingsPage>

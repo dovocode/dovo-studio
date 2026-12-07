@@ -7,7 +7,11 @@ import { decodeResult, decode } from '@dovo/protocol'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { OwnedProcessShutdownError } from '../../execution/stop-owned-child.js'
-import { mcpServerEnvironment, mcpHeaders } from '../../configuration/mcp-settings.js'
+import {
+  mcpServerEnvironment,
+  mcpHeaders,
+  usesInProcessHttpMcp,
+} from '../../configuration/mcp-settings.js'
 import { isImageAttachment } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { questionPromptSchema } from '@dovo/protocol'
@@ -121,7 +125,7 @@ const remoteAdapter = {
         // Attempt bindings change each turn; reuse the same managed MCP registration name.
         .update(
           JSON.stringify([run.cwd, run.agent.id, run.agent.resources], (key, value: unknown) =>
-            key === 'DOVO_TASK_RUN_ID' ? undefined : value,
+            key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
           ),
         )
         .digest('hex')
@@ -135,7 +139,7 @@ const remoteAdapter = {
             directory: run.cwd,
             name,
             config:
-              server.transport === 'stdio'
+              server.transport === 'stdio' && !usesInProcessHttpMcp(server)
                 ? {
                     type: 'local',
                     command: [server.command, ...server.args],

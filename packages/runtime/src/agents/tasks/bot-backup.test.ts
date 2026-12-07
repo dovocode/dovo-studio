@@ -217,3 +217,63 @@ it('can use a separate configured account for the same provider and model withou
   expect(f.inputs.map((i) => i.agent.provider)).toEqual(['codex', 'codex'])
   expect(f.inputs[1].agent.configDirectory).toBe('/backup-account')
 })
+
+it('steps through an ordered backupAgentIds failover chain and stops without looping when exhausted', async () => {
+  const f = await setupBotRuntime()
+  const s = f.runtime.services
+  const created = decode(botResultSchema, await (await f.create()).response.json())
+  s.store.update((w) => ({
+    ...w,
+    agents: [
+      ...w.agents,
+      {
+        ...defaultTaskHarness('claude'),
+        id: 'backup-1',
+        name: 'Backup 1',
+        model: 'claude-backup',
+        permission: 'full-access',
+      },
+      {
+        ...defaultTaskHarness('opencode'),
+        id: 'backup-2',
+        name: 'Backup 2',
+        model: 'opencode-backup',
+        permission: 'full-access',
+      },
+    ],
+  }))
+  const updated = await f.request('/api/bots/update', {
+    id: created.id,
+    expectedRevision: created.bot.revision,
+    backupAgentIds: ['backup-1', 'backup-2'],
+  })
+  expect(updated.status).toBe(200)
+  expect(s.store.task(created.id).bot?.backupAgentIds).toEqual(['backup-1', 'backup-2'])
+
+  f.runtime.run.mockImplementation(async (input) => {
+    if (input.agent.provider === 'codex') throw Error('503 Provider unavailable')
+    if (input.agent.provider === 'claude') throw Error('429 quota exhausted')
+    input.onText('Recovered on second backup')
+  })
+  await s.tasks.send(created.id, 'chain-input', 'Ship the release')
+  await waitForRuntime(() => expect(s.store.task(created.id).status).toBe('review'))
+  expect(f.inputs.map((i) => i.agent.provider)).toEqual(['codex', 'claude', 'opencode'])
+  expect(resolveTaskAgent(s.store.task(created.id), s.store.get().agents)?.permission).toBe(
+    defaultTaskHarness('codex').permission,
+  )
+
+  // Exhausting every backup on a new message stops cleanly without looping.
+  f.inputs.length = 0
+  f.runtime.run.mockImplementation(async () => {
+    throw Error('503 Provider unavailable')
+  })
+  await s.tasks.send(created.id, 'exhaust-input', 'Trigger full chain exhaustion')
+  await waitForRuntime(() => {
+    const t = s.store.task(created.id)
+    expect(t.activeRunId).toBeUndefined()
+    expect(t.status).toBe('failed')
+    expect(t.queuePaused).toBe(true)
+  })
+  // Already on opencode, tries backup-1 (claude), then stops (opencode already failed).
+  expect(f.inputs.map((i) => i.agent.provider)).toEqual(['opencode', 'claude'])
+})

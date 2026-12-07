@@ -1,8 +1,8 @@
-import { constants } from 'node:fs'
-import { copyFile, glob, lstat, mkdir, readFile, readdir } from 'node:fs/promises'
+import { glob, lstat, mkdir, readFile, readdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize } from 'node:path'
 import { HttpError } from '../../errors.js'
 import { safeFile } from '../repositories/paths.js'
+import { copyFileWithReflink } from './cow-clone.js'
 
 function missing(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
@@ -85,7 +85,7 @@ export async function copyWorktreeFiles(
     }
     const destination = await safeFile(directory, path)
     await mkdir(dirname(destination), { recursive: true })
-    await copyFile(await safeFile(root, path), destination, constants.COPYFILE_EXCL)
+    await copyFileWithReflink(await safeFile(root, path), destination, true)
   }
   const pending = [...new Set(files)]
   let next = 0

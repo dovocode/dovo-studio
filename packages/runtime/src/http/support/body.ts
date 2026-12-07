@@ -12,6 +12,7 @@ const observers = new WeakMap<IncomingMessage, (value: unknown) => void>()
 const contentFingerprints = new WeakMap<object, string>()
 const taskFingerprints = new WeakMap<object, string>()
 const workspaceFingerprints = new WeakMap<object, string>()
+const recentMessagePrefixes: Array<{ messages: readonly unknown[]; prefixDigest: string }> = []
 const digest = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('base64url')
 function contentFingerprint(value: object) {
@@ -22,6 +23,43 @@ function contentFingerprint(value: object) {
   }
   return result
 }
+/**
+ * Hash a task's messages array by splitting the immutable prefix `[0..n-2]` from the actively
+ * streaming last message `[n-1]`. Cold loads pay 2 SHA-256 passes; 50Hz streaming ticks reuse the
+ * cached prefix digest in O(n) pointer checks instead of re-serializing the full conversation.
+ */
+function messagesFingerprint(messages: readonly unknown[]) {
+  if (messages.length < 2) return ['digest', contentFingerprint(messages)]
+  const prefixLength = messages.length - 1
+  let prefixDigest: string | undefined
+  for (let idx = recentMessagePrefixes.length - 1; idx >= 0; idx--) {
+    const candidate = recentMessagePrefixes[idx]
+    if (candidate.messages.length !== messages.length) continue
+    let same = true
+    for (let i = 0; i < prefixLength; i++) {
+      if (candidate.messages[i] !== messages[i]) {
+        same = false
+        break
+      }
+    }
+    if (same) {
+      prefixDigest = candidate.prefixDigest
+      candidate.messages = messages
+      break
+    }
+  }
+  if (!prefixDigest) {
+    prefixDigest = digest(messages.slice(0, prefixLength))
+    recentMessagePrefixes.push({ messages, prefixDigest })
+    if (recentMessagePrefixes.length > 16) recentMessagePrefixes.shift()
+  }
+  const last = messages[prefixLength]
+  return [
+    'messages-split',
+    prefixDigest,
+    last !== null && typeof last === 'object' ? contentFingerprint(last) : digest(last),
+  ]
+}
 // Keep scalar and digest domains separate, including user strings that resemble digests.
 const member = (value: unknown) =>
   value !== null && typeof value === 'object'
@@ -31,7 +69,12 @@ const entries = (value: object) => Object.entries(value).filter(([, item]) => it
 function taskFingerprint(task: object) {
   let result = taskFingerprints.get(task)
   if (!result) {
-    result = digest(entries(task).map(([key, value]) => [key, member(value)]))
+    result = digest(
+      entries(task).map(([key, value]) => [
+        key,
+        key === 'messages' && Array.isArray(value) ? messagesFingerprint(value) : member(value),
+      ]),
+    )
     taskFingerprints.set(task, result)
   }
   return result

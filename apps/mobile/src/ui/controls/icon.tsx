@@ -87,6 +87,8 @@ import {
   Undo2,
   ExternalLink,
   MessageCirclePlus,
+  Quote,
+  Reply,
   type LucideIcon,
 } from 'lucide-react-native'
 import { useTheme } from '../theme'
@@ -183,6 +185,8 @@ const icons = {
   reopen: Undo2,
   external: ExternalLink,
   newChat: MessageCirclePlus,
+  reply: Reply,
+  quote: Quote,
 } satisfies Record<string, LucideIcon>
 export type IconName = keyof typeof icons
 export function Icon({

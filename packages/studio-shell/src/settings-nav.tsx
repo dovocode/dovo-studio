@@ -298,6 +298,15 @@ export function SettingsNav({
   )
   const computer = target.environmentId ? (source?.name ?? 'Unavailable computer') : 'All computers'
   const activeView = views.find((view) => view.id === activeId)
+  const activeSection = activeView ? sectionFor(activeView) : undefined
+  const jumpToSection = (section: NavigationSection) => {
+    links.current
+      ?.querySelector<HTMLElement>(`[data-settings-section="${section}"]`)
+      ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+  const visibleHeadings = headings.filter(([section]) =>
+    matches.some((view) => sectionFor(view) === section),
+  )
   const scopeLabel = pageStorage(activeView)?.label ?? 'History on paired computers'
   const [sidebarVisible] = useLeftSidebar()
   useEffect(() => {
@@ -447,11 +456,32 @@ export function SettingsNav({
             )}
           </div>
         </div>
-        {needle && (
+        {needle ? (
           <p role="status" className="px-2 text-xs text-muted-foreground">
             {resultCount} {resultCount === 1 ? 'result' : 'results'}
           </p>
-        )}
+        ) : visibleHeadings.length > 2 ? (
+          <div aria-label="Settings quick jump" className="hidden flex-wrap gap-1 px-1.5 md:flex">
+            {visibleHeadings.map(([section, label]) => {
+              const isCurrent = activeSection === section
+              return (
+                <button
+                  key={section}
+                  type="button"
+                  aria-label={`Jump to ${uiText(label)}`}
+                  onClick={() => jumpToSection(section)}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isCurrent
+                      ? 'bg-accent text-foreground'
+                      : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  {uiText(label)}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
         <div
           ref={links}
           id={linksId}
@@ -470,9 +500,15 @@ export function SettingsNav({
             const items = matches.filter((view) => sectionFor(view) === section)
             if (!items.length) return null
             return (
-              <div key={section} className="text-sm">
+              <div key={section} data-settings-section={section} className="text-sm">
                 <h2 className="flex items-center px-2 pt-3 pb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground/80">
                   {label}
+                  <span
+                    aria-hidden="true"
+                    className="ml-auto text-[10px] font-normal tabular-nums opacity-60"
+                  >
+                    {items.length}
+                  </span>
                 </h2>
                 <div className="space-y-0.5">
                   {items.map((view) => {

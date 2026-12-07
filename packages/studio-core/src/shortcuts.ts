@@ -15,6 +15,7 @@ export const shortcutOverridesSchema = mutableStruct({
   changes: binding,
   toolActivity: binding,
   terminal: binding,
+  needsYou: binding,
 })
 export type ShortcutOverrides = typeof shortcutOverridesSchema.Type
 export const applicationShortcuts = {
@@ -29,6 +30,7 @@ export const applicationShortcuts = {
   changes: { label: 'Show or hide changes', binding: 'Mod+Shift+d' },
   toolActivity: { label: 'Cycle tool activity views', binding: 'Control+o' },
   terminal: { label: 'Show or hide the terminal', binding: 'Control+`' },
+  needsYou: { label: 'Open Needs you inbox', binding: 'Mod+Shift+a' },
 } as const
 export type ApplicationShortcut = keyof typeof applicationShortcuts
 type KeyEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>

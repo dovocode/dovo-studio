@@ -1,5 +1,10 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import {
+  applyQueueOrderOverlay,
+  hasSteeringQueueItem,
+  isTaskQueuePaused,
+} from '@dovo/studio-core/composer-queue'
 import { Effect } from 'effect'
 import {
   watchMessage,
@@ -56,8 +61,8 @@ export function MessageQueue({
   } | null>(null)
   const [highlightedCopy, setHighlightedCopy] = useState<string | null>(null)
   const head = task.queue?.[0]
-  const queuePaused = !!task.queuePaused || !!head?.paused
-  const hasSteering = !!task.queue?.some((message) => message.steering)
+  const queuePaused = isTaskQueuePaused(task)
+  const hasSteering = hasSteeringQueueItem(task.queue)
   const order = JSON.stringify([task.id, task.queue?.map((message) => message.id) ?? []])
   const currentOrder = useRef(order)
   currentOrder.current = order
@@ -80,16 +85,7 @@ export function MessageQueue({
   )
   // Presentation only: never rebase an in-flight move onto a changed authoritative order.
   const overlayIds = moveOverlay?.order === order && !hasSteering ? moveOverlay.ids : null
-  const queue = overlayIds
-    ? [...authoritativeQueue].sort((first, second) => {
-        const firstIndex = overlayIds.indexOf(first.id)
-        const secondIndex = overlayIds.indexOf(second.id)
-        return (
-          (firstIndex < 0 ? overlayIds.length : firstIndex) -
-          (secondIndex < 0 ? overlayIds.length : secondIndex)
-        )
-      })
-    : authoritativeQueue
+  const queue = applyQueueOrderOverlay(authoritativeQueue, overlayIds)
   const firstPaused = queue.findIndex((message) => message.paused)
   const change = (action: string, messageId?: string, beforeMessageId?: string | null) => {
     if (admitted.current || busy || pendingOrderRef.current === order) return

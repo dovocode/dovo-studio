@@ -62,16 +62,19 @@ export class ClaudePrewarmer {
     this.template = template
   }
   prepare() {
-    if (
-      this.stopped ||
-      this.pending ||
-      this.idle.get('spare') ||
-      releaseIdleProvider() ||
-      !this.template
-    )
-      return
+    if (this.stopped || releaseIdleProvider() || !this.template) return
     const template = this.template()
     const key = this.key(template.options)
+    const existing = this.idle.get('spare')
+    if (existing) {
+      if (existing.key === key) return
+      this.idle.delete('spare')
+      existing.spare.close()
+    }
+    if (this.pending) {
+      this.generation++
+      this.pending = undefined
+    }
     if (this.unavailableKey === key) return
     const generation = this.generation
     this.pending = (async () => {
@@ -159,8 +162,13 @@ export class ClaudePrewarmer {
   }
   async dispose() {
     this.stopped = true
+    this.generation++
     this.template = undefined
     await this.idle.release('spare')
-    await this.pending
+    const pending = this.pending
+    this.pending = undefined
+    if (pending) {
+      await Promise.race([pending.catch(() => undefined), new Promise((r) => setTimeout(r, 1500))])
+    }
   }
 }

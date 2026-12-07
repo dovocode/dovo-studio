@@ -34,7 +34,9 @@ function GhosttyTerminalSession({
   reconnectToken,
 }: MobileTerminalSessionProps) {
   const { styles, colors } = useTheme()
-  const { terminalFontFamily, terminalFontSize } = useMobilePreferences()
+  const { terminalFontFamily, terminalFontSize, terminalCustomFontSize, uiTextSize } =
+    useMobilePreferences()
+  const effectiveFontSize = terminalCustomFontSize ? terminalFontSize : Math.max(11, uiTextSize - 3)
   const { call, connection, connected } = useRuntime()
   const [state, setState] = useApplicationState<NativeTerminalStatus>({
     status: 'Loading terminal…',
@@ -64,7 +66,7 @@ function GhosttyTerminalSession({
         readOnly={readOnly}
         reconnectToken={reconnectToken}
         openSocket={openSocket}
-        fontSize={terminalFontSize}
+        fontSize={effectiveFontSize}
         font={terminalFontFamily === nerdFontFamily ? 'bundled-nerd' : 'system'}
         onStatusChange={setState}
       />

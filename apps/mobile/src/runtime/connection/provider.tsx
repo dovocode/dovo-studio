@@ -266,8 +266,23 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       } else if (state === 'active' && backgrounded) {
         backgrounded = false
         beginMobileResumeTiming()
+        setPeerConnectionsAppState(state)
+        // Reconnect dropped sockets and refresh pending mutations immediately on foreground
+        // return instead of waiting for background poll backoff or socket timeout.
+        const selected = current.current.profiles.find(
+          (item) => item.id === current.current.activeId,
+        )
+        if (selected && networkAvailable.current && !entryRef.current[selected.id]?.unauthorized) {
+          if (selected.connection.peer && isPeerAddress(selected.connection.address)) {
+            void preconnectPeerConnection(selected.connection.address).catch(() => {})
+          }
+          retryRuntimeSync(selected.connection)
+          sharedStateSync.current?.retry()
+          mutationRecoveryWorker.current?.refresh()
+        }
+      } else {
+        setPeerConnectionsAppState(state)
       }
-      setPeerConnectionsAppState(state)
       setAppActive(state === 'active')
       setAppForeground((previous) => nextAppForeground(previous, state))
     })

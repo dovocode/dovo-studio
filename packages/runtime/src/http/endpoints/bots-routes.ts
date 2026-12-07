@@ -53,6 +53,7 @@ type BotFields = Pick<Bot, 'role' | 'responsibilities' | 'state'> & {
   resources?: BotResources | undefined
   avatar?: string | undefined
   backupAgentId?: string | undefined
+  backupAgentIds?: string[] | undefined
   autoRunOnMention?: boolean | undefined
 }
 
@@ -68,6 +69,7 @@ function change(
     if (!bot) throw new HttpError(404, 'Bot not found', { mutationRejected: true })
     const wanted = {
       backupAgentId: bot.backupAgentId,
+      backupAgentIds: bot.backupAgentIds,
       autoRunOnMention: bot.autoRunOnMention,
       ...next(bot),
     }
@@ -77,6 +79,7 @@ function change(
       wanted.state === bot.state &&
       wanted.avatar === bot.avatar &&
       wanted.backupAgentId === bot.backupAgentId &&
+      isDeepStrictEqual(wanted.backupAgentIds ?? null, bot.backupAgentIds ?? null) &&
       Boolean(wanted.autoRunOnMention) === Boolean(bot.autoRunOnMention) &&
       isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
     )
@@ -366,14 +369,28 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             : input.avatar
         return yield* runtimeOperation(() => {
           // Stored-secret references in resources become the saved values again.
-          if (
-            input.backupAgentId &&
-            !s.store.get().agents.some((agent) => agent.id === input.backupAgentId)
-          )
+          const knownAgents = new Set(s.store.get().agents.map((agent) => agent.id))
+          if (input.backupAgentId && !knownAgents.has(input.backupAgentId))
             throw new HttpError(400, 'Choose an existing backup agent.')
+          if (
+            input.backupAgentIds &&
+            input.backupAgentIds.some((agentId) => !knownAgents.has(agentId))
+          )
+            throw new HttpError(400, 'Choose existing backup agents.')
+          const dedupedBackups = input.backupAgentIds
+            ? [...new Set(input.backupAgentIds)]
+            : undefined
           change(s, input.id, input.expectedRevision, (bot) => ({
             backupAgentId:
               input.backupAgentId === null ? undefined : (input.backupAgentId ?? bot.backupAgentId),
+            backupAgentIds:
+              input.backupAgentIds === null
+                ? undefined
+                : dedupedBackups !== undefined
+                  ? dedupedBackups.length
+                    ? dedupedBackups
+                    : undefined
+                  : bot.backupAgentIds,
             role: input.role ?? bot.role,
             responsibilities: input.responsibilities ?? bot.responsibilities,
             state: bot.state,

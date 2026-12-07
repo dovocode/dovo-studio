@@ -11,7 +11,7 @@ import { Text } from './text'
 export function CodeBlock({ content, language }: { content: string; language?: string }) {
   const uiText = useInterfaceText()
 
-  const { colors, syntaxTheme } = useTheme()
+  const { colors, syntaxTheme, typography } = useTheme()
   const [wrap, setWrap] = useState(false)
   const lang = syntaxLanguage(language)
   const highlight = useCallback(
@@ -26,7 +26,8 @@ export function CodeBlock({ content, language }: { content: string; language?: s
       selectable
       style={{
         color: syntaxTheme.fg,
-        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+        fontFamily:
+          typography?.monospaceFontFamily ?? (Platform.OS === 'ios' ? 'Menlo' : 'monospace'),
         fontSize: 13,
         lineHeight: 20,
         includeFontPadding: false,

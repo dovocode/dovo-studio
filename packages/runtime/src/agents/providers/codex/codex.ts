@@ -33,6 +33,8 @@ import { nativeWait } from '../shared/native.js'
 import { isContextRejection } from '../../execution/handover.js'
 import { codexRateLimitUpdates } from './codex-rate-limits.js'
 import { codexGoal, codexGoalStatus } from './codex-goal.js'
+import { CodexPrewarmer } from './codex-prewarm.js'
+import { tmpdir } from 'node:os'
 import { CUA_SERVER_NAME } from '../../../computer-use/cua.js'
 
 // Codex reports completion before it checks for more goal work. An active
@@ -72,7 +74,25 @@ type CodexConnection = {
   rejectTransport?: (error: Error) => void
   consumeNotification?: (method: string, params: unknown) => void
 }
-export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
+function codexSpareKey(
+  endpoint: string,
+  args: readonly string[] | undefined,
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  providerArgs: readonly string[],
+) {
+  const normalizedEnv = Object.entries(env ?? {})
+    .filter((entry): entry is [string, string] => entry[1] !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify([endpoint, args ?? [], normalizedEnv, providerArgs])
+}
+
+export function createCodexAdapter(
+  turnAcceptanceMs = 120_000,
+  options?: { prewarm?: boolean | (() => boolean) },
+): AgentAdapter {
+  const isPrewarmEnabled = () =>
+    typeof options?.prewarm === 'function' ? options.prewarm() : (options?.prewarm ?? false)
+  const spares = new CodexPrewarmer()
   const idle = new IdleProviders<CodexConnection>(
     (connection) => close(connection),
     (connection) => connection.nativeAgents.some(nativeAgentWorking),
@@ -179,8 +199,24 @@ export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
         }
         await close(previous)
       }
+      const spareKey = codexSpareKey(endpoint, run.agent.args, run.agent.env, providerArgs)
+      const prewarmed =
+        !reusable && isPrewarmEnabled() && !run.sandbox && !run.sessionId
+          ? spares.claim(spareKey)
+          : undefined
+      if (isPrewarmEnabled() && !run.sandbox && !run.ephemeral && run.tools !== 'none') {
+        spares.remember({
+          key: spareKey,
+          endpoint,
+          args: [...(run.agent.args ?? []), ...providerArgs],
+          cwd: tmpdir(),
+          env: run.agent.env,
+        })
+        if (prewarmed) spares.prepare()
+      }
       const child =
         reusable?.child ??
+        prewarmed?.child ??
         spawnHarness(
           run.sandbox,
           endpoint,
@@ -199,6 +235,7 @@ export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
       if (!reusable) child.on('error', (error) => console.error('Codex process failed:', error))
       const rpc =
         reusable?.rpc ??
+        prewarmed?.rpc ??
         createMessageConnection(new JsonLineReader(child.stdout), new JsonLineWriter(child.stdin))
       const transport: CodexConnection = reusable ?? {
         child,
@@ -208,7 +245,7 @@ export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
         launchConfig,
         cwd: run.cwd,
         container: run.sandbox?.container,
-        initialized: undefined,
+        initialized: prewarmed?.initialized,
         rateLimitUpdates: codexRateLimitUpdates(),
         stderr: '',
         nativeAgents: [],
@@ -649,13 +686,14 @@ export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
       const timeout = setTimeout(() => {
         rejectTurn(new Error('Codex initialization timed out'))
       }, 30000)
-      if (!reusable) rpc.listen()
+      const alreadyInitialized = !!reusable || !!prewarmed
+      if (!alreadyInitialized) rpc.listen()
       let succeeded = false
       let rejectedBeforeAcceptance = false
-      let initialized: unknown = reusable?.initialized
+      let initialized: unknown = reusable?.initialized ?? prewarmed?.initialized
       try {
         if (run.signal.aborted) throw new Error('Task cancelled')
-        if (!reusable) {
+        if (!alreadyInitialized) {
           run.onStartup?.('initializing')
           initialized = await request('initialize', {
             clientInfo: {
@@ -669,17 +707,19 @@ export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
             },
           })
         }
-        if (!reusable) await rpc.sendNotification('initialized', {})
-        try {
-          emitEvent('account/read', await request('account/read', { refreshToken: false }))
-        } catch {
-          // Account metadata is optional on older app servers.
-        }
-        try {
-          emitEvent('account/rateLimits/read', await request('account/rateLimits/read', {}))
-        } catch {
-          // Older app servers may not expose account limits.
-        }
+        if (!alreadyInitialized) await rpc.sendNotification('initialized', {})
+        // Account & rate-limit metadata is informational UI telemetry; fire concurrently off
+        // the turn startup critical path instead of blocking `thread/start` and `turn/start`.
+        const accountTelemetry = Promise.allSettled([
+          request('account/read', { refreshToken: false }).then(
+            (res) => emitEvent('account/read', res),
+            () => undefined,
+          ),
+          request('account/rateLimits/read', {}).then(
+            (res) => emitEvent('account/rateLimits/read', res),
+            () => undefined,
+          ),
+        ])
         const startsGoal = run.goal?.action === 'set' || run.goal?.action === 'resume'
         if (run.goal && !startsGoal && run.sessionId) {
           // Resuming a saved Codex thread can wake its active goal.
@@ -1034,6 +1074,7 @@ export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
         )
           bindSteer(activeTurnId)
         await completed
+        await Promise.race([accountTelemetry, new Promise((resolve) => setTimeout(resolve, 250))])
         succeeded = true
       } catch (error) {
         rejectedBeforeAcceptance =
@@ -1074,13 +1115,45 @@ export function createCodexAdapter(turnAcceptanceMs = 120_000): AgentAdapter {
           transport.initialized = initialized
           idle.set(run.taskId, transport)
           await idle.prune(releaseIdleProvider())
+          if (isPrewarmEnabled() && !run.sandbox) {
+            spares.remember({
+              key: spareKey,
+              endpoint,
+              args: [...(run.agent.args ?? []), ...providerArgs],
+              cwd: tmpdir(),
+              env: run.agent.env,
+            })
+            spares.prepare()
+          }
         } else await close(transport)
       }
+    },
+    prewarm: (agent) => {
+      if (!isPrewarmEnabled()) return
+      const endpoint = agent.endpoint || 'codex'
+      const providerConfig = {
+        ...(agent.cloudIntegrations !== undefined
+          ? { 'features.apps': agent.cloudIntegrations === true }
+          : {}),
+      }
+      const providerArgs = Object.entries(providerConfig).flatMap(([key, value]) => [
+        '-c',
+        `${key}=${value}`,
+      ])
+      const key = codexSpareKey(endpoint, agent.args, agent.env, providerArgs)
+      spares.remember({
+        key,
+        endpoint,
+        args: [...(agent.args ?? []), ...providerArgs],
+        cwd: tmpdir(),
+        env: agent.env,
+      })
+      spares.prepare()
     },
     dispose: async () => {
       const connections = [...idle.values()]
       idle.clear()
-      await Promise.all(connections.map(close))
+      await Promise.all([...connections.map(close), spares.dispose()])
     },
   }
 }

@@ -16,8 +16,9 @@ import {
 import { loadMobileModelCatalog } from '../../../agents/use-model-catalog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AccessibilityInfo, ActionSheetIOS, Alert, Platform, Pressable, View } from 'react-native'
-import { Icon } from '../../../ui/controls/icon'
+import { Icon, type IconName } from '../../../ui/controls/icon'
 import { Text } from '../../../ui/content/text'
+import { Sheet } from '../../../ui/layout/sheet'
 import { useTheme } from '../../../ui/theme'
 import { copyText, shareText } from '../../../ui/content/clipboard'
 import {
@@ -62,6 +63,7 @@ export function MessageActions({
 
   const [feedback, setFeedback] = useState<Feedback>('')
   const [quoting, setQuoting] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const blocks = useMemo(() => (user ? [] : fencedCodeBlocks(text)), [text, user])
   const commands = useMemo(
     () =>
@@ -346,6 +348,15 @@ export function MessageActions({
       ],
     )
   }
+  const hasOverflowActions =
+    (!user && !!messageId && !!text) ||
+    (!user && !!messageId) ||
+    forkable ||
+    (!!turn && !task.bot && turn.status !== 'running') ||
+    (!!turn && !!task.bot && turn.status !== 'running') ||
+    commands.length > 0 ||
+    blocks.length > 0
+
   return (
     <View
       style={{ flexDirection: 'row', flexWrap: 'wrap', maxWidth: '100%', alignItems: 'center' }}
@@ -363,37 +374,17 @@ export function MessageActions({
           testID="Reply to response"
           hint={uiText('Adds a quote to your draft.')}
           label={uiText('Reply to response')}
-          icon="chat"
+          icon="reply"
           onPress={() => {
             appendReply(responseReply({ id: messageId, text }))
           }}
         />
       )}
-      {!user && !!messageId && !!text && (
-        <>
-          <ActionButton
-            testID="Quote selection"
-            label={uiText('Quote selection')}
-            hint={uiText('Select the part of this response to add to your draft.')}
-            icon="chat"
-            onPress={() => setQuoting(true)}
-          />
-          {quoting && (
-            <QuoteSelection
-              text={text}
-              messageId={messageId}
-              taskId={task.id}
-              onQuote={appendReply}
-              onClose={() => setQuoting(false)}
-            />
-          )}
-        </>
-      )}
-      {!user && !!messageId && (
+      {!user && !!messageId && bookmarked && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={bookmarked ? uiText('Remove bookmark') : uiText('Bookmark reply')}
-          accessibilityState={{ selected: bookmarked, disabled: !connected }}
+          accessibilityLabel={uiText('Remove bookmark')}
+          accessibilityState={{ selected: true, disabled: !connected }}
           disabled={!connected}
           onPress={() =>
             void call(
@@ -401,12 +392,12 @@ export function MessageActions({
               {
                 id: task.id,
                 messageId,
-                bookmarked: !bookmarked,
+                bookmarked: false,
               },
               responses.ok,
             )
               .then(() => {
-                if (messageId) setBookmark(messageId, !bookmarked)
+                if (messageId) setBookmark(messageId, false)
               })
               .catch((error: unknown) =>
                 Alert.alert(uiText('Could not update bookmark'), String(error)),
@@ -420,7 +411,7 @@ export function MessageActions({
             opacity: pressed || !connected ? 0.5 : 1,
           })}
         >
-          <Icon name="star" size={15} color={bookmarked ? colors.accent : colors.muted} />
+          <Icon name="star" size={14} color={colors.accent} filled />
         </Pressable>
       )}
       {latest && (
@@ -443,159 +434,231 @@ export function MessageActions({
           <Icon name="refresh" size={14} color={colors.muted} />
         </Pressable>
       )}
-      {forkable && (
-        <Pressable
-          testID="Fork conversation"
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Fork conversation')}
-          accessibilityHint={uiText(
-            'Starts a new thread with the conversation up to this message. Files are not rewound.',
-          )}
-          accessibilityState={{ disabled: !connected || forking, busy: forking }}
-          disabled={!connected || forking}
-          onPress={forkMessage}
-          style={({ pressed }) => ({
-            width: 44,
-            minHeight: 44,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: pressed || !connected || forking ? 0.5 : 1,
-          })}
-        >
-          <Icon name="newChat" size={14} color={colors.muted} />
-        </Pressable>
-      )}
       {user && message && !pending && <SuggestRoutine taskId={task.id} message={message} />}
-      {!!turn && !task.bot && turn.status !== 'running' && (
+      {hasOverflowActions && (
         <Pressable
-          testID={snapshotTree ? 'Fork with files from this turn' : 'Fork from this reply'}
+          testID="More actions"
           accessibilityRole="button"
-          accessibilityLabel={turnForkLabel}
-          accessibilityHint={uiText('Shows the conversation and files that the fork will use.')}
-          accessibilityState={{
-            disabled: !connected || forking || savingForkSnapshot,
-            busy: forking || savingForkSnapshot,
-          }}
-          disabled={!connected || forking || savingForkSnapshot}
-          onPress={fork}
+          accessibilityLabel={uiText('More actions')}
+          onPress={() => setMoreOpen(true)}
           style={({ pressed }) => ({
             width: 44,
             minHeight: 44,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed || !connected || forking || savingForkSnapshot ? 0.5 : 1,
-          })}
-        >
-          <Icon name="changes" size={14} color={colors.muted} />
-        </Pressable>
-      )}
-      {!!turn && task.bot && turn.status !== 'running' && (
-        <View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={uiText('Reset context to here')}
-            disabled={
-              !connected ||
-              forking ||
-              !snapshot?.botContextResetSupported ||
-              taskIsWorking(task) ||
-              !!task.queue?.length
-            }
-            onPress={() =>
-              Alert.alert(
-                uiText('Reset Bot context to this reply?'),
-                uiText(
-                  'Future replies will use the conversation up to this point. Later messages stay visible for reference. Files and completed actions stay unchanged.',
-                ),
-                [
-                  { text: uiText('Cancel'), style: 'cancel' },
-                  {
-                    text: uiText('Reset context'),
-                    onPress: () => {
-                      if (!task.bot || forking) return
-                      setForking(true)
-                      void call(
-                        '/api/bots/reset-context',
-                        { id: task.id, turnId: turn.id, expectedRevision: task.bot.revision },
-                        botResultSchema,
-                      )
-                        .catch((error: unknown) =>
-                          Alert.alert(
-                            uiText('Could not reset context'),
-                            error instanceof Error ? error.message : String(error),
-                          ),
-                        )
-                        .finally(() => setForking(false))
-                    },
-                  },
-                ],
-              )
-            }
-            style={{ width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Icon name="refresh" size={14} color={colors.muted} />
-          </Pressable>
-          {task.bot.contextResets?.some((reset) => reset.turnId === turn.id) && (
-            <Text>
-              <InterfaceText>{'Context reset here'}</InterfaceText>
-            </Text>
-          )}
-        </View>
-      )}
-      {commands.length > 0 && (
-        <Pressable
-          testID="Run in terminal"
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Run in terminal')}
-          accessibilityHint={uiText(
-            "Runs a command from this reply in the task's terminal on the computer.",
-          )}
-          accessibilityState={{ disabled: !connected || running }}
-          disabled={!connected || running}
-          onPress={chooseCommand}
-          style={({ pressed }) => ({
-            minHeight: 44,
-            minWidth: 44,
-            paddingHorizontal: 8,
-            paddingVertical: 6,
-            maxWidth: '100%',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
-            opacity: pressed || !connected || running ? 0.5 : 1,
-          })}
-        >
-          <Icon name="terminal" size={13} color={colors.muted} />
-          <Text style={{ color: colors.muted, fontSize: 12, flexShrink: 1 }}>
-            <InterfaceText>{'Run'}</InterfaceText>
-          </Text>
-        </Pressable>
-      )}
-      {blocks.length > 0 && (
-        <Pressable
-          testID="Copy code"
-          accessibilityRole="button"
-          accessibilityLabel={feedback === 'code' ? uiText('Code copied') : uiText('Copy code')}
-          onPress={copyCode}
-          style={({ pressed }) => ({
-            minHeight: 44,
-            minWidth: 44,
-            paddingHorizontal: 8,
-            paddingVertical: 6,
-            maxWidth: '100%',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 4,
             opacity: pressed ? 0.5 : 1,
           })}
         >
-          <Icon name={feedback === 'code' ? 'check' : 'copy'} size={13} color={colors.muted} />
-          <Text style={{ color: colors.muted, fontSize: 12, flexShrink: 1 }}>
-            {feedback === 'code' ? uiText('Copied') : uiText('Copy code')}
-          </Text>
+          <Icon name="more" size={15} color={colors.muted} />
         </Pressable>
       )}
+      {!!turn &&
+        task.bot &&
+        turn.status !== 'running' &&
+        task.bot.contextResets?.some((reset) => reset.turnId === turn.id) && (
+          <Text>
+            <InterfaceText>{'Context reset here'}</InterfaceText>
+          </Text>
+        )}
+      {quoting && !user && !!messageId && !!text && (
+        <QuoteSelection
+          text={text}
+          messageId={messageId}
+          taskId={task.id}
+          onQuote={appendReply}
+          onClose={() => setQuoting(false)}
+        />
+      )}
+      {moreOpen && (
+        <Sheet title={uiText('More actions')} onClose={() => setMoreOpen(false)}>
+          <View style={{ gap: 4 }}>
+            {!user && !!messageId && !!text && (
+              <OverflowRow
+                testID="Quote selection"
+                label={uiText('Quote selection')}
+                hint={uiText('Select the part of this response to add to your draft.')}
+                icon="quote"
+                onPress={() => {
+                  setMoreOpen(false)
+                  setQuoting(true)
+                }}
+              />
+            )}
+            {!user && !!messageId && (
+              <OverflowRow
+                testID={bookmarked ? 'Remove bookmark' : 'Bookmark reply'}
+                label={bookmarked ? uiText('Remove bookmark') : uiText('Bookmark reply')}
+                icon="star"
+                disabled={!connected}
+                onPress={() => {
+                  setMoreOpen(false)
+                  void call(
+                    '/api/tasks/message/bookmark',
+                    {
+                      id: task.id,
+                      messageId,
+                      bookmarked: !bookmarked,
+                    },
+                    responses.ok,
+                  )
+                    .then(() => {
+                      if (messageId) setBookmark(messageId, !bookmarked)
+                    })
+                    .catch((error: unknown) =>
+                      Alert.alert(uiText('Could not update bookmark'), String(error)),
+                    )
+                }}
+              />
+            )}
+            {!!turn && !task.bot && turn.status !== 'running' && (
+              <OverflowRow
+                testID={snapshotTree ? 'Fork with files from this turn' : 'Fork from this reply'}
+                label={turnForkLabel}
+                hint={uiText('Shows the conversation and files that the fork will use.')}
+                icon="changes"
+                disabled={!connected || forking || savingForkSnapshot}
+                onPress={() => {
+                  setMoreOpen(false)
+                  fork()
+                }}
+              />
+            )}
+            {forkable && (
+              <OverflowRow
+                testID="Fork conversation"
+                label={uiText('Fork conversation')}
+                hint={uiText(
+                  'Starts a new thread with the conversation up to this message. Files are not rewound.',
+                )}
+                icon="newChat"
+                disabled={!connected || forking}
+                onPress={() => {
+                  setMoreOpen(false)
+                  forkMessage()
+                }}
+              />
+            )}
+            {!!turn && task.bot && turn.status !== 'running' && (
+              <OverflowRow
+                testID="Reset context to here"
+                label={uiText('Reset context to here')}
+                icon="refresh"
+                disabled={
+                  !connected ||
+                  forking ||
+                  !snapshot?.botContextResetSupported ||
+                  taskIsWorking(task) ||
+                  !!task.queue?.length
+                }
+                onPress={() => {
+                  setMoreOpen(false)
+                  Alert.alert(
+                    uiText('Reset Bot context to this reply?'),
+                    uiText(
+                      'Future replies will use the conversation up to this point. Later messages stay visible for reference. Files and completed actions stay unchanged.',
+                    ),
+                    [
+                      { text: uiText('Cancel'), style: 'cancel' },
+                      {
+                        text: uiText('Reset context'),
+                        onPress: () => {
+                          if (!task.bot || forking) return
+                          setForking(true)
+                          void call(
+                            '/api/bots/reset-context',
+                            { id: task.id, turnId: turn.id, expectedRevision: task.bot.revision },
+                            botResultSchema,
+                          )
+                            .catch((error: unknown) =>
+                              Alert.alert(
+                                uiText('Could not reset context'),
+                                error instanceof Error ? error.message : String(error),
+                              ),
+                            )
+                            .finally(() => setForking(false))
+                        },
+                      },
+                    ],
+                  )
+                }}
+              />
+            )}
+            {commands.length > 0 && (
+              <OverflowRow
+                testID="Run in terminal"
+                label={uiText('Run in terminal')}
+                hint={uiText(
+                  "Runs a command from this reply in the task's terminal on the computer.",
+                )}
+                icon="terminal"
+                disabled={!connected || running}
+                onPress={() => {
+                  setMoreOpen(false)
+                  chooseCommand()
+                }}
+              />
+            )}
+            {blocks.length > 0 && (
+              <OverflowRow
+                testID="Copy code"
+                label={feedback === 'code' ? uiText('Code copied') : uiText('Copy code')}
+                icon={feedback === 'code' ? 'check' : 'copy'}
+                onPress={() => {
+                  setMoreOpen(false)
+                  copyCode()
+                }}
+              />
+            )}
+            {!!text && (
+              <OverflowRow
+                testID="Share reply"
+                label={uiText('Share reply')}
+                icon="share"
+                onPress={() => {
+                  setMoreOpen(false)
+                  void shareText(text)
+                }}
+              />
+            )}
+          </View>
+        </Sheet>
+      )}
     </View>
+  )
+}
+
+function OverflowRow(props: {
+  testID: string
+  label: string
+  hint?: string
+  icon: IconName
+  disabled?: boolean
+  onPress: () => void
+}) {
+  const { colors } = useTheme()
+  return (
+    <Pressable
+      testID={props.testID}
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      accessibilityHint={props.hint}
+      accessibilityState={{ disabled: props.disabled }}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      style={({ pressed }) => ({
+        minHeight: 44,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderRadius: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        opacity: pressed || props.disabled ? 0.5 : 1,
+      })}
+    >
+      <Icon name={props.icon} size={16} color={colors.text} />
+      <Text style={{ fontSize: 15, flexShrink: 1 }}>{props.label}</Text>
+    </Pressable>
   )
 }
 
@@ -603,7 +666,7 @@ function ActionButton(props: {
   testID: string
   label: string
   hint: string
-  icon: 'copy' | 'check' | 'chat'
+  icon: 'copy' | 'check' | 'reply'
   onPress: () => void
   onLongPress?: () => void
 }) {

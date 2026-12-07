@@ -73,3 +73,17 @@ it('ranks exact and prefix title matches ahead of substring and subtitle matches
     '1',
   ])
 })
+
+it('filters by scope prefix (# threads, @ projects, $ terminals, > actions/navigation)', () => {
+  const items: QuickOpenItem[] = [
+    { id: 't1', kind: 'thread', title: 'Fix cache' },
+    { id: 'p1', kind: 'project', title: 'dovo-studio' },
+    { id: 'term1', kind: 'terminal', title: 'dev server' },
+    { id: 'a1', kind: 'action', title: 'New thread' },
+    { id: 'n1', kind: 'navigation', title: 'Settings' },
+  ]
+  expect(filterQuickOpenItems(items, '#').map((i) => i.id)).toEqual(['t1'])
+  expect(filterQuickOpenItems(items, '@dovo').map((i) => i.id)).toEqual(['p1'])
+  expect(filterQuickOpenItems(items, '$dev').map((i) => i.id)).toEqual(['term1'])
+  expect(filterQuickOpenItems(items, '>').map((i) => i.id)).toEqual(['a1', 'n1'])
+})

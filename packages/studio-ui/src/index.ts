@@ -109,6 +109,20 @@ export { ImageViewer } from './image-viewer'
 export { Disclosure } from './disclosure'
 
 export { StudioConfirmationProvider } from './confirmation-provider'
+export { StudioToastProvider } from './toast-provider'
+export {
+  MenuContent,
+  MenuItem,
+  MenuCheckboxItem,
+  MenuLabel,
+  MenuSeparator,
+  MenuSubTrigger,
+  MenuSubContent,
+  menuContentClassName,
+  menuItemClassName,
+  menuSeparatorClassName,
+  menuLabelClassName,
+} from './components/ui/menu'
 
 export * from './secret-reference-fields'
 

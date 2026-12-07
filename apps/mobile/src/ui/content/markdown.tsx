@@ -29,7 +29,8 @@ const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
 )
 const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
-function createMarkdownStyles({ colors, styles, code }: MobileTheme) {
+function createMarkdownStyles({ colors, styles, code, typography }: MobileTheme) {
+  const monoFont = typography?.monospaceFontFamily ?? monospace
   const heading = {
     color: colors.text,
     fontWeight: '700',
@@ -109,7 +110,7 @@ function createMarkdownStyles({ colors, styles, code }: MobileTheme) {
       ...markdownCodeStyle({ colors, code }),
       borderColor: colors.border,
       borderWidth: 1,
-      fontFamily: monospace,
+      fontFamily: monoFont,
       fontSize: 13,
       lineHeight: 20,
       padding: 14,
@@ -126,7 +127,7 @@ function createMarkdownStyles({ colors, styles, code }: MobileTheme) {
         color: colors.accent,
         backgroundColor: colors.elevated,
         underline: false,
-        fontFamily: monospace,
+        fontFamily: monoFont,
       },
     },
     strong: {
@@ -205,7 +206,7 @@ function createMarkdownStyles({ colors, styles, code }: MobileTheme) {
     },
     // Inline code reads as a quiet monospace span, not a chip competing with the prose.
     code: {
-      fontFamily: monospace,
+      fontFamily: monoFont,
       fontSize: 16,
       color: colors.muted,
       backgroundColor: 'transparent',

@@ -1,22 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import {
   ATTENTION_INBOX_LABELS,
   IMPLEMENT_PLAN_PROMPT,
-  attentionInboxCounts,
-  buildAttentionInbox,
-  buildBotStandup,
   createRuntimeClient,
-  groupIdenticalApprovals,
   isBlockingAttentionKind,
-  randomUUID,
   responses,
   type AttentionInboxItem,
   type AttentionInboxKind,
   type GroupedAttentionInboxItem,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import {
+  approvalDecisionRequests,
+  attentionFixChecksPrompt,
+  questionAnswerPayload,
+  quickMessagePayload,
+  useNeedsYouState,
+} from '@dovo/studio-core/needs-you'
 import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
 import { useCarMode } from '../../runtime/preferences/app-preferences'
 import { taskHref } from '../../shell/task-route'
@@ -56,19 +58,14 @@ export function NeedsYouInboxBar() {
   const [draftAnswers, setDraftAnswers] = useState<Record<string, string>>({})
   const car = useCarMode()
 
-  const items = useMemo(() => buildAttentionInbox(overviews), [overviews])
-  const standup = useMemo(() => buildBotStandup(overviews), [overviews])
-  const counts = useMemo(() => attentionInboxCounts(items), [items])
-  const grouped = useMemo(() => groupIdenticalApprovals(items), [items])
-  const blockingItems = useMemo(
-    () => grouped.filter((item) => isBlockingAttentionKind(item.kind)),
-    [grouped],
-  )
-  const otherItems = useMemo(
-    () => grouped.filter((item) => !isBlockingAttentionKind(item.kind)),
-    [grouped],
-  )
-  const visible = useMemo(() => [...blockingItems, ...otherItems], [blockingItems, otherItems])
+  const {
+    items,
+    standup,
+    counts,
+    blockingItems,
+    otherItems,
+    ordered: visible,
+  } = useNeedsYouState(overviews)
 
   useEffect(() => {
     if (speakingIndex === null) return
@@ -113,36 +110,25 @@ export function NeedsYouInboxBar() {
   }
 
   const decideApproval = (item: GroupedAttentionInboxItem, decision: 'once' | 'deny') => {
-    const targets = item.groupedMembers ?? [item]
-    if (busyId || !targets.some((member) => member.requestId)) return
+    const requests = approvalDecisionRequests(item, decision)
+    if (busyId || !requests.length) return
     triggerNotificationHaptic(decision === 'deny' ? 'warning' : 'success')
     setBusyId(item.id)
     setError('')
     void Promise.all(
-      targets.map((member) =>
-        member.requestId
-          ? requestOnOwner(member, '/api/approvals', {
-              id: member.requestId,
-              allow: decision !== 'deny',
-              decision,
-            })
-          : Promise.resolve(),
-      ),
+      requests.map(({ member, payload }) => requestOnOwner(member, '/api/approvals', payload)),
     )
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusyId(''))
   }
 
   const answerQuestion = (item: AttentionInboxItem, value: string) => {
-    if (!item.requestId || !item.question || !value.trim() || busyId) return
+    const payload = questionAnswerPayload(item, value)
+    if (!payload || busyId) return
     triggerNotificationHaptic('success')
     setBusyId(item.id)
     setError('')
-    void requestOnOwner(item, '/api/questions/answer', {
-      taskId: item.taskId,
-      id: item.requestId,
-      answers: { [item.question.fieldId]: value.trim() },
-    })
+    void requestOnOwner(item, '/api/questions/answer', payload)
       .then(() =>
         setDraftAnswers((prev) => {
           const next = { ...prev }
@@ -159,24 +145,13 @@ export function NeedsYouInboxBar() {
     triggerNotificationHaptic('success')
     setBusyId(item.id)
     setError('')
-    void requestOnOwner(item, '/api/tasks/message', {
-      id: item.taskId,
-      messageId: randomUUID(),
-      text,
-      attachmentIds: [],
-    })
+    void requestOnOwner(item, '/api/tasks/message', quickMessagePayload(item, text))
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusyId(''))
   }
 
   const fixChecks = (item: AttentionInboxItem) => {
-    const failed = item.pull?.failedChecks?.filter(Boolean).join(', ')
-    sendQuickMessage(
-      item,
-      failed
-        ? `Fix the failing CI checks (${failed}) on this branch and verify they pass.`
-        : 'Fix the failing CI checks on this pull request and verify they pass.',
-    )
+    sendQuickMessage(item, attentionFixChecksPrompt(item))
   }
 
   const renderCard = (item: GroupedAttentionInboxItem) => {
@@ -469,6 +444,73 @@ export function NeedsYouInboxBar() {
             </Text>
           ) : (
             <View style={{ gap: 12 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    speakingIndex !== null ? uiText('Stop voice triage') : uiText('Voice triage')
+                  }
+                  onPress={() => {
+                    if (speakingIndex !== null) {
+                      stopSpeaking()
+                      setSpeakingIndex(null)
+                    } else {
+                      setSpeakingIndex(0)
+                    }
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    backgroundColor: colors.selection,
+                    opacity: pressed ? 0.72 : 1,
+                  })}
+                >
+                  <Icon name="microphone" size={14} color={colors.accent} />
+                  <Text style={[styles.muted, { color: colors.accent, fontWeight: '600' }]}>
+                    {speakingIndex !== null ? uiText('Stop') : uiText('Read aloud')}
+                  </Text>
+                </Pressable>
+                {speakingIndex !== null && visible.length > 1 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={styles.muted}>
+                      {uiText('{value0} of {value1}', {
+                        value0: String(speakingIndex + 1),
+                        value1: String(visible.length),
+                      })}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() =>
+                        setSpeakingIndex((idx) => (idx === null ? 0 : (idx + 1) % visible.length))
+                      }
+                      style={({ pressed }) => ({
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 8,
+                        backgroundColor: colors.surface,
+                        borderWidth: 0.5,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.72 : 1,
+                      })}
+                    >
+                      <Text style={[styles.muted, { color: colors.text, fontWeight: '600' }]}>
+                        {uiText('Next')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
               {blockingItems.length > 0 && (
                 <View style={{ gap: 6 }}>
                   <Text style={[styles.muted, { fontWeight: '600', textTransform: 'uppercase' }]}>

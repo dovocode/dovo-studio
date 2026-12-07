@@ -29,21 +29,55 @@ function target(agent: TaskHarness) {
   }
 }
 
-/** Switch once, before acceptance. Never replay a turn that could have performed actions. */
+/** Ordered deduped backup agent IDs from Bot override (if configured) or project task behavior. */
+function configuredBackupChain(s: Services, task: ReturnType<Services['store']['task']>): string[] {
+  const botChain = [
+    ...(task.bot?.backupAgentIds ?? []),
+    ...(task.bot?.backupAgentId ? [task.bot.backupAgentId] : []),
+  ]
+  if (botChain.length) return [...new Set(botChain)]
+  const behavior = s.store.projectSettings(task.repositoryId).taskBehavior
+  const projectChain = [
+    ...(behavior?.backupAgentIds ?? []),
+    ...(behavior?.backupAgentId ? [behavior.backupAgentId] : []),
+  ]
+  return [...new Set(projectChain)]
+}
+
+function hashJson(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+}
+
+function readAttemptedFingerprints(raw: unknown, inputHash: string): Set<string> {
+  if (typeof raw !== 'string' || !raw) return new Set()
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { inputHash?: unknown; attempted?: unknown }
+      if (parsed.inputHash === inputHash && Array.isArray(parsed.attempted)) {
+        return new Set(
+          parsed.attempted.filter((entry): entry is string => typeof entry === 'string'),
+        )
+      }
+      return new Set()
+    } catch {
+      return new Set()
+    }
+  }
+  // Preserve compatibility with legacy single-fingerprint rows from earlier runtimes.
+  return new Set([raw])
+}
+
+/** Switch along the configured backup chain before acceptance. Never replay accepted work or loop. */
 export async function applyBotBackup(s: Services, id: string, turnId: string) {
   const task = s.store.task(id)
-  const backupAgentId =
-    task.bot?.backupAgentId ??
-    s.store.projectSettings(task.repositoryId).taskBehavior?.backupAgentId
-  const backup = backupAgentId
-    ? s.store.get().agents.find((agent) => agent.id === backupAgentId)
-    : undefined
-  const current = resolveTaskAgent(task, s.store.get().agents)
+  const backupIds = configuredBackupChain(s, task)
+  const agents = s.store.get().agents
+  const current = resolveTaskAgent(task, agents)
   const turn = task.turns?.at(-1)
   if (
     (task.bot && botPaused(task)) ||
     task.pendingHarness ||
-    !backup ||
+    !backupIds.length ||
     !current ||
     task.replica ||
     task.machineHandoff ||
@@ -61,35 +95,78 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
     !['capacity', 'quota', 'unavailable'].includes(providerFailureKind(task.error ?? ''))
   )
     return
-  const revision = task.bot?.revision
-  const harness = decode(taskHarnessSchema, {
-    ...backup,
-    permission: current.permission,
-    approvalPolicy: current.approvalPolicy,
-    sandboxMode: current.sandboxMode,
-    resources: current.resources,
-    instructions: current.instructions,
-    cloudIntegrations: current.cloudIntegrations,
-  })
-  if (isDeepStrictEqual(target(current), target(harness))) return
   const attemptKey = `bot-backup-attempt:${id}`
-  const fingerprint = createHash('sha256')
-    .update(
-      JSON.stringify({
-        inputIds: task.runAttempt.inputMessageIds,
-        backupId: backup.id,
-        target: target(harness),
-      }),
-    )
-    .digest('hex')
-  if (
-    s.db.prepare('SELECT value FROM documents WHERE id=?').pluck().get(attemptKey) === fingerprint
-  )
-    return
+  // Handover clears consumedMessageIds for the fresh session, which expands
+  // runAttempt.inputMessageIds to earlier history. Anchor the failover ledger to the
+  // latest user message ID so every hop in a failover chain shares one attempt set.
+  const latestUserMessageId =
+    [...task.messages].reverse().find((m) => m.role === 'user')?.id ??
+    task.runAttempt.inputMessageIds.at(-1) ??
+    ''
+  const chainInputIds = latestUserMessageId
+    ? [latestUserMessageId]
+    : task.runAttempt.inputMessageIds
+  const inputHash = hashJson(chainInputIds)
+  const existingRaw = s.db.prepare('SELECT value FROM documents WHERE id=?').pluck().get(attemptKey)
+  const attempted = readAttemptedFingerprints(existingRaw, inputHash)
+  const currentTargetHash = hashJson({
+    inputIds: chainInputIds,
+    target: target(current),
+  })
+  attempted.add(currentTargetHash)
+
+  let chosen:
+    | {
+        backup: (typeof agents)[number]
+        harness: TaskHarness
+        fingerprint: string
+        targetFingerprint: string
+        step: number
+      }
+    | undefined
+
+  for (let idx = 0; idx < backupIds.length; idx++) {
+    const candidate = agents.find((agent) => agent.id === backupIds[idx])
+    if (!candidate) continue
+    const candidateHarness = decode(taskHarnessSchema, {
+      ...candidate,
+      permission: current.permission,
+      approvalPolicy: current.approvalPolicy,
+      sandboxMode: current.sandboxMode,
+      resources: current.resources,
+      instructions: current.instructions,
+      cloudIntegrations: current.cloudIntegrations,
+    })
+    if (isDeepStrictEqual(target(current), target(candidateHarness))) continue
+    const fingerprint = hashJson({
+      inputIds: chainInputIds,
+      backupId: candidate.id,
+      target: target(candidateHarness),
+    })
+    const targetFingerprint = hashJson({
+      inputIds: chainInputIds,
+      target: target(candidateHarness),
+    })
+    if (attempted.has(fingerprint) || attempted.has(targetFingerprint)) continue
+    chosen = {
+      backup: candidate,
+      harness: candidateHarness,
+      fingerprint,
+      targetFingerprint,
+      step: idx + 1,
+    }
+    break
+  }
+
+  if (!chosen) return
+  const { backup, harness, fingerprint, targetFingerprint, step } = chosen
+  const revision = task.bot?.revision
+  attempted.add(fingerprint)
+  attempted.add(targetFingerprint)
   // Consume before async handover. Failure, restart or changed defaults cannot loop this input.
   s.db
     .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
-    .run(attemptKey, fingerprint)
+    .run(attemptKey, JSON.stringify({ inputHash, attempted: [...attempted] }))
   const requestId = randomUUID()
   try {
     await continueHarness(s, { id, requestId, stop: false, harness }, () => {
@@ -110,10 +187,11 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
           'Bot changed while preparing its backup. The conversation is kept.',
         )
     })
+    const chainNote = backupIds.length > 1 ? ` (${step}/${backupIds.length})` : ''
     s.activity.add(
       'task',
       id,
-      `Automatic backup: ${current.provider}/${current.model} → ${backup.provider}/${backup.model}. The original provider failed before accepting the request. Access settings were retained.`,
+      `Automatic backup${chainNote}: ${current.provider}/${current.model} → ${backup.provider}/${backup.model}. The original provider failed before accepting the request. Access settings were retained.`,
       { turnId },
     )
     // The failed request was not accepted. The normal bounded handover replays it.

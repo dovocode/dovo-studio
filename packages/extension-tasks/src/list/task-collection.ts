@@ -15,7 +15,10 @@ export type TaskSource = {
  * The computer facts a sidebar row renders. Unlike a source it keeps its identity while only
  * task content streams, so memoized rows neither re-render nor retain old workspace snapshots.
  */
-export type TaskOwner = Pick<TaskSource, 'runtimeId' | 'address' | 'name' | 'online'> & {
+export type TaskOwner = Pick<
+  TaskSource,
+  'runtimeId' | 'connection' | 'address' | 'name' | 'online'
+> & {
   /** Portable runtime identity for unified Studio references, when known. */
   runtimeIdentity?: string
   agents: Workspace['agents']
@@ -158,6 +161,7 @@ export function retainTaskOwner(previous: TaskOwner | undefined, source: TaskSou
   const acpInstallations = source.snapshot?.acpInstallations ?? []
   const next: TaskOwner = {
     runtimeId: source.runtimeId,
+    connection: source.connection,
     runtimeIdentity: source.snapshot?.runtimeId ?? source.connection?.runtimeId,
     address: source.address,
     name: source.name,

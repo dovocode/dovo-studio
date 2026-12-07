@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { passiveNativeGestures, bundleBrowser, chromium } from './browser/harness.mjs'
 import { checkMobileTaskSearch } from './browser/mobile-task-search.mjs'
@@ -9,7 +10,12 @@ import { checkMobileTaskSearch } from './browser/mobile-task-search.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile/src/'
 const catalog = {
-  nl: (await import('../packages/studio-core/src/interface-catalogs/nl.ts')).default,
+  nl: JSON.parse(
+    await readFile(
+      new URL('../packages/studio-core/src/interface-catalogs/nl.json', import.meta.url),
+      'utf8',
+    ),
+  ),
 }
 const controls = `
 import {createContext,useContext,forwardRef,useImperativeHandle,useLayoutEffect,useRef} from 'react';

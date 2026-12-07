@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import {
   artifactListSchema,
   botInvocationParent,
@@ -9,7 +9,11 @@ import {
   taskSubagents,
   type Task,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import {
+  sameWorkspaceFields,
+  useWorkspaceSelector,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { startLiveRefresh } from './live-refresh'
 import { taskPullLinks } from './task-pull-links'
 import { useThreadChildren } from './use-thread-children'
@@ -48,6 +52,19 @@ function OptionalTooltip({
   )
 }
 
+const artifactPresenceCache = new Map<string, { present: boolean; checkedAt: number }>()
+const ARTIFACT_CACHE_TTL_MS = 30_000
+const ARTIFACT_CACHE_LIMIT = 128
+
+function rememberArtifactPresence(key: string, present: boolean) {
+  artifactPresenceCache.delete(key)
+  artifactPresenceCache.set(key, { present, checkedAt: Date.now() })
+  if (artifactPresenceCache.size > ARTIFACT_CACHE_LIMIT) {
+    const oldest = artifactPresenceCache.keys().next().value
+    if (oldest !== undefined) artifactPresenceCache.delete(oldest)
+  }
+}
+
 export function TaskTools({
   task,
   picker = false,
@@ -76,48 +93,92 @@ export function TaskTools({
   artifactsEnabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const { workspace, snapshot, activeRuntimeId, request, connected } = useWorkspace()
+  const selectToolsState = useCallback(
+    (value: WorkspaceContextValue) => {
+      const tasks = value.workspace.tasks
+      const runtimeId = value.snapshot?.runtimeId
+      const agentCount = taskSubagents(task, tasks).length
+      const hasAgents =
+        agentCount > 0 ||
+        !!task.threadWatches?.some((watch) => spawnedThreadWatch(task, watch)) ||
+        tasks.some((child) => {
+          const call = botInvocationParent(child, runtimeId)
+          return (
+            (call?.subthread && call.threadId === task.id) ||
+            (!!task.bot && invokedBotId(child, runtimeId) === task.id) ||
+            child.delegation?.parentTaskId === task.id ||
+            (child.spawnParent?.threadId === task.id &&
+              !child.spawnParent.steering &&
+              !botProjectThread(!!task.bot, child.repositoryId) &&
+              [value.activeRuntimeId, runtimeId].includes(child.spawnParent.runtimeId))
+          )
+        })
+      return {
+        activeRuntimeId: value.activeRuntimeId,
+        request: value.request,
+        connected: value.connected,
+        agentCount,
+        hasAgents,
+      }
+    },
+    [task],
+  )
+  const { activeRuntimeId, request, connected, agentCount, hasAgents } = useWorkspaceSelector(
+    selectToolsState,
+    sameWorkspaceFields,
+  )
   const childThreads = useThreadChildren(task.id)
-  const agentCount = useMemo(
-    () => taskSubagents(task, workspace.tasks).length,
-    [task, workspace.tasks],
-  )
-  const hasAgents = useMemo(
-    () =>
-      agentCount > 0 ||
-      task.threadWatches?.some((watch) => spawnedThreadWatch(task, watch)) ||
-      workspace.tasks.some((child) => {
-        const call = botInvocationParent(child, snapshot?.runtimeId)
-        return (
-          (call?.subthread && call.threadId === task.id) ||
-          (!!task.bot && invokedBotId(child, snapshot?.runtimeId) === task.id) ||
-          child.delegation?.parentTaskId === task.id ||
-          (child.spawnParent?.threadId === task.id &&
-            !child.spawnParent.steering &&
-            !botProjectThread(!!task.bot, child.repositoryId) &&
-            [activeRuntimeId, snapshot?.runtimeId].includes(child.spawnParent.runtimeId))
-        )
-      }),
-    [task, workspace.tasks, activeRuntimeId, snapshot?.runtimeId, agentCount],
-  )
   const linkedPullCount = taskPullLinks(task).length
   const sideChatCount = (task.sideChats?.length ?? 0) + childThreads.length
   const attention = useSideThreadAttention()
   const sideAttention = sideThreadAttentionTarget(attention, task.id, attention.peers)?.kind
   const artifactKey = JSON.stringify([activeRuntimeId, task.id])
-  const [artifacts, setArtifacts] = useState<{ key: string; present: boolean }>()
+  const knownArtifactCount = task.artifactCount
+  const cachedPresence = artifactPresenceCache.get(artifactKey)
+  const [artifacts, setArtifacts] = useState<{ key: string; present: boolean } | undefined>(() =>
+    knownArtifactCount !== undefined
+      ? { key: artifactKey, present: knownArtifactCount > 0 }
+      : cachedPresence
+        ? { key: artifactKey, present: cachedPresence.present }
+        : undefined,
+  )
   useEffect(() => {
-    if (!artifactsEnabled || !connected) return
+    if (!artifactsEnabled) return
+    if (knownArtifactCount !== undefined) {
+      const present = knownArtifactCount > 0
+      rememberArtifactPresence(artifactKey, present)
+      setArtifacts((prev) =>
+        prev?.key === artifactKey && prev.present === present
+          ? prev
+          : { key: artifactKey, present },
+      )
+      return
+    }
+    if (!connected) return
+    const cached = artifactPresenceCache.get(artifactKey)
+    if (cached) {
+      setArtifacts((prev) =>
+        prev?.key === artifactKey && prev.present === cached.present
+          ? prev
+          : { key: artifactKey, present: cached.present },
+      )
+      // Avoid hammering /api/artifacts/list on quick switches back to idle zero-artifact threads.
+      if (
+        !cached.present &&
+        task.status !== 'running' &&
+        Date.now() - cached.checkedAt < ARTIFACT_CACHE_TTL_MS
+      ) {
+        return
+      }
+    }
     let active = true
     // Read the saved library, including artifacts outside the loaded conversation page.
     const stop = startLiveRefresh(
       async () => {
         const result = await request('/api/artifacts/list', { taskId: task.id }, artifactListSchema)
-        if (active)
-          setArtifacts({
-            key: artifactKey,
-            present: result.artifacts.length > 0 || !!result.links?.length,
-          })
+        const present = result.artifacts.length > 0 || !!result.links?.length
+        rememberArtifactPresence(artifactKey, present)
+        if (active) setArtifacts({ key: artifactKey, present })
       },
       document,
       (cause) => {
@@ -133,7 +194,7 @@ export function TaskTools({
       active = false
       stop()
     }
-  }, [artifactKey, task.id, task.status, artifactsEnabled, connected, request])
+  }, [artifactKey, knownArtifactCount, task.id, task.status, artifactsEnabled, connected, request])
   const hasArtifacts = artifactsEnabled && artifacts?.key === artifactKey && artifacts.present
   const terminalActive = terminalDockedRight ? surface === 'terminal' : bottomTerminalOpen
   const terminalLabel = terminalDockedRight

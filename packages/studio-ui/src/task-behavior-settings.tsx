@@ -366,6 +366,102 @@ export function TaskBehaviorSettings({
               </SettingRow>
             )
           })}
+          {snapshot?.orderedBackupChainSupported &&
+            (() => {
+              const agents = snapshot.workspace.agents
+              const chain = draft.backupAgentIds ?? []
+              const available = agents.filter(
+                (agent) => agent.id !== draft.backupAgentId && !chain.includes(agent.id),
+              )
+              const setChain = (next: string[]) =>
+                change({ ...draft, backupAgentIds: next.length ? next : undefined })
+              return (
+                <SettingRow
+                  label="Ordered failover chain"
+                  description="Additional saved agents tried in order if the primary backup also hits a pre-acceptance quota, capacity, or outage error (up to 5 total)."
+                >
+                  <div className="flex flex-col items-end gap-2">
+                    {chain.length > 0 && (
+                      <div className="flex flex-col gap-1">
+                        {chain.map((agentId, index) => {
+                          const agent = agents.find((entry) => entry.id === agentId)
+                          return (
+                            <div
+                              key={agentId}
+                              className="flex items-center gap-1.5 rounded-md border border-border/70 bg-muted/30 px-2 py-1 text-xs"
+                            >
+                              <span className="text-muted-foreground">{index + 1}.</span>
+                              <span className="max-w-40 truncate">
+                                {agent ? `${agent.name} (${agent.provider})` : agentId}
+                              </span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-5 px-1 text-[11px]"
+                                disabled={busy || !connected || index === 0}
+                                onClick={() => {
+                                  const copy = [...chain]
+                                  ;[copy[index - 1], copy[index]] = [copy[index]!, copy[index - 1]!]
+                                  setChain(copy)
+                                }}
+                              >
+                                ↑
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-5 px-1 text-[11px]"
+                                disabled={busy || !connected || index === chain.length - 1}
+                                onClick={() => {
+                                  const copy = [...chain]
+                                  ;[copy[index + 1], copy[index]] = [copy[index]!, copy[index + 1]!]
+                                  setChain(copy)
+                                }}
+                              >
+                                ↓
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-5 px-1 text-[11px] text-muted-foreground hover:text-destructive"
+                                disabled={busy || !connected}
+                                onClick={() => setChain(chain.filter((id) => id !== agentId))}
+                              >
+                                ×
+                              </Button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                    {chain.length < 5 && available.length > 0 && (
+                      <Select
+                        disabled={busy || !connected}
+                        value="__add__"
+                        onValueChange={(nextId) => {
+                          if (nextId !== '__add__') setChain([...chain, nextId])
+                        }}
+                      >
+                        <SelectTrigger aria-label="Add failover backup" className="w-56">
+                          <SelectValue placeholder="Add failover backup…" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__add__">Add failover backup…</SelectItem>
+                          {available.map((agent) => (
+                            <SelectItem key={agent.id} value={agent.id}>
+                              {agent.name} ({agent.provider})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </div>
+                </SettingRow>
+              )
+            })()}
           <SettingRow
             label="Days of inactivity before settling"
             description={`Effective: ${draft.inactiveDays ?? inherited?.inactiveDays ?? 3} days. Applies when automatic settling is on.`}

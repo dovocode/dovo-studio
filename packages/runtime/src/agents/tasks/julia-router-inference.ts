@@ -6,7 +6,7 @@ import { InferenceSession, Tensor } from 'onnxruntime-node'
 import { Schema } from 'effect'
 import { decode, mutableStruct } from '@dovo/protocol'
 
-export const workspaceRoutingQuestion = {
+const workspaceRoutingQuestion = {
   question: 'What kind of input is this?',
   options: [
     'A website URL, web link, or host address',

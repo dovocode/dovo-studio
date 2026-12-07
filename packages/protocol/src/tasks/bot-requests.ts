@@ -2,6 +2,7 @@ import { Schema } from 'effect'
 import {
   maxValue,
   minValue,
+  mutableArray,
   mutableStruct,
   refine,
   strictStruct,
@@ -39,6 +40,7 @@ export const botUpdateSchema = strictStruct({
   responsibilities: Schema.optional(botResponsibilitiesSchema),
   avatar: Schema.optional(Schema.NullOr(botAvatarSchema)),
   backupAgentId: Schema.optional(Schema.NullOr(id)),
+  backupAgentIds: Schema.optional(Schema.NullOr(maxValue(mutableArray(id), 5))),
   /** Replaces this Bot's own resources. Stored-secret references keep saved values. */
   resources: Schema.optional(botResourcesSchema),
   /** Toggle whether @mentioning this Bot automatically runs its isolated child thread. */

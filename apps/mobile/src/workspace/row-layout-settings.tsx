@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import {
   addWorkspaceRowSpacer,
@@ -97,7 +97,8 @@ export function WorkspaceRowLayoutSheet({
   const { state } = useBrowserWorkspace()
   const [kind, setKind] = useState(initialKind)
   const tabProfile = useBrowserTabProfiles(state.tabs, kind === 'website' && !profile)
-  const [previewMode, setPreviewMode] = useState('workspace')
+  const [previewMode, setPreviewMode] = useState<'workspace' | 'examples' | 'multi'>('workspace')
+  const [shuffleSeed, setShuffleSeed] = useState(0)
   const [selected, setSelected] = useState<WorkspaceRowItem>('title')
   const layout = normalizeWorkspaceRowLayout(kind, workspaceRowLayouts[kind])
   const line = workspaceRowLines.find((line) => layout.lines[line].includes(selected)) ?? 'top'
@@ -115,21 +116,47 @@ export function WorkspaceRowLayoutSheet({
   })
   const spacer = addWorkspaceRowSpacer(layout, line === 'hidden' ? 'top' : line)
   const samples = useMemo(() => {
-    if (previewMode === 'examples') return workspaceRowExamples(kind)
-    return workspaceRowPreviews(kind, workspaceRowPreviewSources(overviews), {
-      tabs: state.tabs,
-      activeTabId: state.active,
-      localComputer: uiText('This device'),
-      now: Date.now(),
-      formatTime: (timestamp) =>
-        formatTime(new Date(timestamp), { hour: 'numeric', minute: '2-digit' }),
-      providerName: (provider) => harnessNames[provider],
-      profile: (tab) =>
-        (profile ?? tabProfile)(tab) ?? {
-          name: tab.profileId === 'device' ? uiText('This device') : tab.profileId,
-        },
-    })
-  }, [kind, previewMode, overviews, state.tabs, state.active, uiText, profile, tabProfile])
+    const raw =
+      previewMode === 'examples' || previewMode === 'multi'
+        ? workspaceRowExamples(kind).map((sample, idx) =>
+            previewMode === 'multi'
+              ? {
+                  ...sample,
+                  fields: {
+                    ...sample.fields,
+                    computer:
+                      idx % 2 === 0 ? sample.fields.computer || 'Studio Mac' : 'Linux Devbox',
+                  },
+                }
+              : sample,
+          )
+        : workspaceRowPreviews(kind, workspaceRowPreviewSources(overviews), {
+            tabs: state.tabs,
+            activeTabId: state.active,
+            localComputer: uiText('This device'),
+            now: Date.now(),
+            formatTime: (timestamp) =>
+              formatTime(new Date(timestamp), { hour: 'numeric', minute: '2-digit' }),
+            providerName: (provider) => harnessNames[provider],
+            profile: (tab) =>
+              (profile ?? tabProfile)(tab) ?? {
+                name: tab.profileId === 'device' ? uiText('This device') : tab.profileId,
+              },
+          })
+    if (!shuffleSeed || raw.length < 2) return raw
+    const offset = shuffleSeed % raw.length
+    return [...raw.slice(offset), ...raw.slice(0, offset)]
+  }, [
+    kind,
+    previewMode,
+    shuffleSeed,
+    overviews,
+    state.tabs,
+    state.active,
+    uiText,
+    profile,
+    tabProfile,
+  ])
   return (
     <SettingsSheet
       title={uiText('Customize workspace rows')}
@@ -157,15 +184,75 @@ export function WorkspaceRowLayoutSheet({
         }}
       />
       <View style={{ gap: 8 }}>
-        <Choice
-          label={uiText('Row preview')}
-          value={previewMode}
-          items={[
-            { id: 'workspace', name: uiText('My rows') },
-            { id: 'examples', name: uiText('Examples') },
-          ]}
-          onChange={setPreviewMode}
-        />
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <Text style={[styles.muted, { fontSize: 13 }]}>{uiText('Row preview')}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Randomize')}
+            onPress={() => setShuffleSeed((n) => n + 1)}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              opacity: pressed ? 0.65 : 1,
+            })}
+          >
+            <Icon name="refresh" size={12} color={colors.accent} />
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
+              {uiText('Randomize')}
+            </Text>
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {(
+            [
+              ['workspace', uiText('My rows')],
+              ['examples', uiText('One environment')],
+              ['multi', uiText('Multiple environments')],
+            ] as const
+          ).map(([id, labelText]) => {
+            const active = previewMode === id
+            return (
+              <Pressable
+                key={id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setPreviewMode(id)}
+                style={{
+                  flex: 1,
+                  minHeight: 34,
+                  borderRadius: 999,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingHorizontal: 8,
+                  backgroundColor: active ? colors.selection : colors.surface,
+                  borderWidth: 1,
+                  borderColor: active ? colors.accent : colors.border,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: active ? '600' : '400',
+                    color: active ? colors.text : colors.muted,
+                  }}
+                >
+                  {labelText}
+                </Text>
+              </Pressable>
+            )
+          })}
+        </View>
         <View style={{ borderRadius: 12, padding: 8, backgroundColor: colors.surface, gap: 4 }}>
           {!samples.length && (
             <Text style={styles.muted}>{uiText('No rows of this type yet.')}</Text>

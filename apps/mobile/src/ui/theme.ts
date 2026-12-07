@@ -1,14 +1,25 @@
 import { designTokens } from '@dovo/design'
 import { accessibleThemeColors, statusColors } from '@dovo/studio-core/accessibility'
 import { nativeCodeColors, type resolveCodeTheme } from '@dovo/studio-core/code-themes'
-import { StyleSheet } from 'react-native'
+import * as ReactNative from 'react-native'
 import { createContext, useContext } from 'react'
+import { nerdFontFamily } from '@dovo/studio-core/fonts'
+import { nativeTerminalFontFamily } from '@dovo/terminal/native-font'
 import {
   studioSyntaxTheme,
   studioThemes,
   type StudioThemeId,
   type StudioThemeMode,
 } from '@dovo/studio-core/themes'
+
+const { StyleSheet } = ReactNative
+const platformOs = (): string => {
+  try {
+    return ReactNative.Platform?.OS ?? 'ios'
+  } catch {
+    return 'ios'
+  }
+}
 
 function createMobileColors(
   palette: StudioThemeId,
@@ -38,6 +49,49 @@ function createMobileColors(
   }
 }
 export type MobileColors = ReturnType<typeof createMobileColors>
+export type MobileTypography = {
+  fontFamily: string | undefined
+  monospaceFontFamily: string
+  textSize: number
+  textScale: number
+}
+
+function resolveMobileTypography(options?: {
+  uiFontFamily?: '' | 'rounded' | 'serif' | 'mono'
+  uiTextSize?: number
+  monospaceFontFamily?: string
+}): MobileTypography {
+  const os = platformOs()
+  const monoChoice = options?.monospaceFontFamily === nerdFontFamily ? 'bundled-nerd' : 'system'
+  const mono =
+    os === 'web'
+      ? options?.monospaceFontFamily || 'ui-monospace, SFMono-Regular, Menlo, monospace'
+      : nativeTerminalFontFamily(os === 'android' ? 'android' : 'ios', monoChoice) ||
+        (os === 'ios' ? 'Menlo' : 'monospace')
+  const uiChoice = options?.uiFontFamily ?? ''
+  const fontFamily =
+    uiChoice === 'rounded'
+      ? os === 'ios'
+        ? 'ui-rounded'
+        : os === 'web'
+          ? 'ui-rounded, "SF Pro Rounded", system-ui, sans-serif'
+          : 'sans-serif-medium'
+      : uiChoice === 'serif'
+        ? os === 'ios'
+          ? 'Georgia'
+          : 'serif'
+        : uiChoice === 'mono'
+          ? mono
+          : undefined
+  const textSize = Math.max(13, Math.min(20, Math.round(options?.uiTextSize ?? 16)))
+  return {
+    fontFamily,
+    monospaceFontFamily: mono,
+    textSize,
+    textScale: textSize / 16,
+  }
+}
+
 export function createMobileTheme(
   palette: StudioThemeId,
   mode: StudioThemeMode,
@@ -46,9 +100,13 @@ export function createMobileTheme(
     highContrast?: boolean
     colorVision?: 'default' | 'blue-orange'
     reduceTransparency?: boolean
+    uiFontFamily?: '' | 'rounded' | 'serif' | 'mono'
+    uiTextSize?: number
+    monospaceFontFamily?: string
   } = {},
 ) {
   const colors = createMobileColors(palette, mode, accessibility)
+  const typography = resolveMobileTypography(accessibility)
   return {
     palette,
     mode,
@@ -56,6 +114,7 @@ export function createMobileTheme(
     reduceTransparency: accessibility.reduceTransparency ?? true,
     reduceMotion: false,
     colors,
+    typography,
     styles: createStyles(colors, !!accessibility.highContrast),
     syntaxTheme: code?.theme ?? studioSyntaxTheme(palette, mode),
     code: code

@@ -10,7 +10,7 @@ import { HttpError } from '../errors.js'
 
 const runExec = promisify(execFile)
 
-export const empiricalExperimentInputSchema = mutableStruct({
+const empiricalExperimentInputSchema = mutableStruct({
   cwd: Schema.optional(minValue(Schema.String, 1)),
   hypothesis: maxValue(minValue(Schema.String, 1), 500),
   edits: maxValue(

@@ -325,6 +325,7 @@ export function BrowserPane({
   workspaceControl,
   devToolsRequest,
   paneScope,
+  onSendToThread,
 }: {
   taskId: string
   onClose?: () => void
@@ -334,6 +335,7 @@ export function BrowserPane({
   workspaceControl?: BrowserWorkspaceControl
   devToolsRequest?: DevToolsRequest
   paneScope?: string
+  onSendToThread?: (text: string) => void
 }) {
   return (
     <PreviewPane
@@ -346,6 +348,7 @@ export function BrowserPane({
       workspaceControl={workspaceControl}
       devToolsRequest={devToolsRequest}
       paneScope={paneScope}
+      onSendToThread={onSendToThread}
     />
   )
 }
@@ -362,6 +365,7 @@ function PreviewPane({
   workspaceControl,
   devToolsRequest,
   paneScope,
+  onSendToThread,
 }: {
   taskId: string
   onClose?: () => void
@@ -372,6 +376,7 @@ function PreviewPane({
   workspaceControl?: BrowserWorkspaceControl
   devToolsRequest?: DevToolsRequest
   paneScope?: string
+  onSendToThread?: (text: string) => void
 }) {
   const { connection } = useWorkspace()
   const { browserWindowId, threadWindow } = useStudioHost()
@@ -396,6 +401,7 @@ function PreviewPane({
       workspaceControl={workspaceControl}
       devToolsRequest={devToolsRequest}
       paneScope={paneScope}
+      onSendToThread={onSendToThread}
     />
   )
 }
@@ -411,6 +417,7 @@ function BrowserContent({
   workspaceControl,
   devToolsRequest,
   paneScope,
+  onSendToThread,
 }: {
   scope: string
   storageWindowId?: string
@@ -423,6 +430,7 @@ function BrowserContent({
   initialMode: 'remote' | 'devices'
   taskId: string
   onClose?: () => void
+  onSendToThread?: (text: string) => void
 }) {
   const uiText = useInterfaceText()
   const compactLayout = useCompactLayout()
@@ -4403,12 +4411,37 @@ function BrowserContent({
           </Button>
         </div>
       )}
-      {error && <BrowserErrorNotice message={error} onDismiss={() => setError('')} />}
+      {error && (
+        <BrowserErrorNotice
+          message={error}
+          onDismiss={() => setError('')}
+          onAskAgent={
+            onSendToThread
+              ? () => {
+                  const pageUrl = url
+                  onSendToThread(
+                    `Browser error${pageUrl ? ` on ${pageUrl}` : ''}. Please help diagnose and fix this:\n\n\`\`\`text\n${error}\n\`\`\``,
+                  )
+                }
+              : undefined
+          }
+        />
+      )}
       {mode === 'web' && failedLoad && !failedLoad.dismissed && (
         <BrowserErrorNotice
           message={failedLoad.message}
           recovery={nativePageLost}
           onRetry={retryLoad}
+          onAskAgent={
+            onSendToThread
+              ? () => {
+                  const pageUrl = url
+                  onSendToThread(
+                    `Browser failed to load${pageUrl ? ` ${pageUrl}` : ''}. Please help diagnose and fix this:\n\n\`\`\`text\n${failedLoad.message}\n\`\`\``,
+                  )
+                }
+              : undefined
+          }
           onDismiss={() => setLoadError({ ...failedLoad, dismissed: true })}
         />
       )}

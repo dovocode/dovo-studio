@@ -71,3 +71,20 @@ it.each([
     }
   },
 )
+
+it('resolves typography scale, app font, and bundled monospace font cleanly', () => {
+  const defaultTheme = createMobileTheme('dovo', 'dark')
+  expect(defaultTheme.typography.textSize).toBe(16)
+  expect(defaultTheme.typography.textScale).toBe(1)
+  expect(defaultTheme.typography.fontFamily).toBeUndefined()
+
+  const customTheme = createMobileTheme('dovo', 'dark', undefined, {
+    uiFontFamily: 'rounded',
+    uiTextSize: 18,
+    monospaceFontFamily: 'JetBrains Mono Nerd Font',
+  })
+  expect(customTheme.typography.textSize).toBe(18)
+  expect(customTheme.typography.textScale).toBeCloseTo(18 / 16)
+  expect(customTheme.typography.fontFamily).toBeTruthy()
+  expect(customTheme.typography.monospaceFontFamily).toContain('JetBrainsMono')
+})

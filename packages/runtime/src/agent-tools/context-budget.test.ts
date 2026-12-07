@@ -85,11 +85,25 @@ it.each([false, true])(
           name: 'Plan',
           phases: [{ id: 'one', title: 'Read' }],
         },
+        model_race: { action: 'status', taskIds: ['task-1'] },
+        diff_hunks: { action: 'list', path: 'src/index.ts' },
+        second_model_review: { action: 'read' },
+        recall_context: { query: 'auth middleware' },
+        checkpoint_rewind: { action: 'list' },
+        live_preview: { action: 'list' },
+        daily_digest: { windowHours: 24 },
+        propose_project_rule: {
+          file: 'AGENTS.md',
+          rule: 'Always run tests before merging.',
+          rationale: 'Prevents regressions in CI.',
+        },
+        visual_diff: { beforePath: 'before.png', afterPath: 'after.png' },
       }
       for (const [name, input] of Object.entries(strictCalls)) {
         const tool = tools.find((tool) => tool.name === name)
         expect(tool).toBeDefined()
         if (!tool) throw new Error(`Missing tool: ${name}`)
+        expect(Object.keys(tool.inputSchema.properties ?? {}).length).toBeGreaterThan(0)
         const validator = schemas.getValidator(tool.inputSchema)
         expect({ name, valid: validator(input).valid }).toEqual({ name, valid: true })
         expect({ name, valid: validator({ ...input, unknownField: true }).valid }).toEqual({
@@ -98,7 +112,27 @@ it.each([false, true])(
         })
         expect({ name, valid: validator({}).valid }).toEqual({
           name,
-          valid: name === 'automation_list',
+          valid: name === 'automation_list' || name === 'daily_digest',
+        })
+      }
+      for (const emptyToolName of [
+        'check_file_collisions',
+        'analyze_blast_radius',
+        'export_session_brief',
+        'linked_pr_plan',
+        'env_doctor',
+      ] as const) {
+        const tool = tools.find((item) => item.name === emptyToolName)
+        expect(tool).toBeDefined()
+        if (!tool) throw new Error(`Missing tool: ${emptyToolName}`)
+        const validator = schemas.getValidator(tool.inputSchema)
+        expect({ name: emptyToolName, valid: validator({}).valid }).toEqual({
+          name: emptyToolName,
+          valid: true,
+        })
+        expect({ name: emptyToolName, valid: validator({ unknownField: true }).valid }).toEqual({
+          name: emptyToolName,
+          valid: false,
         })
       }
       expect(
@@ -424,6 +458,35 @@ it.each([false, true])(
         (total, tool) => total + JSON.stringify(tool).length + 1,
         0,
       )
+      // Agent workflow tools have their own schema budget now that their strictStruct
+      // parameter definitions are advertised properly instead of opaque empty objects.
+      const workflowToolNames = [
+        'model_race',
+        'diff_hunks',
+        'second_model_review',
+        'recall_context',
+        'checkpoint_rewind',
+        'live_preview',
+        'check_file_collisions',
+        'analyze_blast_radius',
+        'daily_digest',
+        'export_session_brief',
+        'linked_pr_plan',
+        'propose_project_rule',
+        'env_doctor',
+        'visual_diff',
+      ] as const
+      const workflowToolSchemas = workflowToolNames.map((name) => {
+        const tool = tools.find((item) => item.name === name)
+        if (!tool) throw new Error(`Missing workflow tool: ${name}`)
+        if (name === 'model_race') expect(JSON.stringify(tool).length + 1).toBeLessThanOrEqual(2200)
+        return tool
+      })
+      const workflowToolSchemaCharacters = workflowToolSchemas.reduce(
+        (total, tool) => total + JSON.stringify(tool).length + 1,
+        0,
+      )
+      expect(workflowToolSchemaCharacters).toBeLessThanOrEqual(9000)
       expect(
         characters -
           visionCharacters -
@@ -443,7 +506,8 @@ it.each([false, true])(
           deploymentCharacters -
           dashboardCharacters -
           eventCharacters -
-          extensionCharacters,
+          extensionCharacters -
+          workflowToolSchemaCharacters,
       ).toBeLessThanOrEqual(full ? 56000 : 15500)
       expect(
         descriptionCharacters -
@@ -505,3 +569,151 @@ it.each([false, true])(
     }
   },
 )
+
+it('advertises strict schemas for bot_wakeup and bot_mcp when bot memory scope is active', async () => {
+  const config = taskToolsServer(
+    'bot-schema-check',
+    1,
+    'not-a-live-credential',
+    '127.0.0.1',
+    false,
+    false,
+    'run',
+    false,
+    false,
+    ['bot'],
+    false,
+  )
+  const client = new Client({ name: 'bot-tool-schema', version: '1' })
+  const transport = new StdioClientTransport({
+    command: config.command,
+    args: config.args,
+    env: config.envValues,
+    stderr: 'ignore',
+  })
+  try {
+    await client.connect(transport)
+    const { tools } = await client.listTools()
+    const schemas = new AjvJsonSchemaValidator()
+    const wakeup = tools.find((tool) => tool.name === 'bot_wakeup')
+    const botMcp = tools.find((tool) => tool.name === 'bot_mcp')
+    expect(wakeup).toBeDefined()
+    expect(botMcp).toBeDefined()
+    expect(Object.keys(wakeup?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['action', 'label', 'prompt', 'kind', 'delayMinutes', 'schedule']),
+    )
+    expect(Object.keys(botMcp?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['action', 'name', 'enabled', 'server']),
+    )
+    const validateWakeup = schemas.getValidator(wakeup!.inputSchema)
+    expect(validateWakeup({ action: 'list' }).valid).toBe(true)
+    expect(validateWakeup({}).valid).toBe(false)
+    expect(validateWakeup({ action: 'list', extra: true }).valid).toBe(false)
+    const validateMcp = schemas.getValidator(botMcp!.inputSchema)
+    expect(validateMcp({ action: 'list' }).valid).toBe(true)
+    expect(validateMcp({}).valid).toBe(false)
+    expect(validateMcp({ action: 'list', extra: true }).valid).toBe(false)
+  } finally {
+    await client.close()
+    await transport.close()
+  }
+})
+
+it('shrinks advertised tool context by over 65% in compact discovery mode while keeping deferred tools searchable via code mode', async () => {
+  const fullConfig = taskToolsServer(
+    'compact-compare',
+    1,
+    'not-a-live-credential',
+    '127.0.0.1',
+    false,
+    true,
+    'run',
+    true,
+    true,
+    ['system'],
+    true,
+    undefined,
+    undefined,
+    { threads: true, automations: true, browsers: true, ui: true, diagnostics: true },
+    true,
+    true,
+    false,
+  )
+  const compactConfig = taskToolsServer(
+    'compact-compare',
+    1,
+    'not-a-live-credential',
+    '127.0.0.1',
+    false,
+    true,
+    'run',
+    true,
+    true,
+    ['system'],
+    true,
+    undefined,
+    undefined,
+    { threads: true, automations: true, browsers: true, ui: true, diagnostics: true },
+    true,
+    true,
+    true,
+  )
+  const listFor = async (config: ReturnType<typeof taskToolsServer>) => {
+    const client = new Client({ name: 'compact-check', version: '1' })
+    const transport = new StdioClientTransport({
+      command: config.command,
+      args: config.args,
+      env: config.envValues,
+      stderr: 'ignore',
+    })
+    try {
+      await client.connect(transport)
+      const listed = await client.listTools()
+      return { client, transport, tools: listed.tools }
+    } catch (error) {
+      await client.close()
+      await transport.close()
+      throw error
+    }
+  }
+  const full = await listFor(fullConfig)
+  const compact = await listFor(compactConfig)
+  try {
+    const fullChars = JSON.stringify(full.tools).length
+    const compactChars = JSON.stringify(compact.tools).length
+    expect(compact.tools.length).toBeLessThanOrEqual(18)
+    expect(compactChars).toBeLessThan(fullChars * 0.35)
+    const codeTool = compact.tools.find((tool) => tool.name === 'code')
+    expect(codeTool?.description).toContain('recall_context')
+    expect(codeTool?.description).toContain('dashboards')
+    const discovered = await compact.client.callTool({
+      name: 'code',
+      arguments: {
+        code: 'return await tools.search({ source: "dovo", query: "recall_context" })',
+      },
+    })
+    expect(discovered.isError).not.toBe(true)
+    const blocks = Array.isArray(discovered.content) ? discovered.content : []
+    const textBlock = blocks.find(
+      (block): block is { type: 'text'; text: string } =>
+        typeof block === 'object' &&
+        block !== null &&
+        'type' in block &&
+        block.type === 'text' &&
+        'text' in block &&
+        typeof block.text === 'string',
+    )
+    const parsed = JSON.parse(textBlock ? textBlock.text : '{}')
+    const foundNames = (parsed.result?.tools ?? []).map((t: { name: string }) => t.name)
+    expect(foundNames).toContain('recall_context')
+    const recallTool = parsed.result.tools.find(
+      (t: { name: string }) => t.name === 'recall_context',
+    )
+    expect(recallTool.inputSchema.properties).toHaveProperty('query')
+  } finally {
+    await full.client.close()
+    await full.transport.close()
+    await compact.client.close()
+    await compact.transport.close()
+  }
+})

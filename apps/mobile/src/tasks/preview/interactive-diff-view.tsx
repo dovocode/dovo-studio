@@ -32,7 +32,8 @@ export function DiffView({
 }: ReviewDiffProps) {
   const uiText = useInterfaceText()
 
-  const { colors, styles, code, syntaxTheme } = useTheme()
+  const { colors, styles, code, syntaxTheme, typography } = useTheme()
+  const monoFont = typography?.monospaceFontFamily ?? monospace
   const codeColors = code
     ? {
         ...colors,
@@ -120,7 +121,7 @@ export function DiffView({
               width: 68 * textScale,
 
               color: codeColors.muted,
-              fontFamily: monospace,
+              fontFamily: monoFont,
               fontSize: 11,
               lineHeight: 20,
               includeFontPadding: false,
@@ -136,7 +137,7 @@ export function DiffView({
           style={{
             flex: 1,
             color: item.kind === 'header' ? codeColors.muted : codeColors.text,
-            fontFamily: monospace,
+            fontFamily: monoFont,
             fontSize: 13,
             lineHeight: 20,
             includeFontPadding: false,

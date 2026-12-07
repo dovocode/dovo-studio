@@ -134,7 +134,7 @@ export function BotResourceEditor({
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         health.ok
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          ? 'bg-status-success/15 text-status-success'
                           : 'bg-destructive/15 text-destructive'
                       }`}
                     >

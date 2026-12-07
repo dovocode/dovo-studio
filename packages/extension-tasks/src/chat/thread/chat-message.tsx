@@ -1,8 +1,9 @@
-import { memo, useMemo, useState } from 'react'
-import { InterfaceText } from '@dovo/studio-core/interface-language'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   formatDateTime,
   useAppPreferences,
+  useToast,
   completedStreamingText,
   responses,
   type Task,
@@ -11,6 +12,7 @@ import {
 } from '@dovo/studio-core'
 import {
   responseReply,
+  responseSelectionReply,
   artifactReferences,
   watchMessage,
   hasToolImages,
@@ -22,16 +24,14 @@ import {
 } from '@dovo/protocol'
 import { WatchMessageCard } from './watch-message'
 import { MessageSource } from './message-source'
-import { Message, MessageContent, Button } from '@dovo/studio-ui'
+import { Message, MessageAction, MessageContent } from '@dovo/studio-ui'
 import { TaskMessageResponse } from './task-message-response'
 import { Quote, Reply, Star } from 'lucide-react'
 import { threadTimeline, finalReplyIndex } from './thread-timeline'
 import { TurnCheckpoint } from './turn-checkpoint'
 import { MessageAttachments } from '../composer/message-attachments'
 import { MessageCopy } from './message-copy'
-import { RunInTerminal } from '../actions/run-in-terminal'
-import { ForkTurn } from '../actions/fork-turn'
-import { ForkMessage } from '../actions/fork-message'
+import { MessageMoreMenu } from '../actions/message-more-menu'
 import { SuggestRoutine } from '../actions/suggest-routine'
 import { RetryTurn } from '../actions/retry-turn'
 import { TaskActivity } from './task-activity'
@@ -42,6 +42,7 @@ const hasReasoning = (tool: ReturnType<typeof recentTools>[number]) => {
   const presentation = toolPresentation(tool.payload, tool.summary, tool.inputPayload)
   return presentation.kind === 'reasoning' && !!presentation.output.trim()
 }
+const streamingPreferenceKeys = ['responseStreaming'] as const
 
 export const ChatMessage = memo(function ChatMessage({
   taskId,
@@ -91,9 +92,65 @@ export const ChatMessage = memo(function ChatMessage({
   pullStatus?: Task['pullStatus']
   proofSummaryStatus?: NonNullable<Task['proofSummary']>['status']
 }) {
-  const { responseStreaming } = useAppPreferences()
-  const [bookmarkError, setBookmarkError] = useState('')
+  const uiText = useInterfaceText()
+  const toast = useToast()
+  const { responseStreaming } = useAppPreferences(streamingPreferenceKeys)
   const [quoting, setQuoting] = useState(false)
+  const messageContainerRef = useRef<HTMLDivElement>(null)
+  const [selectionQuote, setSelectionQuote] = useState<{
+    text: string
+    top: number
+    left: number
+  } | null>(null)
+  const updateSelectionQuote = useCallback(() => {
+    if (message.role !== 'assistant' || !onUseTemplate || !message.text) {
+      setSelectionQuote(null)
+      return
+    }
+    const container = messageContainerRef.current
+    const selection = window.getSelection()
+    if (!container || !selection || selection.isCollapsed || selection.rangeCount === 0) {
+      setSelectionQuote(null)
+      return
+    }
+    const text = selection.toString().trim()
+    if (!text) {
+      setSelectionQuote(null)
+      return
+    }
+    const range = selection.getRangeAt(0)
+    if (!container.contains(range.commonAncestorContainer)) {
+      setSelectionQuote(null)
+      return
+    }
+    const rangeRect = range.getBoundingClientRect()
+    const containerRect = container.getBoundingClientRect()
+    if (!rangeRect.width && !rangeRect.height) {
+      setSelectionQuote(null)
+      return
+    }
+    setSelectionQuote({
+      text,
+      top: Math.max(0, rangeRect.top - containerRect.top - 34),
+      left: Math.max(0, Math.min(rangeRect.left - containerRect.left, containerRect.width - 84)),
+    })
+  }, [message.role, message.text, onUseTemplate])
+  useEffect(() => {
+    if (!selectionQuote) return
+    const clear = () => {
+      const sel = window.getSelection()
+      if (!sel || sel.isCollapsed) setSelectionQuote(null)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectionQuote(null)
+    }
+    document.addEventListener('selectionchange', clear)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('selectionchange', clear)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [selectionQuote])
   const timeline = useMemo(
     () =>
       message.role === 'assistant'
@@ -135,12 +192,29 @@ export const ChatMessage = memo(function ChatMessage({
           : undefined
       }
     >
-      {!!bookmarkError && (
-        <p role="alert" className="text-xs text-destructive">
-          {bookmarkError}
-        </p>
-      )}
-      <div className="group/message flex min-w-0 flex-col gap-2">
+      <div
+        ref={messageContainerRef}
+        onMouseUp={updateSelectionQuote}
+        onKeyUp={updateSelectionQuote}
+        className="group/message relative flex min-w-0 flex-col gap-2"
+      >
+        {selectionQuote && onUseTemplate && (
+          <button
+            type="button"
+            data-surface="solid"
+            style={{ top: selectionQuote.top, left: selectionQuote.left }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              onUseTemplate(responseSelectionReply(message.id, selectionQuote.text, ''))
+              window.getSelection()?.removeAllRanges()
+              setSelectionQuote(null)
+            }}
+            className="absolute z-30 inline-flex items-center gap-1 rounded-full border border-border/80 bg-popover px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-md transition-colors hover:bg-accent"
+          >
+            <Quote className="size-3" aria-hidden />
+            {uiText('Quote')}
+          </button>
+        )}
         {!watch && message.role === 'assistant' && taskRunning && turn?.status === 'running' && (
           <span className="sr-only">
             <InterfaceText>{'Working'}</InterfaceText>
@@ -286,55 +360,24 @@ export const ChatMessage = memo(function ChatMessage({
                   : 'Sending…'}
           </p>
         )}
-        {(!!message.text || !!message.createdAt) && (
-          <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100 group-[.is-user]:ml-auto">
+        {(!!message.text || !!message.createdAt) && turn?.status !== 'running' && (
+          <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100 group-[.is-user]:ml-auto">
             {message.createdAt && (
-              <time dateTime={message.createdAt} className="text-[0.625rem] text-muted-foreground">
+              <time
+                dateTime={message.createdAt}
+                className="mr-1 text-[0.6875rem] tabular-nums text-muted-foreground"
+              >
                 {formatDateTime(message.createdAt, {
                   hour: '2-digit',
                   minute: '2-digit',
                 })}
               </time>
             )}
-            {!!message.text && <MessageCopy text={message.text} />}
-            {message.role === 'assistant' && !!message.text && onUseTemplate && (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="size-7 p-0"
-                  aria-label="Reply to response"
-                  onClick={() => onUseTemplate(responseReply(message))}
-                >
-                  <Reply className="size-3.5" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="size-7 p-0"
-                  aria-label="Quote selection"
-                  onClick={() => setQuoting(true)}
-                >
-                  <Quote className="size-3.5" />
-                </Button>
-                {quoting && (
-                  <QuoteSelection
-                    taskId={taskId}
-                    messageId={message.id}
-                    text={message.text}
-                    onQuote={onUseTemplate}
-                    onClose={() => setQuoting(false)}
-                  />
-                )}
-              </>
-            )}
-            {message.role === 'assistant' && turn?.status !== 'running' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="size-7 p-0"
-                aria-label={message.bookmarked ? 'Remove bookmark' : 'Bookmark reply'}
-                aria-pressed={!!message.bookmarked}
+            {message.role === 'assistant' && message.bookmarked && (
+              <MessageAction
+                label={uiText('Remove bookmark')}
+                aria-pressed
+                className="size-6 text-primary hover:text-primary"
                 disabled={!connected}
                 onClick={() =>
                   void request(
@@ -342,39 +385,66 @@ export const ChatMessage = memo(function ChatMessage({
                     {
                       id: taskId,
                       messageId: message.id,
-                      bookmarked: !message.bookmarked,
+                      bookmarked: false,
                     },
                     responses.ok,
                   )
                     .then(() => {
-                      onBookmark?.(message.id, !message.bookmarked)
-                      setBookmarkError('')
+                      onBookmark?.(message.id, false)
+                      toast.notify({ title: uiText('Bookmark removed') })
                     })
                     .catch((cause: unknown) =>
-                      setBookmarkError(cause instanceof Error ? cause.message : String(cause)),
+                      toast.notify({
+                        title: uiText('Could not update bookmark'),
+                        description: cause instanceof Error ? cause.message : String(cause),
+                        tone: 'error',
+                      }),
                     )
                 }
               >
-                <Star className={`size-3.5 ${message.bookmarked ? 'fill-current' : ''}`} />
-              </Button>
+                <Star size={13} className="fill-current" />
+              </MessageAction>
             )}
-            {message.role === 'assistant' && turn?.status !== 'running' && onTerminal && (
-              <RunInTerminal taskId={taskId} text={message.text} onRan={onTerminal} />
+            {!!message.text && <MessageCopy text={message.text} />}
+            {message.role === 'assistant' && !!message.text && onUseTemplate && (
+              <MessageAction
+                label={uiText('Reply to response')}
+                className="size-6 text-muted-foreground hover:text-foreground"
+                onClick={() => onUseTemplate(responseReply(message))}
+              >
+                <Reply size={13} />
+              </MessageAction>
             )}
-            {pending?.message.id !== message.id && (
-              <>
-                <ForkMessage taskId={taskId} message={message} status={groupStatus} />
-                {message.role === 'user' && <SuggestRoutine taskId={taskId} message={message} />}
-              </>
+            {ownsFooter && turn && !taskRunning && latestTurnId === turn.id && (
+              <RetryTurn taskId={taskId} turn={turn} />
             )}
-            {ownsFooter && turn && turn.status !== 'running' && (
-              <ForkTurn taskId={taskId} turn={turn} message={message} />
+            {pending?.message.id !== message.id && message.role === 'user' && (
+              <SuggestRoutine taskId={taskId} message={message} />
             )}
-            {ownsFooter &&
-              turn &&
-              turn.status !== 'running' &&
-              !taskRunning &&
-              latestTurnId === turn.id && <RetryTurn taskId={taskId} turn={turn} />}
+            <MessageMoreMenu
+              taskId={taskId}
+              message={message}
+              turn={turn}
+              groupStatus={groupStatus}
+              ownsFooter={ownsFooter}
+              isPending={pending?.message.id === message.id}
+              onQuote={
+                message.role === 'assistant' && !!message.text && onUseTemplate
+                  ? () => setQuoting(true)
+                  : undefined
+              }
+              onBookmark={onBookmark}
+              onTerminal={onTerminal}
+            />
+            {quoting && onUseTemplate && (
+              <QuoteSelection
+                taskId={taskId}
+                messageId={message.id}
+                text={message.text}
+                onQuote={onUseTemplate}
+                onClose={() => setQuoting(false)}
+              />
+            )}
           </div>
         )}
       </div>
@@ -383,7 +453,7 @@ export const ChatMessage = memo(function ChatMessage({
           {turn.error}
         </p>
       )}
-      {ownsFooter && turn && (
+      {ownsFooter && turn && turn.status !== 'running' && (
         <ProofReceiptCard
           turn={turn}
           tools={summaryTools}

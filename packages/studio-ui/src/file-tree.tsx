@@ -161,10 +161,7 @@ export function FileBrowserTree({
                 aria-hidden
                 className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')}
               />
-              <FolderIcon
-                aria-hidden
-                className="size-3.5 shrink-0 text-amber-600/80 dark:text-amber-400/80"
-              />
+              <FolderIcon aria-hidden className="size-3.5 shrink-0 text-status-warning/80" />
               <span className="min-w-0 flex-1 truncate font-medium">{node.name}</span>
               {showChangeBars && (
                 <span className="shrink-0 text-[0.625rem] text-muted-foreground tabular-nums">
@@ -244,10 +241,7 @@ export function FileBrowserTree({
             </span>
           )}
           {node.viewed && (
-            <Check
-              aria-label="Viewed"
-              className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400"
-            />
+            <Check aria-label="Viewed" className="size-3 shrink-0 text-status-success" />
           )}
         </button>
       )

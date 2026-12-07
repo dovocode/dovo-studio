@@ -450,6 +450,11 @@ export const snapshotSchema = mutableStruct({
   botWakeupsSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/tasks/race` and `/api/tasks/race/pick` parallel Best-of-N worktree races. */
   modelRaceSupported: Schema.optional(Schema.Literal(true)),
+  /** Progressive MCP tool discovery (`compactAgentTools` preference). */
+  compactAgentToolsSupported: Schema.optional(Schema.Literal(true)),
+  compactAgentToolsEnabled: Schema.optional(Schema.Boolean),
+  /** Loopback in-process Streamable HTTP MCP endpoint (`/api/agent-tools/mcp`) available. */
+  inProcessAgentToolsMcp: Schema.optional(Schema.Literal(true)),
   botMentionAutoRunSupported: Schema.optional(Schema.Literal(true)),
   projectFilePagingSupported: Schema.optional(Schema.Literal(true)),
   projectRtfPreviewSupported: Schema.optional(Schema.Literal(true)),
@@ -533,6 +538,14 @@ export const snapshotSchema = mutableStruct({
   linearConnections: Schema.optional(linearConnectionsSchema),
   linearIssuesSupported: Schema.optional(Schema.Literal(true)),
   linearIssueActionsSupported: Schema.optional(Schema.Literal(true)),
+  /** Copy-on-Write worktree cloning and standby worktree preferences. */
+  worktreeCowSupported: Schema.optional(Schema.Literal(true)),
+  /** Projects located on a different filesystem volume than the configured worktrees folder. */
+  worktreeCowStatus: Schema.optional(
+    mutableStruct({ mismatchedProjects: mutableArray(Schema.String) }),
+  ),
+  /** Multi-step ordered backup failover chains (`backupAgentIds`) on projects and Bots. */
+  orderedBackupChainSupported: Schema.optional(Schema.Literal(true)),
   sparseWorktreesSupported: Schema.optional(Schema.Literal(true)),
   githubEventStreamsSupported: Schema.optional(Schema.Literal(true)),
   pullFileLoadingSupported: Schema.optional(Schema.Literal(true)),
@@ -935,6 +948,10 @@ export const runtimePreferencesSchema = mutableStruct({
     Schema.check(Schema.isPattern(/^[^\0]*$/)),
     Schema.withDecodingDefaultType(Effect.sync(() => '')),
   ),
+  /** Keep a pre-warmed standby worktree and warm agent worker ready for sub-500ms new threads. */
+  enableStandbyWorktrees: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
   settledArtifactRetention: artifactRetentionSchema.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => 'forever' as const)),
   ),
@@ -981,6 +998,8 @@ export const runtimePreferencesSchema = mutableStruct({
   enableLinkedProjectsTool: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => true)),
   ),
+  /** Advertise only core MCP tools eagerly and discover specialized Studio tools via code mode. */
+  compactAgentTools: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
   /** Allow paired human clients to authorize this runtime's access to their saved computers. */
   enableStudioPeerRegistration: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => true)),

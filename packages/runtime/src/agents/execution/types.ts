@@ -152,6 +152,11 @@ export interface AgentAdapter {
   models?: (agent: AgentDiscovery, launch?: AcpLaunch) => Promise<ModelCatalog>
   run: (run: AgentRun) => Promise<void>
   probe: (agent: Agent, launch?: AcpLaunch) => Promise<ProviderStatus>
+  /** Proactively warm a background spare process for faster next-thread startup. */
+  prewarm?: (
+    agent: Agent,
+    options?: { cwd?: string; claudePlugins?: string[]; acpLaunch?: AcpLaunch },
+  ) => void
   dispose?: () => Promise<void>
   /** Release this task's idle transport without interrupting provider-native children. */
   releaseTask?: (taskId: string) => Promise<void>

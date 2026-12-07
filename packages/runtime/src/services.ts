@@ -78,6 +78,7 @@ import { ForgeCliAccounts } from './scm/forges/integration/forge-cli-accounts.js
 import { ForgeWork } from './scm/work/forge-work.js'
 import { ForgeConnections } from './scm/forges/integration/forge-connections.js'
 import { Commands } from './storage/commands.js'
+import { isStandbyWorktreePath } from './scm/tasks/standby-worktrees.js'
 import { TaskCheckout } from './scm/tasks/task-checkout.js'
 import type Database from 'better-sqlite3'
 import { WorkspaceStore } from './storage/workspace.js'
@@ -230,7 +231,10 @@ export function createServices(
       },
       (connectionId, remote, cwd) => forges.gitAuthorization(connectionId, remote, cwd),
       (cwd) => pulls.githubEnvironment(cwd),
-      (common, directory) => store.rememberWorktree(common, directory),
+      (common, directory) => {
+        if (!isStandbyWorktreePath(directory, preferences.worktreesRoot()))
+          store.rememberWorktree(common, directory)
+      },
       (identity) => {
         const host = identity.split('/')[0]
         const connections = forges
@@ -255,6 +259,7 @@ export function createServices(
       (id) => acpInstallations.launch(id),
       policy,
       refreshProviderPath,
+      () => preferences.get().enableStandbyWorktrees,
     ),
     browserLiveTools = new BrowserLiveTools(),
     deviceReservations = new DeviceReservationStore(),
@@ -328,6 +333,7 @@ export function createServices(
     () => preferences.get().branchPrefix,
     scratch,
     () => preferences.worktreesRoot(),
+    () => preferences.get().enableStandbyWorktrees,
   )
   const fileReviews = new FileReviews({ store, git, checkouts, pullCache, reviewMarks })
   const memory = new Memory(db, store, preferences, checkouts)
@@ -359,6 +365,7 @@ export function createServices(
       () => enabledStudioTools(preferences.get()),
       () => preferences.get().enableLinkedProjectsTool,
       () => preferences.get().enablePullRequestBabysitting,
+      () => preferences.get().compactAgentTools,
     ),
     jobs = new Jobs(
       db,

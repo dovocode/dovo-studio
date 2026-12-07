@@ -40,6 +40,7 @@ const markdownControls = {
 const markdownLinkSafety = { enabled: false }
 export { Message, MessageContent } from '@dovo/web-ui/message'
 const noReferenceChips: ReadonlyMap<string, ComposerReference & { source: string }> = new Map()
+const messageCodeThemeKeys = ['themePalette', 'codeTheme', 'importedCodeThemes'] as const
 
 export const MessageResponse = memo(function MessageResponse({
   children,
@@ -64,7 +65,7 @@ export const MessageResponse = memo(function MessageResponse({
   referenceResources?: ComposerReferenceResources
   previewLink?: (href: string, link: ReactNode) => ReactNode
 }) {
-  const { themePalette, codeTheme, importedCodeThemes } = useAppPreferences()
+  const { themePalette, codeTheme, importedCodeThemes } = useAppPreferences(messageCodeThemeKeys)
   const referenced = useMemo(() => {
     if (!referenceResources) return { text: children, chips: noReferenceChips }
     const chips = new Map<string, ComposerReference & { source: string }>()

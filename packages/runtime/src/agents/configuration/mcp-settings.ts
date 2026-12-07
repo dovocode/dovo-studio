@@ -34,6 +34,10 @@ export function mcpHeaders(server: McpServer) {
     ])
   return Object.fromEntries(headers.values())
 }
+/** True when `dovo_task` has a live loopback in-process HTTP MCP endpoint configured. */
+export function usesInProcessHttpMcp(server: McpServer): boolean {
+  return server.name === 'dovo_task' && !!server.url && !!server.headerValues?.Authorization
+}
 export function codexMcpServers(servers: McpServer[]) {
   return Object.fromEntries(
     servers.map((server) => [
@@ -42,7 +46,8 @@ export function codexMcpServers(servers: McpServer[]) {
         enabled: server.enabled,
         // Dovo enforces thread ownership and child access itself. Conversation,
         // progress and child controls also work when the parent is read-only.
-        ...(server.name === 'dovo_task' && server.envValues?.DOVO_TASK_ID
+        ...(server.name === 'dovo_task' &&
+        (server.envValues?.DOVO_TASK_ID || server.headerValues?.['X-Dovo-Task-Id'])
           ? {
               tools: Object.fromEntries(
                 [
@@ -56,7 +61,7 @@ export function codexMcpServers(servers: McpServer[]) {
               ),
             }
           : {}),
-        ...(server.transport === 'stdio'
+        ...(server.transport === 'stdio' && !usesInProcessHttpMcp(server)
           ? {
               command: server.command,
               args: server.args,
@@ -73,7 +78,7 @@ export function claudeMcpServers(servers: McpServer[]) {
       .filter((server) => server.enabled)
       .map((server) => [
         server.name,
-        server.transport === 'stdio'
+        server.transport === 'stdio' && !usesInProcessHttpMcp(server)
           ? {
               type: 'stdio' as const,
               command: server.command,
@@ -84,11 +89,15 @@ export function claudeMcpServers(servers: McpServer[]) {
       ]),
   )
 }
-export function acpMcpServers(servers: McpServer[]) {
+export function acpMcpServers(
+  servers: McpServer[],
+  options: { allowInProcessHttp?: boolean } = {},
+) {
+  const allowInProcessHttp = options.allowInProcessHttp ?? true
   return servers
     .filter((server) => server.enabled)
     .map((server) =>
-      server.transport === 'stdio'
+      server.transport === 'stdio' && !(allowInProcessHttp && usesInProcessHttpMcp(server))
         ? {
             name: server.name,
             command: server.command,

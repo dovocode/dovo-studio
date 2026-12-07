@@ -505,7 +505,13 @@ export function Composer({
         responses.ok,
       ).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
     else if (id === 'compact') compact()
-    else {
+    else if (id === 'try' || id === 'bisect') {
+      window.dispatchEvent(
+        new CustomEvent('dovo:open-checkout-tools', {
+          detail: { taskId: task.id, tab: id === 'try' ? 'experiment' : 'bisect' },
+        }),
+      )
+    } else {
       commandTarget.current = {
         taskId: task.id,
         runtimeId: activeRuntimeId,
@@ -1480,11 +1486,10 @@ export function Composer({
                     (!task.bot || action) && (
                       <Popover.Root open={addOpen} onOpenChange={setAddOpen}>
                         <Popover.Trigger asChild>
-                          <Button
+                          <IconButton
                             type="button"
-                            variant="ghost"
                             ref={addMenuButton}
-                            aria-label="More composer actions"
+                            label={uiText('More composer actions')}
                             aria-pressed={!preferences.showPlanButton && plan}
                             className={cn(
                               'composer-add-menu',
@@ -1493,7 +1498,7 @@ export function Composer({
                             disabled={sending || !!task.archivedAt}
                           >
                             <ChevronDown className="size-4" />
-                          </Button>
+                          </IconButton>
                         </Popover.Trigger>
                         <Popover.Portal forceMount>
                           <Popover.Content

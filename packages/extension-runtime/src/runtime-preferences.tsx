@@ -231,6 +231,19 @@ export function RunningTaskPreferences({
             onChange={(enableLinkedProjectsTool) => save({ enableLinkedProjectsTool })}
           />
         </SettingRow>
+        {snapshot?.compactAgentToolsSupported && (
+          <SettingRow
+            label="Compact MCP tool discovery"
+            description="Advertise a lean core set of Dovo tools directly and keep specialized tools discoverable on demand via Code mode, cutting per-turn prompt overhead by over 65%."
+          >
+            <Toggle
+              label="Compact MCP tool discovery"
+              checked={value?.compactAgentTools ?? false}
+              disabled={disabled}
+              onChange={(compactAgentTools) => save({ compactAgentTools })}
+            />
+          </SettingRow>
+        )}
       </SettingsGroup>
       <SettingsGroup title="Supervised mode">
         <SettingRow
@@ -637,6 +650,8 @@ export function WorktreePreferences({
   showSaveInfo = true,
 }: { onSaved?: () => void; showSaveInfo?: boolean } = {}) {
   const { value, save, error, busy, connected, disabled } = useRuntimePreferences(onSaved)
+  const { snapshot } = useWorkspace()
+  const mismatchedProjects = snapshot?.worktreeCowStatus?.mismatchedProjects ?? []
   return (
     <>
       <PreferencesStatus
@@ -653,11 +668,32 @@ export function WorktreePreferences({
           disabled={disabled}
           onSave={(worktreesRoot) => save({ worktreesRoot })}
         />
+        {mismatchedProjects.length > 0 && (
+          <p role="status" className="px-1 text-xs text-status-warning">
+            Worktree folder is on a different volume from{' '}
+            {mismatchedProjects.slice(0, 3).join(', ')}
+            {mismatchedProjects.length > 3 ? ` (+${mismatchedProjects.length - 3} more)` : ''}.
+            Place it on the same volume to enable instant Copy-on-Write cache cloning.
+          </p>
+        )}
         <BranchPrefix
           value={value?.branchPrefix}
           disabled={disabled}
           onSave={(branchPrefix) => save({ branchPrefix })}
         />
+        {snapshot?.worktreeCowSupported && (
+          <SettingRow
+            label="Pre-warm standby worktrees"
+            description="Keep one detached standby worktree per active repository and warm Claude, Codex, and Antigravity (ACP) workers ready so new threads start in under 500ms. Disposed automatically on shutdown."
+          >
+            <Toggle
+              label="Pre-warm standby worktrees"
+              checked={value?.enableStandbyWorktrees ?? true}
+              disabled={disabled}
+              onChange={(enableStandbyWorktrees) => save({ enableStandbyWorktrees })}
+            />
+          </SettingRow>
+        )}
       </SettingsGroup>
       <SettingsGroup title="Cleanup">
         <SettingRow

@@ -42,6 +42,8 @@ type Draft = {
   originalResponsibilities: string
   backupAgentId: string
   originalBackupAgentId: string
+  backupAgentIds: string[]
+  originalBackupAgentIds: string[]
   role: string
   responsibilities: string
   revision: string
@@ -87,6 +89,8 @@ export function BotSettings({
     originalResponsibilities: hostBot.responsibilities,
     backupAgentId: hostBot.backupAgentId ?? '',
     originalBackupAgentId: hostBot.backupAgentId ?? '',
+    backupAgentIds: hostBot.backupAgentIds ?? [],
+    originalBackupAgentIds: hostBot.backupAgentIds ?? [],
     role: hostBot.role,
     responsibilities: hostBot.responsibilities,
     revision: hostBot.revision,
@@ -135,7 +139,9 @@ export function BotSettings({
       baselineUnchanged:
         updated.role === draft.originalRole &&
         updated.responsibilities === draft.originalResponsibilities &&
-        (updated.backupAgentId ?? '') === draft.originalBackupAgentId,
+        (updated.backupAgentId ?? '') === draft.originalBackupAgentId &&
+        JSON.stringify(updated.backupAgentIds ?? []) ===
+          JSON.stringify(draft.originalBackupAgentIds),
     })
     if (nextRevision === draft.revision) return
     const next = { ...draft, revision: nextRevision }
@@ -217,6 +223,11 @@ export function BotSettings({
                   ...(store.snapshot?.botBackupSupported
                     ? { backupAgentId: value.backupAgentId || null }
                     : {}),
+                  ...(store.snapshot?.orderedBackupChainSupported
+                    ? {
+                        backupAgentIds: value.backupAgentIds.length ? value.backupAgentIds : null,
+                      }
+                    : {}),
                 },
                 botResultSchema,
               )
@@ -227,6 +238,7 @@ export function BotSettings({
                 originalRole: result.bot.role,
                 originalResponsibilities: result.bot.responsibilities,
                 originalBackupAgentId: result.bot.backupAgentId ?? '',
+                originalBackupAgentIds: result.bot.backupAgentIds ?? [],
               }
               if (drafts.get(scope) === draft) drafts.set(scope, acknowledged)
               setDraft(acknowledged)
@@ -277,6 +289,97 @@ export function BotSettings({
                   Access stays the same. The backup becomes the current model and can have different
                   costs.
                 </p>
+              </FormField>
+            )}
+            {store.snapshot?.orderedBackupChainSupported && (
+              <FormField label="Ordered failover chain">
+                <div className="space-y-1.5">
+                  {value.backupAgentIds.map((agentId, index) => {
+                    const agent = store.workspace.agents.find((entry) => entry.id === agentId)
+                    return (
+                      <div
+                        key={agentId}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-1 text-xs"
+                      >
+                        <span className="truncate">
+                          {index + 1}. {agent ? `${agent.name} · ${agent.model}` : agentId}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-5 px-1 text-[11px]"
+                            disabled={disabled || index === 0}
+                            onClick={() => {
+                              const copy = [...value.backupAgentIds]
+                              ;[copy[index - 1], copy[index]] = [copy[index]!, copy[index - 1]!]
+                              change({ backupAgentIds: copy })
+                            }}
+                          >
+                            ↑
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-5 px-1 text-[11px]"
+                            disabled={disabled || index === value.backupAgentIds.length - 1}
+                            onClick={() => {
+                              const copy = [...value.backupAgentIds]
+                              ;[copy[index + 1], copy[index]] = [copy[index]!, copy[index + 1]!]
+                              change({ backupAgentIds: copy })
+                            }}
+                          >
+                            ↓
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-5 px-1 text-[11px] text-muted-foreground hover:text-destructive"
+                            disabled={disabled}
+                            onClick={() =>
+                              change({
+                                backupAgentIds: value.backupAgentIds.filter((id) => id !== agentId),
+                              })
+                            }
+                          >
+                            ×
+                          </Button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                  {value.backupAgentIds.length < 5 && (
+                    <Select
+                      value="__add__"
+                      disabled={disabled}
+                      onValueChange={(nextId) => {
+                        if (nextId !== '__add__' && !value.backupAgentIds.includes(nextId))
+                          change({ backupAgentIds: [...value.backupAgentIds, nextId] })
+                      }}
+                    >
+                      <SelectTrigger aria-label="Add Bot failover backup">
+                        <SelectValue placeholder="Add failover backup…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__add__">Add failover backup…</SelectItem>
+                        {store.workspace.agents
+                          .filter(
+                            (agent) =>
+                              agent.id !== value.backupAgentId &&
+                              !value.backupAgentIds.includes(agent.id),
+                          )
+                          .map((agent) => (
+                            <SelectItem key={agent.id} value={agent.id}>
+                              {agent.name} · {agent.model}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
               </FormField>
             )}
             {store.snapshot?.botMentionAutoRunSupported && (

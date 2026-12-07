@@ -230,6 +230,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                         () => services.botWakeups.dispose(),
                         closeTitles,
                         () => services.dictation.dispose(),
+                        () => services.checkouts.standby.dispose(),
                         closeTasks,
                         // Stops sandbox admission and drains startup cleanup before SQLite
                         // closes and a replacement runtime can start its own cleanup.
@@ -324,6 +325,29 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         services.tasks.startScheduler()
         services.botMemoryReview.start()
         services.botWakeups.start()
+        if (
+          options.databasePath !== ':memory:' &&
+          services.preferences.get().enableStandbyWorktrees
+        ) {
+          const workspace = services.store.get()
+          const latestGitTask = [...workspace.tasks]
+            .filter((task) => !task.archived && !task.archivedAt)
+            .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
+            .find((task) => {
+              const repo = workspace.repositories.find((item) => item.id === task.repositoryId)
+              return repo && !repo.kind
+            })
+          const activeRepo =
+            (latestGitTask &&
+              workspace.repositories.find((item) => item.id === latestGitTask.repositoryId)) ??
+            workspace.repositories.find((item) => !item.kind)
+          if (activeRepo) services.checkouts.maybeWarmStandby(activeRepo.id)
+          const defaultAgent = workspace.agents.find(
+            (agent) =>
+              agent.provider === 'claude' || agent.provider === 'codex' || agent.provider === 'acp',
+          )
+          if (defaultAgent) services.agents.prewarm(defaultAgent, { cwd: activeRepo?.path })
+        }
       })
       for (const [name, start] of [
         ['Live activities', () => services.liveActivities.start()],

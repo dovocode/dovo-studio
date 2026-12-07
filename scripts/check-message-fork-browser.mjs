@@ -35,7 +35,10 @@ createRoot(document.getElementById('app')).render(<App/>);`),
   [
     {
       path: '@dovo/studio-core',
-      contents: `export const useWorkspace=()=>({connected:true,workspace:{tasks:[window.state.task],repositories:[{id:'repo',taskDefaults:{execution:'worktree'}}]},snapshot:window.state.supported?{messageForkSupported:true}:{},request:(path,input)=>window.respond(path,input)});
+      contents: `const workspaceValue=()=>({connected:true,workspace:{tasks:[window.state.task],repositories:[{id:'repo',taskDefaults:{execution:'worktree'}}]},snapshot:window.state.supported?{messageForkSupported:true}:{},request:(path,input)=>window.respond(path,input)});
+export const useWorkspace=workspaceValue;
+export const useWorkspaceSelector=(select)=>select(workspaceValue());
+export const sameWorkspaceFields=()=>false;
 export const useConfirmation=()=>async options=>{window.prompts.push(options);return window.confirmResult??true};
 export const useStudioHost=()=>({navigate:target=>window.navigations.push(target)});`,
     },
@@ -48,12 +51,12 @@ export const useStudioHost=()=>({navigate:target=>window.navigations.push(target
 
 const mobileFolder = root + 'apps/mobile/src/tasks/conversation/components/'
 const mobile = await bundleBrowser(
-  options(`import {useState} from 'react';import {createRoot} from 'react-dom/client';
+  options(`import {useState} from 'react';import {flushSync} from 'react-dom';import {createRoot} from 'react-dom/client';
 import {MessageActions} from '${mobileFolder}message-actions';
 ${fixture}
 window.alerts=[];
 window.state={supported:true,status:'completed',task:{id:'task',status:'review',messages:[{id:'user-1',role:'user',text:'First request'},{id:'answer-1',role:'assistant',text:'First answer',turnId:'t1'}],turns:[{id:'t1',assistantId:'answer-1',status:'completed'}]},messageId:'user-1',user:true};
-function App(){const[state,setState]=useState(window.state);window.update=next=>setState(old=>{window.state={...old,...next};return window.state});const message=state.task.messages.find(item=>item.id===state.messageId);return <MessageActions key={state.messageId} text={message.text} user={state.user} messageId={state.messageId}/>}
+function App(){const[state,setState]=useState(window.state);window.update=next=>flushSync(()=>setState(old=>{window.state={...old,...next};return window.state}));const message=state.task.messages.find(item=>item.id===state.messageId);return <MessageActions key={state.messageId} text={message.text} user={state.user} messageId={state.messageId}/>}
 createRoot(document.getElementById('app')).render(<App/>);`),
   [
     {
@@ -87,6 +90,11 @@ export const Pressable=({children,accessibilityLabel,accessibilityHint,onPress,d
       path: '../../../ui/content/text',
       importer: mobileFolder,
       contents: `export const Text=({children})=><span>{children}</span>;`,
+    },
+    {
+      path: '../../../ui/layout/sheet',
+      importer: mobileFolder,
+      contents: `export const Sheet=({title,children,onClose})=><section role="dialog" aria-label={title}>{children}<button aria-label="Close sheet" onClick={onClose}>Close</button></section>;`,
     },
     {
       path: '../../../ui/theme',
@@ -285,6 +293,14 @@ try {
 
   {
     const { page, errors } = await open(mobile)
+    const openOverflow = async () => {
+      const sheet = page.getByRole('dialog', { name: 'More actions' })
+      if ((await sheet.count()) === 0) {
+        const more = page.getByRole('button', { name: 'More actions', exact: true })
+        if ((await more.count()) > 0) await more.click()
+      }
+    }
+    await openOverflow()
     await forkButton(page).click()
     await page.waitForFunction(() => window.navigations.length === 1)
     const [request] = await page.evaluate(() => window.requests)
@@ -314,6 +330,7 @@ try {
         task: { ...window.state.task, sideThread: { parentTaskId: 'parent' } },
       }),
     )
+    await openOverflow()
     await forkButton(page).click()
     const refusal = await page.evaluate(() => window.alerts.at(-1))
     assert.equal(refusal.title, 'Could not fork')
@@ -323,12 +340,14 @@ try {
     await page.evaluate(() =>
       window.update({ task: { ...window.state.task, sideThread: undefined } }),
     )
+    await openOverflow()
     await forkButton(page).waitFor()
     await filesButton(page).waitFor({ state: 'detached' })
     await page.evaluate(() => {
       window.confirmResult = false
       window.update({ messageId: 'answer-1', user: false })
     })
+    await openOverflow()
     await forkButton(page).waitFor()
     await replyButton(page).click()
     const noSnapshot = await page.evaluate(() => window.alerts.at(-1))
@@ -341,6 +360,7 @@ try {
         task: { ...window.state.task, runPhase: 'finalizing', activeRunId: 't1' },
       }),
     )
+    await openOverflow()
     await savingButton(page).waitFor()
     assert.equal(await savingButton(page).isDisabled(), true)
     await page.evaluate(() => {
@@ -352,6 +372,7 @@ try {
         },
       })
     })
+    await openOverflow()
     await filesButton(page).click()
     await page.waitForFunction(() => window.requests.length === 2)
     assert.deepEqual(await page.evaluate(() => window.requests[1]), {
@@ -373,6 +394,7 @@ try {
     })
     // Older runtimes keep only the files fork on replies and show no fork on user messages.
     await page.evaluate(() => window.update({ supported: false }))
+    await openOverflow()
     await forkButton(page).waitFor({ state: 'detached' })
     await filesButton(page).click()
     await page.waitForFunction(() => window.requests.length === 3)

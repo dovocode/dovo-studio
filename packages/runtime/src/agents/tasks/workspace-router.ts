@@ -10,7 +10,7 @@ import {
 } from '@dovo/protocol'
 
 export type WorkspaceRoute = typeof workspaceRouteSchema.Type
-export function openWorkspaceRouterWorker() {
+function openWorkspaceRouterWorker() {
   const compiled = new URL('./workspace-router-worker.js', import.meta.url)
   const entry = existsSync(compiled)
     ? compiled

@@ -5,6 +5,7 @@ import { STUDIO_BROWSER_SCOPE, isBrowserLoopbackAddress } from '@dovo/protocol'
 import { isRunToken } from '../auth/run-credentials.js'
 import { authorizeRunTerminal, authenticateRuntimeOperation } from '../auth/run-authorization.js'
 import { serveTaskFile } from './endpoints/task-files.js'
+import { handleAgentToolsMcpRequest } from '../agent-tools/http-mcp.js'
 import { browserDownloadPath, serveBrowserDownload } from './endpoints/browser-downloads.js'
 import { assertForeignDeviceScope } from '../previews/device-hosts.js'
 import { attachRuntimeSync } from './support/runtime-sync.js'
@@ -148,6 +149,8 @@ export function createRuntimeServer(
           response.setHeader('Retry-After', '1')
           throw new HttpError(503, 'Server update is being verified. Try again shortly.')
         }
+        if (url.pathname === '/api/agent-tools/mcp' && !peer)
+          return handleAgentToolsMcpRequest(services, request, response)
         if (request.method === 'GET' && url.pathname.startsWith(browserDownloadPath))
           return serveBrowserDownload(services, response, url, peer)
         if (

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { GitBranchPlus, RotateCcw } from 'lucide-react'
 import {
   botResultSchema,
@@ -10,7 +10,13 @@ import {
   type ChatMessage,
   type TaskTurn,
 } from '@dovo/protocol'
-import { useConfirmation, useStudioHost, useWorkspace } from '@dovo/studio-core'
+import {
+  sameWorkspaceFields,
+  useConfirmation,
+  useStudioHost,
+  useWorkspaceSelector,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { MessageAction } from '@dovo/studio-ui'
 
 export function ForkTurn({
@@ -22,9 +28,27 @@ export function ForkTurn({
   turn: Pick<TaskTurn, 'id' | 'checkpoint'>
   message: ChatMessage
 }) {
-  const { request, connected, workspace, snapshot } = useWorkspace()
+  const select = useCallback(
+    (value: WorkspaceContextValue) => {
+      const task = value.workspace.tasks.find((entry) => entry.id === taskId)
+      const project = task
+        ? value.workspace.repositories.find((repo) => repo.id === task.repositoryId)
+        : undefined
+      return {
+        request: value.request,
+        connected: value.connected,
+        task,
+        project,
+        botContextResetSupported: value.snapshot?.botContextResetSupported,
+      }
+    },
+    [taskId],
+  )
+  const { request, connected, task, project, botContextResetSupported } = useWorkspaceSelector(
+    select,
+    sameWorkspaceFields,
+  )
   const confirm = useConfirmation()
-  const task = workspace.tasks.find((task) => task.id === taskId)
   const host = useStudioHost()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -35,11 +59,11 @@ export function ForkTurn({
       <span className="inline-flex items-center gap-1" data-studio-human-only>
         <MessageAction
           label="Reset context to here"
-          className="size-6 text-muted-foreground"
+          className="size-6 text-muted-foreground hover:text-foreground"
           disabled={
             !connected ||
             busy ||
-            !snapshot?.botContextResetSupported ||
+            !botContextResetSupported ||
             taskIsWorking(task) ||
             !!task.queue?.length
           }
@@ -71,7 +95,7 @@ export function ForkTurn({
             })()
           }}
         >
-          <RotateCcw size={12} />
+          <RotateCcw size={13} />
         </MessageAction>
         {task.bot.contextResets?.some((reset) => reset.turnId === turnId) && (
           <span className="text-[0.625rem] text-muted-foreground">Context reset here</span>
@@ -85,7 +109,6 @@ export function ForkTurn({
     )
   const snapshotTree = turn.checkpoint?.after
   const saving = turnForkSnapshotPending(task, turn)
-  const project = workspace.repositories.find((repo) => repo.id === task.repositoryId)
   const label = snapshotTree ? 'Fork with files from this turn' : 'Fork from this reply'
   const fork = async () => {
     const navigationCurrent = host.taskNavigationGuard?.()
@@ -119,11 +142,11 @@ export function ForkTurn({
     <>
       <MessageAction
         label={saving ? 'Saving the file snapshot…' : label}
-        className="size-6 text-muted-foreground"
+        className="size-6 text-muted-foreground hover:text-foreground"
         disabled={!connected || busy || saving}
         onClick={() => void fork()}
       >
-        <GitBranchPlus size={12} />
+        <GitBranchPlus size={13} />
       </MessageAction>
       {error && (
         <span role="alert" className="text-[0.625rem] text-destructive">

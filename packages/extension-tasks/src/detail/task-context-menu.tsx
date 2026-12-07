@@ -161,6 +161,7 @@ export function TaskContextMenu({
     | 'continue'
     | 'continue-machine'
     | 'archive-period'
+    | 'automation-rules'
     | null
   >(null)
   const supportsWorktreeOverride = source.worktreeDeletionOverrideSupported
@@ -750,116 +751,18 @@ export function TaskContextMenu({
                         <Sparkles />
                         Regenerate title
                       </Menu.Item>
-                      <Menu.Sub>
-                        <Menu.SubTrigger
-                          className={itemClass}
-                          disabled={!canEdit || !source.threadBehaviorSupported}
-                        >
-                          <Check /> Auto-settle behavior <ChevronRight className="ml-auto" />
-                        </Menu.SubTrigger>
-                        <Menu.Portal>
-                          <Menu.SubContent className={menuClass} collisionPadding={8}>
-                            <Menu.Item
-                              className={itemClass}
-                              onSelect={() => void run(() => patch({ settleBehavior: undefined }))}
-                            >
-                              {!task.settleBehavior && <Check />} Inherit project settings
-                            </Menu.Item>
-                            <Menu.Item
-                              className={itemClass}
-                              onSelect={() =>
-                                void run(() =>
-                                  patch({
-                                    settleBehavior: {
-                                      settleMerged: false,
-                                      settleClosed: false,
-                                      settleInactive: false,
-                                    },
-                                  }),
-                                )
-                              }
-                            >
-                              {task.settleBehavior?.settleMerged === false &&
-                                task.settleBehavior?.settleClosed === false &&
-                                task.settleBehavior?.settleInactive === false && <Check />}{' '}
-                              Never auto-settle
-                            </Menu.Item>
-                            {(
-                              [
-                                ['settleMerged', 'When PR merges'],
-                                ['settleClosed', 'When PR closes'],
-                                ['settleInactive', 'After 3 inactive days'],
-                              ] as const
-                            ).map(([field, label]) => (
-                              <Menu.Item
-                                key={field}
-                                className={itemClass}
-                                onSelect={() =>
-                                  void run(() =>
-                                    patch({
-                                      settleBehavior: {
-                                        settleMerged: false,
-                                        settleClosed: false,
-                                        settleInactive: false,
-                                        ...task.settleBehavior,
-                                        [field]: !task.settleBehavior?.[field],
-                                        ...(field === 'settleInactive' ? { inactiveDays: 3 } : {}),
-                                      },
-                                    }),
-                                  )
-                                }
-                              >
-                                {task.settleBehavior?.[field] && <Check />} {label}
-                              </Menu.Item>
-                            ))}
-                          </Menu.SubContent>
-                        </Menu.Portal>
-                      </Menu.Sub>
-                      <Menu.Sub>
-                        <Menu.SubTrigger
-                          className={itemClass}
-                          disabled={!canEdit || !source.threadBehaviorSupported}
-                        >
-                          <Archive /> Auto-archive after settled{' '}
-                          <ChevronRight className="ml-auto" />
-                        </Menu.SubTrigger>
-                        <Menu.Portal>
-                          <Menu.SubContent className={menuClass} collisionPadding={8}>
-                            <Menu.Item
-                              className={itemClass}
-                              onSelect={() =>
-                                void run(() => patch({ archiveAfterSettledDays: undefined }))
-                              }
-                            >
-                              {task.archiveAfterSettledDays === undefined && <Check />} Inherit
-                              project settings
-                            </Menu.Item>
-                            {[0, 1, 3, 7, 14, 30].map((days) => (
-                              <Menu.Item
-                                key={days}
-                                className={itemClass}
-                                onSelect={() =>
-                                  void run(() => patch({ archiveAfterSettledDays: days }))
-                                }
-                              >
-                                {task.archiveAfterSettledDays === days && <Check />}{' '}
-                                {days
-                                  ? `After ${days} ${days === 1 ? 'day' : 'days'} in Settled`
-                                  : 'Never automatically archive'}
-                              </Menu.Item>
-                            ))}
-                            <Menu.Item
-                              className={itemClass}
-                              onSelect={() => {
-                                setArchiveDays(String(task.archiveAfterSettledDays || 7))
-                                setDialog('archive-period')
-                              }}
-                            >
-                              Custom period…
-                            </Menu.Item>
-                          </Menu.SubContent>
-                        </Menu.Portal>
-                      </Menu.Sub>
+                      <Menu.Item
+                        className={itemClass}
+                        disabled={!canEdit || !source.threadBehaviorSupported}
+                        onSelect={() => {
+                          setArchiveDays(String(task.archiveAfterSettledDays ?? 7))
+                          setError('')
+                          setDialog('automation-rules')
+                        }}
+                      >
+                        <Archive />
+                        Auto-settle & archive…
+                      </Menu.Item>
                     </>
                   )}
                 </Menu.SubContent>
@@ -958,6 +861,137 @@ export function TaskContextMenu({
               {uiText('Save')}
             </Button>
           </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={dialog === 'automation-rules'}
+        onOpenChange={(open) => {
+          if (!open && !pending) setDialog(null)
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogTitle>Auto-settle & archive</DialogTitle>
+          <DialogDescription>
+            Choose when this thread settles automatically and how long settled threads wait before
+            archiving.
+          </DialogDescription>
+          <div className="grid gap-4">
+            <div className="grid gap-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Auto-settle</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={!task.settleBehavior ? 'secondary' : 'outline'}
+                  disabled={pending}
+                  onClick={() => void run(() => patch({ settleBehavior: undefined }))}
+                >
+                  Inherit project
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={
+                    task.settleBehavior?.settleMerged === false &&
+                    task.settleBehavior?.settleClosed === false &&
+                    task.settleBehavior?.settleInactive === false
+                      ? 'secondary'
+                      : 'outline'
+                  }
+                  disabled={pending}
+                  onClick={() =>
+                    void run(() =>
+                      patch({
+                        settleBehavior: {
+                          settleMerged: false,
+                          settleClosed: false,
+                          settleInactive: false,
+                        },
+                      }),
+                    )
+                  }
+                >
+                  Never
+                </Button>
+                {(
+                  [
+                    ['settleMerged', 'When PR merges'],
+                    ['settleClosed', 'When PR closes'],
+                    ['settleInactive', 'After 3 inactive days'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <Button
+                    key={field}
+                    type="button"
+                    size="sm"
+                    variant={task.settleBehavior?.[field] ? 'secondary' : 'outline'}
+                    disabled={pending}
+                    onClick={() =>
+                      void run(() =>
+                        patch({
+                          settleBehavior: {
+                            settleMerged: false,
+                            settleClosed: false,
+                            settleInactive: false,
+                            ...task.settleBehavior,
+                            [field]: !task.settleBehavior?.[field],
+                            ...(field === 'settleInactive' ? { inactiveDays: 3 } : {}),
+                          },
+                        }),
+                      )
+                    }
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                Auto-archive after settled
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={task.archiveAfterSettledDays === undefined ? 'secondary' : 'outline'}
+                  disabled={pending}
+                  onClick={() => void run(() => patch({ archiveAfterSettledDays: undefined }))}
+                >
+                  Inherit project
+                </Button>
+                {[0, 1, 3, 7, 14, 30].map((days) => (
+                  <Button
+                    key={days}
+                    type="button"
+                    size="sm"
+                    variant={task.archiveAfterSettledDays === days ? 'secondary' : 'outline'}
+                    disabled={pending}
+                    onClick={() => void run(() => patch({ archiveAfterSettledDays: days }))}
+                  >
+                    {days ? `${days}d` : 'Never'}
+                  </Button>
+                ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => {
+                    setArchiveDays(String(task.archiveAfterSettledDays || 7))
+                    setDialog('archive-period')
+                  }}
+                >
+                  Custom…
+                </Button>
+              </div>
+            </div>
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
       {(dialog === 'transfer' || dialog === 'continue-machine') &&

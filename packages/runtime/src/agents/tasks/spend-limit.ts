@@ -13,7 +13,7 @@ type FamilyTask = Pick<TaskMetadata, 'id' | 'delegation' | 'botJob' | 'spawnPare
 
 /** The thread that owns a family: follow child agents, Bot workers and local spawned threads up
  * to the top-level thread or Bot. A parent on another computer leaves this thread as the root. */
-export function spendFamilyRoot(tasks: ReadonlyMap<string, FamilyTask>, id: string) {
+function spendFamilyRoot(tasks: ReadonlyMap<string, FamilyTask>, id: string) {
   const seen = new Set<string>()
   let current = id
   for (;;) {

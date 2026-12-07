@@ -7,8 +7,17 @@ import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { createMobileTheme, MobileThemeContext } from './theme'
 
 export function MobileAppearance({ children }: { children: ReactNode }) {
-  const { theme, themePalette, codeTheme, importedCodeThemes, highContrast, colorVision } =
-    useMobilePreferences()
+  const {
+    theme,
+    themePalette,
+    codeTheme,
+    importedCodeThemes,
+    highContrast,
+    colorVision,
+    uiFontFamily,
+    uiTextSize,
+    terminalFontFamily,
+  } = useMobilePreferences()
   const reduceMotion = useReducedMotion()
   const accessibility = useAppearanceAccessibility()
   const system = useColorScheme()
@@ -26,6 +35,9 @@ export function MobileAppearance({ children }: { children: ReactNode }) {
           highContrast: highContrast || accessibility.highContrast,
           colorVision,
           reduceTransparency: accessibility.reduceTransparency,
+          uiFontFamily,
+          uiTextSize,
+          monospaceFontFamily: terminalFontFamily,
         },
       ),
       reduceMotion,
@@ -37,6 +49,9 @@ export function MobileAppearance({ children }: { children: ReactNode }) {
       importedCodeThemes,
       highContrast,
       colorVision,
+      uiFontFamily,
+      uiTextSize,
+      terminalFontFamily,
       reduceMotion,
       accessibility.highContrast,
       accessibility.reduceTransparency,

@@ -12,6 +12,7 @@ import {
   STUDIO_TERMINAL_SCOPE,
   runtimeComputerName,
   terminalGroups,
+  terminalScreenSchema,
   splitTerminal,
   type TerminalGroup,
   type TerminalInfo,
@@ -618,13 +619,60 @@ export function TerminalPane({
           )}
         </div>
         {active && (active.exited || !connected) && (
-          <div className="flex shrink-0 gap-2 px-1 text-xs text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-2 px-1 text-xs text-muted-foreground">
             {active.exited ? (
-              <span role="status">
-                {active.exitCode == null
-                  ? uiText('Process exited')
-                  : uiText('Process exited ({value0})', { value0: active.exitCode })}
-              </span>
+              <>
+                <span role="status">
+                  {active.exitCode == null
+                    ? uiText('Process exited')
+                    : uiText('Process exited ({value0})', { value0: active.exitCode })}
+                </span>
+                {active.exitCode != null &&
+                  active.exitCode !== 0 &&
+                  onAddSelection &&
+                  taskId !== STUDIO_TERMINAL_SCOPE && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-xs"
+                      disabled={busy}
+                      onClick={() => {
+                        const session = active
+                        const header = `Terminal "${session.title}" exited with code ${session.exitCode}. Please diagnose and fix this error:`
+                        if (!connected || !snapshot?.terminalScreenSupported) {
+                          onAddSelection(taskId, header)
+                          return
+                        }
+                        act(() =>
+                          request(
+                            '/api/terminals/screen',
+                            { id: session.id, lines: 80 },
+                            terminalScreenSchema,
+                          )
+                            .then((screen) => {
+                              const lines = screen.text
+                                .split('\n')
+                                .map((line) => line.trimEnd())
+                                .filter(
+                                  (line, index, all) => line.length > 0 || index < all.length - 1,
+                                )
+                              const tail = lines.slice(-40).join('\n').trim()
+                              onAddSelection(
+                                taskId,
+                                tail ? `${header}\n\n\`\`\`text\n${tail}\n\`\`\`` : header,
+                              )
+                            })
+                            .catch(() => {
+                              onAddSelection(taskId, header)
+                            }),
+                        )
+                      }}
+                    >
+                      {uiText('Send error to thread')}
+                    </Button>
+                  )}
+              </>
             ) : (
               <span role="status">{uiText('Computer offline · Input unavailable')}</span>
             )}

@@ -345,7 +345,14 @@ export class Sandboxes {
     if (this.socketTransport)
       values.DOVO_TASK_SOCKET = join(this.stateDirectory(taskId), 'dovo.sock')
     else if (tools) values.DOVO_TASK_URL = `http://host.docker.internal:${tools.port}`
-    return { ...server, command: TOOLS_COMMAND, args: [], envValues: values }
+    return {
+      ...server,
+      url: '',
+      headerValues: undefined,
+      command: TOOLS_COMMAND,
+      args: [],
+      envValues: values,
+    }
   }
 
   /** Whether this harness can run in a sandbox, and why not. */

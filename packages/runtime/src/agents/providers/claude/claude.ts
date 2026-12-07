@@ -562,7 +562,8 @@ export function createClaudeAdapter(): AgentAdapter {
     if (!run.taskId) throw new Error('Warm Claude turn needs a task')
     const config = JSON.stringify(
       [run.agent, run.tools, run.linkedDirectories, run.claudePlugins, permissionMode],
-      (key, value: unknown) => (key === 'DOVO_TASK_RUN_ID' ? undefined : value),
+      (key, value: unknown) =>
+        key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
     )
     const mcpServers = claudeMcpServers(run.agent.resources?.mcpServers ?? [])
     const mcpBinding = JSON.stringify(mcpServers)
@@ -686,7 +687,7 @@ export function createClaudeAdapter(): AgentAdapter {
           }
           initialized = true
         }
-        if (!run.compact && !run.sandbox)
+        if (!run.compact && !run.sandbox) {
           spares.remember(() => {
             let owner: ClaudeBinding = {
               activeRun: () => undefined,
@@ -713,6 +714,9 @@ export function createClaudeAdapter(): AgentAdapter {
               },
             }
           })
+          // Replenish the next spare immediately when one is claimed so parallel/rapid threads stay warm.
+          if (claimed) spares.prepare()
+        }
       } catch (error) {
         try {
           stream?.close()
@@ -1053,17 +1057,15 @@ export function createClaudeAdapter(): AgentAdapter {
       run = checkedPolicyRun(run, 'claude')
       if (run.goal) run = { ...run, prompt: goalCommandText(run.goal) }
       const requestedMode = claudePermissionMode(run.agent)
-      const restriction =
+      const [restriction, command] = await Promise.all([
         requestedMode === 'auto' && run.tools !== 'none' && !run.sandbox
-          ? await claudeAutoDisabledBy(run.cwd, run.agent.env, run.agent.args, run.isolateSettings)
-          : undefined
+          ? claudeAutoDisabledBy(run.cwd, run.agent.env, run.agent.args, run.isolateSettings)
+          : Promise.resolve(undefined),
+        run.sandbox ? Promise.resolve('claude') : claudeCommand(run.agent.endpoint, run.agent.env),
+      ])
       run.signal.throwIfAborted()
       if (restriction) run.onActivity(claudeAutoRestrictionText[restriction])
       const permissionMode = restriction ? 'default' : requestedMode
-      // Inside a sandbox the launcher maps `claude` to the Linux build installed with mise.
-      const command = run.sandbox
-        ? 'claude'
-        : await claudeCommand(run.agent.endpoint, run.agent.env)
       if (run.taskId && run.tools !== 'none') return runWarm(run, command, permissionMode)
       const controller = new AbortController(),
         abort = () => controller.abort()
@@ -1121,6 +1123,62 @@ export function createClaudeAdapter(): AgentAdapter {
           if (binding.child) await stopOwnedChild(binding.child)
         }
       }
+    },
+    prewarm: (agent, options) => {
+      void (async () => {
+        try {
+          const requestedMode = claudePermissionMode(agent)
+          const cwd = options?.cwd || process.cwd()
+          const [restriction, command] = await Promise.all([
+            requestedMode === 'auto'
+              ? claudeAutoDisabledBy(cwd, agent.env, agent.args, false)
+              : Promise.resolve(undefined),
+            claudeCommand(agent.endpoint, agent.env),
+          ])
+          const permissionMode = restriction ? 'default' : requestedMode
+          const syntheticRun: AgentRun = {
+            agent: { ...agent, env: { ...agent.env } },
+            cwd,
+            prompt: '',
+            signal: new AbortController().signal,
+            claudePlugins: options?.claudePlugins,
+            onSession: () => {},
+            onText: () => {},
+            onActivity: () => {},
+            approve: async () => 'deny',
+            ask: async () => null,
+          }
+          spares.remember(() => {
+            let owner: ClaudeBinding = {
+              activeRun: () => undefined,
+              capabilities: { unanswered: false },
+            }
+            const parked: ClaudeBinding = {
+              activeRun: (...args) => owner.activeRun(...args),
+              capabilities: owner.capabilities,
+            }
+            return {
+              options: claudeOptions(
+                syntheticRun,
+                new AbortController(),
+                parked,
+                command,
+                undefined,
+                permissionMode,
+              ),
+              bind: (next) => {
+                next.child = parked.child
+                if (next.child) next.activeRun()?.onOwnedProcess?.(next.child)
+                owner = next
+                parked.capabilities = next.capabilities
+              },
+            }
+          })
+          spares.prepare()
+        } catch {
+          // Background Claude prewarming is best-effort and never blocks thread creation.
+        }
+      })()
     },
     dispose: async () => {
       await Promise.all([spares.dispose(), ...[...active].map(close)])

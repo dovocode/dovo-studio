@@ -43,7 +43,9 @@
     "./file-pages": "./src/scm/use-file-pages.ts",
     "./comparison": "./src/scm/use-comparison.ts",
     "./pipeline-comparison": "./src/scm/pipeline-comparison.ts",
-    "./queue-templates": "./src/use-queue-templates.ts"
+    "./queue-templates": "./src/use-queue-templates.ts",
+    "./needs-you": "./src/needs-you.ts",
+    "./composer-queue": "./src/composer-queue.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

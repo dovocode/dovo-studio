@@ -1,85 +1,141 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Schema } from 'effect'
 import {
-  AlertTriangle,
+  BarChart3,
   CheckCircle2,
   FlaskConical,
   GitCommitHorizontal,
-  Lock,
   Play,
-  RotateCcw,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  Unlock,
   XCircle,
 } from 'lucide-react'
-import { useWorkspace } from '@dovo/studio-core'
+import { mutableArray, mutableStruct } from '@dovo/protocol'
+import {
+  sameWorkspaceFields,
+  useWorkspaceSelector,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, Dialog, DialogContent, DialogHeader, DialogTitle } from '@dovo/studio-ui'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Input,
+} from '@dovo/studio-ui'
 
-type LabsTab = 'oracle' | 'devices' | 'review' | 'vision'
-const anyResultSchema = Schema.Unknown
+type ToolTab = 'experiment' | 'bisect' | 'scorecard'
 
-type VisualOutcome =
-  | { kind: 'experiment'; passed: boolean; hypothesis: string; durationMs: number; detail: string }
+const experimentResultSchema = mutableStruct({
+  hypothesis: Schema.String,
+  passed: Schema.Boolean,
+  exitCode: Schema.Number,
+  durationMs: Schema.Number,
+  stdoutTail: Schema.optional(Schema.String),
+  stderrTail: Schema.optional(Schema.String),
+  cleanedUp: Schema.optional(Schema.Boolean),
+})
+
+const bisectResultSchema = mutableStruct({
+  culpritCommit: Schema.String,
+  subject: Schema.String,
+  capsule: Schema.optional(
+    mutableStruct({
+      summary: Schema.optional(Schema.String),
+    }),
+  ),
+})
+
+const scorecardResponseSchema = mutableStruct({
+  scorecard: mutableArray(
+    mutableStruct({
+      provider: Schema.String,
+      model: Schema.String,
+      runs: Schema.Number,
+      totalCostUsd: Schema.Number,
+      avgTokens: Schema.optional(Schema.Number),
+    }),
+  ),
+})
+
+type ToolOutcome =
+  | {
+      kind: 'experiment'
+      passed: boolean
+      hypothesis: string
+      durationMs: number
+      exitCode: number
+      output: string
+    }
   | { kind: 'bisect'; culpritCommit: string; subject: string; summary: string }
-  | { kind: 'shadow'; total: number; matched: number; diverged: number }
-  | { kind: 'release_gate'; canAdvance: boolean; phase: string; reason: string }
-  | {
-      kind: 'race_gate'
-      winner: string | null
-      requests: Array<{ requestId: string; deviceId: string; status: string }>
-    }
-  | {
-      kind: 'guardrails'
-      blocked: boolean
-      required: Array<{ verifier: string; satisfied: boolean }>
-    }
-  | { kind: 'personas'; personas: Array<{ title: string; prompt: string }> }
-  | {
-      kind: 'tactile'
-      controls: Array<{ id: string; label: string; enabled: boolean; reason?: string }>
-    }
-  | { kind: 'ocr'; hits: Array<{ file: string; line: number; matchedText: string }> }
   | {
       kind: 'scorecard'
-      rows: Array<{ provider: string; model: string; runs: number; totalCostUsd: number }>
+      rows: Array<{
+        provider: string
+        model: string
+        runs: number
+        totalCostUsd: number
+        avgTokens: number
+      }>
     }
-  | { kind: 'info'; title: string; lines: string[] }
 
 export function FrontierLabsDialog({
   open,
   onOpenChange,
+  activeTaskId,
+  initialTab,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  activeTaskId?: string
+  initialTab?: ToolTab
 }) {
   const uiText = useInterfaceText()
-  const { request, connected, workspace } = useWorkspace()
-  const [tab, setTab] = useState<LabsTab>('oracle')
+  const select = useCallback(
+    (value: WorkspaceContextValue) => {
+      const task = activeTaskId
+        ? value.workspace.tasks.find((item) => item.id === activeTaskId)
+        : undefined
+      const repository = task
+        ? value.workspace.repositories.find((repo) => repo.id === task.repositoryId)
+        : value.workspace.repositories.find((repo) => !repo.kind && !!repo.path)
+      return {
+        request: value.request,
+        connected: value.connected,
+        task,
+        repository,
+      }
+    },
+    [activeTaskId],
+  )
+  const { request, connected, task, repository } = useWorkspaceSelector(select, sameWorkspaceFields)
+
+  const [tab, setTab] = useState<ToolTab>(initialTab ?? 'experiment')
+  useEffect(() => {
+    if (open && initialTab) {
+      setTab(initialTab)
+      setError('')
+    }
+  }, [open, initialTab])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [outcome, setOutcome] = useState<VisualOutcome | null>(null)
+  const [outcome, setOutcome] = useState<ToolOutcome | null>(null)
 
-  const activeTask = workspace?.tasks[0]
-  const defaultFile = useMemo(
-    () => activeTask?.files[0]?.path ?? 'packages/protocol/src/tasks/moonshots.ts',
-    [activeTask],
+  const [hypothesis, setHypothesis] = useState('')
+  const [command, setCommand] = useState('')
+  const [goodRef, setGoodRef] = useState('HEAD~5')
+  const [badRef, setBadRef] = useState('HEAD')
+  const [bisectCommand, setBisectCommand] = useState('')
+  const [projectOnly, setProjectOnly] = useState(false)
+
+  const repoPath = useMemo(
+    () => (repository && !repository.kind ? repository.path : undefined),
+    [repository],
   )
-  const defaultBranch = activeTask?.checkoutBranch ?? 'HEAD'
 
-  // Effortless smart-default inputs
-  const [hypothesis, setHypothesis] = useState('Lower busy_timeout to 2500ms')
-  const [command, setCommand] = useState('pnpm --version')
-  const [linuxPassed, setLinuxPassed] = useState(true)
-  const [macSigned, setMacSigned] = useState(true)
-  const [deviceVerified, setDeviceVerified] = useState(false)
-  const [deviceLocked, setDeviceLocked] = useState(true)
-  const [proofState, setProofState] = useState<'passed' | 'failed' | 'stale'>('passed')
-  const [ocrText, setOcrText] = useState('Needs you\nImplement plan')
-
-  const runAction = async (fn: () => Promise<VisualOutcome>) => {
+  const runAction = async (fn: () => Promise<ToolOutcome>) => {
     if (busy || !connected) return
     setBusy(true)
     setError('')
@@ -94,26 +150,25 @@ export function FrontierLabsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl bg-card text-card-foreground">
+      <DialogContent data-surface="solid" className="max-w-xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center justify-between gap-2 text-sm">
-            <span className="flex items-center gap-2">
-              <FlaskConical className="size-4 text-primary" />
-              {uiText('Frontier Labs')}
-            </span>
-            <span className="text-[11px] font-normal text-muted-foreground">
-              {activeTask ? `Context: ${activeTask.title}` : 'Local runtime'}
-            </span>
+          <DialogTitle className="flex items-center gap-2 text-sm">
+            <FlaskConical className="size-4 text-primary" aria-hidden />
+            {uiText('Checkout tools')}
           </DialogTitle>
+          <DialogDescription className="text-xs">
+            {repository && !repository.kind
+              ? `Scoped to ${repository.name}${task?.checkoutBranch ? ` · ${task.checkoutBranch}` : ''}`
+              : uiText('Run isolated checks, git bisect, or inspect local model stats.')}
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-wrap gap-1 border-b border-border pb-2">
+        <div className="flex flex-wrap gap-1 border-b border-border/70 pb-2">
           {(
             [
-              ['oracle', uiText('What-if & Bisect'), Play],
-              ['devices', uiText('Phones & Releases'), Smartphone],
-              ['review', uiText('Proofs & Review'), ShieldCheck],
-              ['vision', uiText('Vision & Tactile'), Sparkles],
+              ['experiment', uiText('Worktree check'), FlaskConical],
+              ['bisect', uiText('Git bisect'), GitCommitHorizontal],
+              ['scorecard', uiText('Model scorecard'), BarChart3],
             ] as const
           ).map(([id, label, Icon]) => (
             <Button
@@ -121,726 +176,286 @@ export function FrontierLabsDialog({
               type="button"
               size="sm"
               variant={tab === id ? 'secondary' : 'ghost'}
-              className="h-7 gap-1.5 px-2.5 text-xs"
+              className="h-7 gap-1.5 text-xs"
               onClick={() => {
                 setTab(id)
                 setError('')
               }}
             >
-              <Icon className="size-3.5" />
+              <Icon className="size-3.5" aria-hidden />
               {label}
             </Button>
           ))}
         </div>
 
         <div className="space-y-3 text-xs">
-          {tab === 'oracle' && (
-            <div className="space-y-2.5">
-              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">
-                    {uiText('Test a "what-if" in a disposable worktree')}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Primary checkout stays untouched
-                  </span>
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    value={hypothesis}
-                    onChange={(e) => setHypothesis(e.target.value)}
-                    placeholder="What do you want to test?"
-                    className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5"
-                  />
-                  <input
-                    value={command}
-                    onChange={(e) => setCommand(e.target.value)}
-                    placeholder="Check command"
-                    className="w-44 rounded-md border border-border bg-background px-2.5 py-1.5 font-mono"
-                  />
-                  <Button
-                    size="sm"
-                    disabled={busy || !connected}
-                    onClick={() =>
-                      void runAction(async () => {
-                        const res = (await request(
-                          '/api/tasks/empirical-experiment',
-                          { hypothesis, edits: [], command },
-                          anyResultSchema,
-                        )) as {
-                          hypothesis: string
-                          passed: boolean
-                          durationMs: number
-                          stdoutTail?: string
-                          stderrTail?: string
-                        }
-                        return {
-                          kind: 'experiment',
-                          passed: res.passed,
-                          hypothesis: res.hypothesis,
-                          durationMs: res.durationMs,
-                          detail: (res.stdoutTail || res.stderrTail || 'Completed cleanly').trim(),
-                        }
-                      })
-                    }
-                  >
-                    {uiText('Run')}
-                  </Button>
-                </div>
+          {tab === 'experiment' && (
+            <form
+              className="space-y-2.5"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!command.trim()) return
+                void runAction(async () => {
+                  const res = await request(
+                    '/api/tasks/empirical-experiment',
+                    {
+                      ...(repoPath ? { cwd: repoPath } : {}),
+                      hypothesis: hypothesis.trim() || command.trim(),
+                      edits: [],
+                      command: command.trim(),
+                    },
+                    experimentResultSchema,
+                  )
+                  return {
+                    kind: 'experiment',
+                    passed: res.passed,
+                    hypothesis: res.hypothesis,
+                    durationMs: res.durationMs,
+                    exitCode: res.exitCode,
+                    output: (res.stderrTail || res.stdoutTail || '').trim(),
+                  }
+                })
+              }}
+            >
+              <p className="text-muted-foreground">
+                Run a verification command in a temporary detached git worktree without modifying
+                your current working tree.
+              </p>
+              <label className="grid gap-1">
+                <span className="font-medium text-foreground">Hypothesis (optional)</span>
+                <Input
+                  value={hypothesis}
+                  onChange={(e) => setHypothesis(e.target.value)}
+                  placeholder="e.g. Unit tests pass on a clean HEAD worktree"
+                />
+              </label>
+              <label className="grid gap-1">
+                <span className="font-medium text-foreground">Verification command</span>
+                <Input
+                  value={command}
+                  onChange={(e) => setCommand(e.target.value)}
+                  placeholder="e.g. pnpm test"
+                  className="font-mono text-xs"
+                />
+              </label>
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!connected || busy || !command.trim() || !repoPath}
+                >
+                  <Play className="size-3.5" aria-hidden />
+                  {busy ? uiText('Running…') : uiText('Run in isolated worktree')}
+                </Button>
               </div>
+            </form>
+          )}
 
+          {tab === 'bisect' && (
+            <form
+              className="space-y-2.5"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!goodRef.trim() || !badRef.trim() || !bisectCommand.trim()) return
+                void runAction(async () => {
+                  const res = await request(
+                    '/api/tasks/bisect',
+                    {
+                      ...(repoPath ? { cwd: repoPath } : {}),
+                      goodRef: goodRef.trim(),
+                      badRef: badRef.trim(),
+                      testCommand: bisectCommand.trim(),
+                    },
+                    bisectResultSchema,
+                  )
+                  return {
+                    kind: 'bisect',
+                    culpritCommit: res.culpritCommit,
+                    subject: res.subject,
+                    summary: res.capsule?.summary ?? '',
+                  }
+                })
+              }}
+            >
+              <p className="text-muted-foreground">
+                Find the commit that introduced a regression using an isolated git bisect worktree.
+              </p>
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={busy || !connected}
-                  onClick={() =>
-                    void runAction(async () => {
-                      const res = (await request(
-                        '/api/tasks/bisect',
-                        { goodRef: 'HEAD~3', badRef: 'HEAD', testCommand: command },
-                        anyResultSchema,
-                      )) as {
-                        culpritCommit: string
-                        subject: string
-                        capsule?: { patchSummary?: string }
-                      }
-                      return {
-                        kind: 'bisect',
-                        culpritCommit: res.culpritCommit,
-                        subject: res.subject,
-                        summary: res.capsule?.patchSummary ?? res.subject,
-                      }
-                    })
-                  }
-                  className="flex flex-col items-start gap-1 rounded-lg border border-border bg-muted/20 p-3 text-left transition-colors hover:bg-muted/40 disabled:opacity-50"
-                >
-                  <span className="flex items-center gap-1.5 font-medium">
-                    <GitCommitHorizontal className="size-3.5 text-primary" />
-                    {uiText('Find breaking commit')}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Bisects HEAD~3..HEAD automatically in a scratch worktree
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={busy || !connected}
-                  onClick={() =>
-                    void runAction(async () => {
-                      const res = (await request(
-                        '/api/tasks/shadow-replay',
-                        {
-                          baseUrl: 'http://127.0.0.1:3000',
-                          headUrl: 'http://127.0.0.1:3001',
-                          tape: [{ id: 'health', method: 'GET', path: '/api/health' }],
-                        },
-                        anyResultSchema,
-                      )) as { total: number; matched: number; diverged: number }
-                      return { kind: 'shadow', ...res }
-                    })
-                  }
-                  className="flex flex-col items-start gap-1 rounded-lg border border-border bg-muted/20 p-3 text-left transition-colors hover:bg-muted/40 disabled:opacity-50"
-                >
-                  <span className="flex items-center gap-1.5 font-medium">
-                    <Play className="size-3.5 text-primary" />
-                    {uiText('Shadow-replay local traffic')}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Compares main vs. worktree responses side by side
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {tab === 'devices' && (
-            <div className="space-y-2.5">
-              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">{uiText('Physical-Device Release Gate')}</span>
-                  <Button
-                    size="sm"
-                    disabled={busy || !connected}
-                    onClick={() =>
-                      void runAction(async () => {
-                        const res = (await request(
-                          '/api/devices/release-gate',
-                          {
-                            targetRevision: 'abc1234',
-                            linuxTestRevision: 'abc1234',
-                            linuxPassed,
-                            macSignedRevision: 'abc1234',
-                            macSigned,
-                            deviceVerifiedRevision: 'abc1234',
-                            deviceVerified,
-                            deviceLocked,
-                          },
-                          anyResultSchema,
-                        )) as { canAdvance: boolean; phase: string; reason: string }
-                        return { kind: 'release_gate', ...res }
-                      })
-                    }
-                  >
-                    {uiText('Check readiness')}
-                  </Button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    ['Linux tests', linuxPassed, setLinuxPassed],
-                    ['Mac signed', macSigned, setMacSigned],
-                    ['iPhone verified', deviceVerified, setDeviceVerified],
-                    ['iPhone locked', deviceLocked, setDeviceLocked],
-                  ].map(([label, val, setter]) => (
-                    <button
-                      key={label as string}
-                      type="button"
-                      onClick={() => (setter as (v: boolean) => void)(!(val as boolean))}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
-                        val
-                          ? 'border-primary/40 bg-primary/15 text-foreground'
-                          : 'border-border bg-background text-muted-foreground'
-                      }`}
-                    >
-                      {val ? '✓ ' : '○ '}
-                      {label as string}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">{uiText('On-Command Real-Phone Race')}</span>
-                  <span className="text-[11px] text-muted-foreground">
-                    Pick the winner after both phones tap
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy || !connected}
-                    onClick={() =>
-                      void runAction(async () => {
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'create',
-                            gateId: 'seat-demo',
-                            resource: 'seat-1',
-                          },
-                          anyResultSchema,
-                        )
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'hold',
-                            gateId: 'seat-demo',
-                            requestId: 'ios',
-                            deviceId: 'iPhone',
-                          },
-                          anyResultSchema,
-                        )
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'hold',
-                            gateId: 'seat-demo',
-                            requestId: 'android',
-                            deviceId: 'Android',
-                          },
-                          anyResultSchema,
-                        )
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'release',
-                            gateId: 'seat-demo',
-                            requestId: 'ios',
-                            releaseId: `rel-ios-${Date.now()}`,
-                          },
-                          anyResultSchema,
-                        )
-                        const res = (await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'release',
-                            gateId: 'seat-demo',
-                            requestId: 'android',
-                            releaseId: `rel-and-${Date.now()}`,
-                          },
-                          anyResultSchema,
-                        )) as {
-                          gate: {
-                            winnerRequestId: string | null
-                            requests: Array<{ requestId: string; deviceId: string; status: string }>
-                          }
-                        }
-                        return {
-                          kind: 'race_gate',
-                          winner: res.gate.winnerRequestId,
-                          requests: res.gate.requests,
-                        }
-                      })
-                    }
-                  >
-                    {uiText('Run race: iOS first')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={busy || !connected}
-                    onClick={() =>
-                      void runAction(async () => {
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'create',
-                            gateId: 'seat-demo',
-                            resource: 'seat-1',
-                          },
-                          anyResultSchema,
-                        )
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'hold',
-                            gateId: 'seat-demo',
-                            requestId: 'ios',
-                            deviceId: 'iPhone',
-                          },
-                          anyResultSchema,
-                        )
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'hold',
-                            gateId: 'seat-demo',
-                            requestId: 'android',
-                            deviceId: 'Android',
-                          },
-                          anyResultSchema,
-                        )
-                        await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'release',
-                            gateId: 'seat-demo',
-                            requestId: 'android',
-                            releaseId: `rel-and-${Date.now()}`,
-                          },
-                          anyResultSchema,
-                        )
-                        const res = (await request(
-                          '/api/dev/race-gate',
-                          {
-                            action: 'release',
-                            gateId: 'seat-demo',
-                            requestId: 'ios',
-                            releaseId: `rel-ios-${Date.now()}`,
-                          },
-                          anyResultSchema,
-                        )) as {
-                          gate: {
-                            winnerRequestId: string | null
-                            requests: Array<{ requestId: string; deviceId: string; status: string }>
-                          }
-                        }
-                        return {
-                          kind: 'race_gate',
-                          winner: res.gate.winnerRequestId,
-                          requests: res.gate.requests,
-                        }
-                      })
-                    }
-                  >
-                    <RotateCcw className="mr-1 size-3" />
-                    {uiText('Flip: Android first')}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === 'review' && (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={busy || !connected}
-                onClick={() =>
-                  void runAction(async () => {
-                    const res = (await request(
-                      '/api/tasks/formal-guardrails',
-                      {
-                        taskId: activeTask?.id ?? 'task-1',
-                        revision: 'HEAD',
-                        editedPaths: [defaultFile],
-                      },
-                      anyResultSchema,
-                    )) as {
-                      blocked: boolean
-                      required: Array<{ verifier: string; satisfied: boolean }>
-                    }
-                    return { kind: 'guardrails', ...res }
-                  })
-                }
-                className="flex flex-col items-start gap-1 rounded-lg border border-border bg-muted/20 p-3 text-left transition-colors hover:bg-muted/40"
-              >
-                <span className="font-medium">
-                  {uiText('Check Lean 4 / TLA2 / Bend 2 guardrails')}
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  Auto-scoped to {defaultFile}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || !connected}
-                onClick={() =>
-                  void runAction(async () => {
-                    const res = (await request(
-                      '/api/tasks/adversarial-review',
-                      { branch: defaultBranch, changedFiles: [defaultFile] },
-                      anyResultSchema,
-                    )) as { personas: Array<{ title: string; prompt: string }> }
-                    return { kind: 'personas', personas: res.personas }
-                  })
-                }
-                className="flex flex-col items-start gap-1 rounded-lg border border-border bg-muted/20 p-3 text-left transition-colors hover:bg-muted/40"
-              >
-                <span className="font-medium">{uiText('Stress-test PR (3 hostile personas)')}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  6-month maintainer, attacker & outage simulator
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || !connected}
-                onClick={() =>
-                  void runAction(async () => {
-                    const res = (await request(
-                      '/api/labs/chaos-suite',
-                      undefined,
-                      anyResultSchema,
-                      'GET',
-                    )) as {
-                      scenarios: Array<{ name: string; expectedInvariant: string }>
-                    }
-                    return {
-                      kind: 'info',
-                      title: 'Overnight Red-Team Chaos Suite',
-                      lines: res.scenarios.map((s) => `${s.name} — ${s.expectedInvariant}`),
-                    }
-                  })
-                }
-                className="flex flex-col items-start gap-1 rounded-lg border border-border bg-muted/20 p-3 text-left transition-colors hover:bg-muted/40"
-              >
-                <span className="font-medium">{uiText('Overnight Chaos Suite')}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  Offline drops, background approvals & stale proofs
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={busy || !connected}
-                onClick={() =>
-                  void runAction(async () => {
-                    const res = (await request(
-                      '/api/analytics/model-scorecard',
-                      undefined,
-                      anyResultSchema,
-                      'GET',
-                    )) as {
-                      scorecard: Array<{
-                        provider: string
-                        model: string
-                        runs: number
-                        totalCostUsd: number
-                      }>
-                    }
-                    return { kind: 'scorecard', rows: res.scorecard }
-                  })
-                }
-                className="flex flex-col items-start gap-1 rounded-lg border border-border bg-muted/20 p-3 text-left transition-colors hover:bg-muted/40"
-              >
-                <span className="font-medium">{uiText('Local Model Scorecard')}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  Ranked runs & cost from local SQLite telemetry
-                </span>
-              </button>
-            </div>
-          )}
-
-          {tab === 'vision' && (
-            <div className="space-y-2.5">
-              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-                <span className="font-medium">
-                  {uiText('Camera-to-PR · Locate component from visible text')}
-                </span>
-                <div className="flex gap-1.5">
-                  <input
-                    value={ocrText.replace(/\n/g, ', ')}
-                    onChange={(e) => setOcrText(e.target.value.replace(/,\s*/g, '\n'))}
-                    className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5"
+                <label className="grid gap-1">
+                  <span className="font-medium text-foreground">Good commit / ref</span>
+                  <Input
+                    value={goodRef}
+                    onChange={(e) => setGoodRef(e.target.value)}
+                    placeholder="HEAD~10"
+                    className="font-mono text-xs"
                   />
-                  <Button
-                    size="sm"
-                    disabled={busy || !connected}
-                    onClick={() =>
-                      void runAction(async () => {
-                        const res = (await request(
-                          '/api/vision/locate-components',
-                          { ocrLines: ocrText.split('\n').filter(Boolean) },
-                          anyResultSchema,
-                        )) as { hits: Array<{ file: string; line: number; matchedText: string }> }
-                        return { kind: 'ocr', hits: res.hits }
-                      })
-                    }
-                  >
-                    Locate
-                  </Button>
-                </div>
+                </label>
+                <label className="grid gap-1">
+                  <span className="font-medium text-foreground">Bad commit / ref</span>
+                  <Input
+                    value={badRef}
+                    onChange={(e) => setBadRef(e.target.value)}
+                    placeholder="HEAD"
+                    className="font-mono text-xs"
+                  />
+                </label>
               </div>
+              <label className="grid gap-1">
+                <span className="font-medium text-foreground">Test command (exit 0 = good)</span>
+                <Input
+                  value={bisectCommand}
+                  onChange={(e) => setBisectCommand(e.target.value)}
+                  placeholder="e.g. pnpm exec vp test path/to/file.test.ts"
+                  className="font-mono text-xs"
+                />
+              </label>
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={
+                    !connected ||
+                    busy ||
+                    !goodRef.trim() ||
+                    !badRef.trim() ||
+                    !bisectCommand.trim() ||
+                    !repoPath
+                  }
+                >
+                  <GitCommitHorizontal className="size-3.5" aria-hidden />
+                  {busy ? uiText('Bisecting…') : uiText('Start bisect')}
+                </Button>
+              </div>
+            </form>
+          )}
 
-              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">{uiText('Proof-Gated Tactile Remote')}</span>
-                  <div className="flex gap-1">
-                    {(['passed', 'failed', 'stale'] as const).map((state) => (
-                      <Button
-                        key={state}
-                        size="sm"
-                        variant={proofState === state ? 'secondary' : 'ghost'}
-                        className="h-6 px-2 text-[11px]"
-                        onClick={() => {
-                          setProofState(state)
-                          void runAction(async () => {
-                            const res = (await request(
-                              '/api/labs/tactile-remote',
-                              {
-                                revision: 'abc1234',
-                                proofState: state,
-                                exactRevisionMatch: true,
-                                canRollback: true,
-                              },
-                              anyResultSchema,
-                            )) as {
-                              controls: Array<{
-                                id: string
-                                label: string
-                                enabled: boolean
-                                reason?: string
-                              }>
-                            }
-                            return { kind: 'tactile', controls: res.controls }
-                          })
-                        }}
-                      >
-                        {state}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Tap a proof state to watch Promote lock/unlock and Rollback appear automatically.
-                </p>
+          {tab === 'scorecard' && (
+            <div className="space-y-2.5">
+              <p className="text-muted-foreground">
+                Recorded runs, average tokens, and spend by provider and model on this computer.
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {repository && !repository.kind && (
+                  <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                    <Checkbox
+                      checked={projectOnly}
+                      onCheckedChange={(checked) => setProjectOnly(checked === true)}
+                    />
+                    Filter to {repository.name}
+                  </label>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!connected || busy}
+                  onClick={() =>
+                    void runAction(async () => {
+                      const query =
+                        projectOnly && repository?.id
+                          ? `?repositoryId=${encodeURIComponent(repository.id)}`
+                          : ''
+                      const res = await request(
+                        `/api/analytics/model-scorecard${query}`,
+                        undefined,
+                        scorecardResponseSchema,
+                        'GET',
+                      )
+                      return {
+                        kind: 'scorecard',
+                        rows: res.scorecard.map((row) => ({
+                          ...row,
+                          avgTokens: Math.round(row.avgTokens ?? 0),
+                        })),
+                      }
+                    })
+                  }
+                >
+                  <BarChart3 className="size-3.5" aria-hidden />
+                  {busy ? uiText('Loading…') : uiText('Load scorecard')}
+                </Button>
               </div>
             </div>
           )}
 
           {error && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-            >
-              <XCircle className="size-4 shrink-0" />
-              <span>{error}</span>
-            </div>
+            <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-2 text-destructive">
+              {error}
+            </p>
           )}
 
           {outcome && (
-            <div className="rounded-lg border border-border bg-background p-3">
+            <div className="rounded-lg border border-border/80 bg-muted/30 p-3">
               {outcome.kind === 'experiment' && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 font-medium">
-                      {outcome.passed ? (
-                        <CheckCircle2 className="size-4 text-emerald-500" />
-                      ) : (
-                        <XCircle className="size-4 text-destructive" />
-                      )}
-                      {outcome.passed ? 'Hypothesis passed' : 'Hypothesis failed'} ·{' '}
-                      {outcome.hypothesis}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {outcome.durationMs}ms · worktree cleaned
-                    </span>
+                  <div className="flex items-center gap-1.5 font-medium">
+                    {outcome.passed ? (
+                      <CheckCircle2 className="size-4 text-status-success" aria-hidden />
+                    ) : (
+                      <XCircle className="size-4 text-destructive" aria-hidden />
+                    )}
+                    <span>{outcome.passed ? 'Passed' : `Failed (exit ${outcome.exitCode})`}</span>
+                    <span className="text-muted-foreground">· {outcome.durationMs}ms</span>
                   </div>
-                  <p className="font-mono text-[11px] text-muted-foreground">{outcome.detail}</p>
+                  <p className="text-muted-foreground">{outcome.hypothesis}</p>
+                  {outcome.output && (
+                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-[11px] text-muted-foreground">
+                      {outcome.output}
+                    </pre>
+                  )}
                 </div>
               )}
 
               {outcome.kind === 'bisect' && (
                 <div className="space-y-1">
-                  <p className="font-medium">
-                    Culprit commit:{' '}
-                    <code className="font-mono">{outcome.culpritCommit.slice(0, 7)}</code>
+                  <p className="font-medium text-foreground">
+                    First bad commit:{' '}
+                    <code className="font-mono text-primary">
+                      {outcome.culpritCommit.slice(0, 10)}
+                    </code>
                   </p>
-                  <p className="text-muted-foreground">{outcome.summary}</p>
-                </div>
-              )}
-
-              {outcome.kind === 'shadow' && (
-                <p className="font-medium">
-                  Shadow replay: {outcome.matched}/{outcome.total} matched · {outcome.diverged}{' '}
-                  diverged
-                </p>
-              )}
-
-              {outcome.kind === 'release_gate' && (
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {outcome.canAdvance ? (
-                      <Unlock className="size-4 text-emerald-500" />
-                    ) : (
-                      <Lock className="size-4 text-amber-500" />
-                    )}
-                    <div>
-                      <p className="font-medium">
-                        {outcome.canAdvance
-                          ? 'Ready to advance release'
-                          : `Paused (${outcome.phase.replace(/_/g, ' ')})`}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">{outcome.reason}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {outcome.kind === 'race_gate' && (
-                <div className="space-y-1.5">
-                  <p className="font-medium">
-                    Winner: <span className="text-primary">{outcome.winner ?? 'None yet'}</span>{' '}
-                    (single-winner invariant held)
-                  </p>
-                  <div className="flex gap-2">
-                    {outcome.requests.map((r) => (
-                      <span
-                        key={r.requestId}
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                          r.status === 'won'
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : 'bg-muted text-muted-foreground'
-                        }`}
-                      >
-                        {r.deviceId}: {r.status}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {outcome.kind === 'guardrails' && (
-                <div className="space-y-1.5">
-                  <p className="flex items-center gap-1.5 font-medium">
-                    {outcome.blocked ? (
-                      <AlertTriangle className="size-4 text-amber-500" />
-                    ) : (
-                      <CheckCircle2 className="size-4 text-emerald-500" />
-                    )}
-                    {outcome.blocked
-                      ? 'Formal proof required before green Proof of Done'
-                      : 'All formal guardrails satisfied'}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {outcome.required.map((r) => (
-                      <span
-                        key={r.verifier}
-                        className="rounded-full border border-border px-2 py-0.5 text-[11px]"
-                      >
-                        {r.satisfied ? '✓ ' : '○ '}
-                        {r.verifier}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {outcome.kind === 'personas' && (
-                <ul className="space-y-1.5">
-                  {outcome.personas.map((p) => (
-                    <li key={p.title}>
-                      <span className="font-medium">{p.title}:</span>{' '}
-                      <span className="text-muted-foreground">{p.prompt}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {outcome.kind === 'tactile' && (
-                <div className="flex flex-wrap gap-2">
-                  {outcome.controls.map((c) => (
-                    <Button
-                      key={c.id}
-                      size="sm"
-                      variant={c.enabled ? 'default' : 'outline'}
-                      disabled={!c.enabled}
-                    >
-                      {c.enabled ? (
-                        <Unlock className="mr-1 size-3" />
-                      ) : (
-                        <Lock className="mr-1 size-3" />
-                      )}
-                      {c.label}
-                    </Button>
-                  ))}
-                </div>
-              )}
-
-              {outcome.kind === 'ocr' && (
-                <div className="space-y-1">
-                  <p className="font-medium">Matched components ({outcome.hits.length})</p>
-                  {outcome.hits.slice(0, 5).map((h) => (
-                    <p
-                      key={`${h.file}:${h.line}`}
-                      className="font-mono text-[11px] text-muted-foreground"
-                    >
-                      {h.file}:{h.line} — “{h.matchedText}”
-                    </p>
-                  ))}
+                  {outcome.subject && <p className="text-foreground">{outcome.subject}</p>}
+                  {outcome.summary && <p className="text-muted-foreground">{outcome.summary}</p>}
                 </div>
               )}
 
               {outcome.kind === 'scorecard' && (
-                <div className="space-y-1">
-                  <p className="font-medium">Local Model Scorecard</p>
+                <div className="space-y-1.5">
+                  <p className="font-medium text-foreground">Local Model Scorecard</p>
                   {!outcome.rows.length ? (
                     <p className="text-muted-foreground">No recorded runs yet.</p>
                   ) : (
-                    outcome.rows.slice(0, 5).map((row) => (
-                      <p
-                        key={`${row.provider}:${row.model}`}
-                        className="text-[11px] text-muted-foreground"
-                      >
-                        {row.provider} / {row.model} · {row.runs} runs · ${row.totalCostUsd}
-                      </p>
-                    ))
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="text-muted-foreground">
+                          <tr>
+                            <th className="py-1 pr-2 font-normal">Model</th>
+                            <th className="py-1 px-2 text-right font-normal">Runs</th>
+                            <th className="py-1 px-2 text-right font-normal">Avg tokens</th>
+                            <th className="py-1 pl-2 text-right font-normal">Cost</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {outcome.rows.map((row) => (
+                            <tr
+                              key={`${row.provider}:${row.model}`}
+                              className="border-t border-border/60"
+                            >
+                              <td className="py-1 pr-2 font-mono">
+                                {row.provider} / {row.model}
+                              </td>
+                              <td className="py-1 px-2 text-right tabular-nums">{row.runs}</td>
+                              <td className="py-1 px-2 text-right tabular-nums">
+                                {row.avgTokens.toLocaleString()}
+                              </td>
+                              <td className="py-1 pl-2 text-right tabular-nums">
+                                ${row.totalCostUsd.toFixed(2)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
-                </div>
-              )}
-
-              {outcome.kind === 'info' && (
-                <div className="space-y-1">
-                  <p className="font-medium">{outcome.title}</p>
-                  {outcome.lines.map((line) => (
-                    <p key={line} className="text-[11px] text-muted-foreground">
-                      • {line}
-                    </p>
-                  ))}
                 </div>
               )}
             </div>

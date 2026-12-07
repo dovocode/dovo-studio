@@ -8,14 +8,25 @@ import { ProcessError } from '../../process.js'
 export function listBranchesEffect(s: Pick<Services, 'git'>, cwd: string) {
   return runtimeProgram(
     Effect.gen(function* () {
-      const { branch: current } = yield* runtimeOperation(() => s.git.inspect(cwd))
-      const refs = yield* runtimeOperation(() =>
-        s.git.command(cwd, [
-          'for-each-ref',
-          '--format=%(refname)%00%(worktreepath)%00%(symref)',
-          'refs/heads/',
-          'refs/remotes/',
-        ]),
+      const [{ branch: current }, refs, headResult] = yield* Effect.all(
+        [
+          runtimeOperation(() => s.git.inspect(cwd)),
+          runtimeOperation(() =>
+            s.git.command(cwd, [
+              'for-each-ref',
+              '--format=%(refname)%00%(worktreepath)%00%(symref)',
+              'refs/heads/',
+              'refs/remotes/',
+            ]),
+          ),
+          runtimeOperation(() =>
+            s.git.command(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']),
+          ).pipe(
+            Effect.map((value) => ({ ok: true as const, value })),
+            Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+          ),
+        ],
+        { concurrency: 'unbounded' },
       )
       const originDefault = refs
         .split('\n')
@@ -37,19 +48,20 @@ export function listBranchesEffect(s: Pick<Services, 'git'>, cwd: string) {
                 },
               ]
         })
-      const head = (yield* runtimeOperation(() =>
-        s.git.command(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']),
-      ).pipe(
-        Effect.catch((error) =>
-          error instanceof RuntimeOperationError &&
-          error.cause instanceof ProcessError &&
-          error.cause.code === 1 &&
-          current !== 'detached HEAD' &&
-          !branches.some((branch) => branch.ref === `refs/heads/${current}`)
-            ? Effect.succeed('unborn')
-            : Effect.fail(error),
-        ),
-      )).trim()
+      let head: string
+      if (headResult.ok) {
+        head = headResult.value.trim()
+      } else if (
+        headResult.error instanceof RuntimeOperationError &&
+        headResult.error.cause instanceof ProcessError &&
+        headResult.error.cause.code === 1 &&
+        current !== 'detached HEAD' &&
+        !branches.some((branch) => branch.ref === `refs/heads/${current}`)
+      ) {
+        head = 'unborn'
+      } else {
+        return yield* Effect.fail(headResult.error)
+      }
       return decode(branchesSchema, {
         current,
         revision: `${head}:${current}`,

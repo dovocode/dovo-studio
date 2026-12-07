@@ -8,8 +8,8 @@ const presentation = {
     tone: 'text-status-warning',
     canvas: 'bg-status-warning/5',
   },
-  html: { icon: AppWindow, tone: 'text-blue-600 dark:text-blue-300', canvas: 'bg-blue-500/5' },
-  svg: { icon: Shapes, tone: 'text-violet-600 dark:text-violet-300', canvas: 'bg-violet-500/5' },
+  html: { icon: AppWindow, tone: 'text-primary', canvas: 'bg-primary/5' },
+  svg: { icon: Shapes, tone: 'text-primary', canvas: 'bg-primary/5' },
   code: {
     icon: CodeXml,
     tone: 'text-status-success',

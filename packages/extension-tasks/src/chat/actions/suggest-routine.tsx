@@ -1,5 +1,5 @@
 import { CalendarPlus } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   randomUUID,
   routineSuggestionFields,
@@ -9,7 +9,13 @@ import {
   type ChatMessage,
   type RoutineSuggestionFields,
 } from '@dovo/protocol'
-import { clientScopeKey, useStudioHost, useWorkspace } from '@dovo/studio-core'
+import {
+  clientScopeKey,
+  sameWorkspaceFields,
+  useStudioHost,
+  useWorkspaceSelector,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import {
   Button,
   Dialog,
@@ -22,7 +28,19 @@ import {
 } from '@dovo/studio-ui'
 
 export function SuggestRoutine({ taskId, message }: { taskId: string; message: ChatMessage }) {
-  const { activeRuntimeId, connected, connection, request, snapshot, workspace } = useWorkspace()
+  const select = useCallback(
+    (value: WorkspaceContextValue) => ({
+      activeRuntimeId: value.activeRuntimeId,
+      connected: value.connected,
+      connection: value.connection,
+      request: value.request,
+      routineSuggestionsSupported: value.snapshot?.routineSuggestionsSupported,
+      bot: value.workspace.tasks.find((task) => task.id === taskId)?.bot,
+    }),
+    [taskId],
+  )
+  const { activeRuntimeId, connected, connection, request, routineSuggestionsSupported, bot } =
+    useWorkspaceSelector(select, sameWorkspaceFields)
   const host = useStudioHost()
   const [draft, setDraft] = useState<RoutineSuggestionFields>()
   const [busy, setBusy] = useState(false)
@@ -40,8 +58,7 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
       active.current = ''
     }
   }, [scope])
-  const bot = workspace.tasks.find((task) => task.id === taskId)?.bot
-  if (message.role !== 'user' || !bot || !snapshot?.routineSuggestionsSupported) return null
+  if (message.role !== 'user' || !bot || !routineSuggestionsSupported) return null
   const words = routineSuggestionWords(message)
   if (!words) return null
   const enabled = bot.state !== 'paused'
@@ -85,7 +102,7 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
       <MessageAction
         label="Suggest a routine"
         disabled={!enabled}
-        className="size-6 text-muted-foreground"
+        className="size-6 text-muted-foreground hover:text-foreground"
         onClick={() => {
           id.current = undefined
           setError('')
@@ -97,7 +114,7 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
           )
         }}
       >
-        <CalendarPlus size={12} />
+        <CalendarPlus size={13} />
       </MessageAction>
       {draft && (
         <Dialog

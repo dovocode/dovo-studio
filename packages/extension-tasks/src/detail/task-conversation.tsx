@@ -141,7 +141,19 @@ export function TaskConversation({
   }, [collapseComposerOnScroll, minimalComposer])
   const [managePullTask, setManagePullTask] = useState<string | null>(null)
   const [pending, setPending] = useApplicationState<(PendingMessage & { scope: string })[]>([])
-  const { pendingMessages: savedMessages, connection, workspace } = useWorkspace()
+  const {
+    pendingMessages: savedMessages,
+    connection,
+    workspace,
+    snapshot,
+    request,
+    connected,
+    activeRuntimeId,
+  } = useWorkspace()
+  const hasBlockingInput =
+    (snapshot?.questions ?? []).some((item) => item.taskId === task.id) ||
+    (snapshot?.secureInputs ?? []).some((item) => item.taskId === task.id) ||
+    (snapshot?.approvals ?? []).some((item) => item.taskId === task.id)
   const pendingRecovery =
     recoveryInsert?.taskId === task.id && recoveryInsert.scope === runtimeRecoveryScope(connection)
       ? recoveryInsert
@@ -234,7 +246,6 @@ export function TaskConversation({
     !task.historyBefore &&
     !compactions?.length &&
     !historyError
-  const { snapshot, request, connected, activeRuntimeId } = useWorkspace()
   const loaded =
     historyLoaded ?? (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(task.id))
   const viewed = useTaskViewed(task, visible && loaded && !temporary)
@@ -365,29 +376,7 @@ export function TaskConversation({
               />
             </ArtifactOpenContext>
           )}
-          {(budget.tokenExceeded || budget.timeExceeded) && (
-            <p
-              role="status"
-              className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-2 text-xs text-status-warning"
-            >
-              Thread budget reached ·{' '}
-              {budget.tokens !== undefined
-                ? `${budget.tokens.toLocaleString()} tokens`
-                : 'tokens unavailable'}{' '}
-              · {Math.round(budget.minutes)} agent minutes. The agent can continue.
-            </p>
-          )}
-          {viewed.error && (
-            <div
-              role="status"
-              className="flex items-center gap-2 px-5 text-xs text-muted-foreground"
-            >
-              <span title={viewed.error}>Couldn’t update read status.</span>
-              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={viewed.retry}>
-                {uiText('Retry')}
-              </Button>
-            </div>
-          )}
+          {/* Priority-ordered Attention Slot: blocking decisions take sole focus above the composer. */}
           {preparation ? (
             <PreparationProgress
               preparation={preparation}
@@ -411,9 +400,6 @@ export function TaskConversation({
               <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
             </div>
           ) : null}
-          {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
-            <QuotaResumeNotice task={task} command={visible && quotaCommand} />
-          )}
           <SpendPauseNotice task={task} />
           <TaskQuestions
             taskId={task.id}
@@ -434,10 +420,42 @@ export function TaskConversation({
           {visible && <TaskSecureInputs taskId={task.id} />}
           <RunControls task={task} showFailure={!preparation?.failed} approvalId={approvalId} />
           <PlanApproval task={task} />
-          {onCodeReview && <CodeReviewCard task={task} onOpen={onCodeReview} visible={visible} />}
-          <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
-          <ReviewCommentsTray task={task} className="px-5 pb-2" />
-          <BotMentionsStrip task={task} />
+          {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
+            <QuotaResumeNotice task={task} command={visible && quotaCommand} />
+          )}
+          {!hasBlockingInput && (
+            <>
+              {(budget.tokenExceeded || budget.timeExceeded) && (
+                <p
+                  role="status"
+                  className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-1.5 text-[0.6875rem] text-status-warning"
+                >
+                  Thread budget reached ·{' '}
+                  {budget.tokens !== undefined
+                    ? `${budget.tokens.toLocaleString()} tokens`
+                    : 'tokens unavailable'}{' '}
+                  · {Math.round(budget.minutes)}m
+                </p>
+              )}
+              {viewed.error && (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 px-5 text-xs text-muted-foreground"
+                >
+                  <span title={viewed.error}>Couldn’t update read status.</span>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={viewed.retry}>
+                    {uiText('Retry')}
+                  </Button>
+                </div>
+              )}
+              {onCodeReview && (
+                <CodeReviewCard task={task} onOpen={onCodeReview} visible={visible} />
+              )}
+              <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
+              <ReviewCommentsTray task={task} className="px-5 pb-2" />
+              <BotMentionsStrip task={task} />
+            </>
+          )}
           <div
             ref={composer}
             className={welcome ? 'mb-auto w-full shrink-0 pb-8' : undefined}

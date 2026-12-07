@@ -94,4 +94,6 @@ export const iconAssets = {
   reopen: require('../../../assets/icons/reopen.png'),
   external: require('../../../assets/icons/external.png'),
   newChat: require('../../../assets/icons/newChat.png'),
+  reply: require('../../../assets/icons/reply.png'),
+  quote: require('../../../assets/icons/quote.png'),
 } satisfies Record<IconName, ImageSourcePropType>

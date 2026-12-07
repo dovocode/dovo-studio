@@ -1,0 +1,285 @@
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vite-plus/test'
+import { GitService } from './git.js'
+import {
+  cloneWorktreeCaches,
+  cloneWorktreeTreeCoW,
+  copyFileWithReflink,
+  isPurePackageInstallCommand,
+  lockfilesMatch,
+  parseStatusExclusions,
+  probeCopyOnWrite,
+} from './cow-clone.js'
+import { StandbyWorktreePool } from '../tasks/standby-worktrees.js'
+
+async function initRepo(root: string) {
+  const git = new GitService()
+  await git.command(root, ['init', '-b', 'main'])
+  await git.command(root, ['config', 'user.email', 'test@dovo.test'])
+  await git.command(root, ['config', 'user.name', 'Dovo Test'])
+  await writeFile(join(root, 'README.md'), '# demo\n', 'utf8')
+  await git.command(root, ['add', 'README.md'])
+  await git.command(root, ['commit', '-m', 'init'])
+  return git
+}
+
+it('probes CoW capability without writing into the source repo and copies via reflink fallback', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-cow-test-'))
+  try {
+    const srcDir = join(root, 'repo')
+    const dstDir = join(root, 'worktrees')
+    await mkdir(srcDir, { recursive: true })
+    await writeFile(join(srcDir, 'hello.txt'), 'hello cow', 'utf8')
+
+    const cap = await probeCopyOnWrite(srcDir, dstDir)
+    expect(typeof cap.supported).toBe('boolean')
+    expect(cap.sameVolume).toBe(true)
+
+    const copied = join(dstDir, 'hello.txt')
+    await copyFileWithReflink(join(srcDir, 'hello.txt'), copied, true)
+    expect(await readFile(copied, 'utf8')).toBe('hello cow')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('validates pure package install commands and lockfile SHA-256 matching safely', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-lock-test-'))
+  try {
+    const a = join(root, 'a')
+    const b = join(root, 'b')
+    await mkdir(a, { recursive: true })
+    await mkdir(b, { recursive: true })
+
+    expect((await lockfilesMatch(a, b)).matched).toBe(false)
+
+    await writeFile(join(a, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8')
+    await writeFile(join(b, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8')
+    expect(await lockfilesMatch(a, b)).toEqual({ matched: true, lockfiles: ['pnpm-lock.yaml'] })
+
+    await writeFile(join(b, 'pnpm-lock.yaml'), 'lockfileVersion: 9.1\n', 'utf8')
+    expect((await lockfilesMatch(a, b)).matched).toBe(false)
+
+    expect(isPurePackageInstallCommand('pnpm install')).toBe(true)
+    expect(isPurePackageInstallCommand('pnpm install --frozen-lockfile')).toBe(true)
+    expect(isPurePackageInstallCommand('npm ci --prefer-offline')).toBe(true)
+    expect(isPurePackageInstallCommand('bun install --frozen-lockfile')).toBe(true)
+    expect(isPurePackageInstallCommand('pnpm install && pnpm build')).toBe(false)
+    expect(isPurePackageInstallCommand('pnpm install; echo hi')).toBe(false)
+    expect(isPurePackageInstallCommand('echo ok > setup.txt')).toBe(false)
+    expect(isPurePackageInstallCommand('')).toBe(false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('never copies symlinks or overwrites existing directories in cloneWorktreeCaches', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-cow-cache-'))
+  try {
+    const src = join(root, 'src')
+    const dst = join(root, 'dst')
+    const external = join(root, 'external')
+    await mkdir(src, { recursive: true })
+    await mkdir(dst, { recursive: true })
+    await mkdir(external, { recursive: true })
+    await writeFile(join(external, 'secret.txt'), 'secret', 'utf8')
+    await symlink(external, join(src, 'node_modules'))
+
+    const result = await cloneWorktreeCaches(src, dst)
+    expect(result.cloned).toEqual([])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('uses the clean-tree fast path in git.snapshot and produces the exact HEAD tree SHA', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-fast-snap-'))
+  try {
+    const git = await initRepo(root)
+    const headTree = (await git.command(root, ['rev-parse', 'HEAD^{tree}'])).trim()
+    const checkoutSpy = vi.spyOn(git, 'checkoutCommand')
+
+    const cleanSnap = await git.snapshot(root, 'refs/dovo/checkpoints/clean/before')
+    expect(cleanSnap).toBe(headTree)
+    // Clean fast path skips `git add -A` and `git write-tree` completely.
+    expect(checkoutSpy).not.toHaveBeenCalled()
+
+    // Unchanged checkpoints short-circuit in 0ms without spawning git diff.
+    const cmdSpy = vi.spyOn(git, 'command')
+    const unchanged = await git.checkpointChanges(root, cleanSnap, cleanSnap)
+    expect(unchanged).toEqual({ files: [], omitted: [] })
+    expect(cmdSpy).not.toHaveBeenCalled()
+
+    // Dirty tree falls back to private-index snapshot and captures the new file.
+    await writeFile(join(root, 'dirty.txt'), 'changed\n', 'utf8')
+    // Backdate mtime past the 1.5s racy-clean guard so a subsequent unchanged follow-up reuses the cached tree.
+    const { utimes } = await import('node:fs/promises')
+    const past = new Date(Date.now() - 5000)
+    await utimes(join(root, 'dirty.txt'), past, past)
+    const dirtySnap = await git.snapshot(root, 'refs/dovo/checkpoints/dirty/after')
+    expect(dirtySnap).not.toBe(headTree)
+    expect(checkoutSpy).toHaveBeenCalled()
+
+    // Unchanged follow-up snapshot reuses the exact cached tree without re-running git add/write-tree.
+    checkoutSpy.mockClear()
+    const followupSnap = await git.snapshot(root, 'refs/dovo/checkpoints/dirty/followup-before')
+    expect(followupSnap).toBe(dirtySnap)
+    expect(checkoutSpy).not.toHaveBeenCalled()
+
+    // Editing the dirty file immediately invalidates the cache and computes a new tree SHA.
+    await writeFile(join(root, 'dirty.txt'), 'changed again\n', 'utf8')
+    const editedSnap = await git.snapshot(root, 'refs/dovo/checkpoints/dirty/after-edit')
+    expect(editedSnap).not.toBe(dirtySnap)
+    expect(checkoutSpy).toHaveBeenCalled()
+
+    const diff = await git.checkpointChanges(root, cleanSnap, dirtySnap)
+    expect(diff.files.map((f) => f.path)).toEqual(['dirty.txt'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('warms and atomically claims a standby worktree and disposes cleanly', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-standby-'))
+  try {
+    const repo = join(root, 'repo')
+    const worktrees = join(root, 'worktrees')
+    await mkdir(repo, { recursive: true })
+    const git = await initRepo(repo)
+    const commonDir = (
+      await git.command(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    ).trim()
+    const head = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+
+    const pool = new StandbyWorktreePool(git, () => worktrees)
+    await pool.warm(commonDir, repo, head)
+    expect(pool.has(commonDir)).toBe(true)
+
+    const targetDir = join(worktrees, 'claimed-task')
+    const claimed = await pool.claim(commonDir, repo, targetDir, 'dovo/fast-branch', head)
+    expect(claimed).toBe(true)
+    expect(pool.has(commonDir)).toBe(false)
+    expect((await git.command(targetDir, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()).toBe(
+      'dovo/fast-branch',
+    )
+    expect(await readFile(join(targetDir, 'README.md'), 'utf8')).toBe('# demo\n')
+
+    // Warm another slot, advance main by a commit, and verify delta claim still succeeds.
+    await pool.warm(commonDir, repo, head)
+    expect(pool.size()).toBe(1)
+    await writeFile(join(repo, 'NEW.md'), 'delta commit\n', 'utf8')
+    await git.command(repo, ['add', 'NEW.md'])
+    await git.command(repo, ['commit', '-m', 'second'])
+    const head2 = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+    const deltaDir = join(worktrees, 'claimed-delta')
+    const claimedDelta = await pool.claim(commonDir, repo, deltaDir, 'dovo/delta-branch', head2)
+    expect(claimedDelta).toBe(true)
+    expect(await readFile(join(deltaDir, 'NEW.md'), 'utf8')).toBe('delta commit\n')
+    expect((await git.command(deltaDir, ['rev-parse', 'HEAD'])).trim()).toBe(head2)
+
+    // Warm another slot and verify dispose cleans it up completely.
+    await pool.warm(commonDir, repo, head2)
+    expect(pool.size()).toBe(1)
+    await pool.dispose()
+    expect(pool.size()).toBe(0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('appends checkout.workers=0 via GIT_CONFIG_COUNT without clobbering existing entries', () => {
+  const git = new GitService()
+  const baseEnv = {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'http.extraHeader',
+    GIT_CONFIG_VALUE_0: 'x',
+  }
+  const env = git.parallelCheckoutEnv(baseEnv)
+  expect(env.GIT_CONFIG_COUNT).toBe('2')
+  expect(env.GIT_CONFIG_KEY_0).toBe('http.extraHeader')
+  expect(env.GIT_CONFIG_KEY_1).toBe('checkout.workers')
+  expect(env.GIT_CONFIG_VALUE_1).toBe('0')
+})
+
+it('parses git status exclusions and clones only clean tracked subtrees without leaking untracked or ignored files', async () => {
+  const dirty = parseStatusExclusions(' M src/a.ts\0?? untracked.txt\0!! .env\0')
+  expect(dirty.cleanTracked).toBe(false)
+
+  const clean = parseStatusExclusions('?? untracked.txt\0!! apps/web/node_modules/\0!! .env\0')
+  expect(clean.cleanTracked).toBe(true)
+  expect([...clean.excludedPaths].sort()).toEqual([
+    '.env',
+    'apps/web/node_modules',
+    'untracked.txt',
+  ])
+  expect([...clean.excludedAncestors].sort()).toEqual(['apps', 'apps/web'])
+
+  const root = await mkdtemp(join(tmpdir(), 'dovo-cow-tree-'))
+  try {
+    const repo = join(root, 'repo')
+    const target = join(root, 'wt')
+    await mkdir(join(repo, 'packages', 'core'), { recursive: true })
+    await mkdir(join(repo, 'apps', 'web', 'src'), { recursive: true })
+    await mkdir(join(repo, 'apps', 'web', 'node_modules', 'pkg'), { recursive: true })
+    const git = await initRepo(repo)
+    await writeFile(join(repo, '.gitignore'), '.env\nnode_modules/\n', 'utf8')
+    await writeFile(join(repo, 'packages', 'core', 'index.ts'), 'export const ok = 1\n', 'utf8')
+    await writeFile(join(repo, 'apps', 'web', 'src', 'main.ts'), 'export const app = 2\n', 'utf8')
+    await git.command(repo, ['add', '.gitignore', 'packages/core/index.ts', 'apps/web/src/main.ts'])
+    await git.command(repo, ['commit', '-m', 'add tracked tree'])
+
+    // Add untracked and gitignored files that MUST NOT leak into the new worktree.
+    await writeFile(join(repo, '.env'), 'SECRET=do-not-copy\n', 'utf8')
+    await writeFile(join(repo, 'scratch.tmp'), 'untracked\n', 'utf8')
+    await writeFile(
+      join(repo, 'apps', 'web', 'node_modules', 'pkg', 'index.js'),
+      'ignored\n',
+      'utf8',
+    )
+
+    await git.command(repo, ['worktree', 'add', '--no-checkout', '-b', 'cow-tree', target, 'HEAD'])
+    const statusZ = await git.command(repo, [
+      '--no-optional-locks',
+      'status',
+      '--porcelain=v1',
+      '--ignored=matching',
+      '-z',
+    ])
+    const exclusions = parseStatusExclusions(statusZ)
+    expect(exclusions.cleanTracked).toBe(true)
+    const sourceGitDir = (
+      await git.command(repo, ['rev-parse', '--path-format=absolute', '--git-dir'])
+    ).trim()
+
+    const result = await cloneWorktreeTreeCoW(repo, target, {
+      ...exclusions,
+      sourceGitDir,
+      forceReflink: false,
+    })
+    expect(result.seededIndex).toBe(true)
+    expect(result.clonedSubtrees).toBeGreaterThanOrEqual(1) // packages/ cloned as whole subtree
+
+    // Tracked files exist and match exactly.
+    expect(await readFile(join(target, 'packages', 'core', 'index.ts'), 'utf8')).toBe(
+      'export const ok = 1\n',
+    )
+    expect(await readFile(join(target, 'apps', 'web', 'src', 'main.ts'), 'utf8')).toBe(
+      'export const app = 2\n',
+    )
+    // Untracked and gitignored files were NOT leaked.
+    await expect(readFile(join(target, '.env'), 'utf8')).rejects.toThrow()
+    await expect(readFile(join(target, 'scratch.tmp'), 'utf8')).rejects.toThrow()
+    await expect(
+      readFile(join(target, 'apps', 'web', 'node_modules', 'pkg', 'index.js'), 'utf8'),
+    ).rejects.toThrow()
+
+    // Seeded index reports a completely clean worktree against HEAD.
+    await git.command(target, ['update-index', '-q', '--refresh'])
+    const wtStatus = await git.command(target, ['status', '--porcelain=v1', '-z'])
+    expect(wtStatus).toBe('')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

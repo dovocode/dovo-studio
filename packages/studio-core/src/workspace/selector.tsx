@@ -2,6 +2,7 @@ import { RegistryContext, useAtomValue } from '@effect/atom-react'
 import { Atom } from 'effect/reactivity'
 import {
   createContext,
+  use,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -13,6 +14,7 @@ import { sameShallowFields } from '@dovo/client-runtime'
 import { WorkspaceContext, type WorkspaceContextValue } from './context'
 
 const WorkspaceStateContext = createContext<Atom.Writable<WorkspaceContextValue> | null>(null)
+const emptyWorkspaceAtom = Atom.make<unknown>(undefined)
 
 /** Broad readers keep the context value; selectors subscribe only to the slice they render. */
 export function WorkspaceValueProvider({
@@ -52,12 +54,17 @@ export function useWorkspaceSelector<A>(
   equals: (previous: A, next: A) => boolean = Object.is,
 ): A {
   const atom = useContext(WorkspaceStateContext)
-  if (!atom) throw new Error('WorkspaceProvider is required')
   const selected = useMemo(
-    () => Atom.withEquality(Atom.map(atom, select), equals),
+    () => (atom ? Atom.withEquality(Atom.map(atom, select), equals) : emptyWorkspaceAtom),
     [atom, select, equals],
   )
-  return useAtomValue(selected)
+  const atomValue = useAtomValue(selected)
+  if (atom) return atomValue as A
+  // Support direct WorkspaceContext.Provider trees (such as isolated tests) without subscribing
+  // WorkspaceValueProvider trees to broad WorkspaceContext updates.
+  const fallback = use(WorkspaceContext)
+  if (!fallback) throw new Error('WorkspaceProvider is required')
+  return select(fallback)
 }
 
 /** Compare selected records field by field, for action and identity slices. */

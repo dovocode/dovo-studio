@@ -22,10 +22,12 @@ import { WorkspaceRowLayoutSettings } from '../workspace/row-layout-settings'
 export default function AppearanceScreen() {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
   const {
     theme,
     themePalette,
+    uiFontFamily,
+    uiTextSize,
     threadDensity,
     botLayout,
     botsInThreads,
@@ -34,10 +36,16 @@ export default function AppearanceScreen() {
     navSectionOrder,
     terminalFontFamily,
     terminalFontSize,
+    terminalCustomFontSize,
     highContrast,
     colorVision,
     motion,
   } = useMobilePreferences()
+  const effectiveTerminalSize = terminalCustomFontSize
+    ? terminalFontSize
+    : Math.max(11, uiTextSize - 3)
+  const previewFontFamily = typography?.fontFamily
+  const previewMonoFamily = typography?.monospaceFontFamily
   return (
     <SettingsPage>
       <ScreenHeader title={uiText('Appearance')} />
@@ -278,53 +286,187 @@ export default function AppearanceScreen() {
           title={uiText('Color palette')}
           footer={uiText('The same palettes as desktop, with both light and dark previews.')}
         >
-          {studioThemeIds.map((id) => {
-            const palette = studioThemes[id]
-            const selected = themePalette === id
-            return (
-              <Pressable
-                key={id}
-                testID={'Theme palette ' + palette.name}
-                accessibilityRole="radio"
-                accessibilityLabel={palette.name}
-                accessibilityHint={palette.description}
-                accessibilityState={{ checked: selected }}
-                aria-checked={selected}
-                onPress={() => updateMobilePreferences({ themePalette: id })}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  backgroundColor: selected ? colors.selection : colors.surface,
-                  alignItems: 'center',
-                  minHeight: 60,
-                  padding: 12,
-                  gap: 12,
-                  opacity: pressed ? 0.7 : 1,
-                })}
-              >
-                <View
-                  style={{ width: 72, flexDirection: 'row', borderRadius: 6, overflow: 'hidden' }}
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: 12,
+            }}
+          >
+            {studioThemeIds.map((id) => {
+              const palette = studioThemes[id]
+              const selected = themePalette === id
+              return (
+                <Pressable
+                  key={id}
+                  testID={'Theme palette ' + palette.name}
+                  accessibilityRole="radio"
+                  accessibilityLabel={palette.name}
+                  accessibilityHint={palette.description}
+                  accessibilityState={{ checked: selected }}
+                  aria-checked={selected}
+                  onPress={() => updateMobilePreferences({ themePalette: id })}
+                  style={({ pressed }) => ({
+                    width: '48%',
+                    flexGrow: 1,
+                    minWidth: 132,
+                    borderRadius: 16,
+                    padding: 12,
+                    gap: 10,
+                    backgroundColor: selected ? colors.selection : colors.background,
+                    borderWidth: selected ? 1.5 : 1,
+                    borderColor: selected ? colors.accent : colors.border,
+                    opacity: pressed ? 0.78 : 1,
+                  })}
                 >
-                  <PalettePreview colors={palette.dark} />
-                  <PalettePreview colors={palette.light} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={styles.text}>{palette.name}</Text>
-                  <Text style={styles.muted}>{palette.description}</Text>
-                </View>
-                {selected && <Icon name="check" size={16} color={colors.accent} />}
-              </Pressable>
-            )
-          })}
+                  <View
+                    accessible={false}
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 6,
+                    }}
+                  >
+                    <PaletteOrb colors={palette.light} />
+                    <PaletteOrb colors={palette.dark} />
+                  </View>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                    }}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
+                    >
+                      {palette.name}
+                    </Text>
+                    {selected && <Icon name="check" size={14} color={colors.accent} />}
+                  </View>
+                </Pressable>
+              )
+            })}
+          </View>
         </SettingsGroup>
-        <CodeThemeSettings />
         <SettingsGroup
-          title={uiText('Terminal')}
+          title={uiText('Text')}
           footer={uiText(
-            'JetBrains Mono Nerd Font is bundled for offline shell and developer icons. Changes apply to open terminals.',
+            'Choose the system font or an alternate style for the app, and a monospace font for code, diffs, and the terminal.',
           )}
         >
+          <View
+            style={{
+              padding: 14,
+              gap: 4,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+            }}
+          >
+            <Text
+              style={{
+                color: colors.text,
+                fontSize: uiTextSize,
+                lineHeight: Math.round(uiTextSize * 1.38),
+                fontFamily: previewFontFamily,
+              }}
+            >
+              <InterfaceText>{'The quick brown fox jumps over the lazy dog.'}</InterfaceText>
+            </Text>
+            <Text
+              style={{
+                color: colors.muted,
+                fontSize: Math.max(12, uiTextSize - 3),
+                lineHeight: Math.round(Math.max(12, uiTextSize - 3) * 1.35),
+                fontFamily: previewFontFamily,
+              }}
+            >
+              <InterfaceText>
+                {'Messages, labels, and headings scale with this size.'}
+              </InterfaceText>
+            </Text>
+          </View>
+          <View
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              gap: 10,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text style={[styles.text, { fontSize: 15, fontWeight: '500' }]}>
+                {uiText('Text size')}
+              </Text>
+              <Text style={styles.muted}>{`${uiTextSize} pt`}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text style={[styles.muted, { fontSize: 12, fontWeight: '600' }]}>A</Text>
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {[13, 14, 15, 16, 17, 18, 19, 20].map((size) => {
+                  const active = size <= uiTextSize
+                  const current = size === uiTextSize
+                  return (
+                    <Pressable
+                      key={size}
+                      accessibilityRole="button"
+                      accessibilityLabel={uiText('Text size {value0} pt', { value0: String(size) })}
+                      accessibilityState={{ selected: current }}
+                      onPress={() => updateMobilePreferences({ uiTextSize: size })}
+                      style={{
+                        flex: 1,
+                        height: 32,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: current ? 18 : '100%',
+                          height: current ? 18 : 4,
+                          borderRadius: 999,
+                          backgroundColor: current
+                            ? colors.text
+                            : active
+                              ? colors.accent
+                              : colors.border,
+                        }}
+                      />
+                    </Pressable>
+                  )
+                })}
+              </View>
+              <Text style={[styles.muted, { fontSize: 18, fontWeight: '600' }]}>A</Text>
+            </View>
+          </View>
           <Choice
-            label={uiText('Terminal font')}
+            label={uiText('Font')}
+            value={uiFontFamily}
+            items={[
+              { id: '', name: uiText('System') },
+              { id: 'rounded', name: uiText('Rounded') },
+              { id: 'serif', name: uiText('Serif') },
+              { id: 'mono', name: uiText('Monospace') },
+            ]}
+            onChange={(value) => {
+              if (value === '' || value === 'rounded' || value === 'serif' || value === 'mono')
+                updateMobilePreferences({ uiFontFamily: value })
+            }}
+          />
+          <Choice
+            label={uiText('Monospace font')}
             value={terminalFontFamily}
             items={[
               { id: '', name: uiText('System monospace') },
@@ -335,35 +477,145 @@ export default function AppearanceScreen() {
                 updateMobilePreferences({ terminalFontFamily: value })
             }}
           />
-          <Choice
-            label={uiText('Terminal font size')}
-            value={String(terminalFontSize)}
-            items={Array.from({ length: 25 }, (_, index) => ({
-              id: String(index + 8),
-              name: `${index + 8} px`,
-            }))}
-            onChange={(value) => {
-              const size = Number(value)
-              if (Number.isInteger(size) && size >= 8 && size <= 32)
-                updateMobilePreferences({ terminalFontSize: size })
+        </SettingsGroup>
+        <CodeThemeSettings />
+        <SettingsGroup
+          title={uiText('Terminal')}
+          footer={uiText(
+            'JetBrains Mono Nerd Font is bundled for offline shell and developer icons. Changes apply to open terminals.',
+          )}
+        >
+          <View
+            accessible={false}
+            style={{
+              margin: 12,
+              borderRadius: 12,
+              padding: 12,
+              gap: 3,
+              backgroundColor: colors.background,
+              borderWidth: 1,
+              borderColor: colors.border,
             }}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: previewMonoFamily,
+                fontSize: effectiveTerminalSize,
+                lineHeight: Math.round(effectiveTerminalSize * 1.4),
+                color: colors.accent,
+              }}
+            >
+              {'~/dovo git:(main) ✗ vp dev'}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: previewMonoFamily,
+                fontSize: effectiveTerminalSize,
+                lineHeight: Math.round(effectiveTerminalSize * 1.4),
+                color: colors.success,
+              }}
+            >
+              {'VITE ready in 1.24s'}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: previewMonoFamily,
+                fontSize: effectiveTerminalSize,
+                lineHeight: Math.round(effectiveTerminalSize * 1.4),
+                color: colors.muted,
+              }}
+            >
+              {'➜ Local: http://127.0.0.1:5173/'}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: previewMonoFamily,
+                fontSize: effectiveTerminalSize,
+                lineHeight: Math.round(effectiveTerminalSize * 1.4),
+                color: colors.warning,
+              }}
+            >
+              {'✓ 85 passed · 2 warnings · 0 failed'}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: previewMonoFamily,
+                fontSize: effectiveTerminalSize,
+                lineHeight: Math.round(effectiveTerminalSize * 1.4),
+                color: colors.text,
+              }}
+            >
+              {'READY watching for changes'}
+            </Text>
+          </View>
+          <SettingsSwitchRow
+            label={uiText('Custom font size')}
+            value={terminalCustomFontSize}
+            onValueChange={(value) => updateMobilePreferences({ terminalCustomFontSize: value })}
           />
+          {terminalCustomFontSize && (
+            <Choice
+              label={uiText('Terminal font size')}
+              value={String(terminalFontSize)}
+              items={Array.from({ length: 25 }, (_, index) => ({
+                id: String(index + 8),
+                name: `${index + 8} px`,
+              }))}
+              onChange={(value) => {
+                const size = Number(value)
+                if (Number.isInteger(size) && size >= 8 && size <= 32)
+                  updateMobilePreferences({ terminalFontSize: size })
+              }}
+            />
+          )}
         </SettingsGroup>
       </SettingsScrollView>
     </SettingsPage>
   )
 }
-function PalettePreview({ colors }: { colors: StudioThemeColors }) {
+function PaletteOrb({ colors }: { colors: StudioThemeColors }) {
   return (
     <View
       accessible={false}
-      style={{ width: '50%', height: 36, padding: 6, backgroundColor: colors.background, gap: 3 }}
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        backgroundColor: colors.background,
+        borderWidth: 2,
+        borderColor: colors.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
     >
       <View
-        style={{ height: 3, width: '80%', borderRadius: 2, backgroundColor: colors.foreground }}
+        style={{
+          width: 22,
+          height: 22,
+          borderRadius: 11,
+          backgroundColor: colors.primary,
+          opacity: 0.72,
+          transform: [{ translateX: -4 }, { translateY: -4 }],
+        }}
       />
-      <View style={{ height: 3, width: '50%', borderRadius: 2, backgroundColor: colors.primary }} />
-      <View style={{ height: 3, width: '65%', borderRadius: 2, backgroundColor: colors.signal }} />
+      <View
+        style={{
+          position: 'absolute',
+          width: 14,
+          height: 14,
+          borderRadius: 7,
+          backgroundColor: colors.signal,
+          opacity: 0.65,
+          right: 3,
+          bottom: 3,
+        }}
+      />
     </View>
   )
 }

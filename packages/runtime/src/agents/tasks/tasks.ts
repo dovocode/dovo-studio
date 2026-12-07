@@ -233,6 +233,7 @@ export class Tasks {
     studioTools: () => StudioTools = noStudioTools,
     linkedProjectsEnabled: () => boolean = () => true,
     pullRequestBabysittingEnabled: () => boolean = () => false,
+    compactAgentToolsEnabled: () => boolean = () => false,
   ) {
     this.runner = new TaskTurnRunner(
       store,
@@ -252,6 +253,7 @@ export class Tasks {
       studioTools,
       linkedProjectsEnabled,
       pullRequestBabysittingEnabled,
+      compactAgentToolsEnabled,
     )
     this.runner.setMemoryProtection((taskId, turnId, controller) => {
       const current = () => {
@@ -2792,13 +2794,13 @@ export class Tasks {
               yield* Deferred.succeed(ready, undefined)
               return
             }
-            const cwd = yield* runtimeOperation(() =>
-              this.checkouts.directory(id, run.controller.signal),
+            const [cwd, linked] = yield* runtimeOperation(() =>
+              Promise.all([
+                this.checkouts.directory(id, run.controller.signal),
+                this.checkouts.linked.resolve(id, run.controller.signal),
+              ]),
             )
             yield* runtimeOperation(() => run.controller.signal.throwIfAborted())
-            const linked = yield* runtimeOperation(() =>
-              this.checkouts.linked.resolve(id, run.controller.signal),
-            )
             const hasGit = !this.checkouts.executionRepository(id).kind
             if (
               !task.delegation &&
@@ -2828,9 +2830,11 @@ export class Tasks {
                     }
                   : current,
               )
-            yield* runtimeOperation(async () => {
-              for (const directory of directories) await this.git.assertCheckoutAvailable(directory)
-            })
+            yield* runtimeOperation(() =>
+              Promise.all(
+                directories.map((directory) => this.git.assertCheckoutAvailable(directory)),
+              ),
+            )
             run.controller.signal.throwIfAborted()
             // No asynchronous work between overlap checks and publishing ownership: another
             // run may finish preparation while the availability checks are reading Git locks.
@@ -5054,6 +5058,23 @@ export class Tasks {
       ...w,
       tasks: [...w.tasks, task],
     }))
+    if (
+      task.execution === 'worktree' &&
+      !task.existingWorktreePath &&
+      !task.pullRequest &&
+      !task.worktreeIncludeChanges
+    ) {
+      this.checkouts.maybeWarmStandby(task.repositoryId)
+    }
+    const warmAgent = resolveTaskAgent(task, this.store.get().agents)
+    if (warmAgent && !task.containerSandbox) {
+      const repo = this.store.get().repositories.find((item) => item.id === task.repositoryId)
+      const withServerEnv = {
+        ...warmAgent,
+        env: { ...warmAgent.env, ...this.runner.serverEnvironment(task.id) },
+      }
+      this.registry.prewarm(withServerEnv, { cwd: repo?.path })
+    }
     return this.store.task(task.id)
   }
 }

@@ -6,11 +6,13 @@ export function BrowserErrorNotice({
   message,
   onDismiss,
   onRetry,
+  onAskAgent,
   recovery = false,
 }: {
   message: string
   onDismiss: () => void
   onRetry?: () => void
+  onAskAgent?: () => void
   recovery?: boolean
 }) {
   const uiText = useInterfaceText()
@@ -47,10 +49,25 @@ export function BrowserErrorNotice({
             <p className="wrap-anywhere select-text pb-1 font-mono">{detail}</p>
           </details>
         )}
-        {onRetry && (
-          <Button type="button" size="sm" variant="outline" className="h-7" onClick={onRetry}>
-            {recovery ? uiText('Reload') : uiText('Retry')}
-          </Button>
+        {(onRetry || onAskAgent) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onRetry && (
+              <Button type="button" size="sm" variant="outline" className="h-7" onClick={onRetry}>
+                {recovery ? uiText('Reload') : uiText('Retry')}
+              </Button>
+            )}
+            {onAskAgent && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7"
+                onClick={onAskAgent}
+              >
+                {uiText('Ask agent to debug')}
+              </Button>
+            )}
+          </div>
         )}
       </div>
       <IconButton

@@ -94,6 +94,10 @@ export interface StudioView {
 export interface StudioCommand {
   id: string
   title: string
+  /** Entity kind for scoped palette filters (`>`, `#`, `@`, `$`). Defaults to `command`. */
+  readonly kind?: 'command' | 'thread' | 'project' | 'terminal'
+  /** Optional muted secondary label (e.g. project, branch, status, or path). */
+  readonly subtitle?: string
   /** Optional grouping label displayed subtly in the command palette. */
   readonly category?: string
   /** Optional keyboard shortcut hint displayed right-aligned in the command palette. */
@@ -101,6 +105,11 @@ export interface StudioCommand {
   /** Deliberate search terms; title matches stay ahead of alias-only results. */
   readonly aliases?: readonly string[]
   run: () => void
+  /** Optional secondary action triggered via Cmd/Ctrl+Enter (for example, open in split pane). */
+  runSecondary?: () => void
+  readonly secondaryHint?: string
+  /** Optional settle action triggered via Cmd/Ctrl+E in the command palette. */
+  runSettle?: () => void
 }
 export interface StudioHostApi {
   accountStorage?: import('@dovo/protocol').AccountStorage

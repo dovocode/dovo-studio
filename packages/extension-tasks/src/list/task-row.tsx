@@ -8,6 +8,7 @@ import type { NestedThread } from './thread-tree'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
   builtInAgentDefinition,
+  prepareRuntimeTask,
   threadChildCount,
   threadInputSummary,
   pullStackLabel,
@@ -42,7 +43,7 @@ import {
   CircleDot,
   Clock,
 } from 'lucide-react'
-import { memo, type ReactNode } from 'react'
+import { memo, useEffect, useRef, type ReactNode } from 'react'
 import { providers, type Task } from '@dovo/studio-core'
 import { Button, cn, DropdownMenu, Tooltip, TooltipTrigger, TooltipContent } from '@dovo/studio-ui'
 import type { TaskOwner } from './task-collection'
@@ -86,6 +87,29 @@ function TaskRowView({
 }) {
   const uiText = useInterfaceText()
   const layout = useWorkspaceRowLayout('thread')
+  const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelPrefetch = () => {
+    if (prefetchTimer.current !== null) {
+      clearTimeout(prefetchTimer.current)
+      prefetchTimer.current = null
+    }
+  }
+  const schedulePrefetch = () => {
+    if (
+      selected ||
+      disabled ||
+      !owner.online ||
+      !owner.connection ||
+      prefetchTimer.current !== null
+    )
+      return
+    const conn = owner.connection
+    prefetchTimer.current = setTimeout(() => {
+      prefetchTimer.current = null
+      prepareRuntimeTask(conn, task.id)
+    }, 80)
+  }
+  useEffect(() => cancelPrefetch, [])
   const activeTerminals = terminals + taskBackgroundTerminalCount(task)
   const terminalIndicator = activeTerminals > 0 && (
     <SquareTerminal
@@ -483,6 +507,10 @@ function TaskRowView({
                   : 'hover:bg-accent/40 group-hover/task:bg-accent/40',
               )}
               onClick={onSelect}
+              onMouseEnter={schedulePrefetch}
+              onMouseLeave={cancelPrefetch}
+              onFocus={schedulePrefetch}
+              onBlur={cancelPrefetch}
               disabled={disabled}
             >
               {layout && layoutValues ? (

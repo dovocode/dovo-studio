@@ -643,10 +643,18 @@ const { spawn } = require('node:child_process')
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
 const update = (u) => send({ method: 'session/update', params: { sessionId: 's-v2', update: u } })
 let mcpChild
+let mcpHttp
 let mcpId = 1
 let turn = 0
 const pendingMcp = new Map()
 const startMcp = (server) => {
+  if (server.type === 'http') {
+    mcpHttp = {
+      url: server.url,
+      headers: Object.fromEntries((server.headers || []).map((h) => [h.name, h.value])),
+    }
+    return
+  }
   const env = { ...process.env, ...Object.fromEntries((server.env || []).map((e) => [e.name, e.value])) }
   mcpChild = spawn(server.command, server.args, { env, stdio: ['pipe', 'pipe', 'ignore'] })
   createInterface({ input: mcpChild.stdout }).on('line', (line) => {
@@ -659,12 +667,35 @@ const startMcp = (server) => {
     }
   })
 }
-const mcpReq = (method, params) => new Promise((resolve, reject) => {
+const mcpReq = async (method, params) => {
   const id = mcpId++
-  pendingMcp.set(id, { resolve, reject })
-  mcpChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n')
-})
+  if (mcpHttp) {
+    const res = await fetch(mcpHttp.url, {
+      method: 'POST',
+      headers: {
+        ...mcpHttp.headers,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+    })
+    const body = await res.text()
+    const payload = body
+      .split('\\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => line.slice(6))
+      .pop() || body
+    const msg = JSON.parse(payload)
+    if (msg.error) throw new Error(msg.error.message)
+    return msg.result
+  }
+  return new Promise((resolve, reject) => {
+    pendingMcp.set(id, { resolve, reject })
+    mcpChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n')
+  })
+}
 const mcpNotify = (method, params) => {
+  if (mcpHttp) return
   mcpChild.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\\n')
 }
 const pendingPerm = new Map()

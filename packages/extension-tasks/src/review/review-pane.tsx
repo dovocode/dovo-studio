@@ -503,13 +503,13 @@ function PrimaryReviewPane({
         }
       }}
     >
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+      <header className="flex h-10 shrink-0 items-center gap-1.5 border-b px-2.5">
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 gap-1.5 rounded-md bg-muted/50 px-2.5 text-xs font-medium"
+              className="h-7 gap-1.5 rounded-md bg-muted/50 px-2 text-xs font-medium"
               disabled={editing}
               aria-label={`Diff source: ${sourceLabel}${baseLabel ? ` since ${baseLabel}` : ''}`}
             >
@@ -611,7 +611,7 @@ function PrimaryReviewPane({
         ) && (
           <span className="hidden text-[0.6875rem] tabular-nums sm:inline">
             <span className="text-status-success">+{additions}</span>{' '}
-            <span className="text-rose-400">−{deletions}</span>
+            <span className="text-status-error">−{deletions}</span>
           </span>
         )}
         <IconButton
@@ -758,11 +758,11 @@ function PrimaryReviewPane({
             </p>
           )}
           {actionsOpen && source.kind === 'working' && (
-            <div className="max-h-[40%] shrink-0 overflow-y-auto border-b">
-              <ReviewCommentsTray task={task} className="p-2" />
+            <div className="max-h-[34%] shrink-0 overflow-y-auto border-b bg-muted/10">
+              <ReviewCommentsTray task={task} className="p-1.5" />
               <ReviewFindings
                 task={task}
-                className="p-2"
+                className="p-1.5"
                 onOpen={(finding) => {
                   if (task.files.some((item) => item.path === finding.path))
                     chooseFile(finding.path)

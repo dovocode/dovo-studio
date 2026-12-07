@@ -19,7 +19,11 @@ import {
   mentionsSkill,
   questionPromptSchema,
 } from '@dovo/protocol'
-import { mcpHeaders, mcpServerEnvironment } from '../../configuration/mcp-settings.js'
+import {
+  mcpHeaders,
+  mcpServerEnvironment,
+  usesInProcessHttpMcp,
+} from '../../configuration/mcp-settings.js'
 import type { AgentAdapter, AgentRun } from '../../execution/types.js'
 import { OpenCodeClientCache } from './client-cache.js'
 import { openCodeV2ActiveWork, waitForOpenCodeIdle } from './opencode-activity.js'
@@ -105,7 +109,7 @@ export const opencodeV2Adapter = {
         // Attempt bindings change each turn; reuse the same managed MCP registration name.
         .update(
           JSON.stringify([run.cwd, run.agent.id, run.agent.resources], (key, value: unknown) =>
-            key === 'DOVO_TASK_RUN_ID' ? undefined : value,
+            key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
           ),
         )
         .digest('hex')
@@ -119,7 +123,7 @@ export const opencodeV2Adapter = {
             server: name,
             location,
             config:
-              server.transport === 'stdio'
+              server.transport === 'stdio' && !usesInProcessHttpMcp(server)
                 ? {
                     type: 'local',
                     command: [server.command, ...server.args],

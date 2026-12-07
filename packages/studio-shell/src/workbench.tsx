@@ -1,5 +1,6 @@
 import { DictationNotice } from './dictation-notice'
 import {
+  applicationShortcutLabel,
   matchesApplicationShortcut,
   readAppPreferences,
   threadCommands,
@@ -7,7 +8,7 @@ import {
   extensionComponentVersion,
   studioExtensionPageTarget,
 } from '@dovo/studio-core'
-import { parseStudioLink, recordClientAction } from '@dovo/protocol'
+import { parseStudioLink, recordClientAction, STUDIO_TERMINAL_SCOPE } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { AppInterfaceLanguage } from './interface-language'
 import { PreferenceSaveNotice } from './preference-save-notice'
@@ -15,7 +16,12 @@ import { previewUrl, browserLinkProfile } from '@dovo/protocol'
 import { RemoteDesktopSharing } from './remote-desktop-sharing'
 import { ExternalBrowserLinkChooser } from './external-browser-link-chooser'
 import { BrowserMediaControls } from './browser-media-controls'
-import { taskParentReference, resolveThreadRuntime, prepareRuntimeTask } from '@dovo/protocol'
+import {
+  taskParentReference,
+  resolveThreadRuntime,
+  prepareRuntimeTask,
+  workspacePatchResultSchema,
+} from '@dovo/protocol'
 import { StudioToolsBridge } from './studio-tools-bridge'
 import { StudioPairedComputersBridge } from './studio-paired-computers-bridge'
 import {
@@ -63,6 +69,7 @@ import {
   ErrorBoundary,
   TooltipProvider,
   StudioConfirmationProvider,
+  StudioToastProvider,
   SidebarHeaderLayout,
   HeaderFallback,
   HeaderMainSlot,
@@ -216,15 +223,17 @@ export function Workbench(props: WorkbenchProps) {
     <ApplicationStateProvider>
       <WorkspaceProvider runtimeId={props.threadWindow?.runtimeId}>
         <StudioConfirmationProvider>
-          <SettingsTargetProvider>
-            <TooltipProvider delayDuration={350}>
-              <WorkbenchErrorBoundary appInfo={props.appInfo}>
-                <AppInterfaceLanguage>
-                  <WorkbenchContent {...props} />
-                </AppInterfaceLanguage>
-              </WorkbenchErrorBoundary>
-            </TooltipProvider>
-          </SettingsTargetProvider>
+          <StudioToastProvider>
+            <SettingsTargetProvider>
+              <TooltipProvider delayDuration={350}>
+                <WorkbenchErrorBoundary appInfo={props.appInfo}>
+                  <AppInterfaceLanguage>
+                    <WorkbenchContent {...props} />
+                  </AppInterfaceLanguage>
+                </WorkbenchErrorBoundary>
+              </TooltipProvider>
+            </SettingsTargetProvider>
+          </StudioToastProvider>
         </StudioConfirmationProvider>
       </WorkspaceProvider>
     </ApplicationStateProvider>
@@ -331,6 +340,8 @@ function WorkbenchContent({
     pendingSync,
     retrySync,
     request,
+    readRuntime,
+    refreshRuntime,
     switchRuntime,
   } = useWorkspace()
   const artifactsEnabled =
@@ -1121,6 +1132,50 @@ function WorkbenchContent({
         event.preventDefault()
         setPalette(false)
         void navigate({ viewId: 'shortcuts' })
+        return
+      }
+      if (
+        matchesApplicationShortcut(event, 'needsYou', overrides) &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.repeat &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest('[role="dialog"], [role="alertdialog"]')
+        )
+      ) {
+        event.preventDefault()
+        setPalette(false)
+        void navigate({ viewId: 'tasks' })
+        queueMicrotask(() => window.dispatchEvent(new Event('dovo:open-needs-you')))
+        return
+      }
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key >= '1' &&
+        event.key <= '5' &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.repeat &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest(
+            'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]',
+          )
+        )
+      ) {
+        const primaryViews = settingsNavigation.current.extensions
+          .flatMap((extension) => extension.views)
+          .filter((view) => !view.navigationGroup)
+          .sort((a, b) => a.order - b.order)
+        const chosen = primaryViews[Number(event.key) - 1]
+        if (chosen) {
+          event.preventDefault()
+          setPalette(false)
+          void navigate({ viewId: chosen.id })
+        }
       }
     }
     window.addEventListener('keydown', key)
@@ -1567,6 +1622,10 @@ function WorkbenchContent({
                       id: 'dovo.open.needs-you',
                       title: uiText('Needs you'),
                       category: uiText('Inbox'),
+                      shortcut: applicationShortcutLabel(
+                        'needsYou',
+                        readAppPreferences().shortcutOverrides,
+                      ),
                       aliases: ['inbox', 'triage', 'approvals', 'attention'],
                       run: () => {
                         navigateSection('tasks')
@@ -1592,71 +1651,287 @@ function WorkbenchContent({
                       run: () => navigate({ viewId: 'settings', entityId: sectionId }),
                     })),
                     ...(runtimes.length
-                      ? runtimes.flatMap((entry) => {
-                          const computerLabel = runtimes.length > 1 ? entry.profile.name : undefined
-                          const runtimeId = entry.profile.id
-                          const tasks = (entry.snapshot?.workspace.tasks ?? [])
-                            .filter((task) => !task.archivedAt && !task.replica)
-                            .sort((a, b) =>
-                              (b.updatedAt ?? b.createdAt ?? '').localeCompare(
-                                a.updatedAt ?? a.createdAt ?? '',
-                              ),
+                      ? (() => {
+                          let recentIds: string[] = []
+                          try {
+                            const parsed = JSON.parse(
+                              localStorage.getItem('dovo:palette-mru:v1') ?? '[]',
                             )
-                            .slice(0, 40)
-                          const repos = (entry.snapshot?.workspace.repositories ?? []).filter(
-                            (repo) => !repo.archived && repo.kind !== 'scratch',
-                          )
-                          return [
-                            ...tasks.map((task) => ({
-                              id: `dovo.federated.task.${runtimeId}.${task.id}`,
-                              title: task.title,
-                              category: task.bot
-                                ? computerLabel
-                                  ? `${uiText('Bot')} · ${computerLabel}`
-                                  : uiText('Bot')
-                                : computerLabel
-                                  ? `${uiText('Thread')} · ${computerLabel}`
-                                  : uiText('Thread'),
-                              aliases: [
-                                task.bot ? 'bot' : 'thread',
-                                task.bot?.role ?? '',
-                                computerLabel ?? '',
-                              ].filter(Boolean),
-                              run: () => {
-                                if (runtimeId !== runtimeRegistry.activeId) {
-                                  void switchRuntime(runtimeId).then(() =>
-                                    navigate({ viewId: 'tasks', entityId: task.id }),
-                                  )
-                                } else {
-                                  navigate({ viewId: 'tasks', entityId: task.id })
+                            if (Array.isArray(parsed))
+                              recentIds = parsed.filter(
+                                (item): item is string => typeof item === 'string',
+                              )
+                          } catch {}
+                          const rememberJump = (id: string) => {
+                            try {
+                              const next = [id, ...recentIds.filter((item) => item !== id)].slice(
+                                0,
+                                16,
+                              )
+                              localStorage.setItem('dovo:palette-mru:v1', JSON.stringify(next))
+                            } catch {}
+                          }
+                          const recentRank = new Map(recentIds.map((id, idx) => [id, idx]))
+                          return runtimes.flatMap((entry) => {
+                            const computerLabel =
+                              runtimes.length > 1 ? entry.profile.name : undefined
+                            const runtimeId = entry.profile.id
+                            const repos = (entry.snapshot?.workspace.repositories ?? []).filter(
+                              (repo) => !repo.archived && repo.kind !== 'scratch',
+                            )
+                            const repoNameById = new Map(repos.map((repo) => [repo.id, repo.name]))
+                            const tasks = (entry.snapshot?.workspace.tasks ?? [])
+                              .filter((task) => !task.archivedAt && !task.replica)
+                              .sort((a, b) => {
+                                const aRank = recentRank.get(
+                                  `dovo.federated.task.${runtimeId}.${a.id}`,
+                                )
+                                const bRank = recentRank.get(
+                                  `dovo.federated.task.${runtimeId}.${b.id}`,
+                                )
+                                if (aRank !== undefined || bRank !== undefined)
+                                  return (aRank ?? Infinity) - (bRank ?? Infinity)
+                                return (b.updatedAt ?? b.createdAt ?? '').localeCompare(
+                                  a.updatedAt ?? a.createdAt ?? '',
+                                )
+                              })
+                              .slice(0, 40)
+                            const terminals = (entry.snapshot?.terminals ?? []).slice(0, 20)
+                            return [
+                              ...tasks.map((task) => {
+                                const commandId = `dovo.federated.task.${runtimeId}.${task.id}`
+                                const projectName = repoNameById.get(task.repositoryId)
+                                const statusLabel =
+                                  task.status === 'running'
+                                    ? uiText('Running')
+                                    : task.status === 'failed'
+                                      ? uiText('Failed')
+                                      : undefined
+                                return {
+                                  id: commandId,
+                                  kind: 'thread' as const,
+                                  title: task.title,
+                                  subtitle: [projectName, task.checkoutBranch, statusLabel]
+                                    .filter(Boolean)
+                                    .join(' · '),
+                                  category: task.bot
+                                    ? computerLabel
+                                      ? `${uiText('Bot')} · ${computerLabel}`
+                                      : uiText('Bot')
+                                    : computerLabel
+                                      ? `${uiText('Thread')} · ${computerLabel}`
+                                      : uiText('Thread'),
+                                  aliases: [
+                                    task.bot ? 'bot' : 'thread',
+                                    task.bot?.role ?? '',
+                                    projectName ?? '',
+                                    task.checkoutBranch ?? '',
+                                    computerLabel ?? '',
+                                  ].filter(Boolean),
+                                  run: () => {
+                                    rememberJump(commandId)
+                                    if (runtimeId !== runtimeRegistry.activeId) {
+                                      void switchRuntime(runtimeId).then(() =>
+                                        navigate({ viewId: 'tasks', entityId: task.id }),
+                                      )
+                                    } else {
+                                      navigate({ viewId: 'tasks', entityId: task.id })
+                                    }
+                                  },
+                                  runSecondary: () => {
+                                    rememberJump(commandId)
+                                    const openSplit = () => {
+                                      navigate({ viewId: 'tasks' })
+                                      queueMicrotask(() =>
+                                        window.dispatchEvent(
+                                          new CustomEvent('dovo:open-split-thread', {
+                                            detail: { runtimeId, taskId: task.id },
+                                          }),
+                                        ),
+                                      )
+                                    }
+                                    if (runtimeId !== runtimeRegistry.activeId) {
+                                      void switchRuntime(runtimeId).then(openSplit)
+                                    } else {
+                                      openSplit()
+                                    }
+                                  },
+                                  secondaryHint: uiText('Split'),
+                                  ...(task.archived || task.archivedAt
+                                    ? {}
+                                    : {
+                                        runSettle: () => {
+                                          const patch = {
+                                            collection: 'tasks' as const,
+                                            id: task.id,
+                                            changes: {
+                                              archived: {
+                                                before: task.archived ?? null,
+                                                after: true,
+                                              },
+                                            },
+                                          }
+                                          const profile = runtimeRegistry.profiles.find(
+                                            (entry) => entry.id === runtimeId,
+                                          )
+                                          const send =
+                                            runtimeId === runtimeRegistry.activeId
+                                              ? request(
+                                                  '/api/workspace',
+                                                  patch,
+                                                  workspacePatchResultSchema,
+                                                  'PATCH',
+                                                )
+                                              : profile
+                                                ? readRuntime(
+                                                    profile,
+                                                    '/api/workspace',
+                                                    patch,
+                                                    workspacePatchResultSchema,
+                                                    'PATCH',
+                                                  )
+                                                : null
+                                          if (!send) return
+                                          void send.then(() =>
+                                            profile ? refreshRuntime(profile) : undefined,
+                                          )
+                                        },
+                                      }),
                                 }
-                              },
-                            })),
-                            ...repos.map((repo) => ({
-                              id: `dovo.federated.repo.${runtimeId}.${repo.id}`,
-                              title: repo.name,
-                              category: computerLabel
-                                ? `${uiText('Project')} · ${computerLabel}`
-                                : uiText('Project'),
-                              aliases: ['project', 'repo', repo.path, computerLabel ?? ''].filter(
-                                Boolean,
-                              ),
-                              run: () => {
-                                if (runtimeId !== runtimeRegistry.activeId) {
-                                  void switchRuntime(runtimeId).then(() =>
-                                    navigate({ viewId: 'tasks' }),
-                                  )
-                                } else {
-                                  navigate({ viewId: 'tasks' })
+                              }),
+                              ...tasks.flatMap((task) => {
+                                const pulls: Array<{
+                                  number: number
+                                  title: string
+                                  subtitle?: string
+                                }> = []
+                                const seenNumbers = new Set<number>()
+                                for (const linked of task.linkedPullRequests ?? []) {
+                                  if (seenNumbers.has(linked.number)) continue
+                                  seenNumbers.add(linked.number)
+                                  pulls.push({
+                                    number: linked.number,
+                                    title: linked.title || task.title,
+                                    subtitle: repoNameById.get(task.repositoryId),
+                                  })
                                 }
-                              },
-                            })),
-                          ]
-                        })
+                                if (task.pullRequest && !seenNumbers.has(task.pullRequest.number)) {
+                                  pulls.push({
+                                    number: task.pullRequest.number,
+                                    title: task.title,
+                                    subtitle: [
+                                      repoNameById.get(task.repositoryId),
+                                      task.pullRequest.headBranch,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · '),
+                                  })
+                                }
+                                return pulls.map((pr) => {
+                                  const commandId = `dovo.federated.pr.${runtimeId}.${task.id}.${pr.number}`
+                                  return {
+                                    id: commandId,
+                                    kind: 'thread' as const,
+                                    title: `#${pr.number} ${pr.title}`,
+                                    subtitle: pr.subtitle,
+                                    category: computerLabel ? `PR · ${computerLabel}` : 'PR',
+                                    aliases: [
+                                      'pr',
+                                      'pull',
+                                      `#${pr.number}`,
+                                      String(pr.number),
+                                      task.title,
+                                      computerLabel ?? '',
+                                    ].filter(Boolean),
+                                    run: () => {
+                                      rememberJump(commandId)
+                                      if (runtimeId !== runtimeRegistry.activeId) {
+                                        void switchRuntime(runtimeId).then(() =>
+                                          navigate({ viewId: 'tasks', entityId: task.id }),
+                                        )
+                                      } else {
+                                        navigate({ viewId: 'tasks', entityId: task.id })
+                                      }
+                                    },
+                                  }
+                                })
+                              }),
+                              ...repos.map((repo) => {
+                                const commandId = `dovo.federated.repo.${runtimeId}.${repo.id}`
+                                return {
+                                  id: commandId,
+                                  kind: 'project' as const,
+                                  title: repo.name,
+                                  subtitle: repo.path,
+                                  category: computerLabel
+                                    ? `${uiText('Project')} · ${computerLabel}`
+                                    : uiText('Project'),
+                                  aliases: [
+                                    'project',
+                                    'repo',
+                                    repo.path,
+                                    computerLabel ?? '',
+                                  ].filter(Boolean),
+                                  run: () => {
+                                    rememberJump(commandId)
+                                    if (runtimeId !== runtimeRegistry.activeId) {
+                                      void switchRuntime(runtimeId).then(() =>
+                                        navigate({ viewId: 'tasks' }),
+                                      )
+                                    } else {
+                                      navigate({ viewId: 'tasks' })
+                                    }
+                                  },
+                                }
+                              }),
+                              ...terminals.map((session) => {
+                                const commandId = `dovo.federated.terminal.${runtimeId}.${session.id}`
+                                const standalone = session.taskId === STUDIO_TERMINAL_SCOPE
+                                const owningTask = standalone
+                                  ? undefined
+                                  : entry.snapshot?.workspace.tasks.find(
+                                      (item) => item.id === session.taskId,
+                                    )
+                                return {
+                                  id: commandId,
+                                  kind: 'terminal' as const,
+                                  title: session.customTitle || session.title || uiText('Terminal'),
+                                  subtitle: [
+                                    owningTask?.title,
+                                    session.exited ? uiText('Exited') : undefined,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · '),
+                                  category: computerLabel
+                                    ? `${uiText('Terminal')} · ${computerLabel}`
+                                    : uiText('Terminal'),
+                                  aliases: [
+                                    'terminal',
+                                    'shell',
+                                    owningTask?.title ?? '',
+                                    computerLabel ?? '',
+                                  ].filter(Boolean),
+                                  run: () => {
+                                    rememberJump(commandId)
+                                    const targetNav = standalone
+                                      ? { viewId: 'terminals', entityId: session.id }
+                                      : { viewId: 'tasks', entityId: session.taskId }
+                                    if (runtimeId !== runtimeRegistry.activeId) {
+                                      void switchRuntime(runtimeId).then(() => navigate(targetNav))
+                                    } else {
+                                      navigate(targetNav)
+                                    }
+                                  },
+                                }
+                              }),
+                            ]
+                          })
+                        })()
                       : (snapshot?.workspace.tasks ?? [])
                           .filter((task) => task.bot && !task.archivedAt && !task.replica)
                           .map((task) => ({
                             id: `dovo.bot.${task.id}`,
+                            kind: 'thread' as const,
                             title: task.title,
                             category: uiText('Bot'),
                             aliases: [task.bot?.role ?? '', 'bot', 'assistant'].filter(Boolean),

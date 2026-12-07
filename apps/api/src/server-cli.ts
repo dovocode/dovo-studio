@@ -20,6 +20,12 @@ import { ManagedPolicy } from '@dovo/runtime/managed-policy'
 import { runRemoteServerUpdate } from './server-remote-update.js'
 import { runTerminalCommand, terminalCliOptions, terminalHelp } from './terminal-cli.js'
 import {
+  runThreadCommand,
+  threadCliHelp,
+  threadCliOptions,
+  type ThreadCommand,
+} from './thread-cli.js'
+import {
   installService,
   removeService,
   restartService,
@@ -43,6 +49,7 @@ async function main() {
     allowNegative: true,
     options: {
       ...terminalCliOptions,
+      ...threadCliOptions,
       'data-dir': { type: 'string' },
       host: { type: 'string' },
       port: { type: 'string' },
@@ -86,8 +93,12 @@ async function main() {
     console.log(terminalHelp(cliName))
     return
   }
+  if (values.help && ['thread', 'threads', 'inbox', 'attach'].includes(command)) {
+    console.log(threadCliHelp(cliName))
+    return
+  }
   if (values.help) {
-    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | studio-tools | doctor | policy show|check <file> | backup | backups | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
+    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | thread | threads | inbox | studio-tools | doctor | policy show|check <file> | backup | backups | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
   --data-dir <directory>    Workspace data directory (default: ~/.dovo)
   --host <host>             Setup: 0.0.0.0, an IP, local, tailscale, or netbird
   --port <number>           Setup: fixed port (default: 51464)
@@ -109,6 +120,7 @@ leaves the runtime running. Preview and status change nothing; disable removes o
 Connect on|off|status manages account-authorized internet access (browser sign-in, no device pairing).
 Pair accepts code/devices/relay-key/approve/deny and --network/--manual, like pnpm pair.
 Terminal start|list|read|send|attach|wait|events|close manages shells. Run ${cliName} terminal --help.
+Thread list|inbox|start|diff (plus top-level threads and inbox) manages threads. Run ${cliName} thread --help.
 ${
   packaged
     ? 'Update with Homebrew or mise after stopping the server, then start again. Data is preserved.'
@@ -138,8 +150,13 @@ Build first: pnpm --filter @dovo/api... -r build`
       'service',
       'remote-update',
       'terminal',
+      'thread',
+      'threads',
+      'inbox',
+      'attach',
     ].includes(command) ||
-    (!['pair', 'connect', 'service', 'policy', 'terminal'].includes(command) && args.length) ||
+    (!['pair', 'connect', 'service', 'policy', 'terminal', 'thread', 'attach'].includes(command) &&
+      args.length) ||
     (command === 'policy' &&
       !((args[0] === 'show' && args.length === 1) || (args[0] === 'check' && args.length === 2))) ||
     (command === 'service' &&
@@ -185,6 +202,73 @@ Build first: pnpm --filter @dovo/api... -r build`
     )
     return
   }
+  if (
+    command === 'thread' ||
+    command === 'threads' ||
+    command === 'inbox' ||
+    command === 'attach'
+  ) {
+    const allowedThreadKeys = new Set([
+      ...Object.keys(threadCliOptions),
+      'project',
+      'data-dir',
+      'json',
+    ])
+    const others = Object.entries(values).filter(
+      ([key, value]) => value !== undefined && !allowedThreadKeys.has(key),
+    )
+    if (others.length)
+      throw new Error(`${command} does not accept ${others.map(([key]) => `--${key}`).join(', ')}.`)
+    let subcommand: ThreadCommand
+    let subArgs: string[]
+    if (command === 'threads' || command === 'inbox' || command === 'attach') {
+      subcommand = command
+      subArgs = args
+    } else {
+      const [rawSub = 'list', ...rest] = args
+      const normalized = rawSub === 'list' ? 'threads' : rawSub === 'new' ? 'start' : rawSub
+      if (!['threads', 'ls', 'inbox', 'start', 'diff', 'attach'].includes(normalized))
+        throw new Error(`Invalid thread command "${rawSub}". Run ${cliName} thread --help.`)
+      subcommand = normalized as ThreadCommand
+      subArgs = rest
+    }
+    const directory = serverDirectory(values['data-dir'])
+    process.exitCode = await runThreadCommand(
+      directory,
+      subcommand,
+      subArgs,
+      {
+        all: values.all,
+        project: values.project,
+        worktree: values.worktree,
+        main: values.main,
+        stat: values.stat,
+        json: values.json,
+      },
+      cliName,
+      {
+        stdout: process.stdout,
+        attachTerminal: (terminalId) =>
+          runTerminalCommand(directory, ['attach', terminalId], {}, cliName, {
+            stdin: process.stdin,
+            stdout: process.stdout,
+            stderr: process.stderr,
+            signals: process,
+          }),
+      },
+    )
+    return
+  }
+  const providedThreadOptions = Object.entries({
+    all: values.all,
+    worktree: values.worktree,
+    main: values.main,
+    stat: values.stat,
+  })
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => `--${key}`)
+  if (providedThreadOptions.length)
+    throw new Error(`${providedThreadOptions.join(', ')} only apply to thread commands.`)
   const providedTerminalOptions = Object.entries(terminalValues)
     .filter(([, value]) => value !== undefined)
     .map(([key]) => `--${key}`)

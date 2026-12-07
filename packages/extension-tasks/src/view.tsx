@@ -230,6 +230,9 @@ export default function TasksView({
   const [splitId, setSplitId] = useApplicationState('')
   const [raceOpen, setRaceOpen] = useApplicationState(false)
   const [labsOpen, setLabsOpen] = useApplicationState(false)
+  const [labsTab, setLabsTab] = useApplicationState<'experiment' | 'bisect' | 'scorecard'>(
+    'experiment',
+  )
   const splitSummary =
     !compact && splitId && splitId !== task?.id
       ? localTasks.find((item) => item.id === splitId && !item.archivedAt)
@@ -1028,25 +1031,36 @@ export default function TasksView({
       }),
       registerCommand({
         id: 'tasks.frontierLabs',
-        title: uiText('Open Frontier Labs (Oracle, Bisect, Race Gate, Release Gate, Tactile)'),
-        category: uiText('Labs'),
-        aliases: [
-          'labs',
-          'oracle',
-          'bisect',
-          'shadow',
-          'race gate',
-          'tactile',
-          'chaos',
-          'scorecard',
-        ],
-        run: () => setLabsOpen(true),
+        title: uiText('Checkout tools (Worktree check, Git bisect, Model scorecard)'),
+        category: uiText('Tools'),
+        aliases: ['labs', 'experiment', 'bisect', 'worktree check', 'scorecard'],
+        run: () => {
+          setLabsTab('experiment')
+          setLabsOpen(true)
+        },
       }),
     ]
     return () => {
       for (const dispose of disposers) dispose()
     }
   }, [registerCommand, toggleSplitPane, setSelectedId, setSplitId, uiText])
+  useEffect(() => {
+    const onCheckoutTools = (event: Event) => {
+      const detail = (event as CustomEvent<{ tab?: 'experiment' | 'bisect' | 'scorecard' }>).detail
+      if (detail?.tab) setLabsTab(detail.tab)
+      setLabsOpen(true)
+    }
+    const onOpenSplit = (event: Event) => {
+      const detail = (event as CustomEvent<{ taskId?: string }>).detail
+      if (detail?.taskId) setSplitId(detail.taskId)
+    }
+    window.addEventListener('dovo:open-checkout-tools', onCheckoutTools)
+    window.addEventListener('dovo:open-split-thread', onOpenSplit)
+    return () => {
+      window.removeEventListener('dovo:open-checkout-tools', onCheckoutTools)
+      window.removeEventListener('dovo:open-split-thread', onOpenSplit)
+    }
+  }, [setLabsOpen, setLabsTab, setSplitId])
   // Sidebar order, reported by the visible task list, for switching tasks from the keyboard.
   const order = useRef<TaskEntry[]>([])
   const reportOrder = useCallback((entries: TaskEntry[]) => {
@@ -1339,7 +1353,7 @@ export default function TasksView({
         return run(() =>
           current.selectSurface(current.surface === 'changes' ? 'chat' : 'changes', true),
         )
-      // Ctrl+Tab everywhere, and ⌘⇧] / ⌘⇧[ like other Mac apps, move through the sidebar.
+      // Ctrl+Tab, ⌘⇧]/⌘⇧[, and Alt+Up/Down move through the visible thread list.
       const step =
         e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab'
           ? e.shiftKey
@@ -1352,7 +1366,15 @@ export default function TasksView({
             ? e.code === 'BracketRight'
               ? 1
               : -1
-            : 0
+            : e.altKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.shiftKey &&
+                (e.key === 'ArrowDown' || e.key === 'ArrowUp')
+              ? e.key === 'ArrowDown'
+                ? 1
+                : -1
+              : 0
       if (step) {
         const entries = order.current
         if (!entries.length) return
@@ -2140,6 +2162,7 @@ export default function TasksView({
                               : null
                           }
                           onLinkOpened={() => setBrowserLink(null)}
+                          onSendToThread={(text) => addCodeReference(task.id, text)}
                         />
                       </FloatingPreview>
                     )}
@@ -2496,7 +2519,12 @@ export default function TasksView({
         onOpenChange={setRaceOpen}
         onSelectTask={(taskId) => setSelectedId(taskId)}
       />
-      <FrontierLabsDialog open={labsOpen} onOpenChange={setLabsOpen} />
+      <FrontierLabsDialog
+        open={labsOpen}
+        onOpenChange={setLabsOpen}
+        activeTaskId={selectedTask?.id}
+        initialTab={labsTab}
+      />
       <ProjectSelectionDialog
         open={choosingProject}
         onOpenChange={(open) => {

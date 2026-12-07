@@ -173,14 +173,14 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
             className={`inline-flex h-6 items-center rounded-full px-2 text-[0.625rem] font-medium ${
               blast.risk === 'high'
                 ? 'bg-destructive/15 text-destructive'
-                : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                : 'bg-status-warning/15 text-status-warning'
             }`}
           >
             {blast.risk === 'high' ? uiText('High blast radius') : uiText('Medium blast radius')}
           </span>
         )}
         {collisions.length > 0 && (
-          <span className="inline-flex h-6 items-center rounded-full bg-amber-500/15 px-2 text-[0.625rem] font-medium text-amber-600 dark:text-amber-400">
+          <span className="inline-flex h-6 items-center rounded-full bg-status-warning/15 px-2 text-[0.625rem] font-medium text-status-warning">
             {uiText('Also edited in: {value0}', { value0: collisions[0]!.otherTitle })}
           </span>
         )}

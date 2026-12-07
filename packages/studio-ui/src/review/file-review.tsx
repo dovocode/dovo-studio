@@ -39,15 +39,19 @@ export function FileReviewControls({
     (file) => !file.viewed,
   )
   return (
-    <div className="shrink-0 border-b px-3 py-1.5">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+    <div className="shrink-0 border-b px-2.5 py-1">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <span className="min-w-0 flex-1 truncate font-mono" title={file?.path}>
           {file?.path ?? 'Changed files'}
         </span>
         <span className="text-muted-foreground tabular-nums">
           {files.filter((file) => file.viewed).length}/{files.length} viewed
         </span>
-        <label aria-busy={busy} className="flex min-h-8 items-center gap-2">
+        <label
+          aria-busy={busy}
+          title="Mark file viewed (v)"
+          className="flex min-h-7 items-center gap-1.5"
+        >
           <Checkbox
             aria-label="File viewed"
             aria-describedby={changed ? statusId : undefined}
@@ -67,7 +71,9 @@ export function FileReviewControls({
         <Button
           size="sm"
           variant="ghost"
+          className="h-7 px-2"
           aria-label="Previous file"
+          title="Previous file (k)"
           disabled={navigationDisabled || index <= 0}
           onClick={() => {
             const previous = files[index - 1]
@@ -79,7 +85,9 @@ export function FileReviewControls({
         <Button
           size="sm"
           variant="ghost"
+          className="h-7 px-2"
           aria-label="Next file"
+          title="Next file (j)"
           disabled={navigationDisabled || index < 0 || index >= files.length - 1}
           onClick={() => {
             const next = files[index + 1]
@@ -91,6 +99,8 @@ export function FileReviewControls({
         <Button
           size="sm"
           variant="ghost"
+          className="h-7 px-2"
+          title="Jump to next unviewed file (n)"
           disabled={navigationDisabled || !nextUnviewed}
           onClick={() => {
             if (nextUnviewed) onSelect(nextUnviewed.path)

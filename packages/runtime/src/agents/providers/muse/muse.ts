@@ -47,7 +47,7 @@ const rows = mutableStruct({
     }),
   ),
 })
-export const REASONING_EFFORT_LABELS: Record<string, string> = {
+const REASONING_EFFORT_LABELS: Record<string, string> = {
   none: 'None',
   minimal: 'Minimal',
   low: 'Low',

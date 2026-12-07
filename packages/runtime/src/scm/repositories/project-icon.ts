@@ -27,17 +27,19 @@ const candidates = [
   'logo.svg',
 ]
 const cache = new Map<string, { icon?: string; source?: string; expires: number }>()
+let lastSweepAt = 0
 
 /** Read only common app assets inside the checkout, then send a bounded thumbnail to clients. */
 export async function discoverProjectIcon(path: string): Promise<string | undefined> {
   const now = Date.now()
-  // Keep source identity across refreshes, but release icons from inactive projects.
-  for (const [key, entry] of cache) if (entry.expires + 300_000 <= now) cache.delete(key)
   const cached = cache.get(path)
   if (cached && cached.expires > now) {
-    cache.delete(path)
-    cache.set(path, cached)
     return cached.icon
+  }
+  // Keep source identity across refreshes, but sweep inactive projects at most every 30s.
+  if (now - lastSweepAt >= 30_000) {
+    lastSweepAt = now
+    for (const [key, entry] of cache) if (entry.expires + 300_000 <= now) cache.delete(key)
   }
   let icon: string | undefined
   let sourceIdentity: string | undefined
@@ -84,6 +86,6 @@ export async function discoverProjectIcon(path: string): Promise<string | undefi
     if (oldest !== undefined) cache.delete(oldest)
   }
   cache.delete(path)
-  cache.set(path, { icon, source: sourceIdentity, expires: Date.now() + 30000 })
+  cache.set(path, { icon, source: sourceIdentity, expires: Date.now() + 120_000 })
   return icon
 }

@@ -1,6 +1,8 @@
 import { useRef } from 'react'
 import { Paperclip, Plus } from 'lucide-react'
-import { Button } from '@dovo/studio-ui'
+import { IconButton } from '@dovo/studio-ui'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+
 export function AttachmentPicker({
   disabled,
   upload,
@@ -10,20 +12,19 @@ export function AttachmentPicker({
   upload: (files: File[]) => Promise<void>
   prominent?: boolean
 }) {
+  const uiText = useInterfaceText()
   const input = useRef<HTMLInputElement>(null)
   return (
     <>
-      <Button
+      <IconButton
         type="button"
-        variant="ghost"
-        size="icon"
+        label={uiText('Attach files')}
         className={prominent ? 'composer-attach' : 'size-7'}
-        aria-label="Attach files"
         disabled={disabled}
         onClick={() => input.current?.click()}
       >
         {prominent ? <Plus className="size-5" /> : <Paperclip className="size-3.5" />}
-      </Button>
+      </IconButton>
       <input
         ref={input}
         type="file"

@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
 import { ApplicationStateProvider } from '@dovo/studio-core/state'
 import { LauncherWorkspaceProvider } from '@dovo/studio-core'
-import { TooltipProvider, ErrorBoundary, StudioConfirmationProvider } from '@dovo/studio-ui'
+import {
+  TooltipProvider,
+  ErrorBoundary,
+  StudioConfirmationProvider,
+  StudioToastProvider,
+} from '@dovo/studio-ui'
 import {
   decode,
   runtimeRegistrySchema,
@@ -47,7 +52,9 @@ function Content({ bridge }: { bridge: TaskLauncherBridge }) {
       {registry ? (
         <LauncherWorkspaceProvider registry={registry}>
           <StudioConfirmationProvider>
-            <TaskLauncherForm bridge={bridge} />
+            <StudioToastProvider>
+              <TaskLauncherForm bridge={bridge} />
+            </StudioToastProvider>
           </StudioConfirmationProvider>
         </LauncherWorkspaceProvider>
       ) : (

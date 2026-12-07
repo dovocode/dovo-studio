@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/browser/index.ts",
     "./native": "./src/native/index.ts",
+    "./native-font": "./src/native/terminal-font.ts",
     "./styles.css": "./src/browser/styles.css"
   },
   "scripts": {

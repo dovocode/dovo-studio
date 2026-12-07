@@ -39,6 +39,7 @@ const stateOf = (task: Pick<Task, 'archived' | 'archivedAt'>) =>
       : ('active' as const)
 export class Artifacts {
   private snapshots = new Map<string, Promise<{ image?: string; excerpt: string }>>()
+  private countCache: Map<string, number> | null = null
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
@@ -85,6 +86,7 @@ export class Artifacts {
     this.activity.removeArtifacts(taskId)
     for (const key of this.snapshots.keys())
       if (key.startsWith(`${taskId}:`)) this.snapshots.delete(key)
+    if (changes > 0) this.countCache = null
     return changes
   }
   private recordState(task: Pick<Task, 'id' | 'archived' | 'archivedAt'>, now = Date.now()) {
@@ -130,7 +132,8 @@ export class Artifacts {
         (old?.archived !== task.archived || old?.archivedAt !== task.archivedAt) &&
         this.db.prepare('SELECT 1 FROM artifacts WHERE task_id=? LIMIT 1').get(task.id)
       )
-        this.recordState(task)
+        this.countCache = null
+      this.recordState(task)
     }
     this.prune()
   }
@@ -205,6 +208,20 @@ export class Artifacts {
         ]
       })
   }
+  countsByTask(): ReadonlyMap<string, number> {
+    if (this.countCache) return this.countCache
+    const counts = new Map<string, number>()
+    for (const row of this.db
+      .prepare(
+        'SELECT task_id AS taskId, COUNT(DISTINCT id) AS count FROM artifacts GROUP BY task_id',
+      )
+      .all() as Array<{ taskId?: unknown; count?: unknown }>) {
+      if (typeof row.taskId === 'string' && typeof row.count === 'number' && row.count > 0)
+        counts.set(row.taskId, row.count)
+    }
+    this.countCache = counts
+    return counts
+  }
   list(taskId: string) {
     this.store.taskSummary(taskId)
     return this.db
@@ -267,6 +284,7 @@ export class Artifacts {
       this.activity.removeArtifacts(taskId, id)
       for (const key of this.snapshots.keys())
         if (key.startsWith(`${taskId}:${id}:`)) this.snapshots.delete(key)
+      this.countCache = null
       return { ok: true }
     })()
   }
@@ -392,6 +410,7 @@ export class Artifacts {
           JSON.stringify(metadata),
           JSON.stringify(artifact),
         )
+      this.countCache = null
       this.recordState(task)
       const turn = fromAgent ? task.turns?.at(-1) : undefined
       const message = task.messages.find((message) => message.id === turn?.assistantId)

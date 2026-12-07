@@ -43,7 +43,7 @@ export function DiffAmounts({
   return (
     <span className="flex shrink-0 gap-1.5 text-[0.625rem] tabular-nums">
       <span className="text-status-success">+{stats.additions}</span>
-      <span className="text-rose-500">-{stats.deletions}</span>
+      <span className="text-status-error">-{stats.deletions}</span>
     </span>
   )
 }

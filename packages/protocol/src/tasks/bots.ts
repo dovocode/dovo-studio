@@ -84,6 +84,10 @@ export const emptyBotResources = (): BotResources => ({
 export const botSchema = mutableStruct({
   /** Human-selected saved agent. Used only for provider failures before acceptance. */
   backupAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  /** Ordered failover chain of saved backup agent IDs tried sequentially before acceptance. */
+  backupAgentIds: Schema.optional(
+    maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 200)), 5),
+  ),
   skillProposals: Schema.optional(maxValue(mutableArray(botSkillProposalSchema), 10)),
   avatar: Schema.optional(botAvatarSchema),
   /** Runtime guard against repeated ineffective automatic compactions. */

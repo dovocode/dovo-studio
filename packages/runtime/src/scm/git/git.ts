@@ -5,6 +5,13 @@ import {
   copyWorktreeFiles,
   parseSparseWorktreePatterns,
 } from './worktree-include.js'
+import {
+  cloneWorktreeCaches,
+  cloneWorktreeTreeCoW,
+  copyFileWithReflink,
+  parseStatusExclusions,
+  probeCopyOnWrite,
+} from './cow-clone.js'
 import { worktreeRecords } from './worktree-records.js'
 import { workingGitStatus } from './working-status.js'
 import {
@@ -51,6 +58,7 @@ import {
   writeFile,
   stat,
   lstat,
+  readdir,
   readlink,
   open,
   mkdir,
@@ -351,6 +359,43 @@ export class GitService {
   private sandboxedCheckouts?: (
     realPath: string,
   ) => PinnedGitLayout | undefined | Promise<PinnedGitLayout | undefined>
+  private readonly verifiedGitVersions = new Map<string, Promise<void>>()
+  private readonly clonedWorktreeCaches = new Map<
+    string,
+    { sourceRoot: string; cloned: string[] }
+  >()
+  private readonly lastDirtySnapshots = new Map<
+    string,
+    {
+      tree: string
+      head: string
+      statusZ: string
+      indexSig: string
+      fileSigs: Array<{ path: string; sig: string }>
+      recordedAtMs: number
+    }
+  >()
+  takeClonedWorktreeCaches(checkout: string) {
+    const key = resolve(checkout)
+    const entry = this.clonedWorktreeCaches.get(key)
+    if (entry) this.clonedWorktreeCaches.delete(key)
+    return entry
+  }
+  moveClonedWorktreeCaches(from: string, to: string) {
+    const entry = this.takeClonedWorktreeCaches(from)
+    if (entry) this.clonedWorktreeCaches.set(resolve(to), entry)
+  }
+  /** Enable parallel Git checkout workers (`checkout.workers=0`) without mutating Git argv. */
+  parallelCheckoutEnv(base: NodeJS.ProcessEnv = this.nonInteractive()): NodeJS.ProcessEnv {
+    const rawCount = Number(base.GIT_CONFIG_COUNT ?? '0')
+    const count = Number.isInteger(rawCount) && rawCount >= 0 ? rawCount : 0
+    return {
+      ...base,
+      GIT_CONFIG_COUNT: String(count + 1),
+      [`GIT_CONFIG_KEY_${count}`]: 'checkout.workers',
+      [`GIT_CONFIG_VALUE_${count}`]: '0',
+    }
+  }
   /** Checkouts whose Git folders a container sandbox can write. Every Git call in them runs
    * hardened. */
   setSandboxedCheckouts(
@@ -947,10 +992,27 @@ export class GitService {
   /** Copy project-local files only into freshly created checkouts, before setup runs. */
   async addWorktree(root: string, directory: string, args: string[], signal?: AbortSignal) {
     signal?.throwIfAborted()
-    const version = await this.command(root, ['--version'])
-    const parts = /git version (\d+)\.(\d+)/.exec(version)
-    if (!parts || Number(parts[1]) < 2 || (Number(parts[1]) === 2 && Number(parts[2]) < 36))
-      throw new HttpError(409, 'Git 2.36 or newer is required for safely owned worktree creation.')
+    const executable = this.settings().git
+    const canCacheVersion = this.command === GitService.prototype.command
+    let verified = canCacheVersion ? this.verifiedGitVersions.get(executable) : undefined
+    if (!verified) {
+      verified = this.command(root, ['--version']).then((version) => {
+        const parts = /git version (\d+)\.(\d+)/.exec(version)
+        if (!parts || Number(parts[1]) < 2 || (Number(parts[1]) === 2 && Number(parts[2]) < 36))
+          throw new HttpError(
+            409,
+            'Git 2.36 or newer is required for safely owned worktree creation.',
+          )
+      })
+      if (canCacheVersion) {
+        this.verifiedGitVersions.set(executable, verified)
+        verified.catch(() => {
+          if (this.verifiedGitVersions.get(executable) === verified)
+            this.verifiedGitVersions.delete(executable)
+        })
+      }
+    }
+    await verified
     const files = await this.measureCheckout(root, 'include-files', () =>
       includedWorktreeFiles(root, signal),
     )
@@ -971,16 +1033,19 @@ export class GitService {
       await this.withSharedConfig(
         root,
         async () => {
-          await this.assertCheckoutAvailable(root)
           const target = args.at(-1)
           const ref = target && target !== directory ? target : 'HEAD'
-          const commit = (
-            await this.readCommand(
+          const [, commitRaw] = await Promise.all([
+            this.assertCheckoutAvailable(root),
+            this.readCommand(
               root,
               ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`],
-              { signal },
-            )
-          ).trim()
+              {
+                signal,
+              },
+            ),
+          ])
+          const commit = commitRaw.trim()
           const entry = (
             await this.readCommand(root, ['ls-tree', '-l', commit, '--', '.worktreesparse'], {
               signal,
@@ -999,6 +1064,78 @@ export class GitService {
               }),
             )
           }
+          // Full-tree CoW checkout is only faster than parallel `git worktree add` when the OS
+          // provides true O(1) directory cloning (macOS APFS `clonefile(2)`). On Linux XFS/Btrfs,
+          // `cp --reflink` walks every inode sequentially and is slower than `checkout.workers=0`.
+          let cowPlan:
+            | {
+                excludedPaths: Set<string>
+                excludedAncestors: Set<string>
+                sourceGitDir: string
+              }
+            | undefined
+          const resolvedRoot = resolve(root)
+          const resolvedDir = resolve(directory)
+          const targetInsideRoot =
+            resolvedDir === resolvedRoot || resolvedDir.startsWith(`${resolvedRoot}/`)
+          if (!sparse.length && !targetInsideRoot) {
+            const cowCap = await probeCopyOnWrite(root, dirname(directory))
+            if (cowCap.directoryClone) {
+              const [sourceHead, sourceGitDir, hookPath, customHooksPath] = await Promise.all([
+                this.readCommand(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], {
+                  signal,
+                }).catch(() => ''),
+                this.readCommand(root, ['rev-parse', '--path-format=absolute', '--git-dir'], {
+                  signal,
+                }).catch(() => ''),
+                this.readCommand(
+                  root,
+                  ['rev-parse', '--path-format=absolute', '--git-path', 'hooks/post-checkout'],
+                  { signal },
+                ).catch(() => ''),
+                this.readCommand(root, ['config', '--get', 'core.hooksPath'], { signal }).catch(
+                  () => '',
+                ),
+              ])
+              const gitDirTrimmed = sourceGitDir.trim()
+              const hookPathTrimmed = hookPath.trim()
+              const [indexStat, hookStat] = await Promise.all([
+                gitDirTrimmed ? stat(join(gitDirTrimmed, 'index')).catch(() => null) : null,
+                hookPathTrimmed ? stat(hookPathTrimmed).catch(() => null) : null,
+              ])
+              const hasPostCheckoutHook =
+                !!customHooksPath.trim() || !!(hookStat?.isFile() && (hookStat.mode & 0o111) !== 0)
+              // Standard `git worktree add` is already instant for tiny repos (< ~300 tracked files).
+              const worthCowTree = (indexStat?.size ?? 0) >= 32 * 1024
+              if (
+                sourceHead.trim() === commit &&
+                gitDirTrimmed &&
+                worthCowTree &&
+                !hasPostCheckoutHook
+              ) {
+                const [submodulesEntry, statusZ] = await Promise.all([
+                  this.readCommand(root, ['ls-tree', commit, '--', '.gitmodules'], {
+                    signal,
+                  }).catch(() => 'skip'),
+                  this.readCommand(
+                    root,
+                    ['--no-optional-locks', 'status', '--porcelain=v1', '--ignored=matching', '-z'],
+                    { signal },
+                  ).catch(() => null),
+                ])
+                if (!submodulesEntry.trim() && statusZ !== null) {
+                  const parsed = parseStatusExclusions(statusZ)
+                  if (parsed.cleanTracked) {
+                    cowPlan = {
+                      excludedPaths: parsed.excludedPaths,
+                      excludedAncestors: parsed.excludedAncestors,
+                      sourceGitDir: gitDirTrimmed,
+                    }
+                  }
+                }
+              }
+            }
+          }
           // Git accepts an empty folder. Creating it exclusively gives us an identity before
           // checkout hooks run, so a confirmed cancellation can clean only this attempt.
           try {
@@ -1013,6 +1150,7 @@ export class GitService {
           }
           canonical = await realpath(directory)
           identity = await lstat(canonical)
+          const deferCheckout = sparse.length > 0 || !!cowPlan
           await this.measureCheckout(root, 'checkout', () =>
             this.checkoutCommand(
               root,
@@ -1022,10 +1160,11 @@ export class GitService {
                 '--lock',
                 '--reason',
                 reason,
-                ...(sparse.length ? ['--no-checkout'] : []),
+                ...(deferCheckout ? ['--no-checkout'] : []),
                 ...args,
               ],
               signal,
+              this.parallelCheckoutEnv(),
             ),
           )
           signal?.throwIfAborted()
@@ -1051,7 +1190,51 @@ export class GitService {
                 ['sparse-checkout', 'set', '--no-cone', '--', ...sparse],
                 signal,
               )
-              await this.checkoutCommand(checkout, ['read-tree', '-mu', 'HEAD'], signal)
+              await this.checkoutCommand(
+                checkout,
+                ['read-tree', '-mu', 'HEAD'],
+                signal,
+                this.parallelCheckoutEnv(),
+              )
+            })
+          } else if (cowPlan) {
+            const checkout = canonical
+            const ownership = new Map(preparationOwnership.getStore())
+            ownership.set(checkout, reason)
+            await preparationOwnership.run(ownership, async () => {
+              let cowVerified = false
+              try {
+                await this.measureCheckout(root, 'cow-tree', () =>
+                  cloneWorktreeTreeCoW(root, checkout, { ...cowPlan, signal }),
+                )
+                await this.readCommand(checkout, ['update-index', '-q', '--refresh'], {
+                  signal,
+                }).catch(() => undefined)
+                const postStatus = await this.readCommand(
+                  checkout,
+                  ['--no-optional-locks', 'status', '--porcelain=v1', '-z'],
+                  { signal },
+                )
+                cowVerified = postStatus.length === 0
+              } catch (error) {
+                if (signal?.aborted) throw error
+                cowVerified = false
+              }
+              if (!cowVerified) {
+                // Clean any partial CoW files (preserving `.git`) and fall back to standard Git checkout.
+                const entries = await readdir(checkout)
+                await Promise.all(
+                  entries
+                    .filter((entry) => entry !== '.git')
+                    .map((entry) => rm(join(checkout, entry), { recursive: true, force: true })),
+                )
+                await this.checkoutCommand(
+                  checkout,
+                  ['read-tree', '-mu', 'HEAD'],
+                  signal,
+                  this.parallelCheckoutEnv(),
+                )
+              }
             })
           }
         },
@@ -1064,6 +1247,15 @@ export class GitService {
       await this.measureCheckout(root, 'copy', () =>
         copyWorktreeFiles(root, checkout, files, signal),
       )
+      const cacheResult = await this.measureCheckout(root, 'cow-caches', () =>
+        cloneWorktreeCaches(root, checkout, signal),
+      )
+      if (cacheResult.cloned.length) {
+        this.clonedWorktreeCaches.set(resolve(checkout), {
+          sourceRoot: root,
+          cloned: cacheResult.cloned,
+        })
+      }
       await this.withSharedConfig(
         root,
         async () => {
@@ -1367,9 +1559,13 @@ export class GitService {
   }
   async inspect(path: string) {
     const cwd = await repositoryPath(path)
-    const root = (await this.command(cwd, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, '')
+    const [rootRaw, branchRaw] = await Promise.all([
+      this.command(cwd, ['rev-parse', '--show-toplevel']),
+      this.command(cwd, ['branch', '--show-current']).catch(() => ''),
+    ])
+    const root = rootRaw.replace(/\r?\n$/, '')
     await this.assertCheckoutAvailable(root)
-    const branch = (await this.command(cwd, ['branch', '--show-current'])).trim() || 'detached HEAD'
+    const branch = branchRaw.trim() || 'detached HEAD'
     return {
       path: root,
       branch,
@@ -1927,17 +2123,139 @@ export class GitService {
     publication: 'create' | 'replace' = 'replace',
   ) {
     signal?.throwIfAborted()
-    // Imported sessions can start in a subfolder and edit elsewhere in the same worktree.
-    cwd = (await this.command(cwd, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, '')
+    // Run toplevel/index/HEAD discovery and porcelain status concurrently in one wave.
+    const [parsedRaw, statusZ] = await Promise.all([
+      this.command(cwd, [
+        'rev-parse',
+        '--show-toplevel',
+        '--path-format=absolute',
+        '--git-path',
+        'index',
+        'HEAD',
+        'HEAD^{tree}',
+      ]).catch(async () => {
+        // Unborn repositories have no HEAD/HEAD^{tree}; fall back to toplevel + index only.
+        return this.command(cwd, [
+          'rev-parse',
+          '--show-toplevel',
+          '--path-format=absolute',
+          '--git-path',
+          'index',
+        ])
+      }),
+      this.command(cwd, [
+        '--no-optional-locks',
+        'status',
+        '--porcelain=v1',
+        '--untracked-files=normal',
+        '-z',
+      ]).catch(() => null),
+    ])
+    const parsed = parsedRaw.split(/\r?\n/)
+    cwd = (parsed[0] ?? cwd).trim()
+    const sourceIndex = (parsed[1] ?? '').trim()
+    const headSha = (parsed[2] ?? '').trim()
+    const headTreeSha = (parsed[3] ?? '').trim()
+    // Clean-tree fast path: when working tree and index match HEAD with no untracked files,
+    // `git add -A && write-tree` produces `HEAD^{tree}` directly without copying/scanning the index.
+    if (statusZ === '' && headTreeSha) {
+      signal?.throwIfAborted()
+      this.lastDirtySnapshots.delete(resolve(cwd))
+      await this.command(cwd, [
+        'update-ref',
+        ref,
+        headTreeSha,
+        ...(publication === 'create' ? [''] : []),
+      ])
+      return headTreeSha
+    }
+    const statSignature = async (filePath: string): Promise<{ sig: string; mtimeMs: number }> => {
+      try {
+        const info = await lstat(filePath, { bigint: true })
+        return {
+          sig: `${info.mode}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`,
+          mtimeMs: Number(info.mtimeNs / 1_000_000n),
+        }
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+          return { sig: 'ENOENT', mtimeMs: 0 }
+        throw error
+      }
+    }
+    const parseDirtyPaths = (porcelainZ: string | null) => {
+      if (!porcelainZ) return { paths: [] as string[], exact: false }
+      const paths: string[] = []
+      const seen = new Set<string>()
+      const tokens = porcelainZ.split('\0')
+      for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i]
+        if (!token) continue
+        const code = token.slice(0, 2)
+        const rel = token.slice(3)
+        if (rel.endsWith('/')) return { paths: [], exact: false }
+        if (rel && !seen.has(rel)) {
+          seen.add(rel)
+          paths.push(rel)
+        }
+        if (code.includes('R') || code.includes('C')) {
+          const orig = tokens[++i]
+          if (orig && !seen.has(orig)) {
+            seen.add(orig)
+            paths.push(orig)
+          }
+        }
+      }
+      return { paths, exact: paths.length > 0 && paths.length <= 128 }
+    }
+    const dirty = parseDirtyPaths(statusZ)
+    const cacheKey = resolve(cwd)
+    const cachedDirty = this.lastDirtySnapshots.get(cacheKey)
+    if (
+      dirty.exact &&
+      statusZ &&
+      headSha &&
+      sourceIndex &&
+      cachedDirty &&
+      cachedDirty.head === headSha &&
+      cachedDirty.statusZ === statusZ &&
+      cachedDirty.fileSigs.length === dirty.paths.length
+    ) {
+      const [indexInfo, fileInfos] = await Promise.all([
+        statSignature(sourceIndex).catch(() => null),
+        Promise.all(dirty.paths.map((rel) => statSignature(join(cwd, rel)).catch(() => null))),
+      ])
+      const racyWindowMs = 1500
+      const allMatch =
+        !!indexInfo &&
+        indexInfo.sig === cachedDirty.indexSig &&
+        fileInfos.every((info, idx) => {
+          const prev = cachedDirty.fileSigs[idx]
+          if (!info || !prev || info.sig !== prev.sig) return false
+          // Racy-clean guard: if a file's mtime was within 1.5s of the cached snapshot, re-hash via Git.
+          return info.sig === 'ENOENT' || cachedDirty.recordedAtMs - info.mtimeMs >= racyWindowMs
+        })
+      if (allMatch) {
+        signal?.throwIfAborted()
+        await this.command(cwd, [
+          'update-ref',
+          ref,
+          cachedDirty.tree,
+          ...(publication === 'create' ? [''] : []),
+        ])
+        return cachedDirty.tree
+      }
+    }
     const directory = await mkdtemp(join(tmpdir(), 'dovo-checkpoint-'))
     const index = join(directory, 'index')
     try {
-      const source = (
-        await this.command(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
-      ).trim()
+      const source =
+        sourceIndex ||
+        (
+          await this.command(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])
+        ).trim()
       try {
         const sourceStat = await stat(source)
-        await copyFile(source, index)
+        await copyFileWithReflink(source, index, false)
         // Git uses the index mtime to rehash racily clean entries. A fresh copy's
         // timestamp can hide same-size edits made within the filesystem's clock tick.
         await utimes(index, sourceStat.atime, sourceStat.mtime)
@@ -1949,11 +2267,46 @@ export class GitService {
           ...processEnvironment(),
           GIT_INDEX_FILE: index,
         })
-      await run(['add', '-A', '--', '.'])
+      // When `status -z` reported a small set of concrete dirty paths (no untracked directory
+      // summaries and no `.gitignore` edits), stage only those paths instead of rescanning the
+      // entire working tree; fall back to `git add -A -- .` if Git flags an explicit ignored path.
+      const canScopeAdd =
+        dirty.exact &&
+        !dirty.paths.some((rel) => rel === '.gitignore' || rel.endsWith('/.gitignore'))
+      if (canScopeAdd) {
+        await run(['--literal-pathspecs', 'add', '-A', '--', ...dirty.paths]).catch(
+          async (error) => {
+            if (signal?.aborted || error instanceof OwnedProcessShutdownError) throw error
+            await run(['add', '-A', '--', '.'])
+          },
+        )
+      } else {
+        await run(['add', '-A', '--', '.'])
+      }
       const tree = (await run(['write-tree'])).trim()
       signal?.throwIfAborted()
       // An empty expected value makes Git create the ref only if it is still absent.
       await this.command(cwd, ['update-ref', ref, tree, ...(publication === 'create' ? [''] : [])])
+      if (dirty.exact && statusZ && headSha && source) {
+        const [indexInfo, fileInfos] = await Promise.all([
+          statSignature(source).catch(() => null),
+          Promise.all(dirty.paths.map((rel) => statSignature(join(cwd, rel)).catch(() => null))),
+        ])
+        if (indexInfo && fileInfos.every((info) => info !== null)) {
+          if (this.lastDirtySnapshots.size >= 64) {
+            const oldest = this.lastDirtySnapshots.keys().next().value
+            if (oldest) this.lastDirtySnapshots.delete(oldest)
+          }
+          this.lastDirtySnapshots.set(cacheKey, {
+            tree,
+            head: headSha,
+            statusZ,
+            indexSig: indexInfo.sig,
+            fileSigs: dirty.paths.map((path, idx) => ({ path, sig: fileInfos[idx]!.sig })),
+            recordedAtMs: Date.now(),
+          })
+        }
+      }
       return tree
     } finally {
       await rm(directory, {
@@ -2082,6 +2435,7 @@ export class GitService {
     metadataOnly = false,
     includeComparisonRevision = false,
   ): Promise<{ files: ChangedFile[]; omitted: string[] }> {
+    if (before && before === after) return { files: [], omitted: [] }
     const names = (
       await this.command(
         cwd,

@@ -6,18 +6,64 @@ import {
   retryRuntimeSync,
   type Task,
 } from '@dovo/protocol'
-import { useWorkspace } from './context'
+import { type WorkspaceContextValue } from './context'
+import { sameWorkspaceFields, useWorkspaceSelector } from './selector'
+
+const MAX_RECENT_TASKS = 32
+const recentTasksByCache = new WeakMap<object, Map<string, Task>>()
+
+function rememberRecentTask(cache: object | undefined, task: Task) {
+  if (!cache) return
+  let map = recentTasksByCache.get(cache)
+  if (!map) {
+    map = new Map()
+    recentTasksByCache.set(cache, map)
+  }
+  map.delete(task.id)
+  map.set(task.id, task)
+  if (map.size > MAX_RECENT_TASKS) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
+function readRecentTask(cache: object | undefined, id: string | undefined): Task | undefined {
+  if (!cache || !id) return undefined
+  return recentTasksByCache.get(cache)?.get(id)
+}
+
 export function useCachedTask(summary: Task | undefined) {
+  const id = summary?.id
+  const select = useCallback(
+    (value: WorkspaceContextValue) => {
+      const live =
+        !!id && (!value.snapshot?.detailTaskIds || value.snapshot.detailTaskIds.includes(id))
+      const unauthorized =
+        value.runtimes?.find((entry) => entry.profile.id === value.activeRuntimeId)?.unauthorized ??
+        false
+      return {
+        live,
+        readCache: value.readCache,
+        connection: value.connection,
+        connected: value.connected,
+        activeRuntimeId: value.activeRuntimeId,
+        profiles: value.runtimeRegistry.profiles,
+        refreshRuntime: value.refreshRuntime,
+        unauthorized,
+      }
+    },
+    [id],
+  )
   const {
-    snapshot,
+    live,
     readCache,
     connection,
     connected,
     activeRuntimeId,
-    runtimeRegistry,
-    runtimes,
+    profiles,
     refreshRuntime,
-  } = useWorkspace()
+    unauthorized,
+  } = useWorkspaceSelector(select, sameWorkspaceFields)
   const [recovery, setRecovery] = useState<{ busy: boolean; error: string } | null>(null)
   const recoveryAttempt = useRef(0)
   const [retryVersion, setRetryVersion] = useState(0)
@@ -27,9 +73,16 @@ export function useCachedTask(summary: Task | undefined) {
     id: string
     error: string
   } | null>(null)
-  const id = summary?.id
-  const live = !!id && (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(id))
-  const replica = id && readCache ? cachedRuntimeThread(readCache, id) : undefined
+  // Populate synchronous in-memory LRU while live so returning to recent threads paints on frame 0.
+  useEffect(() => {
+    if (live && summary && readCache && !readCache.closed) {
+      rememberRecentTask(readCache, summary)
+    }
+  }, [live, summary, readCache])
+  const replica =
+    id && readCache && !readCache.closed
+      ? (cachedRuntimeThread(readCache, id) ?? readRecentTask(readCache, id))
+      : undefined
   const retained = useMemo(
     () => (!live && summary && replica ? cachedThread(summary, replica) : summary),
     [summary, live, replica],
@@ -43,8 +96,10 @@ export function useCachedTask(summary: Task | undefined) {
       .then((entry) => {
         const snapshot = entry?.value.snapshot
         const task = snapshot?.workspace.tasks.find((task) => task.id === id)
-        if (!stopped && task && (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(id)))
+        if (!stopped && task && (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(id))) {
+          rememberRecentTask(readCache, task)
           setCached({ cache: readCache, task })
+        }
       })
       .catch((error: unknown) => {
         if (!stopped)
@@ -71,7 +126,7 @@ export function useCachedTask(summary: Task | undefined) {
     setRecovery({ busy: true, error: '' })
     setRetryVersion((value) => value + 1)
     if (connection) retryRuntimeSync(connection)
-    const profile = runtimeRegistry.profiles.find((entry) => entry.id === activeRuntimeId)
+    const profile = profiles.find((entry) => entry.id === activeRuntimeId)
     if (profile && id) {
       void refreshRuntime(profile).then(
         () => {
@@ -86,7 +141,7 @@ export function useCachedTask(summary: Task | undefined) {
         },
       )
     } else setRecovery(null)
-  }, [id, readCache, connection, activeRuntimeId, runtimeRegistry.profiles, refreshRuntime])
+  }, [id, connection, activeRuntimeId, profiles, refreshRuntime])
   const available =
     !!summary && !readCache?.closed && cached?.cache === readCache && cached.task.id === summary.id
   const saved = available ? cached?.task : undefined
@@ -107,7 +162,6 @@ export function useCachedTask(summary: Task | undefined) {
     retry,
     retrying: recovery?.busy ?? false,
     retryError: recovery?.error ?? '',
-    unauthorized:
-      runtimes?.find((entry) => entry.profile.id === activeRuntimeId)?.unauthorized ?? false,
+    unauthorized,
   }
 }

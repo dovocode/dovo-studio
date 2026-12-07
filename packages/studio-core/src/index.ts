@@ -275,6 +275,13 @@ export {
   type ConfirmationOptions,
   type RequestConfirmation,
 } from './confirmation'
+export {
+  ToastContext,
+  useToast,
+  type ToastAction,
+  type ToastController,
+  type ToastOptions,
+} from './toast'
 export * from './use-next-prompt'
 export * from './runtime-dictation'
 export * from './workspace/composer-recovery'
@@ -290,3 +297,5 @@ export * from './scm/use-linear-connections'
 
 export * from './studio-data-sources'
 export * from './studio-source-policy'
+export * from './needs-you'
+export * from './composer-queue'

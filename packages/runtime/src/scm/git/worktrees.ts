@@ -5,6 +5,7 @@ import { basename, dirname } from 'node:path'
 import type { Services } from '../../services.js'
 import { HttpError, runtimeOperation, runtimeProgram } from '../../errors.js'
 import { isTaskWorktree, taskWorktreeKeys } from '../tasks/task-checkout.js'
+import { isStandbyWorktreePath } from '../tasks/standby-worktrees.js'
 import { withinWorktrees } from '../tasks/task-worktree-keys.js'
 import { liveShellTitles, type LiveShells } from '../../terminal/checkout-terminals.js'
 import { worktreeListSchema, type TaskSummary } from '@dovo/protocol'
@@ -82,7 +83,8 @@ export function worktreeChoicesEffect(s: Pick<Services, 'git' | 'store'>, reposi
       const worktrees = await Promise.all(
         records.flatMap((record) => {
           const path = record.find((line) => line.startsWith('worktree '))?.slice(9)
-          if (!path || path === root || record.includes('prunable')) return []
+          if (!path || path === root || record.includes('prunable') || isStandbyWorktreePath(path))
+            return []
           const branch = (
             record.find((line) => line.startsWith('branch '))?.slice(7) ?? ''
           ).replace(/^refs\/heads\//, '')
@@ -106,28 +108,41 @@ export function listWorktreesEffect(s: WorktreeServices) {
       const workspace = s.store.get()
       const worktrees: Worktree[] = []
       const seen = new Set<string>()
-      for (const repository of workspace.repositories) {
-        if (repository.kind) continue
-        // A missing or broken project checkout shouldn't hide the others' worktrees.
-        const listed = yield* Effect.result(
-          runtimeOperation(async () => {
-            const { path: top } = await s.git.inspect(repository.path)
-            const common = (
-              await s.git.command(top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-            ).trim()
-            const records = (await s.git.command(top, ['worktree', 'list', '--porcelain', '-z']))
-              .split('\0\0')
-              .map((block) => block.split('\0'))
-            return { common, records, top }
+      const gitRepos = workspace.repositories.filter((repository) => !repository.kind)
+      const listedRepos = yield* runtimeOperation(() =>
+        Promise.all(
+          gitRepos.map(async (repository) => {
+            try {
+              const { path: top } = await s.git.inspect(repository.path)
+              const [commonRaw, worktreeListRaw] = await Promise.all([
+                s.git.command(top, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
+                s.git.command(top, ['worktree', 'list', '--porcelain', '-z']),
+              ])
+              const common = commonRaw.trim()
+              const records = worktreeListRaw.split('\0\0').map((block) => block.split('\0'))
+              return { repository, common, records, top }
+            } catch {
+              // A missing or broken project checkout shouldn't hide the others' worktrees.
+              return null
+            }
           }),
-        )
-        if (listed._tag === 'Failure') continue
-        const { common, records, top } = listed.success
+        ),
+      )
+      const candidates: Array<{
+        repository: (typeof gitRepos)[number]
+        path: string
+        branch: string
+        owners: ReturnType<typeof s.store.get>['tasks']
+        prunable: boolean
+      }> = []
+      const currentTasks = s.store.get().tasks
+      for (const entry of listedRepos) {
+        if (!entry) continue
+        const { repository, common, records, top } = entry
         for (const record of records) {
           const path = record.find((line) => line.startsWith('worktree '))?.slice(9)
-          if (!path || seen.has(path)) continue
+          if (!path || seen.has(path) || isStandbyWorktreePath(path, root)) continue
           const branch = record.find((line) => line.startsWith('branch '))?.slice(7) ?? ''
-          const currentTasks = s.store.get().tasks
           const keyedOwners = currentTasks.filter((task) =>
             ownsWorktree(task, repository.id, common, root, path, branch),
           )
@@ -139,34 +154,49 @@ export function listWorktreesEffect(s: WorktreeServices) {
             referencesWorktree(task, repository.id, common, root, path, branch),
           )
           seen.add(path)
-          const owner = owners.find((task) => !task.archivedAt) ?? owners[0]
-          // A live standalone shell holds the checkout without becoming a task owner.
-          const shells = yield* runtimeOperation(() => liveShellTitles(s, path))
-          const state =
-            shells.length || (owner && !owner.archivedAt)
-              ? 'active'
-              : owner
-                ? 'archived'
-                : 'missing'
-          const prunable = record.some((line) => line.startsWith('prunable'))
-          // Prunable registrations may still have files on disk. Inspect those too.
-          const dirty = yield* Effect.result(runtimeOperation(() => worktreeChanged(s.git, path)))
-          worktrees.push({
+          candidates.push({
+            repository,
             path,
-            branch: branch.replace(/^refs\/heads\//, ''),
-            repositoryId: repository.id,
-            repositoryName: repository.name,
-            taskId: owner?.id,
-            taskTitle: owner?.title ?? (shells.length ? shellLabel(shells) : undefined),
-            threadIds: owners.map((task) => task.id),
-            state,
-            // Unreadable status counts as changed: never offer to delete what we can't inspect.
-            dirty: dirty._tag === 'Failure' || dirty.success,
-            prunable,
-            retainedLocation: !withinWorktrees(path, root),
+            branch,
+            owners,
+            prunable: record.some((line) => line.startsWith('prunable')),
           })
         }
       }
+      const inspected = yield* runtimeOperation(() =>
+        Promise.all(
+          candidates.map(async ({ repository, path, branch, owners, prunable }) => {
+            const owner = owners.find((task) => !task.archivedAt) ?? owners[0]
+            // A live standalone shell holds the checkout without becoming a task owner.
+            const [shells, dirty] = await Promise.all([
+              liveShellTitles(s, path),
+              // Prunable registrations may still have files on disk. Inspect those too.
+              // Unreadable status counts as changed: never offer to delete what we can't inspect.
+              worktreeChanged(s.git, path).catch(() => true),
+            ])
+            const state: Worktree['state'] =
+              shells.length || (owner && !owner.archivedAt)
+                ? 'active'
+                : owner
+                  ? 'archived'
+                  : 'missing'
+            return {
+              path,
+              branch: branch.replace(/^refs\/heads\//, ''),
+              repositoryId: repository.id,
+              repositoryName: repository.name,
+              taskId: owner?.id,
+              taskTitle: owner?.title ?? (shells.length ? shellLabel(shells) : undefined),
+              threadIds: owners.map((task) => task.id),
+              state,
+              dirty,
+              prunable,
+              retainedLocation: !withinWorktrees(path, root),
+            } satisfies Worktree
+          }),
+        ),
+      )
+      worktrees.push(...inspected)
       return { root, rootSource: s.preferences.worktreesLocation().source, worktrees }
     }),
   )

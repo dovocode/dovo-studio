@@ -13,6 +13,7 @@ import { useEffect, useRef, type DragEvent } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   Trash2,
+  Ellipsis,
   Eye,
   Clock3,
   SlidersHorizontal,
@@ -26,12 +27,16 @@ import {
   ArrowUp,
   ArrowDown,
 } from 'lucide-react'
-import { responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { applyQueueOrderOverlay, responses, useWorkspace, type Task } from '@dovo/studio-core'
 import {
   Dialog,
   DialogContent,
   DialogTitle,
+  DropdownMenu,
   IconButton,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
   Queue,
   QueueSectionTrigger,
   QueueList,
@@ -97,9 +102,7 @@ export function MessageQueue({
     overlay.order === order &&
     overlay.fingerprint === fingerprint &&
     JSON.stringify(queue.map((message) => message.id)) === order
-  const displayQueue = showOverlay
-    ? overlay.ids.flatMap((id) => queue.filter((message) => message.id === id))
-    : queue
+  const displayQueue = showOverlay ? applyQueueOrderOverlay(queue, overlay.ids) : queue
   const firstPaused = displayQueue.findIndex((message) => message.paused)
   const currentOrder = useRef(order)
   currentOrder.current = order
@@ -551,80 +554,6 @@ export function MessageQueue({
                   data-queue-actions
                   className={`pointer-events-none relative z-10 flex shrink-0 flex-wrap justify-end items-center gap-0.5 rounded-md bg-muted p-0.5 group-hover/queue-row:pointer-events-auto group-focus-within/queue-row:pointer-events-auto [@media(hover:none)]:order-last [@media(hover:none)]:basis-full [@media(hover:none)]:pointer-events-auto ${rowActionClass}`}
                 >
-                  {queue.length > 1 && (
-                    <>
-                      <IconButton
-                        label={`Move queued message ${index + 1} earlier`}
-                        className="size-6"
-                        disabled={
-                          !canMove(message.id) ||
-                          confirmed.findIndex((item) => item.id === message.id) <= 0 ||
-                          !canMove(
-                            confirmed[confirmed.findIndex((item) => item.id === message.id) - 1]
-                              ?.id,
-                          )
-                        }
-                        onClick={() => {
-                          const source = confirmed.findIndex((item) => item.id === message.id)
-                          void act('move', message.id, {
-                            beforeMessageId: confirmed[source - 1].id,
-                          })
-                        }}
-                      >
-                        <ArrowUp size={12} />
-                      </IconButton>
-                      <IconButton
-                        label={`Move queued message ${index + 1} later`}
-                        className="size-6"
-                        disabled={
-                          !canMove(message.id) ||
-                          confirmed.findIndex((item) => item.id === message.id) >=
-                            confirmed.length - 1 ||
-                          !canMove(
-                            confirmed[confirmed.findIndex((item) => item.id === message.id) + 1]
-                              ?.id,
-                          )
-                        }
-                        onClick={() => {
-                          const source = confirmed.findIndex((item) => item.id === message.id)
-                          void act('move', message.id, {
-                            beforeMessageId: confirmed[source + 2]?.id ?? null,
-                          })
-                        }}
-                      >
-                        <ArrowDown size={12} />
-                      </IconButton>
-                    </>
-                  )}
-                  {watchMessage(message) && (
-                    <IconButton
-                      label={`View queued update ${index + 1}`}
-                      className="size-6"
-                      onClick={() => setSelectedId(message.id)}
-                    >
-                      <Eye size={12} />
-                    </IconButton>
-                  )}
-                  <IconButton
-                    label={`${message.paused || task.queuePaused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
-                    className={`size-6 ${message.paused || task.queuePaused ? 'text-primary' : ''}`}
-                    disabled={
-                      !connected ||
-                      busy ||
-                      task.archived ||
-                      !!task.archivedAt ||
-                      !!message.steering ||
-                      pendingIds.has(message.id)
-                    }
-                    onClick={() =>
-                      void act(
-                        message.paused || task.queuePaused ? 'resume-message' : 'pause-message',
-                        message.id,
-                      )
-                    }
-                  >
-                    {message.paused || task.queuePaused ? <Play size={12} /> : <Pause size={12} />}
-                  </IconButton>
                   <IconButton
                     label={`Edit queued message ${index + 1}`}
                     className="size-6"
@@ -643,24 +572,6 @@ export function MessageQueue({
                     <Pencil size={12} />
                   </IconButton>
                   <IconButton
-                    label={`Duplicate queued message ${index + 1}`}
-                    className="size-6"
-                    disabled={
-                      !connected ||
-                      busy ||
-                      confirmationReleased ||
-                      task.archived ||
-                      !!task.archivedAt ||
-                      !!message.steering ||
-                      pendingIds.has(message.id) ||
-                      queue.length >= 50
-                    }
-                    onClick={() => void act('duplicate', message.id)}
-                  >
-                    <Copy size={12} />
-                  </IconButton>
-
-                  <IconButton
                     label={`Cancel queued message ${index + 1} and return it to the composer`}
                     className="size-6"
                     disabled={
@@ -676,6 +587,111 @@ export function MessageQueue({
                   >
                     <X size={12} />
                   </IconButton>
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger asChild>
+                      <IconButton
+                        label={`More actions for queued message ${index + 1}`}
+                        className="size-6"
+                        disabled={busy || !!message.steering}
+                      >
+                        <Ellipsis size={12} />
+                      </IconButton>
+                    </DropdownMenu.Trigger>
+                    <MenuContent align="end" className="min-w-44">
+                      {watchMessage(message) && (
+                        <MenuItem
+                          aria-label={`View queued update ${index + 1}`}
+                          onSelect={() => setSelectedId(message.id)}
+                        >
+                          <Eye />
+                          View queued update
+                        </MenuItem>
+                      )}
+                      {queue.length > 1 && (
+                        <>
+                          <MenuItem
+                            aria-label={`Move queued message ${index + 1} earlier`}
+                            disabled={
+                              !canMove(message.id) ||
+                              confirmed.findIndex((item) => item.id === message.id) <= 0 ||
+                              !canMove(
+                                confirmed[confirmed.findIndex((item) => item.id === message.id) - 1]
+                                  ?.id,
+                              )
+                            }
+                            onSelect={() => {
+                              const source = confirmed.findIndex((item) => item.id === message.id)
+                              void act('move', message.id, {
+                                beforeMessageId: confirmed[source - 1].id,
+                              })
+                            }}
+                          >
+                            <ArrowUp />
+                            Move earlier
+                          </MenuItem>
+                          <MenuItem
+                            aria-label={`Move queued message ${index + 1} later`}
+                            disabled={
+                              !canMove(message.id) ||
+                              confirmed.findIndex((item) => item.id === message.id) >=
+                                confirmed.length - 1 ||
+                              !canMove(
+                                confirmed[confirmed.findIndex((item) => item.id === message.id) + 1]
+                                  ?.id,
+                              )
+                            }
+                            onSelect={() => {
+                              const source = confirmed.findIndex((item) => item.id === message.id)
+                              void act('move', message.id, {
+                                beforeMessageId: confirmed[source + 2]?.id ?? null,
+                              })
+                            }}
+                          >
+                            <ArrowDown />
+                            Move later
+                          </MenuItem>
+                          <MenuSeparator />
+                        </>
+                      )}
+                      <MenuItem
+                        aria-label={`${message.paused || task.queuePaused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
+                        disabled={
+                          !connected ||
+                          busy ||
+                          task.archived ||
+                          !!task.archivedAt ||
+                          !!message.steering ||
+                          pendingIds.has(message.id)
+                        }
+                        onSelect={() =>
+                          void act(
+                            message.paused || task.queuePaused ? 'resume-message' : 'pause-message',
+                            message.id,
+                          )
+                        }
+                      >
+                        {message.paused || task.queuePaused ? <Play /> : <Pause />}
+                        {message.paused || task.queuePaused ? 'Resume message' : 'Pause message'}
+                      </MenuItem>
+                      <MenuItem
+                        aria-label={`Duplicate queued message ${index + 1}`}
+                        disabled={
+                          !connected ||
+                          busy ||
+                          confirmationReleased ||
+                          task.archived ||
+                          !!task.archivedAt ||
+                          !!message.steering ||
+                          pendingIds.has(message.id) ||
+                          queue.length >= 50
+                        }
+                        onSelect={() => void act('duplicate', message.id)}
+                      >
+                        <Copy />
+                        Duplicate
+                      </MenuItem>
+                    </MenuContent>
+                  </DropdownMenu.Root>
                 </div>
                 <IconButton
                   label={`Remove queued message ${index + 1}`}

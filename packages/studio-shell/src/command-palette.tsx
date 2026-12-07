@@ -31,6 +31,7 @@ function fuzzyTokenMatch(haystack: string, token: string): number {
 
 function scoreCommand(
   title: string,
+  subtitle: string,
   category: string,
   aliases: readonly string[] | undefined,
   tokens: readonly string[],
@@ -41,6 +42,11 @@ function scoreCommand(
     const titleScore = fuzzyTokenMatch(title, token)
     if (titleScore > 0) {
       total += titleScore * 4
+      continue
+    }
+    const subtitleScore = subtitle ? fuzzyTokenMatch(subtitle, token) : 0
+    if (subtitleScore > 0) {
+      total += subtitleScore * 2.5
       continue
     }
     const categoryScore = category ? fuzzyTokenMatch(category, token) : 0
@@ -57,6 +63,18 @@ function scoreCommand(
     return 0
   }
   return total
+}
+
+type PaletteScope = NonNullable<StudioCommand['kind']>
+
+function parsePaletteQuery(raw: string): { scope?: PaletteScope; terms: string } {
+  const trimmed = raw.trim().toLowerCase()
+  const first = trimmed[0]
+  if (first === '>') return { scope: 'command', terms: trimmed.slice(1).trim() }
+  if (first === '#') return { scope: 'thread', terms: trimmed.slice(1).trim() }
+  if (first === '@') return { scope: 'project', terms: trimmed.slice(1).trim() }
+  if (first === '$') return { scope: 'terminal', terms: trimmed.slice(1).trim() }
+  return { terms: trimmed }
 }
 
 const CommandOption = memo(function CommandOption({
@@ -87,6 +105,11 @@ const CommandOption = memo(function CommandOption({
           </span>
         )}
         <span className="truncate">{command.title}</span>
+        {command.subtitle && (
+          <span className="hidden truncate text-[11px] font-normal text-muted-foreground/80 sm:inline">
+            {command.subtitle}
+          </span>
+        )}
       </span>
       {command.shortcut && (
         <kbd className="shrink-0 rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
@@ -110,28 +133,31 @@ export function CommandPalette({
     [selected, setSelected] = useApplicationState<string | undefined>(undefined)
   const origin = useRef<HTMLElement | null>(null)
   const executed = useRef(false)
-  const search = query.trim().toLowerCase()
+  const { scope, terms } = parsePaletteQuery(query)
   const items = useMemo(
     () =>
       commands.map((command) => ({
         command,
+        kind: command.kind ?? 'command',
         title: command.title.toLowerCase(),
+        subtitle: command.subtitle?.toLowerCase() ?? '',
         category: command.category?.toLowerCase() ?? '',
         aliases: command.aliases?.map((alias) => alias.toLowerCase()),
       })),
     [commands],
   )
   const filtered = useMemo(() => {
-    const tokens = search ? search.split(/\s+/).filter(Boolean) : []
-    if (!tokens.length) return items.map((item) => item.command)
+    const scoped = scope ? items.filter((item) => item.kind === scope) : items
+    const tokens = terms ? terms.split(/\s+/).filter(Boolean) : []
+    if (!tokens.length) return scoped.map((item) => item.command)
     const scored: Array<{ command: StudioCommand; score: number }> = []
-    for (const { command, title, category, aliases } of items) {
-      const score = scoreCommand(title, category, aliases, tokens)
+    for (const { command, title, subtitle, category, aliases } of scoped) {
+      const score = scoreCommand(title, subtitle, category, aliases, tokens)
       if (score > 0) scored.push({ command, score })
     }
     scored.sort((a, b) => b.score - a.score)
     return scored.map((entry) => entry.command)
-  }, [items, search])
+  }, [items, scope, terms])
   const index = Math.max(
     0,
     filtered.findIndex(({ id }) => id === selected),
@@ -150,13 +176,15 @@ export function CommandPalette({
     }
   }, [open])
   const run = useCallback(
-    (command: StudioCommand) => {
+    (command: StudioCommand, secondary = false) => {
       executed.current = true
-      command.run()
+      if (secondary && command.runSecondary) command.runSecondary()
+      else command.run()
       onOpenChange(false)
     },
     [onOpenChange],
   )
+  const activeCommand = filtered[index]
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -224,7 +252,19 @@ export function CommandPalette({
               }
               if (e.key === 'Enter' && filtered[index]) {
                 e.preventDefault()
-                run(filtered[index])
+                run(filtered[index], e.metaKey || e.ctrlKey)
+              }
+              if (
+                (e.metaKey || e.ctrlKey) &&
+                !e.shiftKey &&
+                !e.altKey &&
+                e.key.toLowerCase() === 'e' &&
+                filtered[index]?.runSettle
+              ) {
+                e.preventDefault()
+                executed.current = true
+                filtered[index].runSettle()
+                onOpenChange(false)
               }
             }}
           />
@@ -250,10 +290,15 @@ export function CommandPalette({
         </div>
         <div
           aria-hidden="true"
-          className="flex items-center gap-3 border-t border-border/50 pt-2 text-[0.6875rem] text-muted-foreground"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/50 pt-2 text-[0.6875rem] text-muted-foreground"
         >
           <span>↑ ↓ Navigate</span>
           <span>↵ Run</span>
+          {activeCommand?.runSecondary && <span>⌘↵ {activeCommand.secondaryHint ?? 'Split'}</span>}
+          {activeCommand?.runSettle && <span>⌘E Settle</span>}
+          <span className="hidden sm:inline">
+            # Threads · @ Projects · $ Terminals · &gt; Commands
+          </span>
           <span className="ml-auto">Esc Close</span>
         </div>
       </DialogContent>

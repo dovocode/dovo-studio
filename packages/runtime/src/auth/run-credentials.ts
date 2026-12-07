@@ -27,6 +27,9 @@ export interface RunPolicy {
   deviceHub: boolean
   studioTools?: StudioTools
   memoryScopes: MemoryScope[]
+  linkedProjects?: boolean
+  skillsEnabled?: boolean
+  compactTools?: boolean
 }
 type Credential = RunPolicy & {
   expiresAt: number
@@ -45,6 +48,7 @@ export function runCredentials(store: WorkspaceStore) {
   return credentials
 }
 export const isRunToken = (token: string) => token.startsWith('dovo_run_')
+export const isMcpTransportSecret = (token: string) => token.startsWith('dovo_mcp_')
 
 /** In-memory grants disappear on restart. Files let warm MCP transports read the current
  * grant without treating a provider-session binding as a permanent bearer credential. */
@@ -53,6 +57,8 @@ export class RunCredentials {
   private current = new Map<string, string>()
   private files = new Map<string, string>()
   private sessionTerminals = new Map<string, Set<string>>()
+  private transportByBinding = new Map<string, string>()
+  private transportBindings = new Map<string, { taskId: string; bindingId: string }>()
   private directory?: string
   constructor(
     private store: WorkspaceStore,
@@ -152,8 +158,42 @@ export class RunCredentials {
     this.sessionTerminals.set(bindingId, grant.terminals)
     this.file(token)
   }
+  /**
+   * Issue or reuse a session-bound loopback MCP transport secret for `(taskId, bindingId)`.
+   * The secret grants NO access on its own: every HTTP MCP request still resolves and verifies
+   * the task's currently active run token, returning 401 whenever the session is idle or retired.
+   */
+  transportSecret(token: string, bindingId: string): string {
+    const grant = this.authenticate(token)
+    if (grant.bindingId !== bindingId)
+      throw new HttpError(403, 'Transport binding does not match active run credential')
+    const existing = this.transportByBinding.get(bindingId)
+    if (existing) return existing
+    const secret = `dovo_mcp_${newSecret()}`
+    this.transportByBinding.set(bindingId, secret)
+    this.transportBindings.set(hashSecret(secret), { taskId: grant.taskId, bindingId })
+    return secret
+  }
+  /** Resolve a loopback MCP transport secret to the currently active run token and grant. */
+  authenticateTransport(secret: string, expectedTaskId?: string) {
+    const binding = this.transportBindings.get(hashSecret(secret))
+    if (!binding) throw new HttpError(401, 'Agent MCP transport credential expired or revoked')
+    if (expectedTaskId && expectedTaskId !== binding.taskId)
+      throw new HttpError(403, 'Task header does not match this agent run credential')
+    const activeToken = this.current.get(binding.taskId)
+    if (!activeToken) throw new HttpError(401, 'Agent run credential expired or revoked')
+    const grant = this.authenticate(activeToken)
+    if (grant.bindingId !== binding.bindingId)
+      throw new HttpError(401, 'Agent MCP transport credential no longer owns this session')
+    return { token: activeToken, grant }
+  }
   releaseBinding(bindingId: string) {
     this.sessionTerminals.delete(bindingId)
+    const secret = this.transportByBinding.get(bindingId)
+    if (secret) {
+      this.transportByBinding.delete(bindingId)
+      this.transportBindings.delete(hashSecret(secret))
+    }
   }
   nativeSession(token: string, sessionId: string) {
     const grant = this.grants.get(hashSecret(token))
@@ -193,6 +233,8 @@ export class RunCredentials {
     this.current.clear()
     this.files.clear()
     this.sessionTerminals.clear()
+    this.transportByBinding.clear()
+    this.transportBindings.clear()
     if (this.directory) rmSync(this.directory, { recursive: true, force: true })
     this.directory = undefined
   }

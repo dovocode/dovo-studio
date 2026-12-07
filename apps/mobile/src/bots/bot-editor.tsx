@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, type ReactNode } from 'react'
-import { botResourcesSchema, mutableStruct, type BotResources } from '@dovo/protocol'
+import { botResourcesSchema, mutableArray, mutableStruct, type BotResources } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { View } from 'react-native'
 import {
@@ -24,6 +24,8 @@ export type BotText = {
   responsibilities: string
   backupAgentId?: string
   originalBackupAgentId?: string
+  backupAgentIds?: string[]
+  originalBackupAgentIds?: string[]
   resources?: BotResources
   expectedRevision?: string
   originalName?: string
@@ -41,6 +43,8 @@ const drafts = createDetailDrafts<BotText>({
       responsibilities: Schema.String,
       backupAgentId: Schema.optional(Schema.String),
       originalBackupAgentId: Schema.optional(Schema.String),
+      backupAgentIds: Schema.optional(mutableArray(Schema.String)),
+      originalBackupAgentIds: Schema.optional(mutableArray(Schema.String)),
       resources: Schema.optional(botResourcesSchema),
       expectedRevision: Schema.optional(Schema.String),
       originalName: Schema.optional(Schema.String),

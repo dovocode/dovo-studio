@@ -32,7 +32,9 @@ export function WebViewTerminalSession({
   const uiText = useInterfaceText()
 
   const { styles, colors } = useTheme()
-  const { terminalFontFamily, terminalFontSize } = useMobilePreferences()
+  const { terminalFontFamily, terminalFontSize, terminalCustomFontSize, uiTextSize } =
+    useMobilePreferences()
+  const effectiveFontSize = terminalCustomFontSize ? terminalFontSize : Math.max(11, uiTextSize - 3)
 
   const { call, connection, connected: runtimeConnected } = useRuntime(),
     view = useRef<WebView>(null),
@@ -54,9 +56,9 @@ export function WebViewTerminalSession({
   useEffect(() => {
     if (ready)
       view.current?.injectJavaScript(
-        `window.setTerminalFont(${JSON.stringify(terminalFontFamily)},${terminalFontSize});true;`,
+        `window.setTerminalFont(${JSON.stringify(terminalFontFamily)},${effectiveFontSize});true;`,
       )
-  }, [ready, terminalFontFamily, terminalFontSize])
+  }, [ready, terminalFontFamily, effectiveFontSize])
   useEffect(() => {
     if (ready)
       view.current?.injectJavaScript(

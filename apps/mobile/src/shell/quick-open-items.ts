@@ -137,15 +137,29 @@ function matchScore(item: QuickOpenItem, query: string): number {
   return 0
 }
 
+function parseQuickOpenQuery(rawQuery: string): {
+  kinds?: readonly QuickOpenItemKind[]
+  query: string
+} {
+  const trimmed = rawQuery.trim().toLowerCase()
+  const prefix = trimmed[0]
+  if (prefix === '#') return { kinds: ['thread'], query: trimmed.slice(1).trim() }
+  if (prefix === '@') return { kinds: ['project'], query: trimmed.slice(1).trim() }
+  if (prefix === '$') return { kinds: ['terminal'], query: trimmed.slice(1).trim() }
+  if (prefix === '>') return { kinds: ['action', 'navigation'], query: trimmed.slice(1).trim() }
+  return { query: trimmed }
+}
+
 export function filterQuickOpenItems(
   items: readonly QuickOpenItem[],
   rawQuery: string,
 ): QuickOpenItem[] {
-  const query = rawQuery.trim().toLowerCase()
-  if (!query) return [...items]
+  const { kinds, query } = parseQuickOpenQuery(rawQuery)
+  const scoped = kinds ? items.filter((item) => kinds.includes(item.kind)) : items
+  if (!query) return [...scoped]
   const scored: Array<{ item: QuickOpenItem; score: number; index: number }> = []
-  for (let index = 0; index < items.length; index++) {
-    const item = items[index]
+  for (let index = 0; index < scoped.length; index++) {
+    const item = scoped[index]
     const score = matchScore(item, query)
     if (score > 0) scored.push({ item, score, index })
   }

@@ -466,8 +466,40 @@ function subscribe(listener: () => void) {
     }
   }
 }
-export function useAppPreferences() {
-  return useSyncExternalStore(subscribe, readAppPreferences, () => defaultAppPreferences)
+const themeKeys = ['theme'] as const
+const studioThemeKeys = ['themePalette', 'highContrast'] as const
+const diffOptionKeys = [
+  'diffOverflow',
+  'diffHighlight',
+  'diffLineNumbers',
+  'diffLayout',
+  'themePalette',
+  'codeTheme',
+  'importedCodeThemes',
+  'colorVision',
+  'highContrast',
+] as const
+
+const keySnapshots = new WeakMap<readonly (keyof AppPreferences)[], () => AppPreferences>()
+
+function snapshotForKeys(keys: readonly (keyof AppPreferences)[]): () => AppPreferences {
+  let get = keySnapshots.get(keys)
+  if (!get) {
+    let prev: AppPreferences | null = null
+    get = () => {
+      const next = readAppPreferences()
+      if (prev && keys.every((key) => Object.is(prev![key], next[key]))) return prev
+      prev = next
+      return next
+    }
+    keySnapshots.set(keys, get)
+  }
+  return get
+}
+
+export function useAppPreferences(keys?: readonly (keyof AppPreferences)[]): AppPreferences {
+  const getSnapshot = keys ? snapshotForKeys(keys) : readAppPreferences
+  return useSyncExternalStore(subscribe, getSnapshot, () => defaultAppPreferences)
 }
 export function useWorkspaceRowLayout(kind: WorkspaceRowKind) {
   const saved = useSyncExternalStore(
@@ -480,7 +512,7 @@ export function useWorkspaceRowLayout(kind: WorkspaceRowKind) {
 
 /** The theme actually shown: "system" resolved against the OS, updating live. */
 export function useResolvedTheme(): 'dark' | 'light' {
-  const { theme } = useAppPreferences()
+  const { theme } = useAppPreferences(themeKeys)
   const system = useSyncExternalStore(
     (listener) => {
       const media = globalThis.matchMedia?.('(prefers-color-scheme: light)')
@@ -494,7 +526,7 @@ export function useResolvedTheme(): 'dark' | 'light' {
 }
 
 export function useStudioTheme() {
-  const { themePalette, highContrast } = useAppPreferences()
+  const { themePalette, highContrast } = useAppPreferences(studioThemeKeys)
   const mode = useResolvedTheme()
   return useMemo(
     () => accessibleThemeColors(studioThemes[themePalette][mode], mode, highContrast),
@@ -514,7 +546,7 @@ export function useDiffOptions() {
     importedCodeThemes,
     colorVision,
     highContrast,
-  } = useAppPreferences()
+  } = useAppPreferences(diffOptionKeys)
   const theme = useResolvedTheme()
   const code = resolveCodeTheme(codeTheme, importedCodeThemes, themePalette, theme)
   // Stable identity: diff views memoize on these options and re-render when they change.

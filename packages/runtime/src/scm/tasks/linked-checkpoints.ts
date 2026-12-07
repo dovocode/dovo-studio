@@ -22,9 +22,8 @@ export async function linkedBefore(
       directory: link.directory,
       branch: link.branch,
     }))
-  const checkpoints: LinkedCheckpoint[] = []
-  for (const target of [...targets, ...nested]) {
-    checkpoints.push({
+  return Promise.all(
+    [...targets, ...nested].map(async (target): Promise<LinkedCheckpoint> => ({
       ...target,
       before: await git.snapshot(
         target.directory,
@@ -32,9 +31,8 @@ export async function linkedBefore(
       ),
       files: [],
       omitted: [],
-    })
-  }
-  return checkpoints
+    })),
+  )
 }
 
 /** Saved directory identity is retained even if the link is subsequently removed. */
@@ -44,25 +42,24 @@ export async function linkedAfter(
   checkpoints: readonly LinkedCheckpoint[],
   checkouts?: LinkedCheckouts,
 ) {
-  const result: LinkedCheckpoint[] = []
-  for (const checkpoint of checkpoints) {
-    if (checkpoint.nestedWorktree && !checkpoint.after && checkouts) {
-      try {
-        await checkouts.checkpointDirectory(checkpoint, true)
-      } catch (error) {
-        result.push({ ...checkpoint, error: errorMessage(error) })
-        continue
+  return Promise.all(
+    checkpoints.map(async (checkpoint): Promise<LinkedCheckpoint> => {
+      if (checkpoint.nestedWorktree && !checkpoint.after && checkouts) {
+        try {
+          await checkouts.checkpointDirectory(checkpoint, true)
+        } catch (error) {
+          return { ...checkpoint, error: errorMessage(error) }
+        }
       }
-    }
-    const after =
-      checkpoint.after ??
-      (await git.turnAfterSnapshot(checkpoint.directory, turnId, checkpoint.checkoutId))
-    result.push({
-      ...checkpoint,
-      after,
-      error: undefined,
-      ...(await git.checkpointChanges(checkpoint.directory, checkpoint.before, after)),
-    })
-  }
-  return result
+      const after =
+        checkpoint.after ??
+        (await git.turnAfterSnapshot(checkpoint.directory, turnId, checkpoint.checkoutId))
+      return {
+        ...checkpoint,
+        after,
+        error: undefined,
+        ...(await git.checkpointChanges(checkpoint.directory, checkpoint.before, after)),
+      }
+    }),
+  )
 }

@@ -90,7 +90,8 @@ export function createAcpV2Adapter() {
       run.signal.throwIfAborted()
       const key = JSON.stringify(
         [launch, run.agent, run.tools, run.cwd, run.linkedDirectories],
-        (field, value: unknown) => (field === 'DOVO_TASK_RUN_ID' ? undefined : value),
+        (field, value: unknown) =>
+          field === 'DOVO_TASK_RUN_ID' || field === 'X-Dovo-Run-Id' ? undefined : value,
       )
       const previous = run.taskId ? idle.get(run.taskId) : undefined
       if (run.taskId) idle.delete(run.taskId)
@@ -336,7 +337,9 @@ export function createAcpV2Adapter() {
           const mcpServers =
             run.tools === 'none'
               ? []
-              : acpMcpServers(run.agent.resources?.mcpServers ?? []).map((server) =>
+              : acpMcpServers(run.agent.resources?.mcpServers ?? [], {
+                  allowInProcessHttp: !!capabilities.mcp?.http,
+                }).map((server) =>
                   server.type === 'http' ? server : { ...server, type: 'stdio' as const },
                 )
           for (const server of mcpServers) {

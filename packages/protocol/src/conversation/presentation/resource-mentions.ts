@@ -157,7 +157,7 @@ export function mentionedResources(text: string, resources: ResourceSettings) {
 
 /** Built-in "/" commands, listed before skills at the start of a line. */
 export type ComposerCommand = {
-  id: 'review' | 'compact' | 'new-session' | 'goal'
+  id: 'review' | 'compact' | 'new-session' | 'goal' | 'try' | 'bisect'
   name: string
   description: string
 }
@@ -166,6 +166,8 @@ export const composerCommands: readonly ComposerCommand[] = [
   { id: 'review', name: 'review', description: 'Ask the agent to review its changes' },
   { id: 'compact', name: 'compact', description: 'Summarize older agent context' },
   { id: 'new-session', name: 'new-session', description: 'Start the agent fresh next message' },
+  { id: 'try', name: 'try', description: 'Run a verification command in a detached worktree' },
+  { id: 'bisect', name: 'bisect', description: 'Find the first failing commit with git bisect' },
 ]
 export function commandSuggestions(query: string, provider?: string, nativeGoals = false) {
   const needle = query.toLowerCase()

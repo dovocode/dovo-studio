@@ -6,7 +6,7 @@ import { chromium } from './browser/harness.mjs'
 const mocks = {
   '@dovo/studio-core': `import {createContext,useContext} from 'react'; export const Context=createContext(null); export const useWorkspace=()=>useContext(Context);export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k])); export const responses={ok:{},queueAction:{}};`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-ui': `import React from 'react'; export const Queue=({children,embedded})=>embedded?<div>{children}</div>:<details>{children}</details>; export const QueueSectionTrigger=({children})=><summary>{children}</summary>; export const QueueList=({children,...props})=><ol {...props}>{children}</ol>; export const QueueItem=({children,...props})=><li {...props}>{children}</li>; export const QueueItemContent=({children,...props})=><span {...props}>{children}</span>; export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>; export const Dialog=()=>null; export const DialogContent=()=>null; export const DialogTitle=()=>null;`,
+  '@dovo/studio-ui': `import React,{createContext,useContext,useState} from 'react'; const MenuCtx=createContext({open:false,setOpen:()=>{}}); export const DropdownMenu={Root:({children})=>{const[open,setOpen]=useState(false);return <MenuCtx.Provider value={{open,setOpen}}>{children}</MenuCtx.Provider>},Trigger:({children})=>{const{open,setOpen}=useContext(MenuCtx);return React.cloneElement(children,{onClick:()=>setOpen(!open)})}}; export const MenuContent=({children})=>{const{open,setOpen}=useContext(MenuCtx);if(!open)return null;return <div role="menu" onKeyDown={e=>{if(e.key==='Escape')setOpen(false)}}>{children}</div>}; export const MenuItem=({children,disabled,onSelect,...props})=>{const{setOpen}=useContext(MenuCtx);return <button type="button" role="menuitem" aria-disabled={disabled?'true':undefined} disabled={disabled} onClick={()=>{if(disabled)return;setOpen(false);onSelect?.()}} {...props}>{children}</button>}; export const MenuSeparator=()=><hr/>; export const Queue=({children,embedded})=>embedded?<div>{children}</div>:<details>{children}</details>; export const QueueSectionTrigger=({children})=><summary>{children}</summary>; export const QueueList=({children,...props})=><ol {...props}>{children}</ol>; export const QueueItem=({children,...props})=><li {...props}>{children}</li>; export const QueueItemContent=({children,...props})=><span {...props}>{children}</span>; export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>; export const Dialog=()=>null; export const DialogContent=()=>null; export const DialogTitle=()=>null;`,
   './watch-message': `export const WatchMessageCard=()=>null;`,
   './message-source': `export const MessageSource=()=>null;`,
   '../composer/queue-edit': `export const useQueueEdit=()=>null;`,
@@ -51,7 +51,19 @@ try {
   await page.goto('https://dovo.test/')
   await page.addScriptTag({ content: built.outputFiles[0].text })
   const rows = () => page.locator('li').allTextContents()
-  await page.getByRole('button', { name: 'Move queued message 3 earlier' }).click()
+  const clickQueueMenu = async (index, label) => {
+    await page.getByRole('button', { name: `More actions for queued message ${index}` }).click()
+    await page.getByRole('menuitem', { name: label }).click()
+  }
+  const queueMenuDisabled = async (index, label) => {
+    const trigger = page.getByRole('button', { name: `More actions for queued message ${index}` })
+    await trigger.click()
+    const item = page.getByRole('menuitem', { name: label })
+    const disabled = (await item.getAttribute('aria-disabled')) === 'true'
+    await trigger.click()
+    return disabled
+  }
+  await clickQueueMenu(3, 'Move queued message 3 earlier')
   assert.deepEqual(
     (await rows()).map((text) => text.trim().slice(-3)),
     ['one', 'ree', 'two'],
@@ -72,7 +84,7 @@ try {
     (await rows()).map((text) => text.trim().slice(-3)),
     ['one', 'two', 'ree'],
   )
-  await page.getByRole('button', { name: 'Move queued message 3 earlier' }).click()
+  await clickQueueMenu(3, 'Move queued message 3 earlier')
   await page.evaluate(() => window.accept({ ok: true, queueMessageIds: ['one', 'three', 'two'] }))
   assert.equal(
     await page.getByRole('button', { name: 'Pause queue', exact: true }).isDisabled(),
@@ -80,7 +92,7 @@ try {
   )
   await page.evaluate(() => window.setQueue((queue) => [queue[0], queue[2], queue[1]]))
   await page.getByText('Waiting for confirmation…').waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: 'Duplicate queued message 1' }).click()
+  await clickQueueMenu(1, 'Duplicate queued message 1')
   await page.evaluate(() =>
     window.accept({
       ok: true,
@@ -98,10 +110,7 @@ try {
       queue.map((item, index) => (index === 0 ? { ...item, steering: true } : item)),
     ),
   )
-  assert.equal(
-    await page.getByRole('button', { name: 'Move queued message 3 earlier' }).isDisabled(),
-    true,
-  )
+  assert.equal(await queueMenuDisabled(3, 'Move queued message 3 earlier'), true)
   await page.evaluate(() =>
     window.setQueue((queue) => queue.map((item) => ({ ...item, steering: false }))),
   )
@@ -118,7 +127,7 @@ try {
   )
   await page.evaluate(() => window.reject())
   await page.getByRole('alert').waitFor()
-  await page.getByRole('button', { name: 'Move queued message 2 earlier' }).click()
+  await clickQueueMenu(2, 'Move queued message 2 earlier')
   await page.evaluate(() =>
     window.accept({ ok: true, queueMessageIds: ['two', 'three', 'actual-copy'] }),
   )
@@ -127,16 +136,13 @@ try {
     await page.getByRole('button', { name: 'Pause queue', exact: true }).isEnabled(),
     true,
   )
-  assert.equal(
-    await page.getByRole('button', { name: 'Move queued message 2 earlier' }).isDisabled(),
-    true,
-  )
+  assert.equal(await queueMenuDisabled(2, 'Move queued message 2 earlier'), true)
   await page.getByText('Queue update not yet confirmed; reordering is unavailable.').waitFor()
   await page.evaluate(() => window.setQueue((queue) => [queue[1], queue[0], ...queue.slice(2)]))
   await page
     .getByText('Queue update not yet confirmed; reordering is unavailable.')
     .waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: 'Duplicate queued message 1' }).click()
+  await clickQueueMenu(1, 'Duplicate queued message 1')
   await page.evaluate(() =>
     window.accept({
       ok: true,
@@ -151,44 +157,32 @@ try {
     true,
   )
   assert.match(await page.locator('li').last().getAttribute('class'), /ring-primary/)
-  await page.getByRole('button', { name: 'Move queued message 2 earlier' }).click()
+  await clickQueueMenu(2, 'Move queued message 2 earlier')
   await page.evaluate(() =>
     window.accept({ ok: true, recovered: true, queueMessageIds: ['outdated'] }),
   )
   await page.getByText('Waiting for confirmation…').waitFor({ state: 'detached' })
-  assert.equal(
-    await page.getByRole('button', { name: 'Move queued message 2 earlier' }).isEnabled(),
-    true,
-  )
-  await page.getByRole('button', { name: 'Move queued message 2 earlier' }).click()
+  assert.equal(await queueMenuDisabled(2, 'Move queued message 2 earlier'), false)
+  await clickQueueMenu(2, 'Move queued message 2 earlier')
   await page.evaluate(() =>
     window.accept({ ok: true, queueMessageIds: ['two', 'three', 'actual-copy'] }),
   )
   await page.getByText('Waiting for confirmation…').waitFor({ state: 'detached' })
-  assert.equal(
-    await page.getByRole('button', { name: 'Move queued message 2 earlier' }).isEnabled(),
-    true,
-  )
-  await page.getByRole('button', { name: 'Duplicate queued message 1' }).click()
+  assert.equal(await queueMenuDisabled(2, 'Move queued message 2 earlier'), false)
+  await clickQueueMenu(1, 'Duplicate queued message 1')
   await page.evaluate(() => window.accept({ ok: true }))
   await page.getByText('Waiting for confirmation…').waitFor({ state: 'detached' })
-  assert.equal(
-    await page.getByRole('button', { name: 'Duplicate queued message 1' }).isEnabled(),
-    true,
-  )
+  assert.equal(await queueMenuDisabled(1, 'Duplicate queued message 1'), false)
   // A running host can consume the head before publishing the moved order.
   // Any newer authoritative order releases the acknowledged handoff.
-  await page.getByRole('button', { name: 'Move queued message 2 earlier' }).click()
+  await clickQueueMenu(2, 'Move queued message 2 earlier')
   await page.evaluate(() =>
     window.accept({ ok: true, queueMessageIds: ['three', 'two', 'actual-copy'] }),
   )
   await page.getByText('Waiting for confirmation…').waitFor()
   await page.evaluate(() => window.setQueue((queue) => queue.slice(1)))
   await page.getByText('Waiting for confirmation…').waitFor({ state: 'detached' })
-  assert.equal(
-    await page.getByRole('button', { name: 'Move queued message 2 earlier' }).isEnabled(),
-    true,
-  )
+  assert.equal(await queueMenuDisabled(2, 'Move queued message 2 earlier'), false)
   // Restore the fixture for the header controls below.
   await page.evaluate(() =>
     window.setQueue([

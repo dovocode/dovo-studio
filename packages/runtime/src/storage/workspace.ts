@@ -1637,9 +1637,10 @@ export class WorkspaceStore {
       !previous.archivedAt &&
       (('messages' in next &&
         'messages' in previous &&
+        next.messages !== previous.messages &&
         !isDeepStrictEqual(next.messages, previous.messages)) ||
-        !isDeepStrictEqual(next.files, previous.files) ||
-        !isDeepStrictEqual(next.queue, previous.queue))
+        (next.files !== previous.files && !isDeepStrictEqual(next.files, previous.files)) ||
+        (next.queue !== previous.queue && !isDeepStrictEqual(next.queue, previous.queue)))
     const reopened = previous.archived && next.archived === false && !previous.archivedAt
     const family = newActivity || reopened ? taskFamilyIds(w.tasks, id) : undefined
     return {

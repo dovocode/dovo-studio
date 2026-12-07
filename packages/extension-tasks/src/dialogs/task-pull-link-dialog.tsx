@@ -110,7 +110,7 @@ export function TaskPullLinkDialog({ task, onClose }: { task: Task; onClose: () 
               key={pull.url}
               className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/40 px-3 py-2"
             >
-              <GitPullRequest size={14} className="shrink-0 text-violet-400" />
+              <GitPullRequest size={14} className="shrink-0 text-primary" />
               <a
                 href={pull.url}
                 target="_blank"

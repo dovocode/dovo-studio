@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { passiveNativeGestures, chromium } from './browser/harness.mjs'
@@ -12,7 +12,17 @@ const catalog = Object.fromEntries(
   await Promise.all(
     ['en', 'nl', 'de', 'el', 'tr', 'ar'].map(async (language) => [
       language,
-      (await import(`../packages/studio-core/src/interface-catalogs/${language}.ts`)).default,
+      language === 'en'
+        ? (await import('../packages/studio-core/src/interface-catalogs/en.ts')).default
+        : JSON.parse(
+            await readFile(
+              new URL(
+                `../packages/studio-core/src/interface-catalogs/${language}.json`,
+                import.meta.url,
+              ),
+              'utf8',
+            ),
+          ),
     ]),
   ),
 )

@@ -79,6 +79,7 @@ function ComputerModelPicker({
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [custom, setCustom] = useState(false)
+  const [favoritesExpanded, setFavoritesExpanded] = useState(true)
   const [catalogExpanded, setCatalogExpanded] = useState(false)
   const [manageHidden, setManageHidden] = useState(false)
   const [showLegacy, setShowLegacy] = useState(false)
@@ -245,6 +246,153 @@ function ComputerModelPicker({
         }
         style={{ gap: 8 }}
       >
+        {filter === 'all' &&
+          (() => {
+            const pinned: Array<{
+              key: string
+              choice: HarnessChoice
+              candidate: Agent
+              modelId: string
+              modelName: string
+              isSelected: boolean
+            }> = []
+            for (const choice of providers) {
+              const candidate =
+                choice.id === selection
+                  ? agent
+                  : selectedTaskHarness(task, agents, choice.id, snapshot?.acpInstallations)
+              if (!candidate) continue
+              for (const [prefKey, pref] of Object.entries(preferences ?? {})) {
+                if (!pref?.favorite || pref.disabled) continue
+                const prefix = candidate.acpInstallationId
+                  ? `${candidate.provider}:${candidate.acpInstallationId}:`
+                  : `${candidate.provider}:`
+                if (!prefKey.startsWith(prefix)) continue
+                const modelId = prefKey.slice(prefix.length)
+                if (!modelId) continue
+                const label = modelDisplayName(modelId)
+                if (
+                  search &&
+                  !label.toLowerCase().includes(search) &&
+                  !modelId.toLowerCase().includes(search) &&
+                  !choice.name.toLowerCase().includes(search)
+                )
+                  continue
+                pinned.push({
+                  key: `${choice.id}:${modelId}`,
+                  choice,
+                  candidate,
+                  modelId,
+                  modelName: label,
+                  isSelected: choice.id === selection && candidate.model === modelId,
+                })
+              }
+            }
+            if (!pinned.length) return null
+            return (
+              <View style={{ gap: 4 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Favorite models')}
+                  accessibilityState={{ expanded: favoritesExpanded }}
+                  onPress={() => setFavoritesExpanded((v) => !v)}
+                  style={{
+                    minHeight: 38,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 4,
+                  }}
+                >
+                  <Icon name="star" size={14} color={colors.accent} />
+                  <Text style={[styles.muted, { fontSize: 13, fontWeight: '600', flex: 1 }]}>
+                    {uiText('Favorites')}
+                  </Text>
+                  <View style={{ transform: [{ rotate: favoritesExpanded ? '180deg' : '0deg' }] }}>
+                    <Icon name="down" size={12} color={colors.muted} />
+                  </View>
+                </Pressable>
+                {favoritesExpanded && (
+                  <View
+                    style={{
+                      backgroundColor: colors.surface,
+                      borderRadius: 16,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {pinned.map((entry, idx) => (
+                      <View
+                        key={entry.key}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          paddingHorizontal: 12,
+                          borderTopWidth: idx ? 1 : 0,
+                          borderTopColor: colors.border,
+                        }}
+                      >
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={entry.modelName}
+                          accessibilityState={{ selected: entry.isSelected, disabled }}
+                          disabled={disabled}
+                          onPress={() =>
+                            choose(
+                              entry.choice.id,
+                              changeModelSettings(
+                                entry.candidate,
+                                { model: entry.modelId },
+                                catalogs.current.get(entry.choice.id)?.catalog,
+                              ),
+                            )
+                          }
+                          style={({ pressed }) => ({
+                            flex: 1,
+                            minHeight: 44,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                            paddingVertical: 8,
+                            opacity: pressed ? 0.65 : 1,
+                          })}
+                        >
+                          <HarnessIcon
+                            provider={entry.choice.iconProvider ?? entry.choice.provider}
+                            size={16}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={{ flex: 1, fontSize: 15, fontWeight: '500', color: colors.text }}
+                          >
+                            {entry.modelName}
+                          </Text>
+                          {entry.isSelected && (
+                            <Icon name="check" size={16} color={colors.accent} />
+                          )}
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={uiText('Remove {value0} from favorites', {
+                            value0: entry.modelName,
+                          })}
+                          disabled={!connected || savingFavorite}
+                          onPress={() => toggleFavorite(entry.candidate, entry.modelId)}
+                          style={{
+                            width: 36,
+                            height: 36,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Icon name="star" size={15} color={colors.accent} />
+                        </Pressable>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            )
+          })()}
         {filter === 'agents' ? (
           <>
             {savedAgents
@@ -375,6 +523,34 @@ function ComputerModelPicker({
           {preferenceError}
         </Text>
       )}
+      {filter !== 'agents' && (
+        <View style={{ gap: 6 }}>
+          <Text style={[styles.muted, { fontSize: 13, paddingHorizontal: 12 }]}>
+            <InterfaceText>{'Catalog'}</InterfaceText>
+          </Text>
+          <View style={{ backgroundColor: colors.surface, borderRadius: 16, overflow: 'hidden' }}>
+            <View
+              style={{
+                minHeight: 48,
+                paddingHorizontal: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <Text style={{ flex: 1, color: colors.text, fontSize: 16 }}>
+                {uiText('Manage hidden models')}
+              </Text>
+              <Switch
+                accessibilityLabel={uiText('Manage hidden models')}
+                value={manageHidden}
+                onValueChange={setManageHidden}
+                trackColor={{ true: colors.accent }}
+              />
+            </View>
+          </View>
+        </View>
+      )}
       <Action
         secondary
         label={catalogExpanded ? uiText('Hide catalog settings') : uiText('Catalog settings')}
@@ -383,33 +559,28 @@ function ComputerModelPicker({
       {catalogExpanded && filter !== 'agents' && (
         <>
           <View style={{ backgroundColor: colors.surface, borderRadius: 16, overflow: 'hidden' }}>
-            {[
-              {
-                label: uiText('Manage hidden models'),
-                value: manageHidden,
-                change: setManageHidden,
-              },
-              { label: uiText('Legacy models'), value: showLegacy, change: setShowLegacy },
-            ].map((control) => (
-              <View
-                key={control.label}
-                style={{
-                  minHeight: 48,
-                  paddingHorizontal: 14,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <Text style={{ flex: 1, color: colors.text, fontSize: 16 }}>{control.label}</Text>
-                <Switch
-                  accessibilityLabel={control.label}
-                  value={control.value}
-                  onValueChange={control.change}
-                  trackColor={{ true: colors.accent }}
-                />
-              </View>
-            ))}
+            {[{ label: uiText('Legacy models'), value: showLegacy, change: setShowLegacy }].map(
+              (control) => (
+                <View
+                  key={control.label}
+                  style={{
+                    minHeight: 48,
+                    paddingHorizontal: 14,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ flex: 1, color: colors.text, fontSize: 16 }}>{control.label}</Text>
+                  <Switch
+                    accessibilityLabel={control.label}
+                    value={control.value}
+                    onValueChange={control.change}
+                    trackColor={{ true: colors.accent }}
+                  />
+                </View>
+              ),
+            )}
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0 }}>

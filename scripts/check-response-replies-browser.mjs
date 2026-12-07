@@ -19,11 +19,11 @@ function App(){const[draft,setDraft]=useState('Unsent work');const[user,setUser]
         ? [
             {
               path: '@dovo/studio-core',
-              contents: `export * from '@dovo/protocol';export {completedStreamingText} from './packages/studio-core/src/streaming-text';export const formatDateTime=value=>value;export const useAppPreferences=()=>({});export const useWorkspace=()=>({workspace:{tasks:[]},activeRuntimeId:''});`,
+              contents: `export * from '@dovo/protocol';export {completedStreamingText} from './packages/studio-core/src/streaming-text';export const formatDateTime=value=>value;export const useAppPreferences=()=>({});export const useWorkspace=()=>({workspace:{tasks:[]},activeRuntimeId:''});export const useToast=()=>({notify:()=>{},dismiss:()=>{}});`,
             },
             {
               path: '@dovo/studio-ui',
-              contents: `export const Message=({children})=><article>{children}</article>;export const MessageContent=Message;export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;`,
+              contents: `export const Message=({children})=><article>{children}</article>;export const MessageContent=Message;export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const MessageAction=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
             },
             ...[
               ['./watch-message', 'WatchMessageCard'],
@@ -32,9 +32,7 @@ function App(){const[draft,setDraft]=useState('Unsent work');const[user,setUser]
               ['../composer/message-attachments', 'MessageAttachments'],
               ['./message-copy', 'MessageCopy'],
               ['./quote-selection', 'QuoteSelection'],
-              ['../actions/run-in-terminal', 'RunInTerminal'],
-              ['../actions/fork-turn', 'ForkTurn'],
-              ['../actions/fork-message', 'ForkMessage'],
+              ['../actions/message-more-menu', 'MessageMoreMenu'],
               ['../actions/suggest-routine', 'SuggestRoutine'],
               ['../actions/retry-turn', 'RetryTurn'],
               ['./task-activity', 'TaskActivity'],
@@ -158,6 +156,7 @@ function App(){const[draft,setDraft]=useState('Unsent work');const[user,setUser]
     assert.ok(draft.length < 750)
     if (platform === 'mobile') {
       await page.getByRole('textbox', { name: 'Draft' }).fill('Keep this draft')
+      await page.getByRole('button', { name: 'More actions', exact: true }).click()
       await page.getByRole('button', { name: 'Quote selection', exact: true }).click()
       const source = page.getByRole('textbox', { name: 'Response text' })
       const expected = (await source.inputValue()).slice(4, 14)

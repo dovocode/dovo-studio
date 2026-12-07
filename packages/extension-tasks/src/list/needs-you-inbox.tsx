@@ -17,13 +17,8 @@ import {
 import {
   ATTENTION_INBOX_LABELS,
   IMPLEMENT_PLAN_PROMPT,
-  attentionInboxCounts,
-  buildAttentionInbox,
-  buildBotStandup,
-  groupIdenticalApprovals,
   isBlockingAttentionKind,
   precedentRuleSchema,
-  randomUUID,
   responses,
   threadTreatySchema,
   mutableArray,
@@ -36,7 +31,15 @@ import {
   type ThreadTreaty,
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button } from '@dovo/studio-ui'
+import {
+  approvalDecisionRequests,
+  attentionFixChecksPrompt,
+  questionAnswerPayload,
+  quickMessagePayload,
+  useNeedsYouState,
+  useToast,
+} from '@dovo/studio-core'
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 import type { TaskEntry, TaskSource } from './task-collection'
 import { taskActionClient, useTaskActionStore } from './task-row-actions'
 
@@ -60,6 +63,7 @@ export function NeedsYouInbox({
   onSelect: (entry: TaskEntry) => void
 }) {
   const uiText = useInterfaceText()
+  const toast = useToast()
   const store = useTaskActionStore()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<'inbox' | 'standup'>('inbox')
@@ -82,19 +86,7 @@ export function NeedsYouInbox({
       ),
     [sources],
   )
-  const items = useMemo(() => buildAttentionInbox(overviews), [overviews])
-  const standup = useMemo(() => buildBotStandup(overviews), [overviews])
-  const counts = useMemo(() => attentionInboxCounts(items), [items])
-  const visible = useMemo(() => groupIdenticalApprovals(items), [items])
-  const blockingItems = useMemo(
-    () => visible.filter((item) => isBlockingAttentionKind(item.kind)),
-    [visible],
-  )
-  const otherItems = useMemo(
-    () => visible.filter((item) => !isBlockingAttentionKind(item.kind)),
-    [visible],
-  )
-  const ordered = useMemo(() => [...blockingItems, ...otherItems], [blockingItems, otherItems])
+  const { items, standup, counts, blockingItems, otherItems, ordered } = useNeedsYouState(overviews)
 
   useEffect(() => {
     const handleOpen = () => setOpen(true)
@@ -116,7 +108,9 @@ export function NeedsYouInbox({
           'GET',
         )
         .then((res) => setPrecedents(res.precedents))
-        .catch(() => {})
+        .catch((cause: unknown) =>
+          setActionError(cause instanceof Error ? cause.message : String(cause)),
+        )
     }
     if (activeSource?.snapshot?.treatiesSupported) {
       void store
@@ -127,7 +121,9 @@ export function NeedsYouInbox({
           'GET',
         )
         .then((res) => setTreaties(res.treaties))
-        .catch(() => {})
+        .catch((cause: unknown) =>
+          setActionError(cause instanceof Error ? cause.message : String(cause)),
+        )
     }
   }, [open, tab, sources, store])
 
@@ -164,21 +160,13 @@ export function NeedsYouInbox({
   }
 
   const decideApproval = (item: GroupedAttentionInboxItem, decision: 'once' | 'deny') => {
-    const targets = item.groupedMembers ?? [item]
-    if (busyId || !targets.some((member) => member.requestId)) return
+    const requests = approvalDecisionRequests(item, decision)
+    if (busyId || !requests.length) return
     setBusyId(item.id)
     setActionError('')
     void Promise.all(
-      targets.map((member) =>
-        member.requestId
-          ? runOnOwner(member, (client) =>
-              client.request(
-                '/api/approvals',
-                { id: member.requestId, allow: decision !== 'deny', decision },
-                responses.ok,
-              ),
-            )
-          : Promise.resolve(),
+      requests.map(({ member, payload }) =>
+        runOnOwner(member, (client) => client.request('/api/approvals', payload, responses.ok)),
       ),
     )
       .catch((cause: unknown) =>
@@ -188,16 +176,12 @@ export function NeedsYouInbox({
   }
 
   const answerQuestion = (item: AttentionInboxItem, value: string) => {
-    if (!item.requestId || !item.question || !value.trim() || busyId) return
+    const payload = questionAnswerPayload(item, value)
+    if (!payload || busyId) return
     setBusyId(item.id)
     setActionError('')
-    const fieldId = item.question.fieldId
     void runOnOwner(item, (client) =>
-      client.request(
-        '/api/questions/answer',
-        { taskId: item.taskId, id: item.requestId, answers: { [fieldId]: value.trim() } },
-        responses.ok,
-      ),
+      client.request('/api/questions/answer', payload, responses.ok),
     )
       .then(() =>
         setDraftAnswers((prev) => {
@@ -217,11 +201,7 @@ export function NeedsYouInbox({
     setBusyId(item.id)
     setActionError('')
     void runOnOwner(item, (client) =>
-      client.request(
-        '/api/tasks/message',
-        { id: item.taskId, messageId: randomUUID(), text, attachmentIds: [] },
-        responses.ok,
-      ),
+      client.request('/api/tasks/message', quickMessagePayload(item, text), responses.ok),
     )
       .catch((cause: unknown) =>
         setActionError(cause instanceof Error ? cause.message : String(cause)),
@@ -230,11 +210,7 @@ export function NeedsYouInbox({
   }
 
   const fixChecks = (item: AttentionInboxItem) => {
-    const failed = item.pull?.failedChecks?.filter(Boolean).join(', ')
-    const prompt = failed
-      ? `Fix the failing CI checks (${failed}) on this branch and verify they pass.`
-      : 'Fix the failing CI checks on this pull request and verify they pass.'
-    sendQuickMessage(item, prompt)
+    sendQuickMessage(item, attentionFixChecksPrompt(item))
   }
 
   const markReviewed = (item: AttentionInboxItem) => {
@@ -470,277 +446,295 @@ export function NeedsYouInbox({
         </button>
       )}
 
-      {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setOpen(false)
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          data-surface="solid"
+          aria-label={uiText('Needs you')}
+          className="max-w-lg gap-0 p-4 [&_[data-dialog-close]]:hidden"
+          onKeyDown={(event) => {
+            const tag = (event.target as HTMLElement | null)?.tagName
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return
+            if (!ordered.length || event.metaKey || event.ctrlKey || event.altKey) return
+            const target = ordered[activeIndex]
+            if (event.key === 'j' || event.key === 'ArrowDown') {
+              event.preventDefault()
+              setActiveIndex((index) => (index + 1) % ordered.length)
+            } else if (event.key === 'k' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
+            } else if (event.key === 'Enter' && target) {
+              event.preventDefault()
+              openItem(target)
+            } else if (event.key === 'a' && target?.kind === 'approval') {
+              event.preventDefault()
+              decideApproval(target, 'once')
+            } else if (event.key === 'd' && target?.kind === 'approval') {
+              event.preventDefault()
+              decideApproval(target, 'deny')
+            } else if (
+              (event.key === '1' || event.key === '2' || event.key === '3') &&
+              target?.kind === 'question' &&
+              target.question?.mode === 'choice'
+            ) {
+              const choice = target.question.choices[Number(event.key) - 1]
+              if (choice) {
+                event.preventDefault()
+                answerQuestion(target, choice.value)
+              }
+            } else if (event.key === 'f' && target?.kind === 'ci_failure') {
+              event.preventDefault()
+              fixChecks(target)
+            } else if (event.key === 'v' && target?.kind === 'review') {
+              event.preventDefault()
+              markReviewed(target)
+            } else if (event.key === 'l' && target) {
+              event.preventDefault()
+              snoozeItem(target)
+            }
           }}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={uiText('Needs you')}
-            tabIndex={-1}
-            className="w-full max-w-lg rounded-lg border border-border bg-card p-4 text-card-foreground shadow-xl outline-none"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault()
-                setOpen(false)
-                return
-              }
-              const tag = (event.target as HTMLElement | null)?.tagName
-              if (tag === 'INPUT' || tag === 'TEXTAREA') return
-              if (!ordered.length || event.metaKey || event.ctrlKey || event.altKey) return
-              const target = ordered[activeIndex]
-              if (event.key === 'j' || event.key === 'ArrowDown') {
-                event.preventDefault()
-                setActiveIndex((index) => (index + 1) % ordered.length)
-              } else if (event.key === 'k' || event.key === 'ArrowUp') {
-                event.preventDefault()
-                setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
-              } else if (event.key === 'Enter' && target) {
-                event.preventDefault()
-                openItem(target)
-              } else if (event.key === 'a' && target?.kind === 'approval') {
-                event.preventDefault()
-                decideApproval(target, 'once')
-              } else if (event.key === 'd' && target?.kind === 'approval') {
-                event.preventDefault()
-                decideApproval(target, 'deny')
-              } else if (
-                (event.key === '1' || event.key === '2' || event.key === '3') &&
-                target?.kind === 'question' &&
-                target.question?.mode === 'choice'
-              ) {
-                const choice = target.question.choices[Number(event.key) - 1]
-                if (choice) {
-                  event.preventDefault()
-                  answerQuestion(target, choice.value)
-                }
-              } else if (event.key === 'f' && target?.kind === 'ci_failure') {
-                event.preventDefault()
-                fixChecks(target)
-              } else if (event.key === 'v' && target?.kind === 'review') {
-                event.preventDefault()
-                markReviewed(target)
-              } else if (event.key === 'l' && target) {
-                event.preventDefault()
-                snoozeItem(target)
-              }
-            }}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="flex items-center gap-2 text-sm font-medium">
-                  <Inbox className="h-4 w-4 text-primary" />
-                  {uiText('Needs you')}
-                  <span className="text-xs font-normal text-muted-foreground">
-                    ({counts.total})
-                  </span>
-                </h2>
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={tab === 'inbox' ? 'secondary' : 'ghost'}
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => setTab('inbox')}
-                  >
-                    {uiText('Inbox')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={tab === 'standup' ? 'secondary' : 'ghost'}
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => setTab('standup')}
-                  >
-                    {uiText('Standup & rules')}
-                  </Button>
-                </div>
+          <DialogTitle className="sr-only">{uiText('Needs you')}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {uiText('Items waiting for your decision across active threads.')}
+          </DialogDescription>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-medium">
+                <Inbox className="h-4 w-4 text-primary" />
+                {uiText('Needs you')}
+                <span className="text-xs font-normal text-muted-foreground">({counts.total})</span>
+              </h2>
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={tab === 'inbox' ? 'secondary' : 'ghost'}
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => setTab('inbox')}
+                >
+                  {uiText('Inbox')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={tab === 'standup' ? 'secondary' : 'ghost'}
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => setTab('standup')}
+                >
+                  {uiText('Standup & rules')}
+                </Button>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-label={uiText('Close')}
-                className="h-6 w-6 p-0"
-                onClick={() => setOpen(false)}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
             </div>
-            {actionError && (
-              <p role="alert" className="mt-1 text-xs text-destructive">
-                {actionError}
-              </p>
-            )}
-            <div className="mt-2 flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
-              {tab === 'standup' ? (
-                <div className="flex flex-col gap-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label={uiText('Close')}
+              className="h-6 w-6 p-0"
+              onClick={() => setOpen(false)}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          {actionError && (
+            <p role="alert" className="mt-1 text-xs text-destructive">
+              {actionError}
+            </p>
+          )}
+          <div className="mt-2 flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+            {tab === 'standup' ? (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {uiText('Bot standup')} ({standup.length})
+                  </p>
+                  {!standup.length ? (
+                    <p className="px-1 text-xs text-muted-foreground">
+                      {uiText('No active Bots across paired computers.')}
+                    </p>
+                  ) : (
+                    standup.map((row) => (
+                      <div
+                        key={`${row.runtimeId}:${row.botId}`}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-card/60 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="truncate">{row.line}</span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                          {row.runtimeName}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                {treaties.length > 0 && (
                   <div className="flex flex-col gap-1">
                     <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {uiText('Bot standup')} ({standup.length})
+                      {uiText('Treaties')} ({treaties.length})
                     </p>
-                    {!standup.length ? (
-                      <p className="px-1 text-xs text-muted-foreground">
-                        {uiText('No active Bots across paired computers.')}
-                      </p>
-                    ) : (
-                      standup.map((row) => (
-                        <div
-                          key={`${row.runtimeId}:${row.botId}`}
-                          className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-card/60 px-2.5 py-1.5 text-xs"
-                        >
-                          <span className="truncate">{row.line}</span>
-                          <span className="shrink-0 text-[10px] text-muted-foreground">
-                            {row.runtimeName}
-                          </span>
-                        </div>
-                      ))
-                    )}
+                    {treaties.map((treaty) => (
+                      <div
+                        key={treaty.id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          {treaty.summary} ·{' '}
+                          <span className="text-muted-foreground">{treaty.status}</span>
+                        </span>
+                        {treaty.status === 'proposed' && (
+                          <div className="flex shrink-0 gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => {
+                                void store
+                                  .request(
+                                    '/api/tasks/treaties/decide',
+                                    { id: treaty.id, status: 'signed' },
+                                    responses.ok,
+                                  )
+                                  .then(() =>
+                                    setTreaties((prev) =>
+                                      prev.map((t) =>
+                                        t.id === treaty.id ? { ...t, status: 'signed' } : t,
+                                      ),
+                                    ),
+                                  )
+                                  .catch((cause: unknown) => {
+                                    const message =
+                                      cause instanceof Error ? cause.message : String(cause)
+                                    setActionError(message)
+                                    toast.notify({
+                                      title: uiText('Could not update treaty'),
+                                      description: message,
+                                      tone: 'error',
+                                    })
+                                  })
+                              }}
+                            >
+                              {uiText('Sign')}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => {
+                                void store
+                                  .request(
+                                    '/api/tasks/treaties/decide',
+                                    { id: treaty.id, status: 'declined' },
+                                    responses.ok,
+                                  )
+                                  .then(() =>
+                                    setTreaties((prev) =>
+                                      prev.map((t) =>
+                                        t.id === treaty.id ? { ...t, status: 'declined' } : t,
+                                      ),
+                                    ),
+                                  )
+                                  .catch((cause: unknown) => {
+                                    const message =
+                                      cause instanceof Error ? cause.message : String(cause)
+                                    setActionError(message)
+                                    toast.notify({
+                                      title: uiText('Could not update treaty'),
+                                      description: message,
+                                      tone: 'error',
+                                    })
+                                  })
+                              }}
+                            >
+                              {uiText('Let collide')}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                  {treaties.length > 0 && (
-                    <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {uiText('Treaties')} ({treaties.length})
-                      </p>
-                      {treaties.map((treaty) => (
-                        <div
-                          key={treaty.id}
-                          className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+                )}
+                {precedents.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {uiText('Precedents (deny-only)')} ({precedents.length})
+                    </p>
+                    {precedents.map((rule) => (
+                      <div
+                        key={rule.id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          [{rule.category}] {rule.rationale}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => {
+                            void store
+                              .request(
+                                '/api/trust-ledger/precedents/revoke',
+                                { id: rule.id },
+                                responses.ok,
+                              )
+                              .then(() =>
+                                setPrecedents((prev) => prev.filter((p) => p.id !== rule.id)),
+                              )
+                              .catch((cause: unknown) => {
+                                const message =
+                                  cause instanceof Error ? cause.message : String(cause)
+                                setActionError(message)
+                                toast.notify({
+                                  title: uiText('Could not revoke precedent'),
+                                  description: message,
+                                  tone: 'error',
+                                })
+                              })
+                          }}
                         >
-                          <span className="min-w-0 flex-1 truncate">
-                            {treaty.summary} ·{' '}
-                            <span className="text-muted-foreground">{treaty.status}</span>
-                          </span>
-                          {treaty.status === 'proposed' && (
-                            <div className="flex shrink-0 gap-1">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                className="h-6 px-2 text-[11px]"
-                                onClick={() => {
-                                  void store
-                                    .request(
-                                      '/api/tasks/treaties/decide',
-                                      { id: treaty.id, status: 'signed' },
-                                      responses.ok,
-                                    )
-                                    .then(() =>
-                                      setTreaties((prev) =>
-                                        prev.map((t) =>
-                                          t.id === treaty.id ? { ...t, status: 'signed' } : t,
-                                        ),
-                                      ),
-                                    )
-                                }}
-                              >
-                                {uiText('Sign')}
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                className="h-6 px-2 text-[11px]"
-                                onClick={() => {
-                                  void store
-                                    .request(
-                                      '/api/tasks/treaties/decide',
-                                      { id: treaty.id, status: 'declined' },
-                                      responses.ok,
-                                    )
-                                    .then(() =>
-                                      setTreaties((prev) =>
-                                        prev.map((t) =>
-                                          t.id === treaty.id ? { ...t, status: 'declined' } : t,
-                                        ),
-                                      ),
-                                    )
-                                }}
-                              >
-                                {uiText('Let collide')}
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {precedents.length > 0 && (
-                    <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {uiText('Precedents (deny-only)')} ({precedents.length})
-                      </p>
-                      {precedents.map((rule) => (
-                        <div
-                          key={rule.id}
-                          className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-                        >
-                          <span className="min-w-0 flex-1 truncate">
-                            [{rule.category}] {rule.rationale}
-                          </span>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-6 px-2 text-[11px]"
-                            onClick={() => {
-                              void store
-                                .request(
-                                  '/api/trust-ledger/precedents/revoke',
-                                  { id: rule.id },
-                                  responses.ok,
-                                )
-                                .then(() =>
-                                  setPrecedents((prev) => prev.filter((p) => p.id !== rule.id)),
-                                )
-                            }}
-                          >
-                            {uiText('Revoke')}
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : !ordered.length ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">
-                  {uiText('Nothing waiting on you right now.')}
-                </p>
-              ) : (
-                <>
-                  {blockingItems.length > 0 && (
-                    <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {uiText('Blocking')} ({blockingItems.length})
-                      </p>
-                      {blockingItems.map((item, idx) => renderRow(item, idx))}
-                    </div>
-                  )}
-                  {otherItems.length > 0 && (
-                    <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {uiText('Everything else')} ({otherItems.length})
-                      </p>
-                      {otherItems.map((item, idx) => renderRow(item, blockingItems.length + idx))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-            {tab === 'inbox' && ordered.length > 0 && (
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-                <span>
-                  ↑↓ move · ↵ open · a allow · d deny · 1–3 answer · f fix · v reviewed · l snooze
-                </span>
+                          {uiText('Revoke')}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+            ) : !ordered.length ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                {uiText('Nothing waiting on you right now.')}
+              </p>
+            ) : (
+              <>
+                {blockingItems.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {uiText('Blocking')} ({blockingItems.length})
+                    </p>
+                    {blockingItems.map((item, idx) => renderRow(item, idx))}
+                  </div>
+                )}
+                {otherItems.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {uiText('Everything else')} ({otherItems.length})
+                    </p>
+                    {otherItems.map((item, idx) => renderRow(item, blockingItems.length + idx))}
+                  </div>
+                )}
+              </>
             )}
           </div>
-        </div>
-      )}
+          {tab === 'inbox' && ordered.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
+              <span>
+                ↑↓ move · ↵ open · a allow · d deny · 1–3 answer · f fix · v reviewed · l snooze
+              </span>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

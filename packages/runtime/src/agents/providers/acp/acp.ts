@@ -62,6 +62,9 @@ import { readAntigravityTranscript } from './antigravity-transcript.js'
 import { antigravityProfile } from './antigravity-profile.js'
 import { antigravityPluginSkills } from './antigravity-skills.js'
 import { providerFailureKind } from '../../execution/provider-failure.js'
+import { AcpPrewarmer } from './acp-prewarm.js'
+import type { ClientCapabilities } from '@agentclientprotocol/sdk/unstable'
+import type { AcpLaunch } from '../../execution/types.js'
 type AcpConnection = ReturnType<typeof openAcpConnection>
 type AcpSession = NewSessionResponse | ResumeSessionResponse | LoadSessionResponse
 type WarmAcp = {
@@ -120,8 +123,18 @@ function rawOutputExitCode(rawOutput: unknown): number | undefined {
   return undefined
 }
 
-export function createAcpAdapter(): AgentAdapter {
+function acpSpareKey(launch: AcpLaunch, capabilities: ClientCapabilities) {
+  const normalizedEnv = Object.entries(launch.env ?? {})
+    .filter((entry): entry is [string, string] => entry[1] !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify([launch.command, launch.args, normalizedEnv, capabilities])
+}
+
+export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean) }): AgentAdapter {
+  const isPrewarmEnabled = () =>
+    typeof options?.prewarm === 'function' ? options.prewarm() : (options?.prewarm ?? false)
   const v2 = createAcpV2Adapter()
+  const spares = new AcpPrewarmer()
   const idle = new IdleProviders<WarmAcp>(
     (value) => close(value),
     (value) => value.native.agents.some(nativeAgentWorking),
@@ -188,7 +201,8 @@ export function createAcpAdapter(): AgentAdapter {
       const antigravity = permissionProvider === 'antigravity' ? run.agent : undefined
       const launchKey = JSON.stringify(
         [launch, antigravity ? agentSettings : run.agent, run.tools, run.linkedDirectories],
-        (key, value: unknown) => (key === 'DOVO_TASK_RUN_ID' ? undefined : value),
+        (key, value: unknown) =>
+          key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
       )
       const sameSelection = (value: WarmAcp) =>
         value.native.model === model && value.native.reasoning === reasoning
@@ -519,9 +533,36 @@ export function createAcpAdapter(): AgentAdapter {
       }
       nativeState.owner = run
       const state = nativeState
-      const client = reusable?.client ?? handlers
-      if (reusable) Object.assign(client, handlers)
-      const connection = reusable?.connection ?? openAcpConnection(launch, client, run.cwd)
+      const initCapabilities: ClientCapabilities = {
+        ...tools.capabilities,
+        session: { configOptions: { boolean: {} }, compaction: {} },
+        elicitation: { form: {} },
+        subagents: {},
+      }
+      const spareKey = acpSpareKey(launch, initCapabilities)
+      const prewarmed =
+        !reusable &&
+        isPrewarmEnabled() &&
+        !run.sandbox &&
+        !run.sessionId &&
+        !run.ephemeral &&
+        run.tools !== 'none'
+          ? spares.claim(spareKey)
+          : undefined
+      if (
+        isPrewarmEnabled() &&
+        !run.sandbox &&
+        !run.ephemeral &&
+        run.tools !== 'none' &&
+        !acpV2Enabled(launch)
+      ) {
+        spares.remember({ key: spareKey, launch, capabilities: initCapabilities })
+        if (prewarmed) spares.prepare()
+      }
+      const client = reusable?.client ?? prewarmed?.client ?? handlers
+      if (reusable || prewarmed) Object.assign(client, handlers)
+      const connection =
+        reusable?.connection ?? prewarmed?.connection ?? openAcpConnection(launch, client, run.cwd)
       run.onOwnedProcess?.(connection.child)
       tools.rebindProcesses()
       if (!reusable)
@@ -538,9 +579,11 @@ export function createAcpAdapter(): AgentAdapter {
       const { rpc, exited } = connection
       let succeeded = false
       let canCloseSession =
-        reusable?.initialization.agentCapabilities?.sessionCapabilities?.close ?? false
+        (reusable?.initialization ?? prewarmed?.initialization)?.agentCapabilities
+          ?.sessionCapabilities?.close ?? false
       let canDeleteSession =
-        reusable?.initialization.agentCapabilities?.sessionCapabilities?.delete ?? false
+        (reusable?.initialization ?? prewarmed?.initialization)?.agentCapabilities
+          ?.sessionCapabilities?.delete ?? false
       let cleanupError: unknown
       const abort = () => {
         cancelling = true
@@ -555,15 +598,11 @@ export function createAcpAdapter(): AgentAdapter {
         once: true,
       })
       try {
-        if (!reusable) run.onStartup?.('initializing')
+        if (!reusable && !prewarmed) run.onStartup?.('initializing')
         const initialization =
           reusable?.initialization ??
-          (await initializeAcp(connection, {
-            ...tools.capabilities,
-            session: { configOptions: { boolean: {} }, compaction: {} },
-            elicitation: { form: {} },
-            subagents: {},
-          }))
+          prewarmed?.initialization ??
+          (await initializeAcp(connection, initCapabilities))
         canCloseSession = !!initialization.agentCapabilities?.sessionCapabilities?.close
         canDeleteSession = !!initialization.agentCapabilities?.sessionCapabilities?.delete
         if (
@@ -575,7 +614,14 @@ export function createAcpAdapter(): AgentAdapter {
           throw new Error('This ACP agent cannot resume sessions. Start a new session explicitly.')
         const configuredServers =
           run.tools === 'none' ? [] : (run.agent.resources?.mcpServers ?? [])
-        const mcpServers: McpServer[] = reusable ? [] : acpMcpServers(configuredServers)
+        // Antigravity (`agy acp >= 1.5.1`) natively supports Streamable HTTP MCP even though
+        // `mcpCapabilities` is omitted in its initialize payload. Other ACP harnesses require an
+        // explicit `mcpCapabilities.http` advertisement; otherwise `dovo_task` falls back to stdio.
+        const supportsInProcessHttpMcp =
+          !!initialization.agentCapabilities?.mcpCapabilities?.http || !!antigravity
+        const mcpServers: McpServer[] = reusable
+          ? []
+          : acpMcpServers(configuredServers, { allowInProcessHttp: supportsInProcessHttpMcp })
         if (!reusable && initialization.agentCapabilities?.mcpCapabilities?.acp) {
           for (const server of configuredServers.filter(
             (server) => server.enabled && server.transport === 'http' && server.acpTransport,
@@ -591,7 +637,7 @@ export function createAcpAdapter(): AgentAdapter {
         }
         if (
           mcpServers.some((server) => 'type' in server && server.type === 'http') &&
-          !initialization.agentCapabilities?.mcpCapabilities?.http
+          !supportsInProcessHttpMcp
         )
           throw new Error('This ACP harness does not support HTTP MCP servers')
         const additionalDirectories =
@@ -1018,11 +1064,30 @@ export function createAcpAdapter(): AgentAdapter {
       }
       if (cleanupError) throw cleanupError
     },
+    prewarm: (agent, prewarmOptions) => {
+      if (!isPrewarmEnabled()) return
+      const launch =
+        prewarmOptions?.acpLaunch ??
+        (agent.endpoint
+          ? { ...legacyAcpLaunch(agent.endpoint, agent.args ?? []), env: agent.env ?? {} }
+          : undefined)
+      if (!launch || acpV2Enabled(launch)) return
+      const canWrite = agent.permission !== 'read-only'
+      const capabilities: ClientCapabilities = {
+        fs: { readTextFile: true, writeTextFile: canWrite },
+        terminal: canWrite,
+        session: { configOptions: { boolean: {} }, compaction: {} },
+        elicitation: { form: {} },
+        subagents: {},
+      }
+      const key = acpSpareKey(launch, capabilities)
+      spares.remember({ key, launch, capabilities })
+      spares.prepare()
+    },
     dispose: async () => {
-      await v2.dispose()
       const connections = [...idle.values()]
       idle.clear()
-      await Promise.all(connections.map(close))
+      await Promise.all([v2.dispose(), spares.dispose(), ...connections.map(close)])
     },
   }
 }

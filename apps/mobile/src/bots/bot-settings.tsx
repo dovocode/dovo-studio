@@ -105,6 +105,8 @@ function BotSettingsEditor({
         responsibilities: bot.responsibilities,
         backupAgentId: bot.backupAgentId ?? '',
         originalBackupAgentId: bot.backupAgentId ?? '',
+        backupAgentIds: bot.backupAgentIds ?? [],
+        originalBackupAgentIds: bot.backupAgentIds ?? [],
         expectedRevision: bot.revision,
         resources: bot.resources ?? emptyBotResources(),
         originalName: task.title,
@@ -150,6 +152,10 @@ function BotSettingsEditor({
             JSON.stringify(baseline.current?.resources ?? emptyBotResources()) ||
           value.backupAgentId !==
             (value.originalBackupAgentId ?? baseline.current?.backupAgentId ?? '') ||
+          JSON.stringify(value.backupAgentIds ?? []) !==
+            JSON.stringify(
+              value.originalBackupAgentIds ?? baseline.current?.backupAgentIds ?? [],
+            ) ||
           value.role !== (value.originalRole ?? baseline.current?.role) ||
           value.responsibilities !==
             (value.originalResponsibilities ?? baseline.current?.responsibilities)
@@ -166,6 +172,11 @@ function BotSettingsEditor({
                 ...(snapshot?.botBackupSupported
                   ? { backupAgentId: value.backupAgentId || null }
                   : {}),
+                ...(snapshot?.orderedBackupChainSupported
+                  ? {
+                      backupAgentIds: value.backupAgentIds?.length ? value.backupAgentIds : null,
+                    }
+                  : {}),
               },
               botResultSchema,
             ),
@@ -177,6 +188,7 @@ function BotSettingsEditor({
             originalRole: result.bot.role,
             originalResponsibilities: result.bot.responsibilities,
             originalBackupAgentId: result.bot.backupAgentId ?? '',
+            originalBackupAgentIds: result.bot.backupAgentIds ?? [],
           })
         }
       }}
@@ -245,6 +257,62 @@ function BotSettingsEditor({
                     }
                   </InterfaceText>
                 </Text>
+                {snapshot?.orderedBackupChainSupported &&
+                  (() => {
+                    const agents = snapshot.workspace.agents
+                    const chain = draft.backupAgentIds ?? []
+                    const available = agents.filter(
+                      (agent) => agent.id !== draft.backupAgentId && !chain.includes(agent.id),
+                    )
+                    return (
+                      <View style={{ gap: 8 }}>
+                        <Text>{uiText('Ordered failover chain')}</Text>
+                        {chain.map((agentId, index) => {
+                          const agent = agents.find((entry) => entry.id === agentId)
+                          return (
+                            <View
+                              key={agentId}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <Text numberOfLines={1} style={{ flex: 1 }}>
+                                {`${index + 1}. ${agent ? `${agent.name} · ${agent.model}` : agentId}`}
+                              </Text>
+                              <Action
+                                secondary
+                                label={uiText('Remove')}
+                                disabled={!connected || busy}
+                                onPress={() =>
+                                  retain({ backupAgentIds: chain.filter((id) => id !== agentId) })
+                                }
+                              />
+                            </View>
+                          )
+                        })}
+                        {chain.length < 5 && available.length > 0 && (
+                          <Choice
+                            label={uiText('Add failover backup')}
+                            value="__add__"
+                            disabled={!connected || busy}
+                            items={[
+                              { id: '__add__', name: uiText('Choose agent') },
+                              ...available.map((agent) => ({
+                                id: agent.id,
+                                name: `${agent.name} · ${agent.model}`,
+                              })),
+                            ]}
+                            onChange={(id) => {
+                              if (id !== '__add__') retain({ backupAgentIds: [...chain, id] })
+                            }}
+                          />
+                        )}
+                      </View>
+                    )
+                  })()}
               </>
             )}
             {snapshot?.botMentionAutoRunSupported && (

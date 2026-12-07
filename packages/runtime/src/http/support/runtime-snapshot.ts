@@ -2,6 +2,8 @@ import { enabledStudioTools } from '@dovo/protocol'
 import { settledSummaryPage, settledThreadKey } from '@dovo/protocol'
 import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
+import { statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import {
   forgePullIdentity,
@@ -27,6 +29,17 @@ import { modelCatalogGenerations } from '../../agents/catalogs/model-cache.js'
 const projections = new WeakMap<
   Services,
   { source: WeakRef<Workspace>; workspace: WeakRef<Workspace> }
+>()
+const enrichedRepositoriesCache = new WeakMap<
+  Services,
+  {
+    sourceRepos: Workspace['repositories']
+    defaultsVersion: number
+    scratchId: string | undefined
+    forgesSignature: string
+    cachedAt: number
+    repositories: Workspace['repositories']
+  }
 >()
 function sameRepository(
   a: Workspace['repositories'][number],
@@ -58,12 +71,36 @@ function projectWorkspace(
     items.every((repository, index) => repository === priorRepositories[index])
       ? priorRepositories
       : items
-  if (previousSource === source && stableRepositories === previousWorkspace?.repositories)
+  const artifactCounts = services.artifacts.countsByTask()
+  const priorTasks = previousWorkspace?.tasks ?? source.tasks
+  const nextTasks = source.tasks.map((task, index) => {
+    const count = artifactCounts.get(task.id) ?? 0
+    const before = priorTasks[index]
+    if (
+      before &&
+      before.id === task.id &&
+      (before.artifactCount ?? 0) === count &&
+      previousSource?.tasks[index] === task
+    )
+      return before
+    if ((task.artifactCount ?? 0) === count && task.artifactCount !== undefined) return task
+    return { ...task, artifactCount: count }
+  })
+  const stableTasks =
+    nextTasks.length === priorTasks.length &&
+    nextTasks.every((task, index) => task === priorTasks[index])
+      ? priorTasks
+      : nextTasks
+  if (
+    previousSource === source &&
+    stableRepositories === previousWorkspace?.repositories &&
+    stableTasks === previousWorkspace?.tasks
+  )
     return previousWorkspace
   const workspace =
-    stableRepositories === source.repositories
+    stableRepositories === source.repositories && stableTasks === source.tasks
       ? source
-      : { ...source, repositories: stableRepositories }
+      : { ...source, repositories: stableRepositories, tasks: stableTasks }
   projections.set(services, { source: new WeakRef(source), workspace: new WeakRef(workspace) })
   return workspace
 }
@@ -101,6 +138,44 @@ function pagedWorkspace(
   }
   return value
 }
+let cowVolumeCache: { key: string; checkedAt: number; mismatchedProjects: string[] } | undefined
+
+function detectCrossVolumeProjects(
+  worktreesRoot: string,
+  repositories: readonly { name: string; path: string; archived?: boolean; kind?: string }[],
+): string[] {
+  const active = repositories.filter((repo) => !repo.archived && !repo.kind && repo.path)
+  if (!active.length) return []
+  const key = `${worktreesRoot}\0${active.map((repo) => `${repo.name}=${repo.path}`).join('\0')}`
+  const now = Date.now()
+  if (cowVolumeCache && cowVolumeCache.key === key && now - cowVolumeCache.checkedAt < 30_000) {
+    return cowVolumeCache.mismatchedProjects
+  }
+  const existingDevice = (target: string): number | undefined => {
+    let cursor = target
+    for (let depth = 0; depth < 8; depth++) {
+      try {
+        return statSync(cursor).dev
+      } catch {
+        const parent = dirname(cursor)
+        if (parent === cursor) return undefined
+        cursor = parent
+      }
+    }
+    return undefined
+  }
+  const rootDev = existingDevice(worktreesRoot)
+  const mismatchedProjects: string[] = []
+  if (rootDev !== undefined) {
+    for (const repo of active) {
+      const repoDev = existingDevice(repo.path)
+      if (repoDev !== undefined && repoDev !== rootDev) mismatchedProjects.push(repo.name)
+    }
+  }
+  cowVolumeCache = { key, checkedAt: now, mismatchedProjects }
+  return mismatchedProjects
+}
+
 export function runtimeSnapshot(
   s: Services,
   device: { id: string; owner: boolean },
@@ -158,121 +233,156 @@ export function runtimeSnapshot(
       new Set(localWorkspace.repositories.map((project) => project.id)),
     )
     const storedWorkspace = page?.workspace ?? localWorkspace
+    const forgesList = storedWorkspace.repositories.some((repository) => repository.forge)
+      ? s.forges.list()
+      : []
+    const forgesSignature = forgesList
+      .map((connection) => `${connection.id}:${connection.baseUrl}:${connection.revision}`)
+      .join('|')
     const forgeConnections = new Map(
-      storedWorkspace.repositories.some((repository) => repository.forge)
-        ? s.forges.list().map((connection) => [connection.id, connection] as const)
-        : [],
+      forgesList.map((connection) => [connection.id, connection] as const),
     )
     const scratch = yield* serviceResult(s.scratch.available())
     const workspace =
       scratch && !storedWorkspace.repositories.some((repo) => repo.id === scratch.id)
         ? { ...storedWorkspace, repositories: [...storedWorkspace.repositories, scratch] }
         : storedWorkspace
-    const repositories = yield* Effect.forEach(
-      workspace.repositories,
-      (storedRepository) =>
-        Effect.gen(function* () {
-          const binding = storedRepository.forge
-          const connection = binding && forgeConnections.get(binding.connectionId)
-          const repo = {
-            ...storedRepository,
-            presentationIdentity:
-              storedRepository.presentationIdentity ?? storedRepository.gitIdentity,
-            pullIdentity:
-              connection && binding ? forgePullIdentity(connection, binding.repository) : undefined,
-          }
-          if (repo.kind === 'scratch')
-            return { ...repo, gitIdentity: undefined, gitIdentityError: undefined }
-          const discoveredIcon = yield* serviceResult(discoverProjectIcon(repo.path))
-          // Never block the snapshot on spawning git: use the last known identity and
-          // refresh it in the background. Unknown identity is not an error, it is pending.
-          if (repo.kind === 'folder')
-            return {
-              ...repo,
-              discoveredIcon,
-              gitIdentity: undefined,
-              gitIdentityError: undefined,
-            }
-          const cached = s.git.cachedRepositoryIdentity(repo.path)
-          if (!cached)
-            return {
-              ...repo,
-              discoveredIcon,
-              gitIdentity: undefined,
-              gitIdentityError: undefined,
-            }
-          return yield* serviceResult(cached).pipe(
-            Effect.map((gitIdentity) => {
-              // Migrate legacy overrides only after resolving the remote, never across a retarget.
-              const canonicalPrevious =
-                repo.presentationIdentity &&
-                s.git.canonicalRepositoryIdentity(repo.presentationIdentity)
-              const retargeted = !!canonicalPrevious && canonicalPrevious !== gitIdentity
-              const confirmed = {
-                ...repo,
-                gitIdentity,
-                presentationIdentity: gitIdentity,
-                iconOverride: retargeted ? undefined : repo.iconOverride,
-                gitIdentityError: undefined,
+    const defaultsVersion = s.defaults.version()
+    const cachedEnriched = enrichedRepositoriesCache.get(s)
+    const canReuseEnriched =
+      cachedEnriched &&
+      cachedEnriched.sourceRepos === storedWorkspace.repositories &&
+      cachedEnriched.defaultsVersion === defaultsVersion &&
+      cachedEnriched.scratchId === scratch?.id &&
+      cachedEnriched.forgesSignature === forgesSignature &&
+      Date.now() - cachedEnriched.cachedAt < 2000
+    let allIdentitiesSettled = true
+    const repositories = canReuseEnriched
+      ? cachedEnriched.repositories
+      : yield* Effect.forEach(
+          workspace.repositories,
+          (storedRepository) =>
+            Effect.gen(function* () {
+              const binding = storedRepository.forge
+              const connection = binding && forgeConnections.get(binding.connectionId)
+              const repo = {
+                ...storedRepository,
+                presentationIdentity:
+                  storedRepository.presentationIdentity ?? storedRepository.gitIdentity,
+                pullIdentity:
+                  connection && binding
+                    ? forgePullIdentity(connection, binding.repository)
+                    : undefined,
               }
-              const projectDefaults = s.defaults.get()
-              const migrated = migrateProjectIcons(projectDefaults, [confirmed], {
-                updatedAt: Date.now(),
-                changeId: randomUUID(),
-              })
-              if (migrated) s.defaults.save(migrated, false)
-              const sharedIcon =
-                gitIdentity &&
-                (migrated ?? projectDefaults).scopedSettings?.shared.find(
-                  (entry) => entry.key === `project:${gitIdentity}`,
-                )?.value.projectIcon !== undefined
-              const iconOverride = retargeted || sharedIcon ? undefined : repo.iconOverride
-              if (
-                repo.gitIdentity !== gitIdentity ||
-                repo.presentationIdentity !== gitIdentity ||
-                repo.iconOverride !== iconOverride
-              )
-                s.store.update((workspace) => ({
-                  ...workspace,
-                  repositories: workspace.repositories.map((item) =>
-                    item.id === repo.id
-                      ? { ...item, gitIdentity, presentationIdentity: gitIdentity, iconOverride }
-                      : item,
-                  ),
-                }))
-              return {
-                ...confirmed,
-                discoveredIcon,
-                iconOverride,
-              }
-            }),
-            Effect.catch(() =>
-              Effect.sync(() => {
-                if (repo.gitIdentity)
-                  s.store.update((workspace) => ({
-                    ...workspace,
-                    repositories: workspace.repositories.map((item) =>
-                      item.id === repo.id
-                        ? {
-                            ...item,
-                            gitIdentity: undefined,
-                            presentationIdentity: repo.presentationIdentity,
-                          }
-                        : item,
-                    ),
-                  }))
+              if (repo.kind === 'scratch')
+                return { ...repo, gitIdentity: undefined, gitIdentityError: undefined }
+              const discoveredIcon = yield* serviceResult(discoverProjectIcon(repo.path))
+              // Never block the snapshot on spawning git: use the last known identity and
+              // refresh it in the background. Unknown identity is not an error, it is pending.
+              if (repo.kind === 'folder')
                 return {
                   ...repo,
                   discoveredIcon,
                   gitIdentity: undefined,
-                  gitIdentityError: 'Checkout unavailable: could not inspect its Git remote',
+                  gitIdentityError: undefined,
                 }
-              }),
-            ),
-          )
-        }),
-      { concurrency: 4 },
-    )
+              const cached = s.git.cachedRepositoryIdentity(repo.path)
+              if (!cached) {
+                allIdentitiesSettled = false
+                return {
+                  ...repo,
+                  discoveredIcon,
+                  gitIdentity: undefined,
+                  gitIdentityError: undefined,
+                }
+              }
+              return yield* serviceResult(cached).pipe(
+                Effect.map((gitIdentity) => {
+                  // Migrate legacy overrides only after resolving the remote, never across a retarget.
+                  const canonicalPrevious =
+                    repo.presentationIdentity &&
+                    s.git.canonicalRepositoryIdentity(repo.presentationIdentity)
+                  const retargeted = !!canonicalPrevious && canonicalPrevious !== gitIdentity
+                  const confirmed = {
+                    ...repo,
+                    gitIdentity,
+                    presentationIdentity: gitIdentity,
+                    iconOverride: retargeted ? undefined : repo.iconOverride,
+                    gitIdentityError: undefined,
+                  }
+                  const projectDefaults = s.defaults.get()
+                  const migrated = migrateProjectIcons(projectDefaults, [confirmed], {
+                    updatedAt: Date.now(),
+                    changeId: randomUUID(),
+                  })
+                  if (migrated) s.defaults.save(migrated, false)
+                  const sharedIcon =
+                    gitIdentity &&
+                    (migrated ?? projectDefaults).scopedSettings?.shared.find(
+                      (entry) => entry.key === `project:${gitIdentity}`,
+                    )?.value.projectIcon !== undefined
+                  const iconOverride = retargeted || sharedIcon ? undefined : repo.iconOverride
+                  if (
+                    repo.gitIdentity !== gitIdentity ||
+                    repo.presentationIdentity !== gitIdentity ||
+                    repo.iconOverride !== iconOverride
+                  )
+                    s.store.update((workspace) => ({
+                      ...workspace,
+                      repositories: workspace.repositories.map((item) =>
+                        item.id === repo.id
+                          ? {
+                              ...item,
+                              gitIdentity,
+                              presentationIdentity: gitIdentity,
+                              iconOverride,
+                            }
+                          : item,
+                      ),
+                    }))
+                  return {
+                    ...confirmed,
+                    discoveredIcon,
+                    iconOverride,
+                  }
+                }),
+                Effect.catch(() =>
+                  Effect.sync(() => {
+                    if (repo.gitIdentity)
+                      s.store.update((workspace) => ({
+                        ...workspace,
+                        repositories: workspace.repositories.map((item) =>
+                          item.id === repo.id
+                            ? {
+                                ...item,
+                                gitIdentity: undefined,
+                                presentationIdentity: repo.presentationIdentity,
+                              }
+                            : item,
+                        ),
+                      }))
+                    return {
+                      ...repo,
+                      discoveredIcon,
+                      gitIdentity: undefined,
+                      gitIdentityError: 'Checkout unavailable: could not inspect its Git remote',
+                    }
+                  }),
+                ),
+              )
+            }),
+          { concurrency: 4 },
+        )
+    if (!canReuseEnriched && allIdentitiesSettled) {
+      enrichedRepositoriesCache.set(s, {
+        sourceRepos: storedWorkspace.repositories,
+        defaultsVersion: s.defaults.version(),
+        scratchId: scratch?.id,
+        forgesSignature,
+        cachedAt: Date.now(),
+        repositories,
+      })
+    }
     const currentDefaults = s.defaults.get()
     const organizations = studioOrganizations(currentDefaults, repositories)
     const enrichedWorkspace = projectWorkspace(
@@ -364,6 +474,9 @@ export function runtimeSnapshot(
       botsSupported: true,
       botWakeupsSupported: true,
       modelRaceSupported: true,
+      compactAgentToolsSupported: true,
+      compactAgentToolsEnabled: preferences.compactAgentTools,
+      inProcessAgentToolsMcp: true,
       botMentionAutoRunSupported: true,
       projectFilePagingSupported: true,
       projectRtfPreviewSupported: true,
@@ -431,6 +544,14 @@ export function runtimeSnapshot(
       linearIssuesSupported:
         linearKeySource !== 'none' || linearConnections.connections.length > 0 ? true : undefined,
       linearIssueActionsSupported: true,
+      worktreeCowSupported: true,
+      worktreeCowStatus: {
+        mismatchedProjects: detectCrossVolumeProjects(
+          s.preferences.worktreesRoot(),
+          workspace.repositories,
+        ),
+      },
+      orderedBackupChainSupported: true,
       sparseWorktreesSupported: true,
       githubEventStreamsSupported: true,
       pullFileLoadingSupported: true,

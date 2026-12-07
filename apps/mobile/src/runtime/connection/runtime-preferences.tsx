@@ -345,6 +345,24 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
                   </InterfaceText>
                 </Text>
               </View>
+              {snapshot?.compactAgentToolsSupported && (
+                <View style={{ gap: 6 }}>
+                  <SettingsSwitchRow
+                    first
+                    label={uiText('Compact MCP tool discovery')}
+                    value={value?.compactAgentTools ?? false}
+                    disabled={disabled}
+                    onValueChange={(compactAgentTools) => save({ compactAgentTools })}
+                  />
+                  <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 12 }]}>
+                    <InterfaceText>
+                      {
+                        'Advertise a lean core set of Dovo tools directly and discover specialized tools on demand through Code mode.'
+                      }
+                    </InterfaceText>
+                  </Text>
+                </View>
+              )}
             </Section>
           )}
           {show('tasks') && (
@@ -880,6 +898,39 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
                   </InterfaceText>
                 </Text>
               </View>
+              {snapshot?.worktreeCowSupported && (
+                <View style={{ gap: 6 }}>
+                  <SettingsSwitchRow
+                    first
+                    label={uiText('Pre-warm standby worktrees')}
+                    value={value?.enableStandbyWorktrees ?? true}
+                    disabled={disabled}
+                    onValueChange={(enableStandbyWorktrees) => save({ enableStandbyWorktrees })}
+                  />
+                  <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 12 }]}>
+                    <InterfaceText>
+                      {
+                        'Keep one detached standby worktree ready per active repository so new threads open faster.'
+                      }
+                    </InterfaceText>
+                  </Text>
+                </View>
+              )}
+              {(snapshot?.worktreeCowStatus?.mismatchedProjects.length ?? 0) > 0 && (
+                <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 12 }]}>
+                  <InterfaceText
+                    values={{
+                      value0: snapshot!
+                        .worktreeCowStatus!.mismatchedProjects.slice(0, 3)
+                        .join(', '),
+                    }}
+                  >
+                    {
+                      'Worktree folder is on a different volume from {value0}. Place it on the same volume for instant Copy-on-Write cache cloning.'
+                    }
+                  </InterfaceText>
+                </Text>
+              )}
             </Section>
           )}
           {show('activity') && (

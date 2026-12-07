@@ -215,6 +215,10 @@ export const taskBehaviorSchema = mutableStruct({
   continueAfterRestart: Schema.optional(Schema.Boolean),
   /** Optional saved agent ID used as automatic pre-acceptance backup when the primary provider fails with quota/capacity/unavailable errors. */
   backupAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  /** Optional ordered list of backup agent IDs tried sequentially before acceptance on quota/capacity/unavailable errors. */
+  backupAgentIds: Schema.optional(
+    maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 200)), 5),
+  ),
   /** Optional saved agent ID used to automatically verify completed diffs with a second model before human review. */
   autoVerifyAgentId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   /** Optional per-thread estimated cost guardrail in USD before warning or stepping down. */
@@ -1071,6 +1075,8 @@ export const taskSchema = mutableStruct({
   /** Runtime-owned allocator; file versions remain monotonic after removal and readdition. */
   fileReviewVersion: Schema.optional(reviewVersionSchema),
   fileReviewVersions: Schema.optional(Schema.Record(Schema.String, reviewVersionSchema)),
+  /** Runtime-computed distinct artifact count for this thread (avoids eager list polling). */
+  artifactCount: Schema.optional(Schema.Number),
   draft: Schema.String,
   /** Runtime-owned proof of the last composer send; cleared by subsequent draft edits. */
   draftConsumption: Schema.optional(

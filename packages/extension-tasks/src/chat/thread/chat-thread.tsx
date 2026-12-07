@@ -787,19 +787,84 @@ type TurnContent = Pick<
   actionScope?: number
 }
 
+type ChatTurnSectionProps = {
+  group: ReturnType<ReturnType<typeof createConversationTurnKeys>>[number]
+  pinned: boolean
+  reveal: boolean
+  handoff?: HarnessHandoffMarker
+  content: TurnContent
+}
+
+/**
+ * Completed turns must stay frozen while a later turn streams at 20 fps.
+ * Compare only the slices of `content` that actually apply to this turn group.
+ */
+function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSectionProps): boolean {
+  if (
+    prev.group !== next.group ||
+    prev.pinned !== next.pinned ||
+    prev.reveal !== next.reveal ||
+    prev.handoff !== next.handoff
+  )
+    return false
+  const a = prev.content
+  const b = next.content
+  if (a === b) return true
+  if (
+    a.taskId !== b.taskId ||
+    a.taskRunning !== b.taskRunning ||
+    a.connected !== b.connected ||
+    a.request !== b.request ||
+    a.onUseTemplate !== b.onUseTemplate ||
+    a.onTerminal !== b.onTerminal ||
+    a.onBookmark !== b.onBookmark ||
+    a.pullStatus !== b.pullStatus ||
+    a.proofSummaryStatus !== b.proofSummaryStatus ||
+    a.actionScope !== b.actionScope
+  )
+    return false
+  const groupTurnId = next.group.turn?.id
+  if (
+    a.latestTurnId !== b.latestTurnId &&
+    (groupTurnId === a.latestTurnId || groupTurnId === b.latestTurnId)
+  )
+    return false
+  if (groupTurnId && a.taskTurns !== b.taskTurns) {
+    if (
+      checkpointRestoreNotice(a.taskTurns ?? [], groupTurnId) !==
+      checkpointRestoreNotice(b.taskTurns ?? [], groupTurnId)
+    )
+      return false
+  }
+  for (const message of next.group.messages) {
+    const id = message.id
+    const prevTurn = a.turns.get(id)
+    const nextTurn = b.turns.get(id)
+    if (prevTurn !== nextTurn) return false
+    if (a.activity.byMessage.get(id) !== b.activity.byMessage.get(id)) return false
+    if (nextTurn && a.activity.byTurn.get(nextTurn.id) !== b.activity.byTurn.get(nextTurn.id))
+      return false
+    if (a.compactions.get(id) !== b.compactions.get(id)) return false
+    if ((a.highlightedMessage === id) !== (b.highlightedMessage === id)) return false
+    if (
+      (a.pending?.find((item) => item.message.id === id) ?? null) !==
+      (b.pending?.find((item) => item.message.id === id) ?? null)
+    )
+      return false
+  }
+  const hasActions = !!(a.actionTask?.threadActions?.length || b.actionTask?.threadActions?.length)
+  if (hasActions && (a.actionTask !== b.actionTask || a.actionMessages !== b.actionMessages))
+    return false
+  return true
+}
+
 const ChatTurnSection = memo(function ChatTurnSection({
   group,
   pinned,
   reveal,
   handoff,
   content,
-}: {
-  group: ReturnType<ReturnType<typeof createConversationTurnKeys>>[number]
-  pinned: boolean
-  reveal: boolean
-  handoff?: HarnessHandoffMarker
-  content: TurnContent
-}) {
+}: ChatTurnSectionProps) {
   const {
     turns,
     taskTurns,
@@ -893,4 +958,4 @@ const ChatTurnSection = memo(function ChatTurnSection({
       </DeferredTurn>
     </section>
   )
-})
+}, sameChatTurnSectionProps)

@@ -33,7 +33,7 @@ import {
 import { compareTasks, isSnoozed } from '@dovo/studio-core'
 import { SidebarHeader, ChoicePicker } from '@dovo/studio-ui'
 import { ProjectsMenu } from '@dovo/extension-scm/projects'
-import { SquarePen, ChevronDown, Monitor } from 'lucide-react'
+import { SquarePen, ChevronDown, Monitor, SlidersHorizontal } from 'lucide-react'
 import {
   useCallback,
   useDeferredValue,
@@ -45,7 +45,7 @@ import {
   useState,
   type MouseEvent,
 } from 'react'
-import { Button, ContextMenu } from '@dovo/studio-ui'
+import { Button, ContextMenu, IconButton, Popover } from '@dovo/studio-ui'
 import { responses } from '@dovo/studio-core'
 import { TaskListRow, type TaskListRowActions, type TaskListWindow } from './task-list-row'
 import {
@@ -123,6 +123,7 @@ export function TaskList({
     }
   }, [])
   const [selected, setSelected] = useApplicationState<Set<string>>(() => new Set())
+  const [viewOptionsOpen, setViewOptionsOpen] = useState(false)
   const [showAllSettled, setShowAllSettled] = useApplicationState(false)
   const [settledLimit, setSettledLimit] = useApplicationState(settledSummaryPageSize)
   const selecting = selected.size > 0
@@ -1019,9 +1020,27 @@ export function TaskList({
               </span>
             )}
             <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
-              <DensityMenu label={uiText('Thread density')} />
-              <SectionOrderDialog />
-              <WorkspaceRowLayoutSettings initialKind="thread" compact />
+              <Popover.Root open={viewOptionsOpen} onOpenChange={setViewOptionsOpen}>
+                <Popover.Trigger asChild>
+                  <IconButton label={uiText('Display options')} className="size-7">
+                    <SlidersHorizontal size={14} />
+                  </IconButton>
+                </Popover.Trigger>
+                <Popover.Portal forceMount>
+                  <Popover.Content
+                    forceMount
+                    hidden={!viewOptionsOpen}
+                    align="end"
+                    sideOffset={6}
+                    data-surface="solid"
+                    className="z-50 flex items-center gap-1 rounded-xl border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-lg"
+                  >
+                    <DensityMenu label={uiText('Thread density')} />
+                    <SectionOrderDialog />
+                    <WorkspaceRowLayoutSettings initialKind="thread" compact />
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
             </div>
           </div>
         </div>
