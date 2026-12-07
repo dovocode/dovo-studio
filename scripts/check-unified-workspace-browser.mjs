@@ -121,6 +121,7 @@ export {Input} from '${root}/packages/studio-ui/src/components/ui/input';
 export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox';
 export {FormField} from '${root}/packages/studio-ui/src/components/form-field';
 export {ComposerSurface,ComposerTextarea,ComposerSubmit,ComposerWorkspaceBar} from '${root}/packages/studio-ui/src/composer-surface';
+export {HarnessIcon} from '${root}/packages/studio-ui/src/harness-icon';
 export {ProjectIcon} from '${root}/packages/studio-ui/src/project-icon';
 export {WorkspaceRowContent} from '${root}/packages/studio-ui/src/workspace-row-content';
 export {FileBrowserTree,FileChangeCounts,FileTypeIcon} from '${root}/packages/studio-ui/src/file-tree';

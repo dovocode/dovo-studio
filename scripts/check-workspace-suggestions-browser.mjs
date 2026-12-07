@@ -75,6 +75,7 @@ export const ComposerSurface=({children,controls,actions,error,onSubmit})=><form
 export const ComposerSubmit=({busy,...props})=><button type="submit" {...props}/>;
 export const ComposerTextarea=({preview,...props})=><PromptInputTextarea {...props}/>;
 export const ComposerWorkspaceBar=({children})=><div>{children}</div>;
+export const HarnessIcon=()=>null;
 export const ProjectIcon=()=>null;`,
     },
     {
