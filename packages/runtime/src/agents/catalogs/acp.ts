@@ -7,7 +7,7 @@ import {
   setAcpV1Mode,
 } from '../providers/acp/acp-v1-config.js'
 import { homedir } from 'node:os'
-import type { AgentDiscovery, ModelCatalog } from '@dovo/protocol'
+import { isAntigravityAcp, type AgentDiscovery, type ModelCatalog } from '@dovo/protocol'
 import { methods, type SessionConfigOption } from '@agentclientprotocol/sdk/unstable'
 import type { AcpLaunch } from '../execution/types.js'
 import {
@@ -135,15 +135,83 @@ export async function acpModels(agent: AgentDiscovery, launch?: AcpLaunch): Prom
         }))
     const currentModel = acpModelOption(config)?.currentValue ?? legacyModel
     const currentReasoning = acpReasoningOption(config)?.currentValue
+    const perModelReasoning = new Map<
+      string,
+      { reasoning: Array<{ id: string; name: string }>; defaultReasoning?: string }
+    >()
+    const initialReasoning = options(config, 'thought_level')
+    if (currentModel) {
+      perModelReasoning.set(currentModel, {
+        reasoning: initialReasoning,
+        ...(typeof currentReasoning === 'string' ? { defaultReasoning: currentReasoning } : {}),
+      })
+    }
+    // Antigravity reports thought_level only for the currently selected model; probe other
+    // models even when the default model advertises none, then restore the initial selection.
+    const activeModelOption = acpModelOption(config)
+    if (
+      isAntigravityAcp(agent.acpInstallationId, command.command, command.args) &&
+      activeModelOption &&
+      config &&
+      models.length > 1
+    ) {
+      const otherModels = models.filter((model) => model.id !== currentModel)
+      if (otherModels.length > 0) {
+        let probeConfig = config
+        for (const other of otherModels) {
+          const opt = acpModelOption(probeConfig)
+          if (!opt || !acpV1OptionOffers(opt, other.id)) continue
+          try {
+            probeConfig = await applyAcpV1Option(
+              connection,
+              session.sessionId,
+              probeConfig,
+              opt,
+              other.id,
+              'model discovery',
+            )
+            const levels = options(probeConfig, 'thought_level')
+            const levelDefault = acpReasoningOption(probeConfig)?.currentValue
+            perModelReasoning.set(other.id, {
+              reasoning: levels,
+              ...(typeof levelDefault === 'string' ? { defaultReasoning: levelDefault } : {}),
+            })
+          } catch {
+            // Leave this model without per-model reasoning if selection fails.
+          }
+        }
+        const restoreOption = acpModelOption(probeConfig)
+        if (currentModel && restoreOption && acpV1OptionOffers(restoreOption, currentModel)) {
+          try {
+            config = await applyAcpV1Option(
+              connection,
+              session.sessionId,
+              probeConfig,
+              restoreOption,
+              currentModel,
+              'model discovery',
+            )
+          } catch {
+            // Keep the initial config snapshot if restoring the default model fails.
+          }
+        }
+      }
+    }
     const modes = options(config, 'mode')
     const catalog: ModelCatalog = {
-      models: models.map((model) => ({
-        ...model,
-        isDefault: model.id === currentModel,
-        ...(model.id === currentModel && typeof currentReasoning === 'string'
-          ? { defaultReasoning: currentReasoning }
-          : {}),
-      })),
+      models: models.map((model) => {
+        const discovered = perModelReasoning.get(model.id)
+        return {
+          ...model,
+          isDefault: model.id === currentModel,
+          ...(discovered?.defaultReasoning
+            ? { defaultReasoning: discovered.defaultReasoning }
+            : {}),
+          ...(discovered && discovered.reasoning.length > 0
+            ? { reasoning: discovered.reasoning }
+            : {}),
+        }
+      }),
       reasoning: options(config, 'thought_level'),
       acp: {
         modes: modes.length

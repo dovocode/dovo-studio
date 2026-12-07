@@ -1,7 +1,7 @@
 import { dismissNativeTooltip } from './native-tooltip.js'
 import { browserViewBounds, isAborted, openableUrl, postNavigation } from './browser-navigation.js'
 import { studioContents, raiseStudioOverlay } from './studio-window.js'
-import { configureBrowserIdentity } from './browser-user-agent.js'
+import { configureBrowserIdentity, dovoBrowserUserAgent } from './browser-user-agent.js'
 import {
   createBrowserSessionCookies,
   clearSavedBrowserSessionCookies,
@@ -835,7 +835,7 @@ export function registerBrowser(
       },
     })
     view.setVisible(false)
-    const nativeUserAgent = view.webContents.getUserAgent()
+    const nativeUserAgent = dovoBrowserUserAgent(view.webContents.getUserAgent())
     const prepareNavigation = configureBrowserIdentity(view.webContents, nativeUserAgent)
     prepareNavigation('about:blank')
     const created: Entry = {

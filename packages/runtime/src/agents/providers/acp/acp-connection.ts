@@ -141,17 +141,20 @@ export async function acpControl<T>(
       }),
     ])
   } catch (error) {
-    if (
-      error instanceof Error &&
-      'data' in error &&
-      error.data &&
-      typeof error.data === 'object' &&
-      'details' in error.data &&
-      typeof error.data.details === 'string'
-    )
-      throw new Error(`ACP ${label}: ${error.message}: ${error.data.details.slice(0, 4000)}`, {
-        cause: error,
-      })
+    if (error instanceof Error && 'data' in error && error.data) {
+      const detail =
+        typeof error.data === 'string'
+          ? error.data.trim()
+          : typeof error.data === 'object' &&
+              'details' in error.data &&
+              typeof error.data.details === 'string'
+            ? error.data.details.trim()
+            : ''
+      if (detail)
+        throw new Error(`ACP ${label}: ${error.message}: ${detail.slice(0, 4000)}`, {
+          cause: error,
+        })
+    }
     throw error
   } finally {
     clearTimeout(timer)

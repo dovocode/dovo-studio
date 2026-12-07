@@ -126,6 +126,19 @@ it('resumes without replaying history, applies native approval mode, and compact
   })
   expect(f.events.map((event) => event.name)).toContain('dovo/compaction/completed')
 })
+it('applies :auto-review permission profile in auto mode', async () => {
+  const f = await fixture()
+  await f.adapter.run({
+    ...f.run,
+    agent: { ...f.run.agent, permission: 'auto' },
+  })
+  expect(
+    (await f.messages()).find((frame) => frame.method === 'session/start')?.params,
+  ).toMatchObject({
+    approvalMode: 'promptUnmatched',
+    permissionProfile: ':auto-review',
+  })
+})
 it('stops before prompting when Muse reports an incompatible permission profile', async () => {
   const f = await fixture()
   await expect(

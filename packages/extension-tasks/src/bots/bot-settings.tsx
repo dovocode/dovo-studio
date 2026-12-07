@@ -280,9 +280,9 @@ export function BotSettings({
               </FormField>
             )}
             {store.snapshot?.botMentionAutoRunSupported && (
-              <div className="flex items-start justify-between gap-3 rounded-md border border-[var(--studio-border)] px-3 py-2">
+              <div className="flex items-start justify-between gap-3 rounded-md border border-border/70 px-3 py-2">
                 <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-medium text-[var(--studio-text)]">
+                  <div className="text-xs font-medium text-foreground">
                     {uiText('Auto-run on @mention')}
                   </div>
                   <p className="text-xs text-muted-foreground">

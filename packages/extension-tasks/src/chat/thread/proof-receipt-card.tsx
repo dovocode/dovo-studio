@@ -55,11 +55,7 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
   const StatusIcon = receipt.status === 'failed' ? XCircle : CheckCircle2
   const isStale = receipt.verificationState === 'stale' || proofSummaryStatus === 'stale'
   const statusTone =
-    receipt.status === 'failed'
-      ? 'text-[var(--studio-danger)]'
-      : isStale
-        ? 'text-amber-500'
-        : 'text-[var(--studio-accent)]'
+    receipt.status === 'failed' ? 'text-destructive' : isStale ? 'text-amber-500' : 'text-primary'
   const statusLabel =
     receipt.status === 'failed'
       ? uiText('Checks failed')
@@ -74,16 +70,16 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
         onClick={() => setExpanded((open) => !open)}
         className="flex w-full items-center justify-between gap-2 text-left"
       >
-        <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--studio-text)]">
+        <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
           <StatusIcon className={`h-3.5 w-3.5 shrink-0 ${statusTone}`} />
           <span>{statusLabel}</span>
           {receipt.revision && (
-            <span className="font-mono text-[11px] font-normal text-[var(--studio-muted)]">
+            <span className="font-mono text-[11px] font-normal text-muted-foreground">
               {receipt.revision.slice(0, 7)}
             </span>
           )}
         </span>
-        <span className="flex shrink-0 items-center gap-2 text-[11px] text-[var(--studio-muted)]">
+        <span className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
           {receipt.checksPassed > 0 && (
             <span className="inline-flex items-center gap-1">
               <Terminal className="h-3 w-3" />
@@ -91,7 +87,7 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
             </span>
           )}
           {receipt.checksFailed > 0 && (
-            <span className="inline-flex items-center gap-1 text-[var(--studio-danger)]">
+            <span className="inline-flex items-center gap-1 text-destructive">
               <XCircle className="h-3 w-3" />
               {receipt.checksFailed}
             </span>
@@ -106,16 +102,16 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
         </span>
       </button>
       {expanded && claimsAudit && (
-        <ul className="mt-1.5 space-y-1 border-t border-[var(--studio-border)] pt-1.5 text-[11px]">
+        <ul className="mt-1.5 space-y-1 border-t border-border/70 pt-1.5 text-[11px]">
           {claimsAudit.claims.map((claim) => (
             <li key={claim.id} className="flex items-start gap-1.5" title={claim.reason}>
               <span
                 className={
                   claim.verdict === 'backed'
-                    ? 'text-[var(--studio-accent)]'
+                    ? 'text-primary'
                     : claim.verdict === 'contradicted'
-                      ? 'text-[var(--studio-danger)]'
-                      : 'text-[var(--studio-muted)]'
+                      ? 'text-destructive'
+                      : 'text-muted-foreground'
                 }
               >
                 {claim.verdict === 'backed'
@@ -129,10 +125,10 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
               <span
                 className={
                   claim.verdict === 'backed'
-                    ? 'underline decoration-[var(--studio-accent)] underline-offset-2'
+                    ? 'underline decoration-primary underline-offset-2'
                     : claim.verdict === 'contradicted'
-                      ? 'underline decoration-[var(--studio-danger)] underline-offset-2'
-                      : 'underline decoration-dotted decoration-[var(--studio-muted)] underline-offset-2'
+                      ? 'underline decoration-destructive underline-offset-2'
+                      : 'underline decoration-dotted decoration-muted-foreground underline-offset-2'
                 }
               >
                 {claim.sentence}
@@ -142,16 +138,10 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
         </ul>
       )}
       {expanded && receipt.checks.length > 0 && (
-        <ul className="mt-1.5 space-y-1 border-t border-[var(--studio-border)] pt-1.5 text-[11px]">
+        <ul className="mt-1.5 space-y-1 border-t border-border/70 pt-1.5 text-[11px]">
           {receipt.checks.map((check) => (
-            <li key={check.id} className="flex items-center gap-1.5 text-[var(--studio-muted)]">
-              <span
-                className={
-                  check.status === 'failed'
-                    ? 'text-[var(--studio-danger)]'
-                    : 'text-[var(--studio-accent)]'
-                }
-              >
+            <li key={check.id} className="flex items-center gap-1.5 text-muted-foreground">
+              <span className={check.status === 'failed' ? 'text-destructive' : 'text-primary'}>
                 {check.status === 'failed' ? '✗' : '✓'}
               </span>
               <code className="truncate font-mono">{check.command}</code>

@@ -32,12 +32,14 @@ import { AcpCompactUnsupportedError } from '../../tasks/compaction.js'
 import { acpModels } from '../../catalogs/acp.js'
 import { formQuestions } from '../shared/form-questions.js'
 import { Schema } from 'effect'
+import { gte, valid } from 'semver'
 import {
   methods,
   type NewSessionResponse,
   type ResumeSessionResponse,
   type LoadSessionResponse,
   type PromptRequest,
+  type PromptResponse,
   type SubagentUpdate,
   type McpServer,
   type SessionConfigOption,
@@ -97,6 +99,25 @@ function antigravitySupportsSystemPromptAppend(meta: Record<string, unknown> | n
       ? (antigravity.systemPrompt as Record<string, unknown>)
       : undefined
   return systemPrompt?.append === true
+}
+
+function antigravitySupportsPromptSteering(initialization: AcpInitialization) {
+  const raw = initialization.agentInfo?.version
+  if (!raw) return false
+  const version = valid(raw.replace(/^(?:v|agy_acp_server_)/i, ''))
+  return Boolean(version && gte(version, '1.5.0'))
+}
+
+function rawOutputExitCode(rawOutput: unknown): number | undefined {
+  if (!rawOutput || typeof rawOutput !== 'object') return undefined
+  const record = rawOutput as Record<string, unknown>
+  if (typeof record.exitCode === 'number') return record.exitCode
+  if (typeof record.exit_code === 'number') return record.exit_code
+  if (record.exitStatus && typeof record.exitStatus === 'object') {
+    const nested = (record.exitStatus as Record<string, unknown>).exitCode
+    if (typeof nested === 'number') return nested
+  }
+  return undefined
 }
 
 export function createAcpAdapter(): AgentAdapter {
@@ -453,7 +474,18 @@ export function createAcpAdapter(): AgentAdapter {
           )
             run.onPromptAccepted?.()
           if (params.update.sessionUpdate === 'tool_call') run.onTextBoundary?.()
-          run.onEvent?.(params.update.sessionUpdate, params)
+          // agy reports run_command as completed even when the shell exits non-zero.
+          const exitCode =
+            antigravity &&
+            (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') &&
+            update.status === 'completed'
+              ? rawOutputExitCode(update.rawOutput)
+              : undefined
+          const emitted =
+            exitCode !== undefined && exitCode !== 0
+              ? { ...params, update: { ...update, status: 'failed' as const } }
+              : params
+          run.onEvent?.(params.update.sessionUpdate, emitted)
           if (checkOutcome && failPrompt) {
             if (update.sessionUpdate === 'usage_update') sawUsage = true
             if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text')
@@ -824,6 +856,7 @@ export function createAcpAdapter(): AgentAdapter {
           )
         prompting = true
         state.prompting = true
+        const pendingPrompts: Array<Promise<PromptResponse>> = []
         if (launch.authentication === 'grok' && !run.compact && !run.goal)
           run.onSteer?.(
             grokSteering(
@@ -834,6 +867,33 @@ export function createAcpAdapter(): AgentAdapter {
                 acpControl(connection, rpc.request('_x.ai/interject', params), 'Grok interjection'),
             ),
           )
+        else if (
+          antigravity &&
+          !run.compact &&
+          !run.goal &&
+          antigravitySupportsPromptSteering(initialization)
+        )
+          run.onSteer?.(async (input) => {
+            run.signal.throwIfAborted()
+            if (!prompting || connection.signal.aborted)
+              throw new Error('This Antigravity turn has ended')
+            const steerPrompt: PromptRequest = {
+              sessionId: id,
+              prompt: [
+                ...(supportsImages
+                  ? (input.attachments ?? []).filter(isImageAttachment).map((file) => ({
+                      type: 'image' as const,
+                      data: file.data,
+                      mimeType: file.mime,
+                    }))
+                  : []),
+                { type: 'text', text: input.prompt },
+              ],
+            }
+            const next = rpc.request(methods.agent.session.prompt, steerPrompt)
+            next.catch(() => {})
+            pendingPrompts.push(next)
+          })
         const prompt: PromptRequest = {
           sessionId: id,
           prompt: [
@@ -865,13 +925,16 @@ export function createAcpAdapter(): AgentAdapter {
             ]
           : []
         run.onStartup?.('sending-prompt')
-        const result = await Promise.race([
-          rpc.request(methods.agent.session.prompt, prompt),
-          exited,
-          ...nativeFailure,
-        ])
-        run.onTextBoundary?.()
-        if (result.usage) run.onEvent?.('dovo/acp/usage', { sessionId: id, usage: result.usage })
+        let activePrompt = rpc.request(methods.agent.session.prompt, prompt)
+        let result: PromptResponse
+        while (true) {
+          result = await Promise.race([activePrompt, exited, ...nativeFailure])
+          run.onTextBoundary?.()
+          if (result.usage) run.onEvent?.('dovo/acp/usage', { sessionId: id, usage: result.usage })
+          const next = pendingPrompts.shift()
+          if (!next) break
+          activePrompt = next
+        }
         if (result.stopReason !== 'cancelled') {
           const failure = checkOutcome?.()
           if (failure) throw failure

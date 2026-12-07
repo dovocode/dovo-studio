@@ -4325,19 +4325,24 @@ it.each(['show', 'keep-awake'] as const)(
 )
 
 it.each(['dovo-studio', 'DovoStudio', 'Dovo-Studio'])(
-  'preserves native identity by default and scopes compatibility for %s',
+  'replaces Electron/ with Dovo-Studio/ by default and scopes plain Chrome compatibility for %s',
   async (name) => {
     const chrome =
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36'
+    const dovo = chrome.replace('Chrome/', 'Dovo-Studio/0.0.9 Chrome/')
     const native = chrome.replace('Chrome/', `${name}/0.0.9 Electron/45.2.1 Chrome/`)
     vi.spyOn(mocks.contents, 'getUserAgent').mockReturnValue(native)
     const call = handler()
     await call(event, workspaceShow)
-    expect(mocks.contents.setUserAgent).toHaveBeenLastCalledWith(native)
-    expect(mocks.contents.session.setUserAgent).toHaveBeenLastCalledWith(native)
+    expect(mocks.contents.setUserAgent).toHaveBeenLastCalledWith(dovo)
+    expect(mocks.contents.session.setUserAgent).toHaveBeenLastCalledWith(dovo)
     await call(event, { ...workspaceShow, url: 'https://web.whatsapp.com/' })
     expect(mocks.contents.setUserAgent).toHaveBeenLastCalledWith(chrome)
-    const request = (url: string, webContentsId = mocks.contents.id) => {
+    const request = (
+      url: string,
+      webContentsId = mocks.contents.id,
+      resourceType: 'mainFrame' | 'subFrame' = 'mainFrame',
+    ) => {
       const respond = vi.fn<(response: Electron.BeforeSendResponse) => void>()
       mocks.requests.headers?.(
         {
@@ -4345,7 +4350,7 @@ it.each(['dovo-studio', 'DovoStudio', 'Dovo-Studio'])(
           url,
           method: 'GET',
           webContentsId,
-          resourceType: 'mainFrame',
+          resourceType,
           referrer: '',
           timestamp: 0,
           requestHeaders: { 'user-agent': 'previous-page', 'Accept-Language': 'en-US' },
@@ -4357,8 +4362,14 @@ it.each(['dovo-studio', 'DovoStudio', 'Dovo-Studio'])(
     expect(request('https://web.whatsapp.com/')).toEqual({
       requestHeaders: { 'user-agent': chrome, 'Accept-Language': 'en-US' },
     })
-    expect(request('https://www.google.com/')).toEqual({
-      requestHeaders: { 'user-agent': native, 'Accept-Language': 'en-US' },
+    expect(request('https://myaccount.google.com/')).toEqual({
+      requestHeaders: { 'user-agent': dovo, 'Accept-Language': 'en-US' },
+    })
+    expect(request('https://teams.microsoft.com/v2/', mocks.contents.id, 'subFrame')).toEqual({
+      requestHeaders: { 'user-agent': chrome, 'Accept-Language': 'en-US' },
+    })
+    expect(request('https://example.org/')).toEqual({
+      requestHeaders: { 'user-agent': dovo, 'Accept-Language': 'en-US' },
     })
     expect(request('https://example.com/', -1)).toEqual({})
     configureBrowserDoNotTrack(mocks.contents.session as unknown as Electron.Session, true)
@@ -4367,11 +4378,11 @@ it.each(['dovo-studio', 'DovoStudio', 'Dovo-Studio'])(
     configureBrowserDoNotTrack(mocks.contents.session as unknown as Electron.Session, false)
     expect(request('http://lan.local/')?.requestHeaders).not.toHaveProperty('DNT')
     // A tab override must not leak into the profile shared with challenge pages.
-    expect(mocks.contents.session.setUserAgent).toHaveBeenLastCalledWith(native)
+    expect(mocks.contents.session.setUserAgent).toHaveBeenLastCalledWith(dovo)
     for (const [name, callback] of mocks.contents.on.mock.calls)
       if (name === 'will-frame-navigate' && typeof callback === 'function')
-        callback({ url: 'https://www.google.com/', isMainFrame: true })
-    expect(mocks.contents.setUserAgent).toHaveBeenLastCalledWith(native)
+        callback({ url: 'https://example.org/', isMainFrame: true })
+    expect(mocks.contents.setUserAgent).toHaveBeenLastCalledWith(dovo)
     for (const [name, callback] of mocks.contents.on.mock.calls)
       if (name === 'will-redirect' && typeof callback === 'function')
         callback({}, 'https://teams.microsoft.com/', false, true)
@@ -4379,7 +4390,7 @@ it.each(['dovo-studio', 'DovoStudio', 'Dovo-Studio'])(
     for (const [name, callback] of mocks.contents.on.mock.calls)
       if (name === 'did-start-navigation' && typeof callback === 'function')
         callback({}, 'https://solvegate.io/demo/managed', false, true)
-    expect(mocks.contents.setUserAgent).toHaveBeenLastCalledWith(native)
+    expect(mocks.contents.setUserAgent).toHaveBeenLastCalledWith(dovo)
   },
 )
 

@@ -1,4 +1,4 @@
-import { configureBrowserDoNotTrack } from './browser-user-agent.js'
+import { configureBrowserDoNotTrack, dovoBrowserUserAgent } from './browser-user-agent.js'
 import { app, type Session } from 'electron'
 import {
   browserLanguages,
@@ -67,7 +67,7 @@ export function configureBrowserLanguage(session: Session, profileId: string, us
     : undefined
   configureBrowserDoNotTrack(session, profile?.doNotTrack === true)
   const languages = browserLanguages(profile?.language)
-  session.setUserAgent(userAgent, languages.join(','))
+  session.setUserAgent(dovoBrowserUserAgent(userAgent), languages.join(','))
   const signature = JSON.stringify(languages)
   if (configured.get(session) === signature) return
   const directory = join(app.getPath('userData'), 'browser-preloads')

@@ -62,7 +62,7 @@ export function BotMentionsStrip({ task }: { task: Task }) {
   }
 
   return (
-    <div className="flex flex-col gap-1.5 px-5 pb-2">
+    <div className="mx-auto flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 px-5 pb-2">
       {rows.map(({ child, botTitle }) => {
         const working = taskIsWorking(child)
         const latest = latestTaskTurn(child)
@@ -78,23 +78,21 @@ export function BotMentionsStrip({ task }: { task: Task }) {
         return (
           <div
             key={child.id}
-            className="flex items-center justify-between gap-2 rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] px-2.5 py-1.5 text-xs"
+            className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card/60 px-3 py-1.5 text-xs"
           >
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <Bot
                 className={
                   working
-                    ? 'h-3.5 w-3.5 shrink-0 text-[var(--studio-accent)]'
-                    : 'h-3.5 w-3.5 shrink-0 text-[var(--studio-muted)]'
+                    ? 'h-3.5 w-3.5 shrink-0 text-primary'
+                    : 'h-3.5 w-3.5 shrink-0 text-muted-foreground'
                 }
               />
-              <span className="truncate font-medium text-[var(--studio-text)]">
+              <span className="truncate font-medium text-foreground">
                 @{botTitle ?? uiText('Bot')}
               </span>
-              <span className="shrink-0 text-[11px] text-[var(--studio-muted)]">{status}</span>
-              {preview && (
-                <span className="truncate text-[11px] text-[var(--studio-danger)]">{preview}</span>
-              )}
+              <span className="shrink-0 text-[11px] text-muted-foreground">{status}</span>
+              {preview && <span className="truncate text-[11px] text-destructive">{preview}</span>}
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {!working && !hasTurn && (

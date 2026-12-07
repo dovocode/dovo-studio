@@ -301,3 +301,271 @@ createInterface({input:process.stdin}).on('line',line=>{
     }
   },
 )
+
+it.skipIf(process.platform === 'win32')(
+  'steers agy acp >= 1.5.0 with concurrent session/prompt and marks non-zero shell exits failed',
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dovo-agy-steer-'))
+    const executable = join(directory, 'agy')
+    const record = join(directory, 'requests.json')
+    await writeFile(record, '[]')
+    await writeFile(
+      executable,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const readline = require('node:readline');
+const recordPath = process.env.DOVO_AGY_FIXTURE_RECORD;
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+let firstPromptId = null;
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const input = JSON.parse(line);
+  const items = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+  items.push(input);
+  fs.writeFileSync(recordPath, JSON.stringify(items));
+  if (input.method === 'initialize') {
+    send({
+      id: input.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'Antigravity ACP Server', version: '1.5.24' },
+        agentCapabilities: {
+          promptCapabilities: { image: true },
+          sessionCapabilities: { close: {} },
+        },
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/new') {
+    send({
+      id: input.id,
+      result: {
+        sessionId: 'agy-steer',
+        configOptions: [
+          {
+            id: 'mode',
+            name: 'Mode',
+            category: 'mode',
+            type: 'select',
+            currentValue: 'default',
+            options: [{ value: 'default', name: 'Default' }],
+          },
+        ],
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/set_config_option') {
+    send({ id: input.id, result: { configOptions: [] } });
+    return;
+  }
+  if (input.method === 'session/prompt') {
+    if (firstPromptId === null) {
+      firstPromptId = input.id;
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: 'agy-steer',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'First reply' } },
+        },
+      });
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: 'agy-steer',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'cmd-1',
+            kind: 'execute',
+            status: 'completed',
+            rawOutput: { exitCode: 1, stderr: 'boom' },
+          },
+        },
+      });
+      return;
+    }
+    send({ id: firstPromptId, result: { stopReason: 'end_turn' } });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'agy-steer',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Steered reply' } },
+      },
+    });
+    send({ id: input.id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (input.method === 'session/close') send({ id: input.id, result: {} });
+});
+`,
+      'utf8',
+    )
+    await chmod(executable, 0o755)
+    const registry = new AgentRegistry()
+    const preset = builtInAgentPresets().find((agent) => agent.id === 'dovo:antigravity')!
+    const adapter = await registry.get(preset.provider)
+    let registeredSteer: ((input: { id: string; prompt: string }) => Promise<void>) | undefined
+    let ready!: () => void
+    const steerReady = new Promise<void>((resolve) => {
+      ready = resolve
+    })
+    const chunks: string[] = []
+    const toolEvents: Array<{ status?: string }> = []
+    let boundaries = 0
+    try {
+      const running = adapter.run({
+        agent: {
+          ...preset,
+          permission: 'full-access',
+          env: {
+            PATH: directory + delimiter + (process.env.PATH ?? ''),
+            DOVO_AGY_FIXTURE_RECORD: record,
+          },
+        },
+        cwd: directory,
+        prompt: 'Start long task',
+        signal: new AbortController().signal,
+        onSession: () => {},
+        onText: (text) => chunks.push(text),
+        onTextBoundary: () => {
+          boundaries += 1
+        },
+        onEvent: (name, payload) => {
+          if (name === 'tool_call_update') {
+            toolEvents.push((payload as { update?: { status?: string } }).update ?? {})
+          }
+        },
+        onActivity: () => {},
+        onSteer: (steer) => {
+          registeredSteer = steer
+          if (steer) ready()
+        },
+        approve: async () => 'deny',
+        ask: async () => null,
+      })
+      await steerReady
+      expect(registeredSteer).toBeDefined()
+      const steerFn = registeredSteer!
+      await steerFn({ id: 'steer-1', prompt: 'Pivot to second task' })
+      await running
+      expect(registeredSteer).toBeUndefined()
+      await expect(steerFn({ id: 'late', prompt: 'Too late' })).rejects.toThrow('ended')
+      const recorded = JSON.parse(await readFile(record, 'utf8')) as Array<{
+        method?: string
+        params?: Record<string, unknown>
+      }>
+      const prompts = recorded.filter((entry) => entry.method === 'session/prompt')
+      expect(prompts).toHaveLength(2)
+      expect(prompts[1]?.params).toMatchObject({
+        sessionId: 'agy-steer',
+        prompt: [{ type: 'text', text: 'Pivot to second task' }],
+      })
+      expect(recorded.some((entry) => entry.method === 'session/cancel')).toBe(false)
+      expect(chunks.join('|')).toBe('First reply|Steered reply')
+      expect(boundaries).toBeGreaterThanOrEqual(2)
+      expect(toolEvents).toEqual([expect.objectContaining({ status: 'failed' })])
+    } finally {
+      await registry.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+)
+
+it.skipIf(process.platform === 'win32')(
+  'discovers Antigravity per-model effort levels even when the default model has none',
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dovo-agy-effort-'))
+    const executable = join(directory, 'agy')
+    await writeFile(
+      executable,
+      `#!/usr/bin/env node
+const readline = require('node:readline');
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+let currentModel = 'gemini-lite';
+const configFor = (model) => [
+  {
+    id: 'model',
+    name: 'Model',
+    category: 'model',
+    type: 'select',
+    currentValue: model,
+    options: [
+      { value: 'gemini-lite', name: 'Gemini Lite' },
+      { value: 'gemini-pro', name: 'Gemini Pro' },
+    ],
+  },
+  ...(model === 'gemini-pro'
+    ? [
+        {
+          id: 'thought_level',
+          name: 'Effort',
+          category: 'thought_level',
+          type: 'select',
+          currentValue: 'medium',
+          options: [
+            { value: 'low', name: 'Low' },
+            { value: 'medium', name: 'Medium' },
+            { value: 'high', name: 'High' },
+          ],
+        },
+      ]
+    : []),
+];
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const input = JSON.parse(line);
+  if (input.method === 'initialize') {
+    send({
+      id: input.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'Antigravity ACP Server', version: '1.5.24' },
+        agentCapabilities: { sessionCapabilities: { close: {} } },
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/new') {
+    send({ id: input.id, result: { sessionId: 'agy-effort', configOptions: configFor(currentModel) } });
+    return;
+  }
+  if (input.method === 'session/set_config_option') {
+    if (input.params.configId === 'model') currentModel = input.params.value;
+    send({ id: input.id, result: { configOptions: configFor(currentModel) } });
+    return;
+  }
+  if (input.method === 'session/close') send({ id: input.id, result: {} });
+});
+`,
+      'utf8',
+    )
+    await chmod(executable, 0o755)
+    const registry = new AgentRegistry()
+    try {
+      const preset = builtInAgentPresets().find((agent) => agent.id === 'dovo:antigravity')!
+      const adapter = await registry.get(preset.provider)
+      const catalog = await adapter.models?.({
+        ...preset,
+        env: { PATH: directory + delimiter + (process.env.PATH ?? '') },
+      })
+      expect(catalog?.models).toEqual([
+        { id: 'gemini-lite', name: 'Gemini Lite', isDefault: true },
+        {
+          id: 'gemini-pro',
+          name: 'Gemini Pro',
+          isDefault: false,
+          defaultReasoning: 'medium',
+          reasoning: [
+            { id: 'low', name: 'Low' },
+            { id: 'medium', name: 'Medium' },
+            { id: 'high', name: 'High' },
+          ],
+        },
+      ])
+    } finally {
+      await registry.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+)

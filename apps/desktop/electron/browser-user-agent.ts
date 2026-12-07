@@ -8,19 +8,45 @@ export function configureBrowserDoNotTrack(session: Session, enabled: boolean) {
 
 const sessions = new WeakMap<Session, Map<number, { contents: WebContents; native: string }>>()
 
-/** Keep the real engine identity unless a site explicitly rejects Electron. */
-export function browserUserAgent(nativeUserAgent: string, input: string) {
+const APP_TOKEN =
+  /(?:dovo-studio|DovoStudio|Dovo\s+Studio(?:\s+\([^)]*\))?|@dovo\/desktop)\/([^\s]+)/gi
+const ELECTRON_TOKEN = /\s+Electron\/([^\s]+)/gi
+
+/** Always remove Electron/ and identify the browser as Dovo-Studio/. */
+export function dovoBrowserUserAgent(nativeUserAgent: string) {
+  let hasDovoToken = false
+  const normalized = nativeUserAgent.replace(APP_TOKEN, (_match, version: string) => {
+    hasDovoToken = true
+    return `Dovo-Studio/${version}`
+  })
+  return normalized.replace(ELECTRON_TOKEN, (_match, version: string) => {
+    if (hasDovoToken) return ''
+    hasDovoToken = true
+    return ` Dovo-Studio/${version}`
+  })
+}
+
+function usesCompatibleBrowserIdentity(input: string) {
   try {
     const url = new URL(input)
-    if (
+    return (
       ['http:', 'https:'].includes(url.protocol) &&
       (url.hostname === 'web.whatsapp.com' || isTeamsBrowserUrl(url))
     )
-      return nativeUserAgent.replace(/\s+(?:Electron|DovoStudio|Dovo-Studio)\/[^\s]+/gi, '')
   } catch {
-    // Blank and internal documents retain the native identity.
+    return false
   }
-  return nativeUserAgent
+}
+
+function compatibleBrowserUserAgent(nativeUserAgent: string) {
+  return dovoBrowserUserAgent(nativeUserAgent).replace(/\s+Dovo-Studio\/[^\s]+/gi, '')
+}
+
+/** Always remove Electron/ in favor of Dovo-Studio/, stripping it for sites that require plain Chrome. */
+export function browserUserAgent(nativeUserAgent: string, input: string) {
+  return usesCompatibleBrowserIdentity(input)
+    ? compatibleBrowserUserAgent(nativeUserAgent)
+    : dovoBrowserUserAgent(nativeUserAgent)
 }
 
 /** Per-view overrides must never change another tab's shared session identity. */
@@ -47,7 +73,9 @@ export function configureBrowserIdentity(contents: WebContents, nativeUserAgent:
         const userAgent =
           details.resourceType === 'mainFrame'
             ? browserUserAgent(page.native, details.url)
-            : page.contents.getUserAgent()
+            : details.resourceType === 'subFrame' && usesCompatibleBrowserIdentity(details.url)
+              ? compatibleBrowserUserAgent(page.native)
+              : page.contents.getUserAgent()
         const key = Object.keys(headers).find((key) => key.toLowerCase() === 'user-agent')
         headers[key ?? 'User-Agent'] = userAgent
       }

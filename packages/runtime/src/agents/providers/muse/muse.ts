@@ -687,7 +687,9 @@ export function createMuseAdapter(): AgentAdapter {
           ? undefined
           : approvalMode === 'allowAll'
             ? ':unrestricted'
-            : ':ask-me'
+            : run.agent.permission === 'auto'
+              ? ':auto-review'
+              : ':ask-me'
         const response = await nativeWait(
           connection.connection.command(
             run.sessionId ? 'session/resume' : 'session/start',

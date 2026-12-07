@@ -279,8 +279,8 @@ export function NeedsYouInbox({
         onMouseEnter={() => setActiveIndex(index)}
         className={`flex flex-col gap-1.5 rounded-md border px-2.5 py-2 transition-colors ${
           active
-            ? 'border-[var(--studio-border)] bg-[var(--studio-surface-subtle)]'
-            : 'border-transparent hover:border-[var(--studio-border)] hover:bg-[var(--studio-surface-subtle)]'
+            ? 'border-border/70 bg-card/60'
+            : 'border-transparent hover:border-border/70 hover:bg-card/60'
         }`}
       >
         <button
@@ -291,22 +291,22 @@ export function NeedsYouInbox({
           <Icon
             className={`mt-0.5 h-4 w-4 shrink-0 ${
               isBlockingAttentionKind(item.kind)
-                ? 'text-[var(--studio-accent)]'
+                ? 'text-primary'
                 : item.kind === 'ci_failure'
-                  ? 'text-[var(--studio-danger)]'
-                  : 'text-[var(--studio-muted)]'
+                  ? 'text-destructive'
+                  : 'text-muted-foreground'
             }`}
           />
           <span className="min-w-0 flex-1">
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs font-medium text-[var(--studio-text)]">
+              <span className="truncate text-xs font-medium text-foreground">
                 {groupCount > 1 ? `${item.summary} · ${groupCount} threads waiting` : item.title}
               </span>
-              <span className="shrink-0 text-[10px] text-[var(--studio-muted)]">
+              <span className="shrink-0 text-[10px] text-muted-foreground">
                 {item.runtimeName} · {uiText(ATTENTION_INBOX_LABELS[item.kind])}
               </span>
             </span>
-            <span className="mt-0.5 block truncate text-xs text-[var(--studio-muted)]">
+            <span className="mt-0.5 block truncate text-xs text-muted-foreground">
               {groupCount > 1 ? item.groupedMembers!.map((m) => m.title).join(', ') : item.summary}
             </span>
           </span>
@@ -346,7 +346,7 @@ export function NeedsYouInbox({
                 setDraftAnswers((prev) => ({ ...prev, [item.id]: event.target.value }))
               }
               placeholder={uiText('Type a short answer…')}
-              className="h-6 min-w-0 flex-1 rounded border border-[var(--studio-border)] bg-[var(--studio-surface)] px-2 text-[11px] text-[var(--studio-text)] outline-none focus:border-[var(--studio-accent)]"
+              className="h-6 min-w-0 flex-1 rounded border border-border/70 bg-background px-2 text-[11px] text-foreground outline-none focus:border-primary"
             />
             <Button
               type="submit"
@@ -434,7 +434,7 @@ export function NeedsYouInbox({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-6 gap-1 px-2 text-[11px] text-[var(--studio-muted)]"
+            className="h-6 gap-1 px-2 text-[11px] text-muted-foreground"
             disabled={busy}
             onClick={() => snoozeItem(item)}
             title="Snooze for 1 hour (L)"
@@ -453,15 +453,15 @@ export function NeedsYouInbox({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="mb-1 flex w-full items-center justify-between gap-2 rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--studio-surface-hover)]"
+          className="mb-1 flex w-full items-center justify-between gap-2 rounded-md border border-border/70 bg-card/60 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60"
         >
-          <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--studio-text)]">
-            <Inbox className="h-3.5 w-3.5 shrink-0 text-[var(--studio-accent)]" />
+          <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+            <Inbox className="h-3.5 w-3.5 shrink-0 text-primary" />
             <span className="truncate">{uiText('Needs you')}</span>
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--studio-muted)]">
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
             {counts.blocking > 0 && (
-              <span className="rounded-full bg-[var(--studio-accent-soft)] px-1.5 py-0.5 font-medium text-[var(--studio-accent)]">
+              <span className="rounded-full bg-primary/15 px-1.5 py-0.5 font-medium text-primary">
                 {uiText('{value0} blocking', { value0: String(counts.blocking) })}
               </span>
             )}
@@ -533,9 +533,9 @@ export function NeedsYouInbox({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-medium">
-                  <Inbox className="h-4 w-4 text-[var(--studio-accent)]" />
+                  <Inbox className="h-4 w-4 text-primary" />
                   {uiText('Needs you')}
-                  <span className="text-xs font-normal text-[var(--studio-muted)]">
+                  <span className="text-xs font-normal text-muted-foreground">
                     ({counts.total})
                   </span>
                 </h2>
@@ -572,7 +572,7 @@ export function NeedsYouInbox({
               </Button>
             </div>
             {actionError && (
-              <p role="alert" className="mt-1 text-xs text-[var(--studio-danger)]">
+              <p role="alert" className="mt-1 text-xs text-destructive">
                 {actionError}
               </p>
             )}
@@ -580,21 +580,21 @@ export function NeedsYouInbox({
               {tab === 'standup' ? (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-col gap-1">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-[var(--studio-muted)]">
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                       {uiText('Bot standup')} ({standup.length})
                     </p>
                     {!standup.length ? (
-                      <p className="px-1 text-xs text-[var(--studio-muted)]">
+                      <p className="px-1 text-xs text-muted-foreground">
                         {uiText('No active Bots across paired computers.')}
                       </p>
                     ) : (
                       standup.map((row) => (
                         <div
                           key={`${row.runtimeId}:${row.botId}`}
-                          className="flex items-center justify-between gap-2 rounded-md border border-[var(--studio-border)] bg-[var(--studio-surface-subtle)] px-2.5 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-card/60 px-2.5 py-1.5 text-xs"
                         >
                           <span className="truncate">{row.line}</span>
-                          <span className="shrink-0 text-[10px] text-[var(--studio-muted)]">
+                          <span className="shrink-0 text-[10px] text-muted-foreground">
                             {row.runtimeName}
                           </span>
                         </div>
@@ -603,17 +603,17 @@ export function NeedsYouInbox({
                   </div>
                   {treaties.length > 0 && (
                     <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-[var(--studio-muted)]">
+                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                         {uiText('Treaties')} ({treaties.length})
                       </p>
                       {treaties.map((treaty) => (
                         <div
                           key={treaty.id}
-                          className="flex items-center justify-between gap-2 rounded-md border border-[var(--studio-border)] px-2.5 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
                         >
                           <span className="min-w-0 flex-1 truncate">
                             {treaty.summary} ·{' '}
-                            <span className="text-[var(--studio-muted)]">{treaty.status}</span>
+                            <span className="text-muted-foreground">{treaty.status}</span>
                           </span>
                           {treaty.status === 'proposed' && (
                             <div className="flex shrink-0 gap-1">
@@ -671,13 +671,13 @@ export function NeedsYouInbox({
                   )}
                   {precedents.length > 0 && (
                     <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-[var(--studio-muted)]">
+                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                         {uiText('Precedents (deny-only)')} ({precedents.length})
                       </p>
                       {precedents.map((rule) => (
                         <div
                           key={rule.id}
-                          className="flex items-center justify-between gap-2 rounded-md border border-[var(--studio-border)] px-2.5 py-1.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
                         >
                           <span className="min-w-0 flex-1 truncate">
                             [{rule.category}] {rule.rationale}
@@ -707,14 +707,14 @@ export function NeedsYouInbox({
                   )}
                 </div>
               ) : !ordered.length ? (
-                <p className="py-6 text-center text-xs text-[var(--studio-muted)]">
+                <p className="py-6 text-center text-xs text-muted-foreground">
                   {uiText('Nothing waiting on you right now.')}
                 </p>
               ) : (
                 <>
                   {blockingItems.length > 0 && (
                     <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-[var(--studio-muted)]">
+                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                         {uiText('Blocking')} ({blockingItems.length})
                       </p>
                       {blockingItems.map((item, idx) => renderRow(item, idx))}
@@ -722,7 +722,7 @@ export function NeedsYouInbox({
                   )}
                   {otherItems.length > 0 && (
                     <div className="flex flex-col gap-1">
-                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-[var(--studio-muted)]">
+                      <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                         {uiText('Everything else')} ({otherItems.length})
                       </p>
                       {otherItems.map((item, idx) => renderRow(item, blockingItems.length + idx))}
