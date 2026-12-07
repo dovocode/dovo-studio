@@ -54,6 +54,7 @@ import {
   ComposerSubmit,
   ComposerTextarea,
   ComposerWorkspaceBar,
+  HarnessIcon,
   ProjectIcon,
   cn,
 } from '@dovo/studio-ui'
@@ -759,6 +760,28 @@ export function WorkspaceInput({
                   <ChoicePicker
                     aria-label="Workspace thread model"
                     className="h-7 w-auto max-w-48 border-0 bg-transparent text-xs shadow-none"
+                    icons={Object.fromEntries([
+                      ...visibleModels.map((item) => [
+                        item.id,
+                        <HarnessIcon
+                          provider={item.harness.provider}
+                          harness={item.harness}
+                          className="size-3.5"
+                        />,
+                      ]),
+                      ...(model?.key === modelKey
+                        ? [
+                            [
+                              'selected',
+                              <HarnessIcon
+                                provider={model.harness.provider}
+                                harness={model.harness}
+                                className="size-3.5"
+                              />,
+                            ],
+                          ]
+                        : []),
+                    ])}
                     disabled={busy || !connected}
                     value={
                       model?.key === modelKey
