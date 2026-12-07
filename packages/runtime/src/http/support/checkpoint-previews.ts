@@ -3,6 +3,7 @@ import {
   changedFileFingerprint,
   whitespaceOnlyTextChange,
   type ChangedFile,
+  type ConversationPage,
   type Task,
   type TaskTurn,
 } from '@dovo/protocol'
@@ -86,4 +87,10 @@ export function deferTaskCheckpointPreviews(task: Task): Task {
     : task
   projectedTasks.set(task, next)
   return next
+}
+
+/** Strip inline file bodies from paged history checkpoints when the client fetches previews on demand. */
+export function deferConversationPageCheckpoints(page: ConversationPage): ConversationPage {
+  const turns = page.turns.map(deferCheckpoint)
+  return turns.some((turn, index) => turn !== page.turns[index]) ? { ...page, turns } : page
 }

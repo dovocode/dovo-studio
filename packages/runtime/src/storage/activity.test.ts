@@ -736,3 +736,23 @@ it('redacts supported embedded credential formats before persistence and on upgr
     db.close()
   }
 })
+
+it('uses partial indexes for task-activity and artifact lookups', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const log = new Activity(db)
+    log.add('tool', 'task-1', 'Run check', { ok: true }, 'tool-1')
+    log.add('tool', 'task-1', 'Artifact', { ok: true }, 'artifact:a1:1')
+    const plan = db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT * FROM (SELECT * FROM activity WHERE scope=? AND kind IN ('task-activity','tool','reasoning') ORDER BY time DESC,id DESC LIMIT 100 OFFSET ?) UNION SELECT * FROM activity WHERE scope=? AND kind='tool' AND id GLOB 'artifact:*' ORDER BY time DESC,id DESC`,
+      )
+      .all('task-1', 0, 'task-1')
+      .map((row) => String((row as { detail?: unknown }).detail ?? ''))
+      .join('\n')
+    expect(plan).toContain('activity_task_events')
+    expect(plan).toContain('activity_task_artifacts')
+  } finally {
+    db.close()
+  }
+})

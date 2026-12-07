@@ -280,6 +280,63 @@ it('pages all authenticated history with stable cursors while preserving legacy 
   expect(legacy.workspace.tasks[0]?.messages).toHaveLength(80)
 })
 
+it('defers large checkpoint file bodies on /api/tasks/history when checkpoints metadata is requested', async () => {
+  const { store, address } = await setup()
+  const shared = 'export const value = 1\n'.repeat(200)
+  const largeBefore = `${shared}export const changed = 'before'\n`
+  const largeAfter = `${shared}export const changed = 'after'\n`
+  store.updateTaskHistory(task.id, (t) => ({
+    ...t,
+    messages: [
+      { id: 'u1', role: 'user', text: 'edit file', turnId: 'turn-1' },
+      { id: 'a1', role: 'assistant', text: 'done', turnId: 'turn-1' },
+    ],
+    turns: [
+      {
+        id: 'turn-1',
+        userId: 'u1',
+        assistantId: 'a1',
+        agentId: 'codex',
+        provider: 'codex',
+        model: 'gpt-5',
+        status: 'completed',
+        startedAt: '2026-01-01T00:00:00.000Z',
+        finishedAt: '2026-01-01T00:00:01.000Z',
+        checkpoint: {
+          before: '1111111111111111111111111111111111111111',
+          after: '2222222222222222222222222222222222222222',
+          files: [{ path: 'big.ts', before: largeBefore, after: largeAfter, viewed: false }],
+          omitted: [],
+        },
+      },
+    ],
+  }))
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  const deferredResponse = await fetch(`${address}/api/tasks/history`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ id: task.id, checkpoints: 'metadata' }),
+  })
+  expect(deferredResponse.status).toBe(200)
+  const deferred = decode(conversationPageSchema, await deferredResponse.json())
+  const deferredFile = deferred.turns[0]?.checkpoint?.files[0]
+  expect(deferredFile?.before).toBe('')
+  expect(deferredFile?.after).toBe('')
+  expect(deferredFile?.preview?.savedCheckpoint).toMatchObject({
+    additions: 1,
+    deletions: 1,
+  })
+
+  const inlineResponse = await fetch(`${address}/api/tasks/history`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ id: task.id }),
+  })
+  expect(inlineResponse.status).toBe(200)
+  const inline = decode(conversationPageSchema, await inlineResponse.json())
+  expect(inline.turns[0]?.checkpoint?.files[0]?.after).toBe(largeAfter)
+})
+
 it('settles and reopens an individual custom child branch without settling its parent or siblings', async () => {
   const { store } = await setup()
   addChildren(store)

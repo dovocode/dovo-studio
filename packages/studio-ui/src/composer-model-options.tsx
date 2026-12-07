@@ -86,7 +86,12 @@ export function ComposerEffortColumn({
   const efforts = modelReasoningLevels(catalog, value.model)
   const icons = automatic ? undefined : reasoningIcons(efforts)
   const acpMode = acpModeControl(value, catalog)
-  const current = automatic ? difficulty || 'auto' : (value.reasoning ?? '')
+  const current = automatic
+    ? difficulty || 'auto'
+    : value.reasoning ||
+      (selected?.defaultReasoning && efforts.some((e) => e.id === selected.defaultReasoning)
+        ? selected.defaultReasoning
+        : '')
   const choices = automatic
     ? automaticDifficultyChoices
     : [

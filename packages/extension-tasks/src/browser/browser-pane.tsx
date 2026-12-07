@@ -1637,24 +1637,29 @@ function BrowserContent({
               const target = currentTabs.current.find(
                 (tab) => nativeKey(tab.id) === state.focusedTabKey,
               )
-              if (target && target.id !== activeTab) {
-                if (state.openedLinks?.length) {
-                  const additions = state.openedLinks
-                    .slice(0, Math.max(0, 100 - currentTabs.current.length))
-                    .map((url) => ({
-                      id: randomUUID(),
-                      url,
-                      title: '',
-                      kind: 'web' as const,
-                      profileId:
-                        browserLinkProfile(url, routingProfiles.current, profileId) ?? profileId,
-                      visitedAt: 0,
-                      previewOf: previewLinks.current ? activeTab : undefined,
-                    }))
-                  setTabs((previous) => [...previous, ...additions])
+              if (target) {
+                const revealInWorkspace =
+                  !!workspaceControlRef.current && !workspaceControlRef.current.visible
+                if (target.id !== activeTab || revealInWorkspace) {
+                  if (state.openedLinks?.length) {
+                    const additions = state.openedLinks
+                      .slice(0, Math.max(0, 100 - currentTabs.current.length))
+                      .map((url) => ({
+                        id: randomUUID(),
+                        url,
+                        title: '',
+                        kind: 'web' as const,
+                        profileId:
+                          browserLinkProfile(url, routingProfiles.current, profileId) ?? profileId,
+                        visitedAt: 0,
+                        previewOf: previewLinks.current ? activeTab : undefined,
+                      }))
+                    setTabs((previous) => [...previous, ...additions])
+                  }
+                  selectTab(target)
+                  if (revealInWorkspace) workspaceControlRef.current?.onSelect(target.id)
+                  return
                 }
-                selectTab(target)
-                return
               }
             }
             if (

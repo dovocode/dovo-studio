@@ -1089,3 +1089,48 @@ it('denies every permission path when saved website settings cannot be read', as
   expect(logged).toHaveBeenCalled()
   logged.mockRestore()
 })
+
+it('allows device enumeration and speaker-selection once audio media is granted unless blocked', async () => {
+  const { media, session, call } = setup()
+  const { browserPermissions } = await import('./browser-permissions')
+  const origin = 'https://meet.example'
+
+  expect(
+    session.check?.(call, 'media', origin, { isMainFrame: true, mediaType: 'unknown' }),
+  ).toBe(false)
+  expect(session.check?.(call, 'speaker-selection', origin, { isMainFrame: true })).toBe(false)
+
+  const ask = vi.fn<(allow: boolean) => void>()
+  session.request?.(call, 'media', ask, {
+    isMainFrame: true,
+    requestingUrl: origin,
+    mediaTypes: ['audio'],
+  })
+  const [request] = media.snapshot(1).mediaRequests!
+  await media.decide(1, { key: 'call', requestId: request!.id, decision: 'allow' })
+  expect(ask).toHaveBeenCalledExactlyOnceWith(true)
+
+  // Chromium checks mediaType 'unknown' for enumerateDevices() and speaker-selection for setSinkId().
+  expect(
+    session.check?.(call, 'media', origin, { isMainFrame: true, mediaType: 'unknown' }),
+  ).toBe(true)
+  expect(session.check?.(call, 'speaker-selection', origin, { isMainFrame: true })).toBe(true)
+  expect(session.check?.(call, 'speaker-selection', origin, { isMainFrame: false })).toBe(false)
+
+  const speaker = vi.fn<(allow: boolean) => void>()
+  session.request?.(call, 'speaker-selection', speaker, {
+    isMainFrame: true,
+    requestingUrl: origin,
+  })
+  expect(speaker).toHaveBeenCalledExactlyOnceWith(true)
+
+  // Explicit speaker-selection block still overrides the audio media grant.
+  browserPermissions('work').setSite(origin, 'speaker-selection', 'block')
+  expect(session.check?.(call, 'speaker-selection', origin, { isMainFrame: true })).toBe(false)
+  const blocked = vi.fn<(allow: boolean) => void>()
+  session.request?.(call, 'speaker-selection', blocked, {
+    isMainFrame: true,
+    requestingUrl: origin,
+  })
+  await vi.waitFor(() => expect(blocked).toHaveBeenCalledExactlyOnceWith(false))
+})

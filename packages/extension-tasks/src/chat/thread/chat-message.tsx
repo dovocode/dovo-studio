@@ -64,6 +64,8 @@ export const ChatMessage = memo(function ChatMessage({
   workOpen = true,
   final = true,
   footer = true,
+  pullStatus,
+  proofSummaryStatus,
 }: {
   taskId: string
   onUseTemplate?: (prompt: string) => void
@@ -86,6 +88,8 @@ export const ChatMessage = memo(function ChatMessage({
   workOpen?: boolean
   final?: boolean
   footer?: boolean
+  pullStatus?: Task['pullStatus']
+  proofSummaryStatus?: NonNullable<Task['proofSummary']>['status']
 }) {
   const { responseStreaming } = useAppPreferences()
   const [bookmarkError, setBookmarkError] = useState('')
@@ -379,7 +383,15 @@ export const ChatMessage = memo(function ChatMessage({
           {turn.error}
         </p>
       )}
-      {ownsFooter && turn && <ProofReceiptCard taskId={taskId} turn={turn} tools={summaryTools} />}
+      {ownsFooter && turn && (
+        <ProofReceiptCard
+          turn={turn}
+          tools={summaryTools}
+          assistantText={message.text}
+          pullStatus={pullStatus}
+          proofSummaryStatus={proofSummaryStatus}
+        />
+      )}
       {ownsFooter && turn && (
         <TurnCheckpoint
           turn={turn}

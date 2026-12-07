@@ -23,6 +23,7 @@ const selectHistoryConnection = (value: ReturnType<typeof useRuntime>) => ({
   connected: value.connected,
   readCache: value.readCache,
   recentHistorySupported: value.snapshot?.recentHistorySupported,
+  savedCheckpointPreviewSupported: value.snapshot?.savedCheckpointPreviewSupported,
 })
 const emptyPages: ConversationPage[] = []
 const recentMessageCount = recentConversationMessages
@@ -39,6 +40,7 @@ export function useConversationHistory<
     connected,
     readCache,
     recentHistorySupported,
+    savedCheckpointPreviewSupported,
   } = useRuntimeSelector(selectHistoryConnection, sameRuntimeFields)
   const revision = live.historyRevision ?? 0
   const scope = JSON.stringify([profile?.connection.address, profile?.connection.token, live.id])
@@ -318,6 +320,7 @@ export function useConversationHistory<
                   },
                 }
               : {}),
+            ...(savedCheckpointPreviewSupported ? { checkpoints: 'metadata' as const } : {}),
           },
           conversationPageSchema,
           'POST',
@@ -359,7 +362,16 @@ export function useConversationHistory<
           setDelivery((value) => (value.scope === scope ? { ...value, busy: false } : value))
       }
     },
-    [cursor, connected, scope, request, live, revision, recentHistorySupported],
+    [
+      cursor,
+      connected,
+      scope,
+      request,
+      live,
+      revision,
+      recentHistorySupported,
+      savedCheckpointPreviewSupported,
+    ],
   )
   useEffect(() => {
     // Cached history already supplies context. Otherwise fetch at most one extra

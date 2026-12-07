@@ -155,6 +155,7 @@ import {
 } from '@dovo/protocol'
 import { mutableArray } from '@dovo/protocol'
 import { runtimeSnapshot } from './support/runtime-snapshot.js'
+import { deferConversationPageCheckpoints } from './support/checkpoint-previews.js'
 import { SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import { usageHistory } from './endpoints/usage-history.js'
 import { usageLimits } from './endpoints/usage-limits.js'
@@ -2584,6 +2585,7 @@ export function route(
                 historyRevision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
               }),
             ),
+            checkpoints: Schema.optional(Schema.Literal('metadata')),
           }),
           yield* serviceResult(body(request, 4096)),
         )
@@ -2595,12 +2597,13 @@ export function route(
             409,
             'Conversation changed. Wait for the latest snapshot, then reload history.',
           )
-        const page = input.recent
-          ? s.store.recentHistory(input.id, input.before, input.recent.targetMessages)
+        const defer = input.checkpoints === 'metadata' ? deferConversationPageCheckpoints : undefined
+        const rawPage = input.recent
+          ? s.store.recentHistory(input.id, input.before, input.recent.targetMessages, defer)
           : s.store.historyPage(input.id, input.before)
-        if (!page)
+        if (!rawPage)
           throw new HttpError(409, 'Reload this conversation before loading older messages')
-        return page
+        return !input.recent && defer ? defer(rawPage) : rawPage
       }
       if (method === 'POST' && path.startsWith('/api/sharing/')) {
         if (agentDeviceAccess || s.peers.internet.contains(device.id))

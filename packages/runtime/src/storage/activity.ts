@@ -110,6 +110,10 @@ export class Activity {
         ON activity(time DESC,id DESC) WHERE kind='tool';
       CREATE INDEX IF NOT EXISTS activity_tool_scope_time
         ON activity(scope,time DESC,id DESC) WHERE kind='tool';
+      CREATE INDEX IF NOT EXISTS activity_task_events
+        ON activity(scope,time DESC,id DESC) WHERE kind IN ('task-activity','tool','reasoning');
+      CREATE INDEX IF NOT EXISTS activity_task_artifacts
+        ON activity(scope,time DESC,id DESC) WHERE kind='tool' AND id GLOB 'artifact:*';
       CREATE INDEX IF NOT EXISTS activity_tool_call
         ON activity(scope,json_extract(payload,'$.turnId'),json_extract(payload,'$.toolId'))
         WHERE kind='tool' AND json_valid(payload);

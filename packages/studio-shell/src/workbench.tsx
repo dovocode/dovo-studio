@@ -874,14 +874,23 @@ function WorkbenchContent({
   useEffect(
     () =>
       onBrowserWorkspaceFocus?.(() => {
-        // The native browser is shared by Browser and Unified. Redirects, popups and
-        // page focus must stay with the workspace currently hosting that surface.
+        // The native browser is shared by Browser and Unified. Return to whichever
+        // workspace hosts it, closing Settings if it is currently open over the app.
         const { settingsTarget, target } = settingsNavigation.current
-        if (settingsTarget || target.viewId === 'workspace') return
+        if (!settingsTarget && (target.viewId === 'workspace' || target.viewId === 'browser'))
+          return
+        if (target.viewId === 'workspace') {
+          void navigate({ viewId: 'workspace' })
+          return
+        }
+        if (unifiedWorkspaceEnabled && !browserWorkspaceEnabled) {
+          void navigate({ viewId: 'workspace' })
+          return
+        }
         if (!browserWorkspaceEnabled) updateAppPreferences({ browserWorkspaceEnabled: true })
         void navigate({ viewId: 'browser' })
       }),
-    [onBrowserWorkspaceFocus, navigate, browserWorkspaceEnabled],
+    [onBrowserWorkspaceFocus, navigate, browserWorkspaceEnabled, unifiedWorkspaceEnabled],
   )
   const linkContext = useRef({ origin: linkOrigin, targets: linkTargets, details: openLinkTarget })
   linkContext.current = { origin: linkOrigin, targets: linkTargets, details: openLinkTarget }

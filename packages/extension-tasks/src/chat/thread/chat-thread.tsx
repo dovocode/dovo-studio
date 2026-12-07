@@ -412,6 +412,8 @@ export function ChatThread({
       onUseTemplate,
       onTerminal,
       onBookmark: history.setBookmark,
+      pullStatus: fullTask?.pullStatus,
+      proofSummaryStatus: fullTask?.proofSummary?.status,
       turns,
       taskTurns,
       activity: activityGroups,
@@ -431,6 +433,8 @@ export function ChatThread({
       onUseTemplate,
       onTerminal,
       history.setBookmark,
+      fullTask?.pullStatus,
+      fullTask?.proofSummary?.status,
       turns,
       taskTurns,
       activityGroups,
@@ -766,6 +770,8 @@ type TurnContent = Pick<
   | 'onUseTemplate'
   | 'onTerminal'
   | 'onBookmark'
+  | 'pullStatus'
+  | 'proofSummaryStatus'
 > & {
   turns: ReadonlyMap<string, NonNullable<Task['turns']>[number]>
   taskTurns: Task['turns']

@@ -528,6 +528,19 @@ export function createBrowserMedia(host: MediaHost) {
             )
           }
           if (commonBrowserPermission(permission)) {
+            if (
+              permission === 'speaker-selection' &&
+              browserPermissions(profileId).site(origin).permissions['speaker-selection'] ===
+                'ask' &&
+              browserPermissions(profileId).site(origin).permissions.microphone !== 'block' &&
+              !!(
+                grantFor(contents, profileId, origin)?.audio ||
+                browserPermissions(profileId).media(origin)?.audio
+              )
+            ) {
+              browserPermissions(profileId).recordRequest(origin, permission)
+              return callback(true)
+            }
             void requestCommonBrowserPermission(
               contents,
               profileId,
@@ -630,29 +643,37 @@ export function createBrowserMedia(host: MediaHost) {
               webOrigin(contents.mainFrame.url) === page &&
               browserPermissions(profileId).site(page).permissions[permission] !== 'block'
             )
-          if (commonBrowserPermission(permission))
+          if (commonBrowserPermission(permission)) {
+            if (webOrigin(contents.mainFrame.url) !== page || !details.isMainFrame) return false
+            if (commonBrowserPermissionAllowed(contents, profileId, page, permission)) return true
+            const siteSettings = browserPermissions(profileId).site(page).permissions
             return (
-              webOrigin(contents.mainFrame.url) === page &&
-              details.isMainFrame &&
-              commonBrowserPermissionAllowed(contents, profileId, page, permission)
+              permission === 'speaker-selection' &&
+              siteSettings['speaker-selection'] === 'ask' &&
+              siteSettings.microphone !== 'block' &&
+              !!(
+                grantFor(contents, profileId, page)?.audio ||
+                browserPermissions(profileId).media(page)?.audio
+              )
             )
+          }
           if (permission !== 'media') return false
           if (webOrigin(contents.mainFrame.url) !== page) return false
           const settings = browserPermissions(profileId).site(page).permissions
-          const requestedType: unknown = Reflect.get(details, 'mediaType')
+          const type: unknown = Reflect.get(details, 'mediaType')
           if (
-            (requestedType === 'audio' && settings.microphone === 'block') ||
-            (requestedType === 'video' && settings.camera === 'block')
+            (type === 'audio' && settings.microphone === 'block') ||
+            (type === 'video' && settings.camera === 'block')
           )
             return false
           const granted = grantFor(contents, profileId, page)
           const saved = browserPermissions(profileId).media(page)
-          const type: unknown = Reflect.get(details, 'mediaType')
-          return type === 'audio'
-            ? !!(granted?.audio || saved?.audio)
-            : type === 'video'
-              ? !!(granted?.video || saved?.video)
-              : false
+          const audioAllowed = settings.microphone !== 'block' && !!(granted?.audio || saved?.audio)
+          const videoAllowed = settings.camera !== 'block' && !!(granted?.video || saved?.video)
+          if (type === 'audio') return audioAllowed
+          if (type === 'video') return videoAllowed
+          // Chromium checks mediaType 'unknown' for navigator.mediaDevices.enumerateDevices().
+          return type === 'unknown' || type === undefined ? audioAllowed || videoAllowed : false
         }),
       )
     },

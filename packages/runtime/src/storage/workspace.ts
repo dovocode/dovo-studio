@@ -19,7 +19,7 @@ import { RuntimeDefaults, validateDefaultHarness } from './runtime-defaults.js'
 import { McpSecrets } from './mcp-secrets.js'
 import { newSecret } from '../auth/devices.js'
 import { mutableStruct, mutableArray } from '@dovo/protocol'
-import { decode, decodeResult, SCRATCH_PROJECT_ID, type Bot } from '@dovo/protocol'
+import { decode, decodeResult, SCRATCH_PROJECT_ID, type Bot, type ConversationPage } from '@dovo/protocol'
 import { migrateJiraSources } from './jira-migration.js'
 import type Database from 'better-sqlite3'
 import { Schema, Struct } from 'effect'
@@ -1370,17 +1370,26 @@ export class WorkspaceStore {
     return this.conversations.page(id, before, summary.historyRevision, includeTurns)
   }
   /** Group contiguous storage pages for the recent-history refill. */
-  recentHistory(id: string, before: string | undefined, targetMessages: number) {
+  recentHistory(
+    id: string,
+    before: string | undefined,
+    targetMessages: number,
+    project?: (page: ConversationPage) => ConversationPage,
+  ) {
     const maxBytes = 1024 * 1024
     const maxPages = 25
-    const first = this.historyPage(id, before)
+    const read = (cursor?: string) => {
+      const page = this.historyPage(id, cursor)
+      return page && project ? project(page) : page
+    }
+    const first = read(before)
     if (!first) return undefined
     const pages = [first]
     let count = first.messages.length
     let bytes = Buffer.byteLength(JSON.stringify(first))
     let cursor = first.before
     while (cursor && count < targetMessages && pages.length < maxPages && bytes < maxBytes) {
-      const page = this.historyPage(id, cursor)
+      const page = read(cursor)
       if (!page) break
       bytes += Buffer.byteLength(JSON.stringify(page))
       if (bytes > maxBytes) break

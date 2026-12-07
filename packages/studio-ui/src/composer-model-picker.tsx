@@ -44,6 +44,7 @@ import {
   modelCatalogChoices,
   modelDisplayName,
   changeModelSettings,
+  selectedCatalogModel,
 } from '@dovo/protocol'
 import { modelPreferenceKey, runtimeDefaultsSchema, type RuntimeDefaults } from '@dovo/protocol'
 const modelModeIcons = { inherit: Layers, auto: SlidersHorizontal, smart: WandSparkles }
@@ -207,9 +208,9 @@ export function ComposerModelPicker({
       (lockedInstallationId === undefined || lockedInstallationId === installation.id),
   )
   const browsedAgent = namedAcpAgents.find((agent) => agent.id === browsedAgentId)
-  const selectedAvailable = availability.available.has(
-    harnessChoiceId({ provider, acpInstallationId: installationId }),
-  )
+  const selectedAvailable =
+    availability.loading ||
+    availability.available.has(harnessChoiceId({ provider, acpInstallationId: installationId }))
   const activeProvider =
     browsedAgent?.provider ??
     lockedProvider ??
@@ -343,6 +344,29 @@ export function ComposerModelPicker({
   filtered.sort(
     (a, b) => Number(favorites.includes(itemKey(b))) - Number(favorites.includes(itemKey(a))),
   )
+  const selectedModelId =
+    value.model || selectedCatalogModel(selectedCatalog.catalog, value.model)?.id || ''
+  const isItemSelected = (item: PickerItem) =>
+    item.agent
+      ? item.agent.id === selectedAgent?.id
+      : item.provider === value.provider &&
+        item.id === selectedModelId &&
+        (item.provider !== 'acp' || item.installationId === value.acpInstallationId)
+  const selectedIndex = filtered.findIndex(isItemSelected)
+  const syncedOpenSelection = useRef(false)
+  useEffect(() => {
+    if (!open) {
+      syncedOpenSelection.current = false
+      return
+    }
+    if (query || syncedOpenSelection.current || selectedIndex < 0) return
+    syncedOpenSelection.current = true
+    setActive(selectedIndex)
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(`${listId}-${selectedIndex}`)?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [open, query, selectedIndex, listId])
   const applyChoice = async (item: (typeof items)[number]) => {
     if (
       disabled ||
@@ -417,7 +441,7 @@ export function ComposerModelPicker({
         setProvider(value.provider)
         setInstallationId(value.acpInstallationId)
         setBrowsedAgentId(selectedAgent?.provider === 'acp' ? selectedAgent.id : undefined)
-        setMode(selectedAgent ? 'agents' : 'models')
+        setMode(selectedAgent && !builtInAgentDefinition(selectedAgent.id) ? 'agents' : 'models')
         setQuery('')
         setActive(0)
       }}
@@ -850,11 +874,7 @@ export function ComposerModelPicker({
                   {filtered.map((item, index) => {
                     const key = itemKey(item)
                     const favorite = favorites.includes(key)
-                    const selected = item.agent
-                      ? item.agent.id === selectedAgent?.id
-                      : item.provider === value.provider &&
-                        item.id === value.model &&
-                        (item.provider !== 'acp' || item.installationId === value.acpInstallationId)
+                    const selected = isItemSelected(item)
                     return (
                       <div
                         key={key}

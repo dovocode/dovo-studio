@@ -23,6 +23,7 @@ const emptyPages: ConversationPage[] = []
 const selectHistoryConnection = (value: ReturnType<typeof useWorkspace>) => ({
   ...selectConversationConnection(value),
   recentHistorySupported: value.snapshot?.recentHistorySupported,
+  savedCheckpointPreviewSupported: value.snapshot?.savedCheckpointPreviewSupported,
 })
 export function useConversationHistory<
   T extends Pick<
@@ -30,10 +31,13 @@ export function useConversationHistory<
     'id' | 'messages' | 'turns' | 'historyBefore' | 'historyRevision' | 'historyTotals'
   >,
 >(live: T, prefetchRecent = true) {
-  const { connection, request, connected, recentHistorySupported } = useWorkspaceSelector(
-    selectHistoryConnection,
-    sameWorkspaceFields,
-  )
+  const {
+    connection,
+    request,
+    connected,
+    recentHistorySupported,
+    savedCheckpointPreviewSupported,
+  } = useWorkspaceSelector(selectHistoryConnection, sameWorkspaceFields)
   const revision = live.historyRevision ?? 0
   const scope = JSON.stringify([connection?.address, connection?.token, live.id])
   const [loaded, setLoaded] = useState<{
@@ -169,6 +173,7 @@ export function useConversationHistory<
                 },
               }
             : {}),
+          ...(savedCheckpointPreviewSupported ? { checkpoints: 'metadata' as const } : {}),
         },
         conversationPageSchema,
         'POST',

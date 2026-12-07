@@ -1,28 +1,50 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Bot, ExternalLink, Play } from 'lucide-react'
 import { latestTaskTurn, randomUUID, responses, taskIsWorking, type Task } from '@dovo/protocol'
-import { useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, useWorkspaceSelector } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
+
+type BotMentionRow = {
+  child: Task
+  botTitle?: string
+}
 
 export function BotMentionsStrip({ task }: { task: Task }) {
   const uiText = useInterfaceText()
   const host = useStudioHost()
-  const { workspace, request, connected, activeRuntimeId } = useWorkspace()
+  const { rows, request, connected, activeRuntimeId } = useWorkspaceSelector(
+    useCallback(
+      (value) => {
+        const tasks = value.workspace?.tasks ?? []
+        const rows: BotMentionRow[] = []
+        for (const candidate of tasks) {
+          if (candidate.archivedAt || candidate.botMention?.sourceTaskId !== task.id) continue
+          const botTitle = tasks.find((entry) => entry.id === candidate.botMention!.botId)?.title
+          rows.push({ child: candidate, botTitle })
+        }
+        return {
+          rows,
+          request: value.request,
+          connected: value.connected,
+          activeRuntimeId: value.activeRuntimeId,
+        }
+      },
+      [task.id],
+    ),
+    (a, b) =>
+      a.connected === b.connected &&
+      a.request === b.request &&
+      a.activeRuntimeId === b.activeRuntimeId &&
+      a.rows.length === b.rows.length &&
+      a.rows.every(
+        (row, index) =>
+          row.child === b.rows[index]?.child && row.botTitle === b.rows[index]?.botTitle,
+      ),
+  )
   const [runningId, setRunningId] = useState('')
 
-  const children = useMemo(
-    () =>
-      (workspace?.tasks ?? []).filter(
-        (candidate) => !candidate.archivedAt && candidate.botMention?.sourceTaskId === task.id,
-      ),
-    [workspace?.tasks, task.id],
-  )
-
-  if (!children.length) return null
-
-  const botName = (botId: string) =>
-    (workspace?.tasks ?? []).find((candidate) => candidate.id === botId)?.title ?? uiText('Bot')
+  if (!rows.length) return null
 
   const runChild = (childId: string) => {
     if (!connected || runningId) return
@@ -41,7 +63,7 @@ export function BotMentionsStrip({ task }: { task: Task }) {
 
   return (
     <div className="flex flex-col gap-1.5 px-5 pb-2">
-      {children.map((child) => {
+      {rows.map(({ child, botTitle }) => {
         const working = taskIsWorking(child)
         const latest = latestTaskTurn(child)
         const hasTurn = Boolean(latest)
@@ -67,7 +89,7 @@ export function BotMentionsStrip({ task }: { task: Task }) {
                 }
               />
               <span className="truncate font-medium text-[var(--studio-text)]">
-                @{botName(child.botMention!.botId)}
+                @{botTitle ?? uiText('Bot')}
               </span>
               <span className="shrink-0 text-[11px] text-[var(--studio-muted)]">{status}</span>
               {preview && (

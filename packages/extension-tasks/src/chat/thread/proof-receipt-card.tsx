@@ -1,36 +1,40 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Camera, CheckCircle2, ChevronDown, ChevronRight, Terminal, XCircle } from 'lucide-react'
 import {
   buildProofOfDoneReceipt,
   verifyClaimsAgainstChecks,
   type recentTools,
   type RevisionCheckRecord,
+  type Task,
   type TaskTurn,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 
-export function ProofReceiptCard({
-  taskId,
+export const ProofReceiptCard = memo(function ProofReceiptCard({
   turn,
   tools,
+  assistantText,
+  pullStatus,
+  proofSummaryStatus,
 }: {
-  taskId: string
   turn: TaskTurn
   tools: ReturnType<typeof recentTools>
+  assistantText?: string
+  pullStatus?: Task['pullStatus']
+  proofSummaryStatus?: NonNullable<Task['proofSummary']>['status']
 }) {
   const uiText = useInterfaceText()
-  const { workspace } = useWorkspace()
   const [expanded, setExpanded] = useState(false)
 
-  const task = (workspace?.tasks ?? []).find((entry) => entry.id === taskId)
   const receipt = useMemo(
-    () => buildProofOfDoneReceipt({ pullStatus: task?.pullStatus }, turn, tools),
-    [task?.pullStatus, turn, tools],
+    () =>
+      turn.status === 'running'
+        ? null
+        : buildProofOfDoneReceipt({ pullStatus }, turn, tools),
+    [pullStatus, turn, tools],
   )
   const claimsAudit = useMemo(() => {
-    const assistantMsg = task?.messages?.find((m) => m.id === turn.assistantId)
-    if (!assistantMsg?.text) return null
+    if (!expanded || !receipt || !assistantText) return null
     const checks: RevisionCheckRecord[] = receipt.checks
       .filter((c) => c.status === 'passed' || c.status === 'failed')
       .map((c) => ({
@@ -41,25 +45,18 @@ export function ProofReceiptCard({
         verifiedAt: turn.finishedAt ?? turn.startedAt,
       }))
       .filter((c) => !!c.revision)
-    const result = verifyClaimsAgainstChecks(assistantMsg.text, receipt.revision, checks)
+    const result = verifyClaimsAgainstChecks(assistantText, receipt.revision, checks)
     return result.claims.length ? result : null
-  }, [
-    task?.messages,
-    turn.assistantId,
-    turn.finishedAt,
-    turn.startedAt,
-    receipt.checks,
-    receipt.revision,
-  ])
+  }, [expanded, receipt, assistantText, turn.finishedAt, turn.startedAt])
 
   if (
-    turn.status === 'running' ||
+    !receipt ||
     (receipt.checksPassed === 0 && receipt.checksFailed === 0 && receipt.visualCaptures === 0)
   )
     return null
 
   const StatusIcon = receipt.status === 'failed' ? XCircle : CheckCircle2
-  const isStale = receipt.verificationState === 'stale' || task?.proofSummary?.status === 'stale'
+  const isStale = receipt.verificationState === 'stale' || proofSummaryStatus === 'stale'
   const statusTone =
     receipt.status === 'failed'
       ? 'text-[var(--studio-danger)]'
@@ -167,4 +164,4 @@ export function ProofReceiptCard({
       )}
     </div>
   )
-}
+})
