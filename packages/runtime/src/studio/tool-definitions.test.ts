@@ -58,6 +58,24 @@ const commands = [
     },
   },
   { name: 'studio_ui', command: { action: 'theme-set', sessionId: 'ui-42', mode: 'dark' } },
+  { name: 'studio_ui', command: { action: 'skin-read', sessionId: 'ui-42' } },
+  {
+    name: 'studio_ui',
+    command: { action: 'skin-set', sessionId: 'ui-42', skin: 'winter', effects: 'lively' },
+  },
+  {
+    name: 'studio_ui',
+    command: {
+      action: 'skin-save',
+      sessionId: 'ui-42',
+      skin: { name: 'Sakura Twilight', description: 'Soft sakura petals.' },
+      activate: true,
+    },
+  },
+  {
+    name: 'studio_ui',
+    command: { action: 'skin-delete', sessionId: 'ui-42', skinId: 'custom-sakura-twilight' },
+  },
   { name: 'studio_diagnostics', command: { action: 'health' } },
   { name: 'studio_diagnostics', command: { action: 'desktop_readiness' } },
   { name: 'studio_diagnostics', command: { action: 'wait_for_desktop_ready', timeoutMs: 2000 } },

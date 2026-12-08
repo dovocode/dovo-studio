@@ -1,14 +1,28 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { botLayouts, moveNavItem, orderNavItems } from '@dovo/protocol'
 import {
+  buildAgentSkinPrompt,
+  customSkinEffectsCopy,
+  customSkinPreview,
   fontStack,
+  parseCustomStudioSkin,
+  readAppPreferences,
+  removeCustomStudioSkin,
+  resolveStudioSkin,
   systemAppFont,
   systemMonoFont,
   nerdFontFamily,
+  studioSkinIds,
+  studioSkins,
   studioThemeIds,
   studioThemes,
   updateAppPreferences,
+  upsertCustomStudioSkin,
   useAppPreferences,
+  type BuiltinStudioSkinId,
+  type CustomSkinBadgeIcon,
+  type CustomStudioSkin,
+  type StudioSkinPreview,
   type StudioThemeColors,
 } from '@dovo/studio-core'
 import {
@@ -17,9 +31,21 @@ import {
   Check,
   CircleCheck,
   CircleX,
+  Copy,
+  Flame,
+  Heart,
+  Leaf,
   MessageCircleQuestion,
   Minus,
+  Moon,
   Plus,
+  Snowflake,
+  Sparkles,
+  Star,
+  Sun,
+  Terminal,
+  Trash2,
+  Zap,
 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Button, Disclosure, Input } from '@dovo/studio-ui'
@@ -40,6 +66,9 @@ export default function AppearanceSettings() {
     threadDensity,
     theme,
     themePalette,
+    skin,
+    skinEffects,
+    customSkins,
     themeGlow,
     themeGradients,
     textSize,
@@ -54,6 +83,11 @@ export default function AppearanceSettings() {
   } = useAppPreferences()
   const terminalSizeId = useId()
   const [terminalSizeInput, setTerminalSizeInput] = useState<string | null>(null)
+  const [skinIdea, setSkinIdea] = useState('')
+  const [importOpen, setImportOpen] = useState(false)
+  const [skinJsonInput, setSkinJsonInput] = useState('')
+  const [skinImportError, setSkinImportError] = useState('')
+  const [copiedSkinId, setCopiedSkinId] = useState<string | null>(null)
   const invalidTerminalSize =
     terminalSizeInput !== null &&
     (!/^\d+$/.test(terminalSizeInput) ||
@@ -64,6 +98,43 @@ export default function AppearanceSettings() {
     updateAppPreferences({ terminalFontSize: terminalFontSize + step })
   }
   const selectedPalette = studioThemes[themePalette]
+  const resolvedSkin = resolveStudioSkin(skin, customSkins)
+  const activeSkinEffects =
+    resolvedSkin.kind === 'custom'
+      ? customSkinEffectsCopy(resolvedSkin.skin)
+      : resolvedSkin.skin.effects
+
+  function launchSkinAgent(ideaOverride?: string) {
+    const prompt = buildAgentSkinPrompt(ideaOverride ?? skinIdea)
+    window.dispatchEvent(new CustomEvent('dovo:start-agent-prompt', { detail: { prompt } }))
+  }
+
+  function importSkinJson() {
+    setSkinImportError('')
+    try {
+      const parsed = parseCustomStudioSkin(skinJsonInput, 'import')
+      const nextCustomSkins = upsertCustomStudioSkin(readAppPreferences().customSkins, parsed)
+      updateAppPreferences({ customSkins: nextCustomSkins, skin: parsed.id })
+      setSkinJsonInput('')
+      setImportOpen(false)
+    } catch (cause) {
+      setSkinImportError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  function removeCustomSkin(id: string) {
+    const current = readAppPreferences()
+    updateAppPreferences({
+      customSkins: removeCustomStudioSkin(current.customSkins, id),
+      ...(current.skin === id ? { skin: 'none' } : {}),
+    })
+  }
+
+  function copyCustomSkinJson(custom: CustomStudioSkin) {
+    void navigator.clipboard?.writeText(JSON.stringify(custom, null, 2))
+    setCopiedSkinId(custom.id)
+    setTimeout(() => setCopiedSkinId((current) => (current === custom.id ? null : current)), 1800)
+  }
   return (
     <SettingsPage local title={uiText('Appearance')} description="How Dovo looks on this device.">
       <SettingsGroup title="Layout">
@@ -325,6 +396,279 @@ export default function AppearanceSettings() {
             onChange={(themeGradients) => updateAppPreferences({ themeGradients })}
           />
         </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup
+        title="Skin"
+        description="Optional seasonal and stylistic layers on top of your color palette. Off by default."
+      >
+        <fieldset className="min-w-0 py-3" data-setting-label="Skin">
+          <legend className="sr-only">Skin</legend>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {studioSkinIds.map((id) => {
+              const option = studioSkins[id]
+              const selected = skin === id
+              return (
+                <label
+                  key={id}
+                  className={`relative min-w-0 cursor-pointer rounded-lg border p-3 focus-within:ring-2 focus-within:ring-ring ${selected ? 'border-primary outline-1 outline-offset-1 outline-primary/60 bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-border/60 bg-background/60 hover:border-muted-foreground/60 hover:bg-muted/50'}`}
+                >
+                  <input
+                    type="radio"
+                    name="studio-skin"
+                    value={id}
+                    aria-label={option.name}
+                    checked={selected}
+                    onChange={() => updateAppPreferences({ skin: id })}
+                    className="sr-only"
+                  />
+                  <span
+                    className="mb-2.5 flex overflow-hidden rounded-md border"
+                    aria-hidden="true"
+                  >
+                    <SkinPreview id={id} colors={option.preview.dark} />
+                    <SkinPreview id={id} colors={option.preview.light} />
+                  </span>
+                  <span className="flex items-center justify-between gap-2 text-xs font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      {id === 'winter' && (
+                        <Snowflake className="size-3.5 text-sky-400" aria-hidden="true" />
+                      )}
+                      {id === 'summer' && (
+                        <Sun className="size-3.5 text-amber-400" aria-hidden="true" />
+                      )}
+                      {id === 'terminal' && (
+                        <Terminal className="size-3.5 text-emerald-400" aria-hidden="true" />
+                      )}
+                      {option.name}
+                    </span>
+                    <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                      {selected ? (
+                        <>
+                          <span className="text-[10px] font-normal">Selected</span>
+                          <Check className="size-3.5" aria-hidden="true" />
+                        </>
+                      ) : (
+                        option.category !== 'default' && (
+                          <span className="rounded border border-border/80 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                            Opt-in
+                          </span>
+                        )
+                      )}
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
+                    {option.description}
+                  </span>
+                </label>
+              )
+            })}
+            {customSkins.map((custom) => {
+              const selected = resolvedSkin.kind === 'custom' && resolvedSkin.id === custom.id
+              const preview = customSkinPreview(custom)
+              return (
+                <div
+                  key={custom.id}
+                  className={`relative min-w-0 rounded-lg border p-3 focus-within:ring-2 focus-within:ring-ring ${selected ? 'border-primary outline-1 outline-offset-1 outline-primary/60 bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-border/60 bg-background/60 hover:border-muted-foreground/60 hover:bg-muted/50'}`}
+                >
+                  <label className="block cursor-pointer">
+                    <input
+                      type="radio"
+                      name="studio-skin"
+                      value={custom.id}
+                      aria-label={custom.name}
+                      checked={selected}
+                      onChange={() => updateAppPreferences({ skin: custom.id })}
+                      className="sr-only"
+                    />
+                    <span
+                      className="mb-2.5 flex overflow-hidden rounded-md border"
+                      aria-hidden="true"
+                    >
+                      <SkinPreview
+                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'custom'}
+                        colors={preview.dark}
+                        custom={custom}
+                      />
+                      <SkinPreview
+                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'custom'}
+                        colors={preview.light}
+                        custom={custom}
+                      />
+                    </span>
+                    <span className="flex items-center justify-between gap-2 text-xs font-medium">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                        <CustomSkinIcon
+                          icon={custom.badgeIcon}
+                          color={custom.dark.accent}
+                          className="size-3.5 shrink-0"
+                        />
+                        <span className="truncate">{custom.name}</span>
+                      </span>
+                      <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                        {selected ? (
+                          <>
+                            <span className="text-[10px] font-normal">Selected</span>
+                            <Check className="size-3.5" aria-hidden="true" />
+                          </>
+                        ) : (
+                          <span className="rounded border border-border/80 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                            {custom.createdBy === 'agent' ? 'Agent' : 'Custom'}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
+                      {custom.description}
+                    </span>
+                  </label>
+                  <div className="mt-2 flex items-center justify-end gap-1 border-t border-border/40 pt-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px]"
+                      aria-label={`Copy ${custom.name} JSON`}
+                      onClick={() => copyCustomSkinJson(custom)}
+                    >
+                      <Copy className="mr-1 size-3" aria-hidden="true" />
+                      {copiedSkinId === custom.id ? 'Copied' : 'JSON'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                      aria-label={`Remove ${custom.name}`}
+                      onClick={() => removeCustomSkin(custom.id)}
+                    >
+                      <Trash2 className="mr-1 size-3" aria-hidden="true" />
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </fieldset>
+        {activeSkinEffects && (
+          <SettingRow label={activeSkinEffects.label} description={activeSkinEffects.description}>
+            <SettingsSelect
+              label={activeSkinEffects.label}
+              value={skinEffects}
+              options={[
+                ['minimal', activeSkinEffects.options.minimal],
+                ['gentle', activeSkinEffects.options.gentle],
+                ['lively', activeSkinEffects.options.lively],
+              ]}
+              onChange={(skinEffects) => updateAppPreferences({ skinEffects })}
+            />
+          </SettingRow>
+        )}
+        <div
+          className="border-t border-border/60 py-3"
+          data-setting-label="Create skin with an agent"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-sm font-medium">
+                <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                Create your own skin with an agent
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Describe a mood or aesthetic and start a thread. Agents can save and activate skins
+                live via Studio UI tools, or generate skin JSON to import here.
+              </p>
+            </div>
+          </div>
+          <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+            <Input
+              aria-label="Describe a custom skin"
+              placeholder="e.g. Sakura petals at twilight, Synthwave neon rain, Cozy autumn cabin…"
+              value={skinIdea}
+              maxLength={200}
+              onChange={(event) => setSkinIdea(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  launchSkinAgent()
+                }
+              }}
+              className="min-w-0 flex-1"
+            />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button type="button" size="sm" onClick={() => launchSkinAgent()}>
+                <Sparkles className="mr-1.5 size-3.5" aria-hidden="true" />
+                Design with agent
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-expanded={importOpen}
+                onClick={() => {
+                  setImportOpen((open) => !open)
+                  setSkinImportError('')
+                }}
+              >
+                Import JSON
+              </Button>
+            </div>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {['Sakura twilight', 'Synthwave neon', 'Autumn cabin'].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setSkinIdea(preset)}
+                className="rounded-full border border-border/70 bg-background/70 px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          {importOpen && (
+            <div className="mt-3 space-y-2 rounded-lg border border-border/70 bg-background/60 p-3">
+              <label className="block text-xs font-medium" htmlFor="custom-skin-json-input">
+                Paste custom skin JSON
+              </label>
+              <textarea
+                id="custom-skin-json-input"
+                aria-label="Custom skin JSON"
+                rows={5}
+                value={skinJsonInput}
+                onChange={(event) => setSkinJsonInput(event.target.value)}
+                placeholder='{"name":"Sakura Twilight","description":"Soft petals and dusk mist","badgeIcon":"sparkles","dark":{...},"light":{...}}'
+                className="w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-ring"
+              />
+              {skinImportError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {skinImportError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setImportOpen(false)
+                    setSkinImportError('')
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!skinJsonInput.trim()}
+                  onClick={importSkinJson}
+                >
+                  Save &amp; apply skin
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
       </SettingsGroup>
       <SettingsGroup
         title={uiText('Accessibility')}
@@ -609,6 +953,184 @@ function PalettePreview({ colors }: { colors: StudioThemeColors }) {
         <span className="h-1 w-2/3 rounded-full" style={{ background: colors.signal }} />
       </span>
       <span className="mt-auto size-2 rounded-full" style={{ background: colors.action }} />
+    </span>
+  )
+}
+
+function CustomSkinIcon({
+  icon,
+  color,
+  className,
+}: {
+  icon: CustomSkinBadgeIcon
+  color?: string
+  className?: string
+}) {
+  const icons: Record<CustomSkinBadgeIcon, typeof Sparkles> = {
+    sparkles: Sparkles,
+    snowflake: Snowflake,
+    sun: Sun,
+    terminal: Terminal,
+    flame: Flame,
+    leaf: Leaf,
+    moon: Moon,
+    star: Star,
+    zap: Zap,
+    heart: Heart,
+  }
+  const Icon = icons[icon]
+  return <Icon className={className} style={color ? { color } : undefined} aria-hidden="true" />
+}
+
+function SkinPreview({
+  id,
+  colors,
+  custom,
+}: {
+  id: BuiltinStudioSkinId | 'custom'
+  colors: StudioSkinPreview
+  custom?: CustomStudioSkin
+}) {
+  const isTerminal = id === 'terminal' || custom?.chromeStyle === 'sharp'
+  const showAurora =
+    id === 'winter' || (custom && (custom.backdrop === 'aurora' || custom.backdrop === 'mist'))
+  const showSun = id === 'summer' || custom?.backdrop === 'sunbeam'
+  const showScanlines = id === 'terminal' || custom?.backdrop === 'scanlines'
+  return (
+    <span
+      className="relative flex h-14 w-1/2 gap-1.5 overflow-hidden p-1.5"
+      style={{
+        background: `linear-gradient(180deg, ${colors.skyTop} 0%, ${colors.skyMid} 52%, ${colors.skyBottom} 100%)`,
+      }}
+    >
+      {showAurora && (
+        <>
+          <span
+            className="pointer-events-none absolute -top-2 -left-2 h-7 w-full rounded-full opacity-45 blur-md"
+            style={{
+              background: `linear-gradient(95deg, ${colors.aurora}, ${colors.accent}, transparent)`,
+            }}
+          />
+          <svg
+            viewBox="0 0 120 28"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-5 w-full"
+            aria-hidden="true"
+          >
+            <path
+              d="M0 28V20L18 11L34 19L54 7L76 18L98 10L120 19V28H0Z"
+              fill={colors.ridge}
+              opacity="0.85"
+            />
+          </svg>
+        </>
+      )}
+      {showSun && (
+        <>
+          <span
+            className="pointer-events-none absolute -top-3 -right-2 size-10 rounded-full opacity-75 blur-[3px]"
+            style={{
+              background: `radial-gradient(circle, ${colors.frost} 0%, ${colors.aurora} 48%, transparent 72%)`,
+            }}
+          />
+          <svg
+            viewBox="0 0 120 28"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-4 w-full"
+            aria-hidden="true"
+          >
+            <path
+              d="M0 28V16C18 10 38 20 58 16C78 12 98 20 120 14V28H0Z"
+              fill={colors.ridge}
+              opacity="0.72"
+            />
+          </svg>
+        </>
+      )}
+      {showScanlines && (
+        <span
+          className="pointer-events-none absolute inset-0 opacity-45"
+          style={{
+            backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent 2px, ${colors.ridge} 2px, ${colors.ridge} 3px)`,
+          }}
+        />
+      )}
+      <span
+        className={`relative z-10 w-3.5 ${isTerminal ? 'rounded-[2px]' : 'rounded-sm'}`}
+        style={{
+          background: colors.surface,
+          border: `1px solid ${colors.border}`,
+          boxShadow: id !== 'none' ? `inset 0 1px 0 ${colors.frost}` : undefined,
+        }}
+      />
+      <span className="relative z-10 flex flex-1 flex-col justify-center gap-1">
+        <span
+          className={`h-1 w-3/4 ${isTerminal ? 'rounded-none' : 'rounded-full'}`}
+          style={{ background: colors.accent, opacity: 0.92 }}
+        />
+        <span
+          className={`h-1 w-1/2 ${isTerminal ? 'rounded-none' : 'rounded-full'}`}
+          style={{ background: colors.frost, opacity: 0.85 }}
+        />
+        <span
+          className={`mt-0.5 h-3 w-full ${isTerminal ? 'rounded-[2px]' : 'rounded-sm'}`}
+          style={{
+            background: colors.surface,
+            border: `1px solid ${colors.border}`,
+            boxShadow: id !== 'none' ? `inset 0 1px 0 ${colors.frost}` : undefined,
+          }}
+        />
+      </span>
+      {(id === 'winter' || (custom && custom.particles.kind !== 'none')) && (
+        <>
+          <span
+            className="pointer-events-none absolute top-1.5 left-5 z-20 size-1 rounded-full"
+            style={{ background: colors.flake, opacity: 0.9 }}
+          />
+          <span
+            className="pointer-events-none absolute top-3.5 right-3.5 z-20 size-1.5 rounded-full"
+            style={{ background: colors.flake, opacity: 0.78 }}
+          />
+          <span
+            className="pointer-events-none absolute bottom-2.5 left-10 z-20 size-1 rounded-full"
+            style={{ background: colors.flake, opacity: 0.7 }}
+          />
+          <span
+            className="pointer-events-none absolute top-2 right-8 z-20 size-0.5 rounded-full"
+            style={{ background: colors.frost, opacity: 0.85 }}
+          />
+        </>
+      )}
+      {id === 'summer' && (
+        <>
+          <span
+            className="pointer-events-none absolute top-2 right-2.5 z-20 size-2 rounded-full"
+            style={{ background: colors.frost, boxShadow: `0 0 6px ${colors.aurora}` }}
+          />
+          <span
+            className="pointer-events-none absolute bottom-3 left-6 z-20 size-1 rounded-full"
+            style={{ background: colors.flake, opacity: 0.9 }}
+          />
+          <span
+            className="pointer-events-none absolute top-4 left-12 z-20 size-1 rounded-full"
+            style={{ background: colors.flake, opacity: 0.75 }}
+          />
+        </>
+      )}
+      {id === 'terminal' && (
+        <>
+          <span
+            className="pointer-events-none absolute top-1 right-1.5 z-20 font-mono text-[8px] leading-none font-bold"
+            style={{ color: colors.accent }}
+          >
+            &gt;_
+          </span>
+          <span
+            className="pointer-events-none absolute bottom-1 right-2 z-20 h-0.5 w-3"
+            style={{ background: colors.accent, opacity: 0.8 }}
+          />
+        </>
+      )}
     </span>
   )
 }

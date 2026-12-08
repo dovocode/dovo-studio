@@ -214,15 +214,38 @@ export const studioAutomationsCommandSchema = Schema.Union([
   mutableStruct({ action: Schema.Literal('wait'), id, timeoutMs: timeout }),
 ])
 const selector = maxValue(minValue(Schema.String, 1), 4096)
+const skinId = maxValue(minValue(Schema.String, 1), 64)
+const skinEffects = Schema.Literals(['minimal', 'gentle', 'lively'])
+const skinPayload = Schema.Union([
+  Schema.Record(Schema.String, Schema.Unknown),
+  maxValue(minValue(Schema.String, 1), 32768),
+])
 export const studioUICommandSchema = Schema.Union([
   mutableStruct({ action: Schema.Literal('list') }),
-  mutableStruct({ action: Schema.Literals(['snapshot', 'theme-read']), sessionId: id }),
+  mutableStruct({
+    action: Schema.Literals(['snapshot', 'theme-read', 'skin-read']),
+    sessionId: id,
+  }),
   mutableStruct({
     action: Schema.Literal('theme-set'),
     sessionId: id,
     mode: Schema.optional(Schema.Literals(['dark', 'light', 'system'])),
     palette: Schema.optional(maxValue(minValue(Schema.String, 1), 100)),
   }),
+  mutableStruct({
+    action: Schema.Literal('skin-set'),
+    sessionId: id,
+    skin: Schema.optional(skinId),
+    effects: Schema.optional(skinEffects),
+  }),
+  mutableStruct({
+    action: Schema.Literal('skin-save'),
+    sessionId: id,
+    skin: skinPayload,
+    activate: Schema.optional(Schema.Boolean),
+    effects: Schema.optional(skinEffects),
+  }),
+  mutableStruct({ action: Schema.Literal('skin-delete'), sessionId: id, skinId }),
   mutableStruct({ action: Schema.Literal('click'), sessionId: id, selector }),
   mutableStruct({ action: Schema.Literal('fill'), sessionId: id, selector, text }),
   mutableStruct({

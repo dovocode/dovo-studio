@@ -324,13 +324,21 @@ it.each([false, true])(
               typeof action !== 'object' ||
               !('enum' in action) ||
               !Array.isArray(action.enum) ||
-              !action.enum.some((value) => value === 'theme-read' || value === 'theme-set')
+              !action.enum.some(
+                (value) =>
+                  value === 'theme-read' ||
+                  value === 'theme-set' ||
+                  value === 'skin-read' ||
+                  value === 'skin-set' ||
+                  value === 'skin-save' ||
+                  value === 'skin-delete',
+              )
             )
           })
         })
       const themeCharacters = ui ? JSON.stringify(ui).length - (withoutThemes?.length ?? 0) : 0
       expect(themeCharacters > 0).toBe(full)
-      expect(themeCharacters).toBeLessThanOrEqual(1000)
+      expect(themeCharacters).toBeLessThanOrEqual(2400)
       // Preserve the existing budget for all prior tools. Account for the new private-input
       // schema separately so adding this tool cannot hide growth in unrelated tools.
       const secureInput = tools.find((tool) => tool.name === 'secure_input')

@@ -576,6 +576,46 @@ it('keeps Browser experimental and disabled until this device opts in', async ()
   expect(reopened.readMobilePreferences().browserWorkspaceEnabled).toBe(true)
 })
 
+it('defaults skin to none, persists opt-in skins, and falls back for unknown saved skins', async () => {
+  let saved: string | null = JSON.stringify({
+    skin: 'retired',
+    skinEffects: 'blizzard',
+    themePalette: 'nord',
+  })
+  storage.getItem = async () => saved
+  storage.setItem = async (value) => {
+    saved = value
+  }
+  const preferences = await loadPreferences()
+  await preferences.preferencesReady
+  expect(preferences.readMobilePreferences()).toMatchObject({
+    skin: 'none',
+    skinEffects: 'gentle',
+    themePalette: 'nord',
+  })
+  preferences.updateMobilePreferences({ skin: 'winter', skinEffects: 'lively' })
+  await vi.waitFor(() =>
+    expect(JSON.parse(saved ?? '{}')).toMatchObject({ skin: 'winter', skinEffects: 'lively' }),
+  )
+  const reopened = await loadPreferences()
+  await reopened.preferencesReady
+  expect(reopened.readMobilePreferences()).toMatchObject({
+    skin: 'winter',
+    skinEffects: 'lively',
+    themePalette: 'nord',
+  })
+  reopened.updateMobilePreferences({ skin: 'summer', skinEffects: 'minimal' })
+  await vi.waitFor(() =>
+    expect(JSON.parse(saved ?? '{}')).toMatchObject({ skin: 'summer', skinEffects: 'minimal' }),
+  )
+  reopened.updateMobilePreferences({ skin: 'terminal', skinEffects: 'gentle' })
+  await vi.waitFor(() =>
+    expect(JSON.parse(saved ?? '{}')).toMatchObject({ skin: 'terminal', skinEffects: 'gentle' }),
+  )
+  reopened.updateMobilePreferences({ skin: 'none' })
+  await vi.waitFor(() => expect(JSON.parse(saved ?? '{}').skin).toBe('none'))
+})
+
 it('defaults both cleanup timers off and persists each timer independently on this device', async () => {
   let saved: string | null = null
   storage.getItem = async () => saved

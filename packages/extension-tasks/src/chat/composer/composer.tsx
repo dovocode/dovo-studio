@@ -46,6 +46,7 @@ import {
 import { pendingMessageDestination, type PendingMessage } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
+  consumeQueuedAgentPrompt,
   useConfirmation,
   clientScopeKey,
   generatedTitleSchema,
@@ -250,13 +251,21 @@ export function Composer({
   const [fileDrag, setFileDrag] = useState(false)
   const composerDraft = useComposerDraft(task, temporary, editing?.controller)
   useEffect(() => {
+    if (temporary) {
+      const queued = consumeQueuedAgentPrompt()
+      if (queued) composerDraft.appendOnce(queued)
+    }
     const onAppend = (event: Event) => {
-      const detail = (event as CustomEvent<{ taskId?: string; text?: string }>).detail
-      if (detail?.taskId === task.id && detail.text) composerDraft.appendOnce(detail.text)
+      const detail = (event as CustomEvent<{ taskId?: string; startup?: boolean; text?: string }>)
+        .detail
+      if (!detail?.text) return
+      if (detail.taskId === task.id || (detail.startup && temporary)) {
+        composerDraft.appendOnce(detail.text)
+      }
     }
     window.addEventListener('dovo:append-draft', onAppend)
     return () => window.removeEventListener('dovo:append-draft', onAppend)
-  }, [task.id, composerDraft.appendOnce])
+  }, [task.id, temporary, composerDraft.appendOnce])
   const attachments = useAttachments(
     task,
     editing && snapshot?.fullTurnSettingsSupported

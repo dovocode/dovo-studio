@@ -9,6 +9,7 @@ import { InAppInputNotifications } from './notifications/in-app-input'
 import { TaskQuickActions } from './shell/task-quick-actions'
 import { useTheme } from './ui/theme'
 import { MobileAppearance } from './ui/appearance'
+import { MobileSkinOverlay } from './ui/skin-overlay'
 import { RegistryProvider } from '@effect/atom-react'
 import { LiveActivityProvider } from './live-activities/provider'
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
@@ -88,6 +89,7 @@ function ThemedApp() {
                               <WorkspaceViewProvider>
                                 <Workbench />
                                 <InAppInputNotifications />
+                                <MobileSkinOverlay />
                               </WorkspaceViewProvider>
                             </BrowserWorkspaceProvider>
                           </NativeBrowserProvider>

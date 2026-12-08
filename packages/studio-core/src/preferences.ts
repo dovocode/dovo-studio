@@ -30,6 +30,13 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { Schema } from 'effect'
 import { fontFamilySchema, terminalFontSizeSchema } from './fonts'
 import { studioThemeIds, studioThemes } from './themes'
+import {
+  customStudioSkinsSchema,
+  defaultStudioSkin,
+  defaultStudioSkinEffects,
+  studioSkinEffects,
+  studioSkinPreferenceSchema,
+} from './skins'
 import { codeThemeSchema, importedCodeThemesSchema, resolveCodeTheme } from './code-themes'
 import {
   repositoryOpenTargetSchema,
@@ -96,6 +103,9 @@ const schema = mutableStruct({
   quitShortcut: Schema.Literals(['immediate', 'hold', 'disabled']),
   theme: Schema.Literals(['dark', 'light', 'system']),
   themePalette: Schema.Literals([...studioThemeIds]),
+  skin: studioSkinPreferenceSchema,
+  skinEffects: Schema.Literals([...studioSkinEffects]),
+  customSkins: customStudioSkinsSchema,
   themeGlow: Schema.Number.pipe(
     Schema.check(Schema.isFinite()),
     Schema.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
@@ -245,6 +255,9 @@ export const defaultAppPreferences: AppPreferences = {
   turnAnnouncements: 'off',
   interfaceLanguage: 'en-US',
   themePalette: 'dovo',
+  skin: defaultStudioSkin,
+  skinEffects: defaultStudioSkinEffects,
+  customSkins: [],
   themeGlow: 0,
   themeGradients: false,
   colorVision: 'default',

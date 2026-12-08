@@ -240,7 +240,7 @@ export function studioReadAction(part: string, action: unknown) {
         'certificate',
         'capabilities',
       ].includes(String(action))) ||
-    (part === 'ui' && ['list', 'snapshot', 'theme-read'].includes(String(action))) ||
+    (part === 'ui' && ['list', 'snapshot', 'theme-read', 'skin-read'].includes(String(action))) ||
     part === 'diagnostics'
   )
 }

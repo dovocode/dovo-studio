@@ -1,5 +1,17 @@
 import { readAppPreferences, updateAppPreferences } from '@dovo/studio-core/preferences'
 import { studioThemes, studioThemeIds, type StudioThemeId } from '@dovo/studio-core/themes'
+import {
+  customSkinSchemaGuide,
+  isBuiltinStudioSkinId,
+  parseCustomStudioSkin,
+  removeCustomStudioSkin,
+  studioSkinEffects,
+  studioSkinIds,
+  studioSkins,
+  upsertCustomStudioSkin,
+  type StudioSkinEffects,
+  type StudioSkinId,
+} from '@dovo/studio-core/skins'
 import type { StudioUICommand } from '@dovo/protocol'
 
 /** DOM-only operations; no page scripts, runtime credentials or native APIs are exposed. */
@@ -58,6 +70,74 @@ export function executeStudioUI(document: Document, command: StudioUICommand) {
       mode: current.theme,
       palette: current.themePalette,
       palettes: studioThemeIds.map((id) => ({ id, name: studioThemes[id].name })),
+      scope: 'This app device. Other computers and phones keep their own appearance.',
+    }
+  }
+  if (
+    command.action === 'skin-read' ||
+    command.action === 'skin-set' ||
+    command.action === 'skin-save' ||
+    command.action === 'skin-delete'
+  ) {
+    if (command.action === 'skin-set') {
+      if (command.skin === undefined && command.effects === undefined)
+        throw new Error('Choose a skin or effects level.')
+      const current = readAppPreferences()
+      const changes: { skin?: StudioSkinId; skinEffects?: StudioSkinEffects } = {}
+      if (command.skin !== undefined) {
+        const builtin = isBuiltinStudioSkinId(command.skin) ? command.skin : undefined
+        const custom = current.customSkins.find((item) => item.id === command.skin)
+        if (!builtin && !custom)
+          throw new Error('Unknown skin. Use skin-read to list built-in and custom skins.')
+        changes.skin = builtin ?? custom!.id
+      }
+      if (command.effects !== undefined) changes.skinEffects = command.effects
+      if (!updateAppPreferences(changes))
+        throw new Error(
+          'Skin changed in this window but could not be saved. Open Settings to retry.',
+        )
+    } else if (command.action === 'skin-save') {
+      const current = readAppPreferences()
+      const savedSkin = parseCustomStudioSkin(command.skin, 'agent')
+      const nextCustomSkins = upsertCustomStudioSkin(current.customSkins, savedSkin)
+      const activate = command.activate ?? true
+      const changes: {
+        customSkins: typeof nextCustomSkins
+        skin?: StudioSkinId
+        skinEffects?: StudioSkinEffects
+      } = { customSkins: nextCustomSkins }
+      if (activate) changes.skin = savedSkin.id
+      if (command.effects !== undefined) changes.skinEffects = command.effects
+      if (!updateAppPreferences(changes))
+        throw new Error(
+          'Custom skin changed in this window but could not be saved. Open Settings to retry.',
+        )
+    } else if (command.action === 'skin-delete') {
+      const current = readAppPreferences()
+      if (!current.customSkins.some((item) => item.id === command.skinId))
+        throw new Error('Custom skin not found. Use skin-read to list saved custom skins.')
+      const nextCustomSkins = removeCustomStudioSkin(current.customSkins, command.skinId)
+      const changes: { customSkins: typeof nextCustomSkins; skin?: StudioSkinId } = {
+        customSkins: nextCustomSkins,
+      }
+      if (current.skin === command.skinId) changes.skin = 'none'
+      if (!updateAppPreferences(changes))
+        throw new Error(
+          'Custom skin removed in this window but could not be saved. Open Settings to retry.',
+        )
+    }
+    const current = readAppPreferences()
+    return {
+      skin: current.skin,
+      effects: current.skinEffects,
+      effectLevels: [...studioSkinEffects],
+      builtins: studioSkinIds.map((id) => ({
+        id,
+        name: studioSkins[id].name,
+        description: studioSkins[id].description,
+      })),
+      customSkins: current.customSkins,
+      schema: customSkinSchemaGuide(),
       scope: 'This app device. Other computers and phones keep their own appearance.',
     }
   }

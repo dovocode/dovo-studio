@@ -21,6 +21,7 @@ const built = await build({
 import {createRoot} from 'react-dom/client';
 import {studioThemeIds,studioThemes} from '@dovo/studio-core';
 import {useAppearance} from '${root}/packages/studio-shell/src/appearance.ts';
+import {StudioSkinOverlay} from '${root}/packages/studio-shell/src/skin-overlay.tsx';
 import Appearance from '${root}/packages/studio-shell/src/app-settings/appearance.tsx';
 import {TitleBar} from '${root}/packages/studio-shell/src/title-bar.tsx';
 import {Button,Message,MessageContent,MessageResponse,TooltipProvider,PullRequestIcon,ComposerSubmit} from '@dovo/studio-ui';
@@ -44,6 +45,7 @@ function Diff(){const prefs=useDiffOptions();const [ready,setReady]=useState(fal
 useEffect(()=>{preloadStudioHighlighter('typescript').then(()=>setReady(true))},[]);
 return ready?<FileDiff fileDiff={diff} options={{...prefs.options,disableFileHeader:true}}/>:null}
 function App(){useAppearance();return <TooltipProvider><div className="studio flex h-screen flex-col bg-background text-foreground">
+<StudioSkinOverlay/>
 <TitleBar online={1} devices={1} onDevices={()=>{}} onSearch={()=>{}}/>
 <main className="flex min-h-0 flex-1"><Appearance/>
 <aside style={{width:400}} className="flex shrink-0 flex-col gap-4 overflow-auto border-l p-4">
@@ -1073,6 +1075,120 @@ try {
     .getByRole('combobox', { name: 'Code theme', exact: true })
     .getByText('Aurora Dark (dark)', { exact: true })
     .waitFor()
+  // Opt-in skins: default off, Winter/Summer/Terminal apply overlays + effect levels + persist, and None reverts cleanly.
+  assert.equal(await page.locator('html').getAttribute('data-skin'), 'none')
+  assert.equal(await page.locator('[data-skin-overlay]').count(), 0)
+  assert.equal(await page.locator('.studio-winter-brand-flake').count(), 0)
+  const skinGroup = page.locator('fieldset[data-setting-label="Skin"]')
+  await skinGroup.getByRole('radio', { name: 'Winter', exact: true }).locator('..').click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'winter')
+  assert.equal(await page.locator('[data-skin-overlay="winter"]').count(), 1)
+  assert.equal(
+    await page
+      .locator('[data-skin-overlay="winter"]')
+      .evaluate((node) => getComputedStyle(node).pointerEvents),
+    'none',
+  )
+  assert.equal(await page.locator('.studio-winter-brand-flake').count(), 1)
+  const gentleFlakes = await page.locator('.studio-winter-flake').count()
+  assert.ok(gentleFlakes > 0)
+  await page.getByRole('combobox', { name: 'Snowfall', exact: true }).click()
+  await page.getByRole('option', { name: 'Flurry', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'lively')
+  const flurryFlakes = await page.locator('.studio-winter-flake').count()
+  assert.ok(flurryFlakes > gentleFlakes)
+  await page.getByRole('combobox', { name: 'Snowfall', exact: true }).click()
+  await page.getByRole('option', { name: 'Frost only', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'minimal')
+  assert.equal(await page.locator('.studio-winter-flake').count(), 0)
+  assert.equal(await page.locator('[data-skin-overlay="winter"]').count(), 1)
+  await skinGroup.getByRole('radio', { name: 'Summer', exact: true }).locator('..').click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'summer')
+  assert.equal(await page.locator('[data-skin-overlay="summer"]').count(), 1)
+  assert.equal(await page.locator('.studio-summer-brand-sun').count(), 1)
+  await page.getByRole('combobox', { name: 'Sun & fireflies', exact: true }).click()
+  await page.getByRole('option', { name: 'Fireflies', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'lively')
+  assert.ok((await page.locator('.studio-summer-firefly').count()) > 12)
+  await skinGroup.getByRole('radio', { name: 'Terminal', exact: true }).locator('..').click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'terminal')
+  assert.equal(await page.locator('[data-skin-overlay="terminal"]').count(), 1)
+  assert.equal(await page.locator('.studio-terminal-brand-icon').count(), 1)
+  assert.equal(await page.locator('.studio-terminal-brand-cursor').count(), 1)
+  assert.ok((await page.locator('.studio-terminal-glyph').count()) > 8)
+  await page.getByRole('combobox', { name: 'CRT effects', exact: true }).click()
+  await page.getByRole('option', { name: 'Clean CRT', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'minimal')
+  assert.equal(await page.locator('.studio-terminal-glyph').count(), 0)
+  assert.equal(
+    JSON.parse(await page.evaluate(() => localStorage.getItem('dovo.app-preferences.v1'))).skin,
+    'terminal',
+  )
+  await page.reload()
+  await ready()
+  assert.equal(await page.locator('html').getAttribute('data-skin'), 'terminal')
+  assert.equal(await page.locator('html').getAttribute('data-skin-effects'), 'minimal')
+  assert.equal(await page.locator('[data-skin-overlay="terminal"]').count(), 1)
+  await skinGroup.getByRole('radio', { name: 'None', exact: true }).locator('..').click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
+  assert.equal(await page.locator('[data-skin-overlay]').count(), 0)
+  assert.equal(await page.locator('.studio-terminal-brand-icon').count(), 0)
+  // Agent-created / imported custom skin flow: prompt dispatch, JSON import, live render, persistence, and removal.
+  await page.evaluate(() => {
+    window.lastAgentPrompt = ''
+    window.addEventListener('dovo:start-agent-prompt', (event) => {
+      window.lastAgentPrompt = event.detail?.prompt ?? ''
+    })
+  })
+  await page.getByLabel('Describe a custom skin', { exact: true }).fill('Sakura twilight')
+  await page.getByRole('button', { name: 'Design with agent', exact: true }).click()
+  assert.ok((await page.evaluate(() => window.lastAgentPrompt)).includes('Sakura twilight'))
+  assert.ok((await page.evaluate(() => window.lastAgentPrompt)).includes('skin-save'))
+  await page.getByRole('button', { name: 'Import JSON', exact: true }).click()
+  await page.getByLabel('Custom skin JSON', { exact: true }).fill(
+    JSON.stringify({
+      name: 'Sakura Twilight',
+      description: 'Cherry blossoms drifting through dusk.',
+      badgeIcon: 'sparkles',
+      typography: 'serif',
+      chromeStyle: 'frosted',
+      backdrop: 'mist',
+      composerTop: 'wave-glint',
+      windowBottom: 'horizon',
+      particles: { kind: 'petals', direction: 'down' },
+      effectsLabel: 'Petals',
+      dark: {
+        accent: '#f472b6',
+        secondary: '#a855f7',
+        surfaceTint: '#31142d',
+        border: '#7e3a67',
+        particle: '#fbcfe8',
+        rim: '#fce7f3',
+      },
+      light: {
+        accent: '#db2777',
+        secondary: '#c084fc',
+        surfaceTint: '#fdf2f8',
+        border: '#f5b4d3',
+        particle: '#f472b6',
+        rim: '#ffffff',
+      },
+    }),
+  )
+  await page.getByRole('button', { name: 'Save & apply skin', exact: true }).click()
+  await page.waitForFunction(
+    () =>
+      document.documentElement.dataset.skin === 'custom' &&
+      document.documentElement.dataset.skinId === 'custom-sakura-twilight',
+  )
+  assert.equal(await page.locator('[data-skin-overlay="custom-sakura-twilight"]').count(), 1)
+  await page.reload()
+  await ready()
+  assert.equal(await page.locator('html').getAttribute('data-skin'), 'custom')
+  assert.equal(await page.locator('html').getAttribute('data-skin-id'), 'custom-sakura-twilight')
+  await page.getByRole('button', { name: 'Remove Sakura Twilight', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
+  assert.equal(await page.locator('[data-skin-overlay]').count(), 0)
   assert.deepEqual(errors, [])
   console.log(
     `Appearance: all ${ids.length * 2} palette/mode combinations, markdown/diff syntax, font persistence, bundled Nerd glyphs, terminal continuity, system mode, persistence, keyboard selection, text-only titlebar and narrow layout passed.`,

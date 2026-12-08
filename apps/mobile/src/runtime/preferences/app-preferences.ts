@@ -26,6 +26,13 @@ import {
 } from '@dovo/protocol'
 import { nerdFontFamily, terminalFontSizeSchema } from '@dovo/studio-core/fonts'
 import { studioThemeIds } from '@dovo/studio-core/themes'
+import {
+  customStudioSkinsSchema,
+  defaultStudioSkin,
+  defaultStudioSkinEffects,
+  studioSkinEffects,
+  studioSkinPreferenceSchema,
+} from '@dovo/studio-core/skins'
 import { codeThemeSchema, importedCodeThemesSchema } from '@dovo/studio-core/code-themes'
 import { useMemo, useSyncExternalStore } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -57,6 +64,9 @@ const schema = mutableStruct({
   terminalFontSize: terminalFontSizeSchema,
   terminalCustomFontSize: Schema.Boolean,
   themePalette: Schema.Literals([...studioThemeIds]),
+  skin: studioSkinPreferenceSchema,
+  skinEffects: Schema.Literals([...studioSkinEffects]),
+  customSkins: customStudioSkinsSchema,
   colorVision: Schema.Literals(['default', 'blue-orange']),
   highContrast: Schema.Boolean,
   codeTheme: codeThemeSchema,
@@ -132,6 +142,9 @@ const defaults: MobilePreferences = {
   turnAnnouncements: 'off',
   interfaceLanguage: 'en-US',
   themePalette: 'dovo',
+  skin: defaultStudioSkin,
+  skinEffects: defaultStudioSkinEffects,
+  customSkins: [],
   colorVision: 'default',
   highContrast: false,
   codeTheme: 'app',

@@ -6,6 +6,16 @@ import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react-native'
 import { Pressable, View } from 'react-native'
 import { studioThemeIds, studioThemes, type StudioThemeColors } from '@dovo/studio-core/themes'
 import {
+  customSkinPreview,
+  isStudioSkinEffects,
+  removeCustomStudioSkin,
+  resolveStudioSkin,
+  studioSkinIds,
+  studioSkins,
+  type StudioSkinId,
+  type StudioSkinPreview,
+} from '@dovo/studio-core/skins'
+import {
   useMobilePreferences,
   updateMobilePreferences,
 } from '../runtime/preferences/app-preferences'
@@ -26,6 +36,9 @@ export default function AppearanceScreen() {
   const {
     theme,
     themePalette,
+    skin,
+    skinEffects,
+    customSkins,
     uiFontFamily,
     uiTextSize,
     threadDensity,
@@ -352,7 +365,378 @@ export default function AppearanceScreen() {
                 </Pressable>
               )
             })}
+            {customSkins.map((custom) => {
+              const selected = skin === custom.id
+              const preview = customSkinPreview(custom)
+              return (
+                <View
+                  key={custom.id}
+                  style={{
+                    width: '48%',
+                    flexGrow: 1,
+                    minWidth: 132,
+                    borderRadius: 16,
+                    padding: 12,
+                    gap: 8,
+                    backgroundColor: selected ? colors.selection : colors.background,
+                    borderWidth: selected ? 1.5 : 1,
+                    borderColor: selected ? colors.accent : colors.border,
+                  }}
+                >
+                  <Pressable
+                    testID={'Studio skin ' + custom.name}
+                    accessibilityRole="radio"
+                    accessibilityLabel={custom.name}
+                    accessibilityHint={custom.description}
+                    accessibilityState={{ checked: selected }}
+                    aria-checked={selected}
+                    onPress={() => updateMobilePreferences({ skin: custom.id })}
+                    style={({ pressed }) => ({
+                      gap: 10,
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <View
+                      accessible={false}
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        gap: 12,
+                        paddingVertical: 6,
+                      }}
+                    >
+                      <SkinOrb
+                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
+                        colors={preview.light}
+                      />
+                      <SkinOrb
+                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
+                        colors={preview.dark}
+                      />
+                    </View>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                      }}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
+                      >
+                        {custom.name}
+                      </Text>
+                      {selected && <Icon name="check" size={14} color={colors.accent} />}
+                    </View>
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
+                    >
+                      {custom.description}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Remove')}
+                    onPress={() =>
+                      updateMobilePreferences({
+                        customSkins: removeCustomStudioSkin(customSkins, custom.id),
+                        ...(skin === custom.id ? { skin: 'none' } : {}),
+                      })
+                    }
+                    style={{ alignSelf: 'flex-end', paddingVertical: 2 }}
+                  >
+                    <Text style={[styles.muted, { fontSize: 12, color: colors.error }]}>
+                      {uiText('Remove')}
+                    </Text>
+                  </Pressable>
+                </View>
+              )
+            })}
           </View>
+          {skin === 'winter' && (
+            <Choice
+              label={uiText('Snowfall')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Frost only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Flurry') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'summer' && (
+            <Choice
+              label={uiText('Sun & fireflies')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Sunlit only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Fireflies') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'terminal' && (
+            <Choice
+              label={uiText('CRT effects')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Clean CRT') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Matrix rain') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {resolveStudioSkin(skin, customSkins).kind === 'custom' && (
+            <Choice
+              label={uiText('Skin effects')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Chrome only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Lively') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+        </SettingsGroup>
+        <SettingsGroup
+          title={uiText('Skin')}
+          footer={uiText(
+            'Optional seasonal and stylistic layers on top of your color palette. Off by default.',
+          )}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: 12,
+            }}
+          >
+            {studioSkinIds.map((id) => {
+              const option = studioSkins[id]
+              const selected = skin === id
+              return (
+                <Pressable
+                  key={id}
+                  testID={'Studio skin ' + option.name}
+                  accessibilityRole="radio"
+                  accessibilityLabel={option.name}
+                  accessibilityHint={option.description}
+                  accessibilityState={{ checked: selected }}
+                  aria-checked={selected}
+                  onPress={() => updateMobilePreferences({ skin: id })}
+                  style={({ pressed }) => ({
+                    width: '48%',
+                    flexGrow: 1,
+                    minWidth: 132,
+                    borderRadius: 16,
+                    padding: 12,
+                    gap: 10,
+                    backgroundColor: selected ? colors.selection : colors.background,
+                    borderWidth: selected ? 1.5 : 1,
+                    borderColor: selected ? colors.accent : colors.border,
+                    opacity: pressed ? 0.78 : 1,
+                  })}
+                >
+                  <View
+                    accessible={false}
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      gap: 12,
+                      paddingVertical: 6,
+                    }}
+                  >
+                    <SkinOrb id={id} colors={option.preview.light} />
+                    <SkinOrb id={id} colors={option.preview.dark} />
+                  </View>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                    }}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
+                    >
+                      {option.name}
+                    </Text>
+                    {selected && <Icon name="check" size={14} color={colors.accent} />}
+                  </View>
+                  <Text numberOfLines={2} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                    {option.description}
+                  </Text>
+                </Pressable>
+              )
+            })}
+            {customSkins.map((custom) => {
+              const selected = skin === custom.id
+              const preview = customSkinPreview(custom)
+              return (
+                <View
+                  key={custom.id}
+                  style={{
+                    width: '48%',
+                    flexGrow: 1,
+                    minWidth: 132,
+                    borderRadius: 16,
+                    padding: 12,
+                    gap: 8,
+                    backgroundColor: selected ? colors.selection : colors.background,
+                    borderWidth: selected ? 1.5 : 1,
+                    borderColor: selected ? colors.accent : colors.border,
+                  }}
+                >
+                  <Pressable
+                    testID={'Studio skin ' + custom.name}
+                    accessibilityRole="radio"
+                    accessibilityLabel={custom.name}
+                    accessibilityHint={custom.description}
+                    accessibilityState={{ checked: selected }}
+                    aria-checked={selected}
+                    onPress={() => updateMobilePreferences({ skin: custom.id })}
+                    style={({ pressed }) => ({
+                      gap: 10,
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <View
+                      accessible={false}
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        gap: 12,
+                        paddingVertical: 6,
+                      }}
+                    >
+                      <SkinOrb
+                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
+                        colors={preview.light}
+                      />
+                      <SkinOrb
+                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
+                        colors={preview.dark}
+                      />
+                    </View>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                      }}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
+                      >
+                        {custom.name}
+                      </Text>
+                      {selected && <Icon name="check" size={14} color={colors.accent} />}
+                    </View>
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
+                    >
+                      {custom.description}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Remove')}
+                    onPress={() =>
+                      updateMobilePreferences({
+                        customSkins: removeCustomStudioSkin(customSkins, custom.id),
+                        ...(skin === custom.id ? { skin: 'none' } : {}),
+                      })
+                    }
+                    style={{ alignSelf: 'flex-end', paddingVertical: 2 }}
+                  >
+                    <Text style={[styles.muted, { fontSize: 12, color: colors.error }]}>
+                      {uiText('Remove')}
+                    </Text>
+                  </Pressable>
+                </View>
+              )
+            })}
+          </View>
+          {skin === 'winter' && (
+            <Choice
+              label={uiText('Snowfall')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Frost only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Flurry') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'summer' && (
+            <Choice
+              label={uiText('Sun & fireflies')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Sunlit only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Fireflies') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'terminal' && (
+            <Choice
+              label={uiText('CRT effects')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Clean CRT') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Matrix rain') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {resolveStudioSkin(skin, customSkins).kind === 'custom' && (
+            <Choice
+              label={uiText('Skin effects')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Chrome only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Lively') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
         </SettingsGroup>
         <SettingsGroup
           title={uiText('Text')}
@@ -616,6 +1000,147 @@ function PaletteOrb({ colors }: { colors: StudioThemeColors }) {
           bottom: 3,
         }}
       />
+    </View>
+  )
+}
+
+function SkinOrb({ id, colors }: { id: StudioSkinId; colors: StudioSkinPreview }) {
+  const isTerminal = id === 'terminal'
+  return (
+    <View
+      accessible={false}
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: isTerminal ? 6 : 17,
+        backgroundColor: colors.skyBottom,
+        borderWidth: 2,
+        borderColor: colors.accent,
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
+    >
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 16,
+          backgroundColor: colors.skyTop,
+        }}
+      />
+      {id === 'winter' ? (
+        <>
+          <View
+            style={{
+              position: 'absolute',
+              top: 6,
+              left: 8,
+              width: 5,
+              height: 5,
+              borderRadius: 2.5,
+              backgroundColor: colors.flake,
+              opacity: 0.9,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              top: 14,
+              right: 7,
+              width: 6,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: colors.frost,
+              opacity: 0.85,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 6,
+              left: 12,
+              width: 4,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: colors.flake,
+              opacity: 0.8,
+            }}
+          />
+        </>
+      ) : id === 'summer' ? (
+        <>
+          <View
+            style={{
+              position: 'absolute',
+              top: 5,
+              right: 6,
+              width: 10,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: colors.frost,
+              opacity: 0.95,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              left: 0,
+              right: 0,
+              height: 9,
+              backgroundColor: colors.ridge,
+              opacity: 0.78,
+            }}
+          />
+        </>
+      ) : isTerminal ? (
+        <>
+          <View
+            style={{
+              position: 'absolute',
+              top: 8,
+              left: 6,
+              width: 14,
+              height: 2,
+              backgroundColor: colors.accent,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              top: 14,
+              left: 6,
+              width: 10,
+              height: 2,
+              backgroundColor: colors.frost,
+              opacity: 0.8,
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 6,
+              right: 6,
+              width: 5,
+              height: 7,
+              backgroundColor: colors.accent,
+            }}
+          />
+        </>
+      ) : (
+        <View
+          style={{
+            width: 14,
+            height: 14,
+            borderRadius: 7,
+            backgroundColor: colors.border,
+            opacity: 0.65,
+          }}
+        />
+      )}
     </View>
   )
 }

@@ -1,12 +1,27 @@
 import {
   applicationShortcutLabel,
+  resolveStudioSkin,
   shortcutBinding,
   useAppPreferences,
   useStudioHost,
+  type CustomSkinBadgeIcon,
 } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect } from 'react'
-import { Monitor, Search } from 'lucide-react'
+import {
+  Flame,
+  Heart,
+  Leaf,
+  Monitor,
+  Moon,
+  Search,
+  Snowflake,
+  Sparkles,
+  Star,
+  Sun,
+  Terminal,
+  Zap,
+} from 'lucide-react'
 import { HeaderMainSlot, Button, Tooltip, TooltipContent, TooltipTrigger } from '@dovo/studio-ui'
 export type DesktopPlatform = 'darwin' | 'win32' | 'linux'
 export function TitleBar({
@@ -27,7 +42,8 @@ export function TitleBar({
   onSearch: () => void
 }) {
   const { appInfo } = useStudioHost()
-  const { shortcutOverrides } = useAppPreferences()
+  const { shortcutOverrides, skin, customSkins } = useAppPreferences()
+  const resolvedSkin = resolveStudioSkin(skin, customSkins)
   const [focused, setFocused] = useApplicationState(
     () => typeof document === 'undefined' || document.hasFocus(),
   )
@@ -49,7 +65,28 @@ export function TitleBar({
       data-window-focused={!platform || focused}
     >
       <div className="studio-titlebar-brand">
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'winter' && (
+          <Snowflake size={14} className="studio-winter-brand-flake" aria-hidden="true" />
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'summer' && (
+          <Sun size={14} className="studio-summer-brand-sun" aria-hidden="true" />
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'terminal' && (
+          <Terminal size={14} className="studio-terminal-brand-icon" aria-hidden="true" />
+        )}
+        {resolvedSkin.kind === 'custom' && (
+          <CustomBrandIcon
+            icon={resolvedSkin.skin.badgeIcon}
+            className="studio-custom-brand-icon"
+          />
+        )}
         <span className="studio-titlebar-name">Dovo Studio</span>
+        {((resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'terminal') ||
+          (resolvedSkin.kind === 'custom' &&
+            resolvedSkin.skin.typography === 'mono' &&
+            resolvedSkin.skin.chromeStyle === 'sharp')) && (
+          <span className="studio-terminal-brand-cursor" aria-hidden="true" />
+        )}
         {appInfo && appInfo.channel !== 'stable' && (
           <span className="rounded border px-1.5 text-[10px] text-muted-foreground">
             {appInfo.channel === 'nightly' ? 'Nightly' : 'Dev'}
@@ -106,4 +143,21 @@ export function TitleBar({
       )}
     </header>
   )
+}
+
+function CustomBrandIcon({ icon, className }: { icon: CustomSkinBadgeIcon; className: string }) {
+  const icons: Record<CustomSkinBadgeIcon, typeof Sparkles> = {
+    sparkles: Sparkles,
+    snowflake: Snowflake,
+    sun: Sun,
+    terminal: Terminal,
+    flame: Flame,
+    leaf: Leaf,
+    moon: Moon,
+    star: Star,
+    zap: Zap,
+    heart: Heart,
+  }
+  const IconComponent = icons[icon]
+  return <IconComponent size={14} className={className} aria-hidden="true" />
 }

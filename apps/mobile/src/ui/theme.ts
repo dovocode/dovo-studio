@@ -11,6 +11,14 @@ import {
   type StudioThemeId,
   type StudioThemeMode,
 } from '@dovo/studio-core/themes'
+import {
+  defaultStudioSkin,
+  defaultStudioSkinEffects,
+  resolveStudioSkin,
+  type CustomStudioSkin,
+  type StudioSkinEffects,
+  type StudioSkinId,
+} from '@dovo/studio-core/skins'
 
 const { StyleSheet } = ReactNative
 const platformOs = (): string => {
@@ -103,19 +111,30 @@ export function createMobileTheme(
     uiFontFamily?: '' | 'rounded' | 'serif' | 'mono'
     uiTextSize?: number
     monospaceFontFamily?: string
+    skin?: StudioSkinId
+    skinEffects?: StudioSkinEffects
+    customSkins?: readonly CustomStudioSkin[]
   } = {},
 ) {
+  const customSkins = accessibility.customSkins ?? []
+  const resolvedSkin = resolveStudioSkin(accessibility.skin ?? defaultStudioSkin, customSkins)
+  const skin = resolvedSkin.id
+  const customSkin = resolvedSkin.kind === 'custom' ? resolvedSkin.skin : undefined
+  const skinEffects = accessibility.skinEffects ?? defaultStudioSkinEffects
   const colors = createMobileColors(palette, mode, accessibility)
   const typography = resolveMobileTypography(accessibility)
   return {
     palette,
+    skin,
+    customSkin,
+    skinEffects,
     mode,
     highContrast: !!accessibility.highContrast,
     reduceTransparency: accessibility.reduceTransparency ?? true,
     reduceMotion: false,
     colors,
     typography,
-    styles: createStyles(colors, !!accessibility.highContrast),
+    styles: createStyles(colors, !!accessibility.highContrast, skin, customSkin, mode),
     syntaxTheme: code?.theme ?? studioSyntaxTheme(palette, mode),
     code: code
       ? {
@@ -141,17 +160,42 @@ export type MobileTheme = ReturnType<typeof createMobileTheme>
 export const MobileThemeContext = createContext(createMobileTheme('dovo', 'dark'))
 export const useTheme = () => useContext(MobileThemeContext)
 
-function createStyles(colors: MobileColors, highContrast: boolean) {
+function createStyles(
+  colors: MobileColors,
+  highContrast: boolean,
+  skin: StudioSkinId,
+  customSkin: CustomStudioSkin | undefined,
+  mode: StudioThemeMode,
+) {
+  const skinBorderColor = highContrast
+    ? colors.border
+    : customSkin
+      ? customSkin[mode].border
+      : skin === 'winter'
+        ? mode === 'dark'
+          ? 'rgba(186, 230, 253, 0.24)'
+          : 'rgba(56, 189, 248, 0.34)'
+        : skin === 'summer'
+          ? mode === 'dark'
+            ? 'rgba(251, 191, 36, 0.26)'
+            : 'rgba(245, 158, 11, 0.34)'
+          : skin === 'terminal'
+            ? mode === 'dark'
+              ? 'rgba(74, 222, 128, 0.32)'
+              : 'rgba(22, 163, 74, 0.34)'
+            : colors.border
+  const cardRadius =
+    skin === 'terminal' || customSkin?.chromeStyle === 'sharp' ? 6 : designTokens.radius.card
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: { padding: 16, gap: 12 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
     card: {
       backgroundColor: colors.surface,
-      borderRadius: designTokens.radius.card,
+      borderRadius: cardRadius,
       padding: 12,
-      borderWidth: highContrast ? 1 : 0,
-      borderColor: colors.border,
+      borderWidth: highContrast ? 1 : skin !== 'none' ? StyleSheet.hairlineWidth : 0,
+      borderColor: skinBorderColor,
       boxShadow: 'none',
       gap: 8,
     },

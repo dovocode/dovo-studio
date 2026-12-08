@@ -8,6 +8,7 @@
 @import './styles/browser.css';
 @import './styles/workbench.css';
 @import './styles/settings-and-views.css';
+@import './styles/skins.css';
 @source '../../web-ui/src';
 @source './';
 @source '../../extension-tasks/src';

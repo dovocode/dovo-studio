@@ -211,6 +211,7 @@ export {
   type AppPreferences,
 } from './preferences'
 export * from './themes'
+export * from './skins'
 
 export { LauncherWorkspaceProvider } from './workspace/launcher-provider'
 

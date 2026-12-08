@@ -48,6 +48,8 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  buildAgentSkinPrompt,
+  queueAgentPrompt,
   type StudioViewProps,
   updateAppPreferences,
   useAppPreferences,
@@ -79,6 +81,7 @@ import { SettingsNav } from './settings-nav'
 import { useConfirmSettingsNavigation, WorkspaceDraftScope } from '@dovo/studio-core'
 import { appSettingsExtension } from './app-extension'
 import { useAppearance, type WindowColors } from './appearance'
+import { StudioSkinOverlay } from './skin-overlay'
 import { useTaskNotifications, type NotificationTarget } from './task-notifications'
 import { TaskNotificationNotice } from './task-notice'
 import { createExtensionCatalog } from './extension-catalog'
@@ -305,6 +308,8 @@ function WorkbenchContent({
     unifiedWorkspaceEnabled,
     unifiedWorkspaceHideNormalModes,
     browserProfiles,
+    skin,
+    customSkins,
   } = useAppPreferences()
   const workspaceModes = { unifiedWorkspaceEnabled, unifiedWorkspaceHideNormalModes }
   useAppearance(windowColors)
@@ -1181,6 +1186,23 @@ function WorkbenchContent({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [palette, navigate, goBack, setPalette])
+  useEffect(() => {
+    const onStartPrompt = (event: Event) => {
+      const prompt = (event as CustomEvent<{ prompt?: string }>).detail?.prompt?.trim()
+      if (!prompt) return
+      queueAgentPrompt(prompt)
+      setSettingsTarget(null)
+      setPalette(false)
+      void navigate({ viewId: 'tasks' })
+      queueMicrotask(() => {
+        window.dispatchEvent(
+          new CustomEvent('dovo:append-draft', { detail: { startup: true, text: prompt } }),
+        )
+      })
+    }
+    window.addEventListener('dovo:start-agent-prompt', onStartPrompt)
+    return () => window.removeEventListener('dovo:start-agent-prompt', onStartPrompt)
+  }, [navigate, setPalette, setSettingsTarget])
   const studioExtensionsEnabled =
     snapshot?.studioExtensionsSupported === true ||
     runtimes.some((runtime) => runtime.snapshot?.studioExtensionsSupported === true)
@@ -1266,6 +1288,7 @@ function WorkbenchContent({
         }
       >
         <div className="studio" data-platform={desktopPlatform} data-thread-window={!!threadWindow}>
+          <StudioSkinOverlay />
           <div className="studio-header-corner" aria-hidden="true" />
           <TaskNotificationNotice
             notice={taskNotice.notice}
@@ -1638,7 +1661,7 @@ function WorkbenchContent({
                         [
                           'appearance',
                           'Appearance settings',
-                          ['theme', 'dark', 'light', 'sidebar'],
+                          ['theme', 'dark', 'light', 'sidebar', 'skin', 'winter'],
                         ],
                         ['notifications', 'Notification settings', ['alerts', 'push', 'sound']],
                         ['shortcuts', 'Keyboard shortcuts', ['hotkeys', 'keys']],
@@ -1650,6 +1673,57 @@ function WorkbenchContent({
                       aliases,
                       run: () => navigate({ viewId: 'settings', entityId: sectionId }),
                     })),
+                    ...(
+                      [
+                        [
+                          'winter',
+                          'Winter',
+                          ['skin', 'skins', 'winter', 'snow', 'frost', 'seasonal'],
+                        ],
+                        [
+                          'summer',
+                          'Summer',
+                          ['skin', 'skins', 'summer', 'sun', 'sunset', 'fireflies', 'seasonal'],
+                        ],
+                        [
+                          'terminal',
+                          'Terminal',
+                          ['skin', 'skins', 'terminal', 'crt', 'scanlines', 'matrix', 'phosphor'],
+                        ],
+                      ] as const
+                    ).map(([id, name, aliases]) => ({
+                      id: `dovo.skin.${id}`,
+                      title:
+                        skin === id
+                          ? uiText(`Disable ${name} skin`)
+                          : uiText(`Enable ${name} skin`),
+                      category: uiText('Appearance'),
+                      aliases,
+                      run: () => updateAppPreferences({ skin: skin === id ? 'none' : id }),
+                    })),
+                    ...customSkins.map((custom) => ({
+                      id: `dovo.skin.${custom.id}`,
+                      title:
+                        skin === custom.id
+                          ? uiText(`Disable ${custom.name} skin`)
+                          : uiText(`Enable ${custom.name} skin`),
+                      category: uiText('Appearance'),
+                      aliases: ['skin', 'skins', 'custom', custom.name.toLowerCase()],
+                      run: () =>
+                        updateAppPreferences({ skin: skin === custom.id ? 'none' : custom.id }),
+                    })),
+                    {
+                      id: 'dovo.skin.create-with-agent',
+                      title: uiText('Create custom skin with an agent'),
+                      category: uiText('Appearance'),
+                      aliases: ['skin', 'skins', 'custom', 'agent', 'design', 'create'],
+                      run: () =>
+                        window.dispatchEvent(
+                          new CustomEvent('dovo:start-agent-prompt', {
+                            detail: { prompt: buildAgentSkinPrompt('') },
+                          }),
+                        ),
+                    },
                     ...(runtimes.length
                       ? (() => {
                           let recentIds: string[] = []

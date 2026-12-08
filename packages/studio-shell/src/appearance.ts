@@ -7,6 +7,7 @@ import {
   systemAppFont,
   systemMonoFont,
   statusColors,
+  resolveStudioSkin,
 } from '@dovo/studio-core'
 
 /** Colours for native window chrome the document cannot paint: the title bar strip and the
@@ -17,6 +18,9 @@ export type WindowColors = { background: string; symbol: string }
 export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown) {
   const {
     themePalette,
+    skin,
+    skinEffects,
+    customSkins,
     themeGlow,
     themeGradients,
     textSize,
@@ -45,6 +49,37 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     root.dataset.chatWidth = chatWidth
     root.dataset.theme = mode
     root.dataset.themePalette = themePalette
+    const resolvedSkin = resolveStudioSkin(skin, customSkins)
+    root.dataset.skin = resolvedSkin.kind === 'custom' ? 'custom' : resolvedSkin.id
+    root.dataset.skinEffects = skinEffects
+    if (resolvedSkin.kind === 'custom') {
+      const customPalette = resolvedSkin.skin[mode]
+      root.dataset.skinId = resolvedSkin.id
+      root.dataset.skinChrome = resolvedSkin.skin.chromeStyle
+      root.dataset.skinTypography = resolvedSkin.skin.typography
+      root.dataset.skinComposerTop = resolvedSkin.skin.composerTop
+      root.style.setProperty('--skin-custom-accent', customPalette.accent)
+      root.style.setProperty('--skin-custom-secondary', customPalette.secondary)
+      root.style.setProperty('--skin-custom-surface-tint', customPalette.surfaceTint)
+      root.style.setProperty('--skin-custom-border', customPalette.border)
+      root.style.setProperty('--skin-custom-particle', customPalette.particle)
+      root.style.setProperty('--skin-custom-rim', customPalette.rim)
+    } else {
+      delete root.dataset.skinId
+      delete root.dataset.skinChrome
+      delete root.dataset.skinTypography
+      delete root.dataset.skinComposerTop
+      for (const prop of [
+        '--skin-custom-accent',
+        '--skin-custom-secondary',
+        '--skin-custom-surface-tint',
+        '--skin-custom-border',
+        '--skin-custom-particle',
+        '--skin-custom-rim',
+      ]) {
+        root.style.removeProperty(prop)
+      }
+    }
     root.dataset.themeGlow = String(themeGlow)
     root.dataset.themeGradients = String(themeGradients)
     root.style.setProperty('--studio-glow-strength', String(themeGlow))
@@ -62,6 +97,9 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
   }, [
     mode,
     themePalette,
+    skin,
+    skinEffects,
+    customSkins,
     themeGlow,
     themeGradients,
     colors,

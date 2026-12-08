@@ -79,11 +79,11 @@ const built = await build({
       import {useMobilePreferences,updateMobilePreferences} from './src/runtime/preferences/app-preferences';
       window.fieldMounts=0;window.draftMounts=0;window.transparencyReads=0;
       function Draft(){
-        const {colors,mode,palette,code,highContrast,reduceTransparency}=useTheme();
+        const {colors,mode,palette,skin,code,highContrast,reduceTransparency}=useTheme();
         const preferences=useMobilePreferences();const draft=useDraft('task','');
         const [sending,setSending]=useState(false);const [tab,setTab]=useState('overview');
         useEffect(()=>{window.draftMounts++},[]);
-        window.currentTheme={colors,mode,palette,code,highContrast,reduceTransparency};window.preferences=preferences;
+        window.currentTheme={colors,mode,palette,skin,code,highContrast,reduceTransparency};window.preferences=preferences;
         window.configure=updateMobilePreferences;window.setSending=setSending;
         return <div id="draft" style={{background:colors.background,color:colors.text}}>
           <ComposerField value={sending?'':draft.text} revision={JSON.stringify([draft.revision,sending])} onChangeText={text=>draft.update(text,'keyboard')} onSelectionChange={()=>{}} editable={draft.ready&&!sending} showOptions trailingControlCount={0}/>
@@ -379,6 +379,20 @@ try {
     () => window.currentTheme.highContrast && !window.currentTheme.reduceTransparency,
   )
   await assertSolidSurface()
+  assert.equal(await page.getByLabel('Message').inputValue(), 'Draft survives theme changes')
+  assert.equal(await page.evaluate(() => window.currentTheme.skin), 'none')
+  await page.getByRole('radio', { name: 'Winter', exact: true }).click()
+  await page.waitForFunction(() => window.currentTheme.skin === 'winter')
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem('dovo.mobile-preferences.v1')).skin === 'winter',
+  )
+  await load()
+  assert.equal(await page.evaluate(() => window.currentTheme.skin), 'winter')
+  await page.getByRole('radio', { name: 'None', exact: true }).click()
+  await page.waitForFunction(() => window.currentTheme.skin === 'none')
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem('dovo.mobile-preferences.v1')).skin === 'none',
+  )
   assert.equal(await page.getByLabel('Message').inputValue(), 'Draft survives theme changes')
   assert.deepEqual(errors, [])
   console.log(

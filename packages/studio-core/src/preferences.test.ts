@@ -261,6 +261,52 @@ it('persists glow intensity and gradients independently of the palette', async (
   expect(reopened.readAppPreferences()).toMatchObject({ themeGlow: 0.35, themeGradients: false })
 })
 
+it('defaults skin to none, persists opt-in skins independently, and rejects unknown skins', async () => {
+  const local = storage()
+  vi.stubGlobal('localStorage', local)
+  const { readAppPreferences, updateAppPreferences } = await import('./preferences')
+  expect(readAppPreferences()).toMatchObject({ skin: 'none', skinEffects: 'gentle' })
+  updateAppPreferences({ skin: 'winter', skinEffects: 'lively', themePalette: 'nord' })
+  vi.resetModules()
+  const reopened = await import('./preferences')
+  expect(reopened.readAppPreferences()).toMatchObject({
+    skin: 'winter',
+    skinEffects: 'lively',
+    themePalette: 'nord',
+  })
+  reopened.updateAppPreferences({ skin: 'summer', themePalette: 'dovo', skinEffects: 'minimal' })
+  expect(reopened.readAppPreferences()).toMatchObject({
+    skin: 'summer',
+    skinEffects: 'minimal',
+    themePalette: 'dovo',
+  })
+  reopened.updateAppPreferences({ skin: 'terminal', skinEffects: 'gentle' })
+  expect(reopened.readAppPreferences()).toMatchObject({
+    skin: 'terminal',
+    skinEffects: 'gentle',
+    themePalette: 'dovo',
+  })
+  reopened.updateAppPreferences({ skin: 'none' })
+  expect(reopened.readAppPreferences().skin).toBe('none')
+  vi.resetModules()
+  vi.stubGlobal(
+    'localStorage',
+    storage({
+      'dovo.app-preferences.v1': JSON.stringify({
+        skin: 'retired',
+        skinEffects: 'blizzard',
+        themePalette: 'iris',
+      }),
+    }),
+  )
+  const invalid = await import('./preferences')
+  expect(invalid.readAppPreferences()).toMatchObject({
+    skin: 'none',
+    skinEffects: 'gentle',
+    themePalette: 'iris',
+  })
+})
+
 it.each([0, 1, -0.1, 1.1])('validates saved glow intensity %s', async (themeGlow) => {
   vi.stubGlobal(
     'localStorage',

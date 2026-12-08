@@ -1,0 +1,95 @@
+import { beforeEach, expect, it, vi } from 'vite-plus/test'
+import { executeStudioUI } from './studio-tools-ui'
+
+function makeStorage() {
+  const map = new Map<string, string>()
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value)
+    },
+    removeItem: (key: string) => {
+      map.delete(key)
+    },
+  }
+}
+
+const fakeDocument = { defaultView: {} } as unknown as Document
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', makeStorage())
+})
+
+it('lets an agent read, save, activate, switch, and delete custom skins via studio_ui', () => {
+  const initial = executeStudioUI(fakeDocument, { action: 'skin-read', sessionId: 'ui-1' }) as {
+    skin: string
+    customSkins: unknown[]
+    schema: { badgeIcon: string[] }
+  }
+  expect(initial.skin).toBe('none')
+  expect(initial.customSkins).toEqual([])
+  expect(initial.schema.badgeIcon).toContain('sparkles')
+
+  const saved = executeStudioUI(fakeDocument, {
+    action: 'skin-save',
+    sessionId: 'ui-1',
+    activate: true,
+    effects: 'lively',
+    skin: {
+      name: 'Synthwave Neon',
+      description: 'Electric magenta-cyan skyline with crisp scanlines.',
+      badgeIcon: 'zap',
+      typography: 'mono',
+      chromeStyle: 'sharp',
+      backdrop: 'scanlines',
+      composerTop: 'glow-rail',
+      windowBottom: 'bezel',
+      particles: { kind: 'stars', direction: 'float' },
+      effectsLabel: 'Neon glow',
+      dark: {
+        accent: '#f43f5e',
+        secondary: '#22d3ee',
+        surfaceTint: '#251033',
+        border: '#9d174d',
+        particle: '#67e8f9',
+        rim: '#fda4af',
+      },
+      light: {
+        accent: '#e11d48',
+        secondary: '#0891b2',
+        surfaceTint: '#fff1f2',
+        border: '#f9a8d4',
+        particle: '#06b6d4',
+        rim: '#ffffff',
+      },
+    },
+  }) as { skin: string; effects: string; customSkins: Array<{ id: string; createdBy?: string }> }
+  expect(saved.skin).toBe('custom-synthwave-neon')
+  expect(saved.effects).toBe('lively')
+  expect(saved.customSkins).toHaveLength(1)
+  expect(saved.customSkins[0]?.createdBy).toBe('agent')
+
+  const switched = executeStudioUI(fakeDocument, {
+    action: 'skin-set',
+    sessionId: 'ui-1',
+    skin: 'winter',
+    effects: 'gentle',
+  }) as { skin: string; effects: string }
+  expect(switched.skin).toBe('winter')
+  expect(switched.effects).toBe('gentle')
+
+  const reactivated = executeStudioUI(fakeDocument, {
+    action: 'skin-set',
+    sessionId: 'ui-1',
+    skin: 'custom-synthwave-neon',
+  }) as { skin: string }
+  expect(reactivated.skin).toBe('custom-synthwave-neon')
+
+  const deleted = executeStudioUI(fakeDocument, {
+    action: 'skin-delete',
+    sessionId: 'ui-1',
+    skinId: 'custom-synthwave-neon',
+  }) as { skin: string; customSkins: unknown[] }
+  expect(deleted.skin).toBe('none')
+  expect(deleted.customSkins).toEqual([])
+})
