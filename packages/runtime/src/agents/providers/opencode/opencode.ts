@@ -117,6 +117,7 @@ const remoteAdapter = {
     const lease = client(run.agent.endpoint, run.cwd, run.agent.env, true)
     const api = lease.value
     const registered: string[] = []
+    const ownedDovoTaskServers = new Set<string>()
     let ephemeralSessionId: string | undefined
     let interruption: Promise<void> | undefined
     let removeAbortListener: (() => void) | undefined
@@ -134,6 +135,14 @@ const remoteAdapter = {
         if (!server.enabled) continue
         const name = `${namespace}_${server.name}`
         registered.push(name)
+        if (
+          server.name === 'dovo_task' &&
+          run.taskId &&
+          (server.envValues?.DOVO_TASK_ID === run.taskId ||
+            server.headerValues?.['X-Dovo-Task-Id'] === run.taskId)
+        ) {
+          ownedDovoTaskServers.add(name)
+        }
         const connection = await api.mcp.add(
           {
             directory: run.cwd,
@@ -216,7 +225,9 @@ const remoteAdapter = {
           pattern: '*',
           action:
             run.agent.permission === 'read-only'
-              ? 'deny'
+              ? ownedDovoTaskServers.has(name)
+                ? 'allow'
+                : 'deny'
               : toolPolicyDisposition(run, 'other') === 'allow'
                 ? 'allow'
                 : 'ask',
