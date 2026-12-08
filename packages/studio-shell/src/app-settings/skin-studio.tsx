@@ -42,7 +42,16 @@ import {
   sanitizeCustomSkinSvg,
   type CustomSkinSvgSlot,
 } from '@dovo/studio-core/skin-svg'
-import { Button, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  Checkbox,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 import {
   Copy,
   Eye,
@@ -65,8 +74,52 @@ import { ensureSkinsStylesheet } from '../appearance'
 
 type EditorTab = 'palette' | 'fonts' | 'surfaces' | 'motion' | 'svgs' | 'presets'
 
-const selectClass =
-  'h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-ring'
+const EMPTY_SELECT_VALUE = '__default__'
+
+function StudioSelect<T extends string>({
+  ariaLabel,
+  value,
+  options,
+  onChange,
+  allowDefaultLabel,
+  triggerClassName = 'w-full',
+}: {
+  ariaLabel: string
+  value: T | ''
+  options: readonly T[]
+  onChange: (value: T | '') => void
+  allowDefaultLabel?: string
+  triggerClassName?: string
+}) {
+  const resolvedValue = value === '' ? EMPTY_SELECT_VALUE : value
+  return (
+    <Select
+      value={resolvedValue}
+      onValueChange={(next) => {
+        if (allowDefaultLabel && next === EMPTY_SELECT_VALUE) {
+          onChange('')
+          return
+        }
+        const matched = options.find((item) => item === next)
+        if (matched !== undefined) onChange(matched)
+      }}
+    >
+      <SelectTrigger aria-label={ariaLabel} className={triggerClassName}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className="max-h-[min(18rem,var(--radix-select-content-available-height))]">
+        {allowDefaultLabel && (
+          <SelectItem value={EMPTY_SELECT_VALUE}>{allowDefaultLabel}</SelectItem>
+        )}
+        {options.map((item) => (
+          <SelectItem key={item} value={item}>
+            {item}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 const coreColorFields: Array<{ key: keyof CustomSkinPalette; label: string }> = [
   { key: 'accent', label: 'Accent' },
@@ -526,26 +579,18 @@ export function SkinStudioEditor({
                 <WandSparkles className="size-3" aria-hidden="true" />
                 Auto light from dark
               </Button>
-              <label className="flex items-center gap-1.5 text-xs">
+              <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-muted-foreground">Badge icon</span>
-                <select
-                  aria-label="Skin badge icon"
+                <StudioSelect
+                  ariaLabel="Skin badge icon"
                   value={draft.badgeIcon}
-                  onChange={(event) =>
-                    updateDraft((c) => ({
-                      ...c,
-                      badgeIcon: event.target.value as CustomStudioSkin['badgeIcon'],
-                    }))
-                  }
-                  className="h-7 rounded-md border border-border bg-background px-2 text-xs"
-                >
-                  {customSkinBadgeIcons.map((icon) => (
-                    <option key={icon} value={icon}>
-                      {icon}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={customSkinBadgeIcons}
+                  triggerClassName="h-7 w-28 text-xs"
+                  onChange={(badgeIcon) => {
+                    if (badgeIcon) updateDraft((c) => ({ ...c, badgeIcon }))
+                  }}
+                />
+              </div>
             </div>
           </div>
 
@@ -642,26 +687,17 @@ export function SkinStudioEditor({
       {tab === 'fonts' && (
         <div className="space-y-3">
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <label className="space-y-1 text-[11px]">
-              <span className="font-medium">Typography preset</span>
-              <select
-                aria-label="Skin typography preset"
+            <div className="space-y-1 text-[11px]">
+              <span className="block font-medium">Typography preset</span>
+              <StudioSelect
+                ariaLabel="Skin typography preset"
                 value={draft.typography}
-                onChange={(event) =>
-                  updateDraft((c) => ({
-                    ...c,
-                    typography: event.target.value as CustomStudioSkin['typography'],
-                  }))
-                }
-                className={selectClass}
-              >
-                {customSkinTypographies.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={customSkinTypographies}
+                onChange={(typography) => {
+                  if (typography) updateDraft((c) => ({ ...c, typography }))
+                }}
+              />
+            </div>
             <label className="space-y-1 text-[11px]">
               <span className="font-medium">Heading font family</span>
               <Input
@@ -707,119 +743,69 @@ export function SkinStudioEditor({
                 }
               />
             </label>
-            <label className="space-y-1 text-[11px]">
-              <span className="font-medium">Heading weight</span>
-              <select
-                aria-label="Skin heading weight"
+            <div className="space-y-1 text-[11px]">
+              <span className="block font-medium">Heading weight</span>
+              <StudioSelect
+                ariaLabel="Skin heading weight"
                 value={draft.fonts?.headingWeight ?? ''}
-                onChange={(event) =>
+                options={customSkinHeadingWeights}
+                allowDefaultLabel="Default"
+                onChange={(headingWeight) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: {
-                      ...c.fonts,
-                      headingWeight: (event.target.value ||
-                        undefined) as CustomStudioSkin['fonts'] extends infer F
-                        ? F extends { headingWeight?: infer W }
-                          ? W
-                          : never
-                        : never,
-                    },
+                    fonts: { ...c.fonts, headingWeight: headingWeight || undefined },
                   }))
                 }
-                className={selectClass}
-              >
-                <option value="">Default</option>
-                {customSkinHeadingWeights.map((weight) => (
-                  <option key={weight} value={weight}>
-                    {weight}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-[11px]">
-              <span className="font-medium">Heading tracking</span>
-              <select
-                aria-label="Skin heading tracking"
+              />
+            </div>
+            <div className="space-y-1 text-[11px]">
+              <span className="block font-medium">Heading tracking</span>
+              <StudioSelect
+                ariaLabel="Skin heading tracking"
                 value={draft.fonts?.headingTracking ?? ''}
-                onChange={(event) =>
+                options={customSkinHeadingTrackings}
+                allowDefaultLabel="Default"
+                onChange={(headingTracking) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: {
-                      ...c.fonts,
-                      headingTracking: (event.target.value ||
-                        undefined) as CustomStudioSkin['fonts'] extends infer F
-                        ? F extends { headingTracking?: infer T }
-                          ? T
-                          : never
-                        : never,
-                    },
+                    fonts: { ...c.fonts, headingTracking: headingTracking || undefined },
                   }))
                 }
-                className={selectClass}
-              >
-                <option value="">Default</option>
-                {customSkinHeadingTrackings.map((tracking) => (
-                  <option key={tracking} value={tracking}>
-                    {tracking}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
           </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">
-            <label className="space-y-1 text-[11px]">
-              <span className="font-medium">Body line height</span>
-              <select
-                aria-label="Skin body line height"
+            <div className="space-y-1 text-[11px]">
+              <span className="block font-medium">Body line height</span>
+              <StudioSelect
+                ariaLabel="Skin body line height"
                 value={draft.fonts?.bodyLineHeight ?? ''}
-                onChange={(event) =>
+                options={customSkinBodyLineHeights}
+                allowDefaultLabel="Default"
+                onChange={(bodyLineHeight) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: {
-                      ...c.fonts,
-                      bodyLineHeight: (event.target.value || undefined) as NonNullable<
-                        CustomStudioSkin['fonts']
-                      >['bodyLineHeight'],
-                    },
+                    fonts: { ...c.fonts, bodyLineHeight: bodyLineHeight || undefined },
                   }))
                 }
-                className={selectClass}
-              >
-                <option value="">Default</option>
-                {customSkinBodyLineHeights.map((lh) => (
-                  <option key={lh} value={lh}>
-                    {lh}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-[11px]">
-              <span className="font-medium">Body letter spacing</span>
-              <select
-                aria-label="Skin body tracking"
+              />
+            </div>
+            <div className="space-y-1 text-[11px]">
+              <span className="block font-medium">Body letter spacing</span>
+              <StudioSelect
+                ariaLabel="Skin body tracking"
                 value={draft.fonts?.bodyTracking ?? ''}
-                onChange={(event) =>
+                options={customSkinBodyTrackings}
+                allowDefaultLabel="Default"
+                onChange={(bodyTracking) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: {
-                      ...c.fonts,
-                      bodyTracking: (event.target.value || undefined) as NonNullable<
-                        CustomStudioSkin['fonts']
-                      >['bodyTracking'],
-                    },
+                    fonts: { ...c.fonts, bodyTracking: bodyTracking || undefined },
                   }))
                 }
-                className={selectClass}
-              >
-                <option value="">Default</option>
-                {customSkinBodyTrackings.map((tracking) => (
-                  <option key={tracking} value={tracking}>
-                    {tracking}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
             <label className="space-y-1 text-[11px] sm:col-span-2">
               <span className="font-medium">
                 UI type scale ({Math.round((draft.fonts?.scale ?? 1) * 100)}%)
@@ -845,52 +831,48 @@ export function SkinStudioEditor({
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={Boolean(draft.fonts?.headingUppercase)}
-                onChange={(event) =>
+                onCheckedChange={(checked) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: { ...c.fonts, headingUppercase: event.target.checked || undefined },
+                    fonts: { ...c.fonts, headingUppercase: checked === true || undefined },
                   }))
                 }
               />
               Uppercase headings
             </label>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={Boolean(draft.fonts?.headingItalic)}
-                onChange={(event) =>
+                onCheckedChange={(checked) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: { ...c.fonts, headingItalic: event.target.checked || undefined },
+                    fonts: { ...c.fonts, headingItalic: checked === true || undefined },
                   }))
                 }
               />
               Italic headings
             </label>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={Boolean(draft.fonts?.headingGlow)}
-                onChange={(event) =>
+                onCheckedChange={(checked) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: { ...c.fonts, headingGlow: event.target.checked || undefined },
+                    fonts: { ...c.fonts, headingGlow: checked === true || undefined },
                   }))
                 }
               />
               Luminous heading glow
             </label>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={draft.fonts?.codeLigatures ?? true}
-                onChange={(event) =>
+                onCheckedChange={(checked) =>
                   updateDraft((c) => ({
                     ...c,
-                    fonts: { ...c.fonts, codeLigatures: event.target.checked },
+                    fonts: { ...c.fonts, codeLigatures: checked === true },
                   }))
                 }
               />
@@ -946,52 +928,42 @@ export function SkinStudioEditor({
                   >
                     <span className="font-medium">{face.family}</span>
                     <div className="flex flex-wrap items-center gap-1">
-                      <select
-                        aria-label={`Font weight for ${face.family}`}
+                      <StudioSelect
+                        ariaLabel={`Font weight for ${face.family}`}
                         value={face.weight ?? '400'}
-                        onChange={(event) =>
+                        options={['100 900', '300', '400', '500', '600', '700'] as const}
+                        triggerClassName="h-6 w-20 px-1.5 text-[10px]"
+                        onChange={(weight) => {
+                          if (!weight) return
                           updateDraft((c) => ({
                             ...c,
                             fonts: {
                               ...c.fonts,
                               fontFaces: (c.fonts?.fontFaces ?? []).map((item, i) =>
-                                i === index ? { ...item, weight: event.target.value } : item,
+                                i === index ? { ...item, weight } : item,
                               ),
                             },
                           }))
-                        }
-                        className="h-6 rounded border border-border bg-background px-1 text-[10px]"
-                      >
-                        {['100 900', '300', '400', '500', '600', '700'].map((w) => (
-                          <option key={w} value={w}>
-                            {w}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        aria-label={`Font style for ${face.family}`}
+                        }}
+                      />
+                      <StudioSelect
+                        ariaLabel={`Font style for ${face.family}`}
                         value={face.style ?? 'normal'}
-                        onChange={(event) =>
+                        options={['normal', 'italic'] as const}
+                        triggerClassName="h-6 w-20 px-1.5 text-[10px]"
+                        onChange={(style) => {
+                          if (!style) return
                           updateDraft((c) => ({
                             ...c,
                             fonts: {
                               ...c.fonts,
                               fontFaces: (c.fonts?.fontFaces ?? []).map((item, i) =>
-                                i === index
-                                  ? {
-                                      ...item,
-                                      style: event.target.value as 'normal' | 'italic',
-                                    }
-                                  : item,
+                                i === index ? { ...item, style } : item,
                               ),
                             },
                           }))
-                        }
-                        className="h-6 rounded border border-border bg-background px-1 text-[10px]"
-                      >
-                        <option value="normal">normal</option>
-                        <option value="italic">italic</option>
-                      </select>
+                        }}
+                      />
                       <Button
                         type="button"
                         size="sm"
@@ -1058,351 +1030,172 @@ export function SkinStudioEditor({
       {/* TAB 3: SURFACES & GEOMETRY */}
       {tab === 'surfaces' && (
         <div className="grid gap-2.5 sm:grid-cols-2">
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Chrome style</span>
-            <select
-              aria-label="Skin chrome style"
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Chrome style</span>
+            <StudioSelect
+              ariaLabel="Skin chrome style"
               value={draft.chromeStyle}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  chromeStyle: event.target.value as CustomStudioSkin['chromeStyle'],
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinChromeStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Corner radius</span>
-            <select
-              aria-label="Skin corner radius"
+              options={customSkinChromeStyles}
+              onChange={(chromeStyle) => {
+                if (chromeStyle) updateDraft((c) => ({ ...c, chromeStyle }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Corner radius</span>
+            <StudioSelect
+              ariaLabel="Skin corner radius"
               value={draft.surfaces?.radius ?? 'rounded'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    radius: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['radius'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinRadiusPresets.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Border width</span>
-            <select
-              aria-label="Skin border width"
+              options={customSkinRadiusPresets}
+              onChange={(radius) => {
+                if (radius) updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, radius } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Border width</span>
+            <StudioSelect
+              ariaLabel="Skin border width"
               value={draft.surfaces?.borderWidth ?? 'hairline'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    borderWidth: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['borderWidth'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinBorderWidths.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Border style</span>
-            <select
-              aria-label="Skin border style"
+              options={customSkinBorderWidths}
+              onChange={(borderWidth) => {
+                if (borderWidth)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, borderWidth } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Border style</span>
+            <StudioSelect
+              ariaLabel="Skin border style"
               value={draft.surfaces?.borderStyle ?? 'solid'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    borderStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['borderStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinBorderStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Shadow depth</span>
-            <select
-              aria-label="Skin shadow depth"
+              options={customSkinBorderStyles}
+              onChange={(borderStyle) => {
+                if (borderStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, borderStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Shadow depth</span>
+            <StudioSelect
+              ariaLabel="Skin shadow depth"
               value={draft.surfaces?.shadowDepth ?? 'soft'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    shadowDepth: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['shadowDepth'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinShadowDepths.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">User message bubble</span>
-            <select
-              aria-label="Skin message style"
+              options={customSkinShadowDepths}
+              onChange={(shadowDepth) => {
+                if (shadowDepth)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, shadowDepth } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">User message bubble</span>
+            <StudioSelect
+              ariaLabel="Skin message style"
               value={draft.surfaces?.messageStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    messageStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['messageStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinMessageStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Assistant message style</span>
-            <select
-              aria-label="Skin assistant style"
+              options={customSkinMessageStyles}
+              onChange={(messageStyle) => {
+                if (messageStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, messageStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Assistant message style</span>
+            <StudioSelect
+              ariaLabel="Skin assistant style"
               value={draft.surfaces?.assistantStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    assistantStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['assistantStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinAssistantStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Button style</span>
-            <select
-              aria-label="Skin button style"
+              options={customSkinAssistantStyles}
+              onChange={(assistantStyle) => {
+                if (assistantStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, assistantStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Button style</span>
+            <StudioSelect
+              ariaLabel="Skin button style"
               value={draft.surfaces?.buttonStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    buttonStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['buttonStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinButtonStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Sidebar style</span>
-            <select
-              aria-label="Skin sidebar style"
+              options={customSkinButtonStyles}
+              onChange={(buttonStyle) => {
+                if (buttonStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, buttonStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Sidebar style</span>
+            <StudioSelect
+              ariaLabel="Skin sidebar style"
               value={draft.surfaces?.sidebarStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    sidebarStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['sidebarStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinSidebarStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Header / titlebar style</span>
-            <select
-              aria-label="Skin header style"
+              options={customSkinSidebarStyles}
+              onChange={(sidebarStyle) => {
+                if (sidebarStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, sidebarStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Header / titlebar style</span>
+            <StudioSelect
+              ariaLabel="Skin header style"
               value={draft.surfaces?.headerStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    headerStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['headerStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinHeaderStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Code block style</span>
-            <select
-              aria-label="Skin code block style"
+              options={customSkinHeaderStyles}
+              onChange={(headerStyle) => {
+                if (headerStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, headerStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Code block style</span>
+            <StudioSelect
+              ariaLabel="Skin code block style"
               value={draft.surfaces?.codeBlockStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    codeBlockStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['codeBlockStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinCodeBlockStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Window frame accent</span>
-            <select
-              aria-label="Skin window frame"
+              options={customSkinCodeBlockStyles}
+              onChange={(codeBlockStyle) => {
+                if (codeBlockStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, codeBlockStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Window frame accent</span>
+            <StudioSelect
+              ariaLabel="Skin window frame"
               value={draft.surfaces?.windowFrame ?? 'none'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    windowFrame: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['windowFrame'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinWindowFrames.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Focus ring style</span>
-            <select
-              aria-label="Skin focus style"
+              options={customSkinWindowFrames}
+              onChange={(windowFrame) => {
+                if (windowFrame)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, windowFrame } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Focus ring style</span>
+            <StudioSelect
+              ariaLabel="Skin focus style"
               value={draft.surfaces?.focusStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    focusStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['focusStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinFocusStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Scrollbar style</span>
-            <select
-              aria-label="Skin scrollbar style"
+              options={customSkinFocusStyles}
+              onChange={(focusStyle) => {
+                if (focusStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, focusStyle } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Scrollbar style</span>
+            <StudioSelect
+              ariaLabel="Skin scrollbar style"
               value={draft.surfaces?.scrollbarStyle ?? 'default'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  surfaces: {
-                    ...c.surfaces,
-                    scrollbarStyle: event.target.value as NonNullable<
-                      CustomStudioSkin['surfaces']
-                    >['scrollbarStyle'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinScrollbarStyles.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={customSkinScrollbarStyles}
+              onChange={(scrollbarStyle) => {
+                if (scrollbarStyle)
+                  updateDraft((c) => ({ ...c, surfaces: { ...c.surfaces, scrollbarStyle } }))
+              }}
+            />
+          </div>
           <label className="space-y-1 text-[11px]">
             <span className="font-medium">Glass blur ({draft.surfaces?.glassBlur ?? 0} px)</span>
             <input
@@ -1475,13 +1268,12 @@ export function SkinStudioEditor({
             />
           </label>
           <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-xs">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={Boolean(draft.surfaces?.cursorBlink)}
-              onChange={(event) =>
+              onCheckedChange={(checked) =>
                 updateDraft((c) => ({
                   ...c,
-                  surfaces: { ...c.surfaces, cursorBlink: event.target.checked },
+                  surfaces: { ...c.surfaces, cursorBlink: checked === true },
                 }))
               }
             />
@@ -1493,137 +1285,73 @@ export function SkinStudioEditor({
       {/* TAB 4: BACKDROP, PATTERNS & PARTICLES */}
       {tab === 'motion' && (
         <div className="grid gap-2.5 sm:grid-cols-2">
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Backdrop</span>
-            <select
-              aria-label="Skin backdrop"
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Backdrop</span>
+            <StudioSelect
+              ariaLabel="Skin backdrop"
               value={draft.backdrop}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  backdrop: event.target.value as CustomStudioSkin['backdrop'],
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinBackdrops.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Surface pattern</span>
-            <select
-              aria-label="Skin surface pattern"
+              options={customSkinBackdrops}
+              onChange={(backdrop) => {
+                if (backdrop) updateDraft((c) => ({ ...c, backdrop }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Surface pattern</span>
+            <StudioSelect
+              ariaLabel="Skin surface pattern"
               value={draft.pattern?.kind ?? 'none'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  pattern: {
-                    ...c.pattern,
-                    kind: event.target.value as NonNullable<CustomStudioSkin['pattern']>['kind'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinPatternKinds.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Composer top ornament</span>
-            <select
-              aria-label="Skin composer top"
+              options={customSkinPatternKinds}
+              onChange={(kind) => {
+                if (kind) updateDraft((c) => ({ ...c, pattern: { ...c.pattern, kind } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Composer top ornament</span>
+            <StudioSelect
+              ariaLabel="Skin composer top"
               value={draft.composerTop}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  composerTop: event.target.value as CustomStudioSkin['composerTop'],
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinComposerTops.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Window bottom silhouette</span>
-            <select
-              aria-label="Skin window bottom"
+              options={customSkinComposerTops}
+              onChange={(composerTop) => {
+                if (composerTop) updateDraft((c) => ({ ...c, composerTop }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Window bottom silhouette</span>
+            <StudioSelect
+              ariaLabel="Skin window bottom"
               value={draft.windowBottom}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  windowBottom: event.target.value as CustomStudioSkin['windowBottom'],
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinWindowBottoms.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Particles</span>
-            <select
-              aria-label="Skin particle type"
+              options={customSkinWindowBottoms}
+              onChange={(windowBottom) => {
+                if (windowBottom) updateDraft((c) => ({ ...c, windowBottom }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Particles</span>
+            <StudioSelect
+              ariaLabel="Skin particle type"
               value={draft.particles.kind}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  particles: {
-                    ...c.particles,
-                    kind: event.target.value as CustomStudioSkin['particles']['kind'],
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinParticleKinds.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="font-medium">Particle direction</span>
-            <select
-              aria-label="Skin particle direction"
+              options={customSkinParticleKinds}
+              onChange={(kind) => {
+                if (kind) updateDraft((c) => ({ ...c, particles: { ...c.particles, kind } }))
+              }}
+            />
+          </div>
+          <div className="space-y-1 text-[11px]">
+            <span className="block font-medium">Particle direction</span>
+            <StudioSelect
+              ariaLabel="Skin particle direction"
               value={draft.particles.direction ?? 'down'}
-              onChange={(event) =>
-                updateDraft((c) => ({
-                  ...c,
-                  particles: {
-                    ...c.particles,
-                    direction: event.target.value as NonNullable<
-                      CustomStudioSkin['particles']['direction']
-                    >,
-                  },
-                }))
-              }
-              className={selectClass}
-            >
-              {customSkinParticleDirections.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={customSkinParticleDirections}
+              onChange={(direction) => {
+                if (direction)
+                  updateDraft((c) => ({ ...c, particles: { ...c.particles, direction } }))
+              }}
+            />
+          </div>
           <label className="space-y-1 text-[11px]">
             <span className="font-medium">
               Particle density ({Math.round((draft.particles.density ?? 1) * 100)}%)
@@ -1738,13 +1466,12 @@ export function SkinStudioEditor({
             />
           </label>
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs sm:col-span-2">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={draft.particles.glow ?? true}
-              onChange={(event) =>
+              onCheckedChange={(checked) =>
                 updateDraft((c) => ({
                   ...c,
-                  particles: { ...c.particles, glow: event.target.checked },
+                  particles: { ...c.particles, glow: checked === true },
                 }))
               }
             />
@@ -1951,13 +1678,12 @@ export function SkinStudioEditor({
                   />
                 </label>
                 <label className="inline-flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={draft.svg?.cornerMirror ?? true}
-                    onChange={(event) =>
+                    onCheckedChange={(checked) =>
                       updateDraft((c) => ({
                         ...c,
-                        svg: { ...c.svg, cornerMirror: event.target.checked },
+                        svg: { ...c.svg, cornerMirror: checked === true },
                       }))
                     }
                   />
@@ -2041,31 +1767,19 @@ export function SkinStudioEditor({
                     className="w-24 accent-primary"
                   />
                 </label>
-                <label className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5">
                   <span>Position</span>
-                  <select
-                    aria-label="Watermark position"
+                  <StudioSelect
+                    ariaLabel="Watermark position"
                     value={draft.svg?.watermarkPosition ?? 'bottom-right'}
-                    onChange={(event) =>
-                      updateDraft((c) => ({
-                        ...c,
-                        svg: {
-                          ...c.svg,
-                          watermarkPosition: event.target.value as NonNullable<
-                            CustomStudioSkin['svg']
-                          >['watermarkPosition'],
-                        },
-                      }))
-                    }
-                    className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
-                  >
-                    {customSkinWatermarkPositions.map((pos) => (
-                      <option key={pos} value={pos}>
-                        {pos}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={customSkinWatermarkPositions}
+                    triggerClassName="h-7 w-28 px-1.5 text-[11px]"
+                    onChange={(watermarkPosition) => {
+                      if (watermarkPosition)
+                        updateDraft((c) => ({ ...c, svg: { ...c.svg, watermarkPosition } }))
+                    }}
+                  />
+                </div>
               </div>
             )}
             {activeSvgSlot === 'divider' && activeSvgMarkup && (
