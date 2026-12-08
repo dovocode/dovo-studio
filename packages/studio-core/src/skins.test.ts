@@ -8,6 +8,7 @@ import {
   isStudioSkinId,
   parseCustomStudioSkin,
   removeCustomStudioSkin,
+  resolveSkinWindowColors,
   resolveStudioSkin,
   studioSkinEffects,
   studioSkinIds,
@@ -44,10 +45,19 @@ const sampleCustomSkin = {
   },
 }
 
-it('defaults to opt-in off with gentle effects and includes winter, summer, and terminal skins', () => {
+it('defaults to opt-in off with gentle effects and registers all built-in skins', () => {
   expect(defaultStudioSkin).toBe('none')
   expect(defaultStudioSkinEffects).toBe('gentle')
-  expect(studioSkinIds).toEqual(['none', 'winter', 'summer', 'terminal'])
+  expect(studioSkinIds).toEqual([
+    'none',
+    'winter',
+    'summer',
+    'terminal',
+    'warcraft',
+    'call-of-duty',
+    'gta-6',
+    'star-trek-tng',
+  ])
   expect(studioSkinEffects).toEqual(['minimal', 'gentle', 'lively'])
 })
 
@@ -74,6 +84,10 @@ it('validates skin identifiers and effect levels strictly', () => {
   expect(isStudioSkinId('winter')).toBe(true)
   expect(isStudioSkinId('summer')).toBe(true)
   expect(isStudioSkinId('terminal')).toBe(true)
+  expect(isStudioSkinId('warcraft')).toBe(true)
+  expect(isStudioSkinId('call-of-duty')).toBe(true)
+  expect(isStudioSkinId('gta-6')).toBe(true)
+  expect(isStudioSkinId('star-trek-tng')).toBe(true)
   expect(isStudioSkinId('custom-sakura')).toBe(true)
   expect(isStudioSkinId('unknown')).toBe(false)
   expect(isStudioSkinId(null)).toBe(false)
@@ -111,4 +125,19 @@ it('rejects non-hex colors or malformed custom skin payloads', () => {
   expect(() => parseCustomStudioSkin('not json')).toThrow(/Invalid skin JSON/)
   expect(customSkinSchemaGuide().badgeIcon).toContain('sparkles')
   expect(buildAgentSkinPrompt('Sakura twilight')).toContain('skin-save')
+})
+
+it('resolves native window chrome colors per built-in skin and respects high contrast', () => {
+  expect(resolveSkinWindowColors('none', 'dark', false)).toBeNull()
+  expect(resolveSkinWindowColors('warcraft', 'dark', true)).toBeNull()
+  expect(resolveSkinWindowColors('custom-sakura-twilight', 'dark', false)).toBeNull()
+  for (const id of studioSkinIds) {
+    if (id === 'none') continue
+    for (const mode of ['dark', 'light'] as const) {
+      const colors = resolveSkinWindowColors(id, mode, false)
+      expect(colors).not.toBeNull()
+      expect(colors?.background).toMatch(/^#[0-9a-f]{6}$/i)
+      expect(colors?.symbol).toMatch(/^#[0-9a-f]{6}$/i)
+    }
+  }
 })

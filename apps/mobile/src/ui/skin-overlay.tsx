@@ -200,8 +200,8 @@ export function MobileSkinOverlay() {
         particleColor: customSkin[mode].particle,
         topRim: customSkin[mode].accent,
         topTint: customSkin[mode].surfaceTint,
-        bottomFill: customSkin[mode].secondary,
         bottomRim: customSkin[mode].rim,
+        segments: undefined as readonly string[] | undefined,
         direction:
           customSkin.particles.direction === 'up' ||
           customSkin.particles.kind === 'fireflies' ||
@@ -209,42 +209,90 @@ export function MobileSkinOverlay() {
             ? ('up' as const)
             : ('down' as const),
         square: customSkin.chromeStyle === 'sharp',
-        roundedBottom: customSkin.chromeStyle === 'sharp' ? 0 : 22,
       }
     : skin === 'winter'
       ? {
-          particleColor: dark ? '#f0f9ff' : '#38bdf8',
-          topRim: dark ? 'rgba(186, 230, 253, 0.28)' : 'rgba(56, 189, 248, 0.32)',
-          topTint: dark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(186, 230, 253, 0.26)',
-          bottomFill: dark ? 'rgba(224, 242, 254, 0.2)' : 'rgba(255, 255, 255, 0.85)',
-          bottomRim: dark ? 'rgba(240, 249, 255, 0.45)' : 'rgba(56, 189, 248, 0.42)',
+          particleColor: dark ? '#f0f9ff' : '#0ea5e9',
+          topRim: dark ? 'rgba(125, 211, 252, 0.42)' : 'rgba(2, 132, 199, 0.38)',
+          topTint: dark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(186, 230, 253, 0.22)',
+          bottomRim: dark ? 'rgba(186, 230, 253, 0.38)' : 'rgba(56, 189, 248, 0.38)',
+          segments: undefined,
           direction: 'down' as const,
           square: false,
-          roundedBottom: 24,
         }
       : skin === 'summer'
         ? {
             particleColor: dark ? '#fef08a' : '#f59e0b',
-            topRim: dark ? 'rgba(251, 191, 36, 0.34)' : 'rgba(245, 158, 11, 0.36)',
-            topTint: dark ? 'rgba(251, 146, 60, 0.09)' : 'rgba(254, 243, 199, 0.36)',
-            bottomFill: dark ? 'rgba(20, 184, 166, 0.18)' : 'rgba(56, 189, 248, 0.2)',
-            bottomRim: dark ? 'rgba(254, 240, 138, 0.44)' : 'rgba(245, 158, 11, 0.38)',
+            topRim: dark ? 'rgba(251, 191, 36, 0.44)' : 'rgba(217, 119, 6, 0.4)',
+            topTint: dark ? 'rgba(251, 146, 60, 0.08)' : 'rgba(254, 243, 199, 0.32)',
+            bottomRim: dark ? 'rgba(45, 212, 191, 0.36)' : 'rgba(14, 165, 233, 0.36)',
+            segments: undefined,
             direction: 'up' as const,
             square: false,
-            roundedBottom: 22,
           }
-        : {
-            particleColor: dark ? '#4ade80' : '#15803d',
-            topRim: dark ? 'rgba(74, 222, 128, 0.42)' : 'rgba(22, 163, 74, 0.38)',
-            topTint: dark ? 'rgba(34, 197, 94, 0.07)' : 'rgba(220, 252, 231, 0.32)',
-            bottomFill: dark ? 'rgba(34, 197, 94, 0.12)' : 'rgba(220, 252, 231, 0.4)',
-            bottomRim: dark ? 'rgba(74, 222, 128, 0.45)' : 'rgba(22, 163, 74, 0.4)',
-            direction: 'down' as const,
-            square: true,
-            roundedBottom: 0,
-          }
-
-  const bottomHeight = skinEffects === 'lively' ? 16 : skinEffects === 'minimal' ? 8 : 12
+        : skin === 'warcraft'
+          ? {
+              particleColor: dark ? '#fbbf24' : '#b45309',
+              topRim: dark ? 'rgba(212, 162, 76, 0.56)' : 'rgba(154, 107, 31, 0.48)',
+              topTint: dark ? 'rgba(212, 162, 76, 0.08)' : 'rgba(245, 232, 200, 0.32)',
+              bottomRim: dark ? 'rgba(212, 162, 76, 0.46)' : 'rgba(154, 107, 31, 0.4)',
+              segments: [
+                dark ? '#d4a24c' : '#9a6b1f',
+                dark ? '#38bdf8' : '#2563eb',
+                dark ? '#d4a24c' : '#9a6b1f',
+              ] as const,
+              direction: 'up' as const,
+              square: false,
+            }
+          : skin === 'call-of-duty'
+            ? {
+                particleColor: dark ? '#a3e635' : '#4d7c0f',
+                topRim: dark ? 'rgba(245, 158, 11, 0.52)' : 'rgba(180, 83, 9, 0.46)',
+                topTint: dark ? 'rgba(132, 204, 22, 0.05)' : 'rgba(228, 231, 220, 0.3)',
+                bottomRim: dark ? 'rgba(132, 204, 22, 0.4)' : 'rgba(77, 124, 15, 0.38)',
+                segments: [
+                  dark ? '#f59e0b' : '#b45309',
+                  dark ? '#84cc16' : '#4d7c0f',
+                  dark ? '#f59e0b' : '#b45309',
+                ] as const,
+                direction: 'down' as const,
+                square: true,
+              }
+            : skin === 'gta-6'
+              ? {
+                  particleColor: dark ? '#ff5eb8' : '#db2777',
+                  topRim: dark ? 'rgba(255, 62, 165, 0.54)' : 'rgba(219, 39, 119, 0.46)',
+                  topTint: dark ? 'rgba(255, 62, 165, 0.08)' : 'rgba(255, 224, 239, 0.28)',
+                  bottomRim: dark ? 'rgba(34, 211, 238, 0.52)' : 'rgba(8, 145, 178, 0.44)',
+                  segments: [
+                    dark ? '#ff3ea5' : '#db2777',
+                    dark ? '#ff7a45' : '#ea580c',
+                    dark ? '#22d3ee' : '#0891b2',
+                  ] as const,
+                  direction: 'up' as const,
+                  square: false,
+                }
+              : skin === 'star-trek-tng'
+                ? {
+                    particleColor: dark ? '#e2e8f0' : '#6366f1',
+                    topRim: dark ? '#ff9933' : '#d97706',
+                    topTint: dark ? 'rgba(255, 153, 51, 0.07)' : 'rgba(254, 243, 199, 0.26)',
+                    bottomRim: dark ? '#cc99cc' : '#8b5cf6',
+                    segments: dark
+                      ? (['#ff9933', '#ffcc99', '#cc99cc', '#9999ff'] as const)
+                      : (['#d97706', '#f59e0b', '#8b5cf6', '#4f46e5'] as const),
+                    direction: 'down' as const,
+                    square: false,
+                  }
+                : {
+                    particleColor: dark ? '#39ff7a' : '#15803d',
+                    topRim: dark ? '#39ff7a' : '#15803d',
+                    topTint: dark ? 'rgba(57, 255, 122, 0.08)' : 'rgba(220, 252, 231, 0.34)',
+                    bottomRim: dark ? 'rgba(57, 255, 122, 0.52)' : 'rgba(21, 128, 61, 0.44)',
+                    segments: undefined,
+                    direction: 'down' as const,
+                    square: true,
+                  }
 
   return (
     <View
@@ -260,35 +308,49 @@ export function MobileSkinOverlay() {
           top: 0,
           left: 0,
           right: 0,
-          height: 36,
+          height: 28,
           backgroundColor: palette.topTint,
-          opacity: customSkin ? (dark ? 0.14 : 0.24) : 1,
+          opacity: customSkin ? (dark ? 0.14 : 0.22) : 1,
         }}
       />
-      <View
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 2,
-          backgroundColor: palette.topRim,
-          opacity: customSkin ? 0.42 : 1,
-        }}
-      />
+      {palette.segments ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 2.5,
+            flexDirection: 'row',
+            gap: 3,
+          }}
+        >
+          {palette.segments.map((segmentColor, index) => (
+            <View key={index} style={{ flex: 1, backgroundColor: segmentColor, opacity: 0.85 }} />
+          ))}
+        </View>
+      ) : (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 2,
+            backgroundColor: palette.topRim,
+            opacity: customSkin ? 0.48 : 1,
+          }}
+        />
+      )}
       <View
         style={{
           position: 'absolute',
           bottom: 0,
-          left: palette.roundedBottom > 0 ? -12 : 0,
-          right: palette.roundedBottom > 0 ? -12 : 0,
-          height: bottomHeight,
-          borderTopLeftRadius: palette.roundedBottom,
-          borderTopRightRadius: palette.roundedBottom,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: palette.bottomRim,
-          backgroundColor: palette.bottomFill,
-          opacity: customSkin ? (dark ? 0.22 : 0.3) : 1,
+          left: 0,
+          right: 0,
+          height: 2.5,
+          backgroundColor: palette.bottomRim,
+          opacity: customSkin ? (dark ? 0.35 : 0.4) : 0.72,
         }}
       />
       {activeParticles.map((particle, index) => (

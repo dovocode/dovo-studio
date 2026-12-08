@@ -12,6 +12,7 @@ import {
   type StudioSkinEffects,
   type StudioSkinId,
 } from '@dovo/studio-core/skins'
+import { skinAudioCredits, skinSoundPacks } from '@dovo/studio-core/skin-audio'
 import type { StudioUICommand } from '@dovo/protocol'
 
 /** DOM-only operations; no page scripts, runtime credentials or native APIs are exposed. */
@@ -80,10 +81,20 @@ export function executeStudioUI(document: Document, command: StudioUICommand) {
     command.action === 'skin-delete'
   ) {
     if (command.action === 'skin-set') {
-      if (command.skin === undefined && command.effects === undefined)
-        throw new Error('Choose a skin or effects level.')
+      if (
+        command.skin === undefined &&
+        command.effects === undefined &&
+        command.audio === undefined &&
+        command.audioVolume === undefined
+      )
+        throw new Error('Choose a skin, effects level, or audio setting.')
       const current = readAppPreferences()
-      const changes: { skin?: StudioSkinId; skinEffects?: StudioSkinEffects } = {}
+      const changes: {
+        skin?: StudioSkinId
+        skinEffects?: StudioSkinEffects
+        skinAudio?: boolean
+        skinAudioVolume?: number
+      } = {}
       if (command.skin !== undefined) {
         const builtin = isBuiltinStudioSkinId(command.skin) ? command.skin : undefined
         const custom = current.customSkins.find((item) => item.id === command.skin)
@@ -92,6 +103,8 @@ export function executeStudioUI(document: Document, command: StudioUICommand) {
         changes.skin = builtin ?? custom!.id
       }
       if (command.effects !== undefined) changes.skinEffects = command.effects
+      if (command.audio !== undefined) changes.skinAudio = command.audio
+      if (command.audioVolume !== undefined) changes.skinAudioVolume = command.audioVolume
       if (!updateAppPreferences(changes))
         throw new Error(
           'Skin changed in this window but could not be saved. Open Settings to retry.',
@@ -130,6 +143,10 @@ export function executeStudioUI(document: Document, command: StudioUICommand) {
     return {
       skin: current.skin,
       effects: current.skinEffects,
+      audio: current.skinAudio,
+      audioVolume: current.skinAudioVolume,
+      soundPacks: [...skinSoundPacks],
+      audioCredits: skinAudioCredits,
       effectLevels: [...studioSkinEffects],
       builtins: studioSkinIds.map((id) => ({
         id,

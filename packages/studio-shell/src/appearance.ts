@@ -8,6 +8,7 @@ import {
   systemMonoFont,
   statusColors,
   resolveStudioSkin,
+  resolveSkinWindowColors,
 } from '@dovo/studio-core'
 
 /** Colours for native window chrome the document cannot paint: the title bar strip and the
@@ -34,10 +35,14 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
   const mode = useResolvedTheme()
   const colors = useStudioTheme()
   useLayoutEffect(() => {
-    void Promise.resolve(
-      onWindowColors?.({ background: colors.sidebar, symbol: colors['muted-foreground'] }),
-    ).catch((error: unknown) => console.warn('Could not update window colours', error))
-  }, [colors, onWindowColors])
+    const windowColors = resolveSkinWindowColors(skin, mode, highContrast) ?? {
+      background: colors.sidebar,
+      symbol: colors['muted-foreground'],
+    }
+    void Promise.resolve(onWindowColors?.(windowColors)).catch((error: unknown) =>
+      console.warn('Could not update window colours', error),
+    )
+  }, [colors, highContrast, mode, onWindowColors, skin])
   useLayoutEffect(() => {
     const root = document.documentElement
     root.style.setProperty('--app-font-family', fontStack(appFontFamily, systemAppFont))

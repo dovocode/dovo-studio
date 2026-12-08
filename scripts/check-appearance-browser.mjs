@@ -1120,6 +1120,55 @@ try {
   await page.getByRole('option', { name: 'Clean CRT', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'minimal')
   assert.equal(await page.locator('.studio-terminal-glyph').count(), 0)
+  // Exercise the new gaming & sci-fi built-in skins (Warcraft, Call of Duty, GTA 6, Star Trek TNG).
+  for (const check of [
+    {
+      name: 'Warcraft',
+      id: 'warcraft',
+      brand: '.studio-warcraft-brand-icon',
+      particle: '.studio-warcraft-ember',
+      effectsLabel: 'Arcane & embers',
+      livelyOption: 'Forge embers',
+    },
+    {
+      name: 'Call of Duty',
+      id: 'call-of-duty',
+      brand: '.studio-cod-brand-icon',
+      particle: '.studio-cod-ping',
+      effectsLabel: 'Tactical HUD',
+      livelyOption: 'Active radar',
+    },
+    {
+      name: 'GTA 6',
+      id: 'gta-6',
+      brand: '.studio-gta6-brand-icon',
+      particle: '.studio-gta6-bokeh',
+      effectsLabel: 'Neon & haze',
+      livelyOption: 'Vice nights',
+    },
+    {
+      name: 'Star Trek TNG',
+      id: 'star-trek-tng',
+      brand: '.studio-startrek-brand-icon',
+      particle: '.studio-startrek-star',
+      effectsLabel: 'LCARS & warp',
+      livelyOption: 'Warp stars',
+    },
+  ]) {
+    await skinGroup.getByRole('radio', { name: check.name, exact: true }).locator('..').click()
+    await page.waitForFunction((id) => document.documentElement.dataset.skin === id, check.id)
+    assert.equal(await page.locator(`[data-skin-overlay="${check.id}"]`).count(), 1)
+    assert.equal(await page.locator(check.brand).count(), 1)
+    await page.getByRole('combobox', { name: check.effectsLabel, exact: true }).click()
+    await page.getByRole('option', { name: check.livelyOption, exact: true }).click()
+    await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'lively')
+    assert.ok((await page.locator(check.particle).count()) > 8)
+  }
+  await skinGroup.getByRole('radio', { name: 'Terminal', exact: true }).locator('..').click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'terminal')
+  await page.getByRole('combobox', { name: 'CRT effects', exact: true }).click()
+  await page.getByRole('option', { name: 'Clean CRT', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'minimal')
   assert.equal(
     JSON.parse(await page.evaluate(() => localStorage.getItem('dovo.app-preferences.v1'))).skin,
     'terminal',
@@ -1133,6 +1182,25 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
   assert.equal(await page.locator('[data-skin-overlay]').count(), 0)
   assert.equal(await page.locator('.studio-terminal-brand-icon').count(), 0)
+  // Opt-in skin audio effects: quiet by default, toggleable with volume, cue previews, and CC0 credits.
+  const skinAudioSwitch = page.getByRole('switch', { name: 'Sound effects', exact: true })
+  assert.equal(await skinAudioSwitch.isChecked(), false)
+  await skinAudioSwitch.click()
+  assert.equal(await skinAudioSwitch.isChecked(), true)
+  const volumeSlider = page.getByRole('slider', { name: 'Sound effects volume', exact: true })
+  assert.equal(await volumeSlider.inputValue(), '0.5')
+  await volumeSlider.fill('0.75')
+  await page.getByRole('button', { name: 'Preview Done sound', exact: true }).click()
+  await page.getByRole('button', { name: 'Play full sound suite', exact: true }).click()
+  await page.getByRole('button', { name: 'Stop sound suite', exact: true }).click()
+  assert.ok(
+    await page
+      .locator('[data-skin-audio-preview]')
+      .innerText()
+      .then((text) => text.includes('CC0-1.0')),
+  )
+  await skinAudioSwitch.click()
+  assert.equal(await skinAudioSwitch.isChecked(), false)
   // Agent-created / imported custom skin flow: prompt dispatch, JSON import, live render, persistence, and removal.
   await page.evaluate(() => {
     window.lastAgentPrompt = ''

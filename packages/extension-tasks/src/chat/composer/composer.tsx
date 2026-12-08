@@ -45,6 +45,7 @@ import {
 } from '@dovo/protocol'
 import { pendingMessageDestination, type PendingMessage } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
+import { playSkinSound, resolveSkinSoundPack } from '@dovo/studio-core/skin-audio'
 import {
   consumeQueuedAgentPrompt,
   useConfirmation,
@@ -956,6 +957,13 @@ export function Composer({
     setError('')
     setSending(true)
     setSubmittedText(text)
+    const soundPrefs = readAppPreferences()
+    if (soundPrefs.skinAudio && (soundPrefs.skinAudioVolume ?? 0.5) > 0) {
+      playSkinSound('send', {
+        pack: resolveSkinSoundPack(soundPrefs.skin ?? 'none', soundPrefs.customSkins ?? []),
+        volume: soundPrefs.skinAudioVolume ?? 0.5,
+      })
+    }
     if (
       attempt.current?.mode !== mode ||
       attempt.current?.text !== text ||

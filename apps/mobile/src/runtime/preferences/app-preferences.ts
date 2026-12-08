@@ -26,6 +26,7 @@ import {
 } from '@dovo/protocol'
 import { nerdFontFamily, terminalFontSizeSchema } from '@dovo/studio-core/fonts'
 import { studioThemeIds } from '@dovo/studio-core/themes'
+import { defaultStudioSkinAudio, defaultStudioSkinAudioVolume } from '@dovo/studio-core/skin-audio'
 import {
   customStudioSkinsSchema,
   defaultStudioSkin,
@@ -66,6 +67,11 @@ const schema = mutableStruct({
   themePalette: Schema.Literals([...studioThemeIds]),
   skin: studioSkinPreferenceSchema,
   skinEffects: Schema.Literals([...studioSkinEffects]),
+  skinAudio: Schema.Boolean,
+  skinAudioVolume: Schema.Number.pipe(
+    Schema.check(Schema.isFinite()),
+    Schema.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  ),
   customSkins: customStudioSkinsSchema,
   colorVision: Schema.Literals(['default', 'blue-orange']),
   highContrast: Schema.Boolean,
@@ -144,6 +150,8 @@ const defaults: MobilePreferences = {
   themePalette: 'dovo',
   skin: defaultStudioSkin,
   skinEffects: defaultStudioSkinEffects,
+  skinAudio: defaultStudioSkinAudio,
+  skinAudioVolume: defaultStudioSkinAudioVolume,
   customSkins: [],
   colorVision: 'default',
   highContrast: false,
