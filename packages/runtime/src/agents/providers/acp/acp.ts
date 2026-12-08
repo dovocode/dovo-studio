@@ -58,6 +58,7 @@ import { acpClientTools } from './acp-client-tools.js'
 import { updateSubagents } from '../../execution/subagents.js'
 import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
 import { watchAntigravityTurn } from './antigravity-outcome.js'
+import { isCorruptedProviderHistory } from '../../execution/handover.js'
 import { readAntigravityTranscript } from './antigravity-transcript.js'
 import { antigravityProfile } from './antigravity-profile.js'
 import { antigravityPluginSkills } from './antigravity-skills.js'
@@ -103,6 +104,21 @@ function antigravitySupportsSystemPromptAppend(meta: Record<string, unknown> | n
       ? (antigravity.systemPrompt as Record<string, unknown>)
       : undefined
   return systemPrompt?.append === true
+}
+
+const ANTIGRAVITY_EXECUTOR_ERROR_PREFIX = '⚠ agent executor error:'
+
+function couldBeAntigravityExecutorError(text: string): boolean {
+  const normalized = text.trimStart().toLowerCase()
+  if (!normalized) return true
+  if (normalized.length < ANTIGRAVITY_EXECUTOR_ERROR_PREFIX.length) {
+    return ANTIGRAVITY_EXECUTOR_ERROR_PREFIX.startsWith(normalized)
+  }
+  return normalized.startsWith(ANTIGRAVITY_EXECUTOR_ERROR_PREFIX)
+}
+
+function isAntigravityExecutorErrorBanner(text: string): boolean {
+  return text.trimStart().toLowerCase().startsWith(ANTIGRAVITY_EXECUTOR_ERROR_PREFIX)
 }
 
 function antigravitySupportsPromptSteering(initialization: AcpInitialization) {
@@ -317,6 +333,8 @@ export function createAcpAdapter(options?: {
       let sawUsage = false
       let sawReplyUsage = false
       let sawAssistantText = false
+      let bufferingExecutorError = false
+      let executorErrorBuffer = ''
       let diagnosticTail = ''
       let openInteractions = 0
       const openForegroundTools = new Set<string>()
@@ -327,6 +345,15 @@ export function createAcpAdapter(options?: {
       let steeredCount = 0
       let settleTimer: ReturnType<typeof setTimeout> | undefined
       let settleRetries = 0
+      const flushExecutorErrorBuffer = () => {
+        bufferingExecutorError = false
+        if (!executorErrorBuffer) return
+        const buffered = executorErrorBuffer
+        executorErrorBuffer = ''
+        run.onPromptAccepted?.()
+        sawAssistantText = true
+        run.onText(buffered)
+      }
       const clearSettleTimer = () => {
         if (!settleTimer) return
         clearTimeout(settleTimer)
@@ -343,7 +370,15 @@ export function createAcpAdapter(options?: {
           nativeAgents.some(nativeAgentWorking)
         )
           return
-        if (!turnWatcher && (steeredCount === 0 || !sawAssistantText)) return
+        if (
+          !turnWatcher &&
+          (steeredCount === 0 || !sawAssistantText) &&
+          !(
+            isAntigravityExecutorErrorBanner(executorErrorBuffer) &&
+            isCorruptedProviderHistory(executorErrorBuffer)
+          )
+        )
+          return
         const waitMs =
           delayMs ??
           (steeredCount > 0 && turnWatcher ? antigravitySteerSettleMs : antigravityIdleSettleMs)
@@ -364,7 +399,13 @@ export function createAcpAdapter(options?: {
             const outcome = turnWatcher.inspect({ backgroundTaskIds })
             if (outcome.kind === 'error') {
               failedBeforeReceipt = true
-              failPrompt?.(outcome.error)
+              const failure =
+                isAntigravityExecutorErrorBanner(executorErrorBuffer) &&
+                isCorruptedProviderHistory(executorErrorBuffer) &&
+                !isCorruptedProviderHistory(outcome.error)
+                  ? new Error(executorErrorBuffer.trim(), { cause: outcome.error })
+                  : outcome.error
+              failPrompt?.(failure)
               return
             }
             if (outcome.kind === 'completed') {
@@ -375,6 +416,14 @@ export function createAcpAdapter(options?: {
               settleRetries += 1
               scheduleAntigravitySettle(Math.min(antigravitySteerSettleMs, 1000))
             }
+            return
+          }
+          if (
+            isAntigravityExecutorErrorBanner(executorErrorBuffer) &&
+            isCorruptedProviderHistory(executorErrorBuffer)
+          ) {
+            failedBeforeReceipt = true
+            failPrompt?.(new Error(executorErrorBuffer.trim()))
             return
           }
           if (steeredCount > 0 && sawAssistantText) {
@@ -611,6 +660,31 @@ export function createAcpAdapter(options?: {
               run.onActivity(update.error || 'Context compaction failed')
             return
           }
+          if (
+            prompting &&
+            bufferingExecutorError &&
+            update.sessionUpdate === 'agent_message_chunk' &&
+            update.content.type === 'text'
+          ) {
+            const candidate = executorErrorBuffer + update.content.text
+            if (candidate.length <= 4096 && couldBeAntigravityExecutorError(candidate)) {
+              executorErrorBuffer = candidate
+              diagnosticTail = (diagnosticTail + update.content.text.slice(-512)).slice(-512)
+              sawReplyUsage = false
+              settleRetries = 0
+              clearSettleTimer()
+              return
+            }
+            flushExecutorErrorBuffer()
+          }
+          if (
+            prompting &&
+            bufferingExecutorError &&
+            ['agent_thought_chunk', 'tool_call', 'tool_call_update'].includes(
+              params.update.sessionUpdate,
+            )
+          )
+            flushExecutorErrorBuffer()
           if (
             prompting &&
             [
@@ -1115,9 +1189,13 @@ export function createAcpAdapter(options?: {
         const dispatchPrompt = (request: PromptRequest, isSteer: boolean) => {
           const sequence = ++promptSequence
           if (isSteer) {
+            flushExecutorErrorBuffer()
             steeredCount += 1
             hasActiveSchedule = false
             turnWatcher?.advanceBaseline()
+          } else {
+            bufferingExecutorError = !!antigravity
+            executorErrorBuffer = ''
           }
           sawReplyUsage = false
           sawAssistantText = false
@@ -1208,8 +1286,22 @@ export function createAcpAdapter(options?: {
         if (completedWithoutReceipt) run.onTextBoundary?.()
         if (result.stopReason !== 'cancelled') {
           const failure = turnWatcher?.error()
-          if (failure) throw failure
+          if (failure) {
+            if (
+              isAntigravityExecutorErrorBanner(executorErrorBuffer) &&
+              isCorruptedProviderHistory(executorErrorBuffer) &&
+              !isCorruptedProviderHistory(failure)
+            )
+              throw new Error(executorErrorBuffer.trim(), { cause: failure })
+            throw failure
+          }
+          if (
+            isAntigravityExecutorErrorBanner(executorErrorBuffer) &&
+            isCorruptedProviderHistory(executorErrorBuffer)
+          )
+            throw new Error(executorErrorBuffer.trim())
         }
+        flushExecutorErrorBuffer()
         if (result.stopReason !== 'cancelled') run.onPromptAccepted?.()
         if (result.stopReason !== 'end_turn' && !(cancelling && result.stopReason === 'cancelled'))
           throw new Error(`ACP stopped: ${result.stopReason}`)

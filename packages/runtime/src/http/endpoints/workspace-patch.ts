@@ -1,4 +1,5 @@
 import {
+  canChangeTaskCheckout,
   decode,
   patchSchema,
   workspaceSchema,
@@ -96,6 +97,29 @@ export async function patchWorkspace(
   const value = { ...result, revision: s.store.version(), runtimeInstanceId: s.instanceId }
   if (requested.collection === 'repositories' && value.outcome !== 'rejected')
     s.approvals.applyWebRules()
+  if (
+    requested.collection === 'tasks' &&
+    value.outcome !== 'rejected' &&
+    (requested.create !== undefined ||
+      'repositoryId' in requested.changes ||
+      'execution' in requested.changes ||
+      'worktreeFromOrigin' in requested.changes ||
+      'worktreeBaseBranch' in requested.changes)
+  ) {
+    const task = s.store.get().tasks.find((item) => item.id === requested.id)
+    if (
+      task &&
+      canChangeTaskCheckout(task) &&
+      task.execution === 'worktree' &&
+      !task.existingWorktreePath &&
+      !task.pullRequest &&
+      !task.worktreeIncludeChanges
+    ) {
+      s.checkouts.maybeWarmStandby(task.repositoryId, {
+        fromOrigin: !task.worktreeBaseBranch && !!task.worktreeFromOrigin,
+      })
+    }
+  }
   return value
 }
 function apply(s: Services, requested: WorkspacePatch): WorkspacePatchResult {

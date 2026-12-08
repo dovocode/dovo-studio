@@ -95,6 +95,28 @@ export function isMissingProviderSession(error: unknown, sessionId: string) {
   return false
 }
 
+/** Match provider rejections caused by a corrupted/unmatched tool-call history in the saved session. */
+export function isCorruptedProviderHistory(error: unknown) {
+  const message = errorMessage(error)
+  return (
+    /\binvalid\s+gemini\s+function\s+call\s+history\b/i.test(message) ||
+    /\bfunctionCall\s+appears\s+before\s+\d+\s+pending\s+functionResponse\b/i.test(message) ||
+    /\bnumber of function response parts\b.*\bequal to number of function call parts\b/i.test(
+      message,
+    ) ||
+    /\bfunction call turn comes immediately after a user turn or after a function response turn\b/i.test(
+      message,
+    ) ||
+    /[`'"]?\btool_use\b[`'"]?\s+ids?\s+were\s+found\s+without\s+[`'"]?\btool_result\b[`'"]?/i.test(
+      message,
+    ) ||
+    /\bassistant message with ['"]?tool_calls['"]? must be followed by tool messages\b/i.test(
+      message,
+    ) ||
+    /\bno tool output found for function call\b/i.test(message)
+  )
+}
+
 /** Only retry a resumed prompt explicitly rejected before acceptance or any interaction. */
 export function recoverContext(
   adapter: Pick<AgentAdapter, 'run'>,
@@ -157,7 +179,11 @@ export function recoverContext(
           input.goal ||
           accepted ||
           input.signal.aborted ||
-          !(isContextRejection(error) || isMissingProviderSession(error, input.sessionId))
+          !(
+            isContextRejection(error) ||
+            isMissingProviderSession(error, input.sessionId) ||
+            isCorruptedProviderHistory(error)
+          )
         )
           throw error
         if (blocked())

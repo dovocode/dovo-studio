@@ -22,6 +22,7 @@ import {
   type RepoConfigAndWorkspaceStore,
 } from '../repositories/repo-config-store.js'
 import { StandbyWorktreePool } from './standby-worktrees.js'
+import { isNetworkRemoteUrl, SshMultiplexer } from '../git/ssh-multiplex.js'
 import { mkdir, stat, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { WorkspaceStore } from '../../storage/workspace.js'
@@ -29,11 +30,48 @@ import type { BranchBase, GitService } from '../git/git.js'
 import { HttpError } from '../../errors.js'
 export { taskWorktreeKeys, isTaskWorktree } from './task-worktree-keys.js'
 import { taskWorktreeKeys, isTaskWorktree, worktreesRoot } from './task-worktree-keys.js'
+
+export const DEFAULT_ORIGIN_FETCH_FRESHNESS_MS = 20_000
+
+export interface TaskCheckoutOptions {
+  /** Skip repeat network `git fetch origin` calls for the same repository within this window. */
+  originFetchFreshnessMs?: number
+  /** Clock source for freshness TTL checks (injectable for deterministic tests). */
+  now?: () => number
+  /** Custom SSH multiplexer (defaults to POSIX OpenSSH ControlMaster pool). */
+  sshMultiplex?: SshMultiplexer
+}
+
+function originRefspec(branch: string): string {
+  return `+refs/heads/${branch}:refs/remotes/origin/${branch}`
+}
+
+function englishGitMessagesEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, LC_MESSAGES: 'C', LANGUAGE: 'C' }
+  if (env.LC_ALL) {
+    if (!env.LC_CTYPE) env.LC_CTYPE = env.LC_ALL
+    delete env.LC_ALL
+  }
+  return env
+}
+
+function isMissingRemoteRefError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /couldn't find remote ref/i.test(message)
+}
+
 export class TaskCheckout {
   readonly linked: LinkedCheckouts
   readonly standby: StandbyWorktreePool
+  private readonly sshMultiplex: SshMultiplexer
+  private readonly originFetchFreshnessMs: number
+  private readonly now: () => number
   private pending = new PendingCheckouts<string>()
   private originFetches = new PendingCheckouts<void>()
+  private lastOriginFetch = new Map<string, number>()
+  private backgroundController = new AbortController()
+  private backgroundTasks = new Set<Promise<void>>()
+  private disposed = false
   private prepared = new Map<
     string,
     {
@@ -53,29 +91,109 @@ export class TaskCheckout {
     private worktrees: () => string = worktreesRoot,
     private standbyEnabled: () => boolean = () => false,
     private repoConfigs?: RepoConfigAndWorkspaceStore,
+    options: TaskCheckoutOptions = {},
   ) {
     this.linked = new LinkedCheckouts(store, git, worktrees)
     this.standby = new StandbyWorktreePool(git, worktrees)
+    this.sshMultiplex = options.sshMultiplex ?? new SshMultiplexer()
+    this.originFetchFreshnessMs =
+      options.originFetchFreshnessMs ?? DEFAULT_ORIGIN_FETCH_FRESHNESS_MS
+    this.now = options.now ?? (() => Date.now())
   }
-  /** Proactively warm a standby worktree while the user drafts their first prompt. */
-  maybeWarmStandby(repositoryId: string) {
-    if (!this.standbyEnabled()) return
+  /** Proactively fetch origin (when starting from origin) and warm a standby worktree while drafting. */
+  maybeWarmStandby(repositoryId: string, options?: { fromOrigin?: boolean }) {
+    if (this.disposed || !this.standbyEnabled()) return
     const repo = this.store.get().repositories.find((item) => item.id === repositoryId)
     if (!repo || repo.kind) return
-    void (async () => {
+    const fromOrigin =
+      options?.fromOrigin ?? this.store.taskDefaults(repositoryId).worktreeFromOrigin
+    const signal = this.backgroundController.signal
+    const task = (async () => {
       try {
+        if (signal.aborted) return
         const { path: root } = await this.git.inspect(repo.path)
-        const [commonRaw, headRaw] = await Promise.all([
-          this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
-          this.git.command(root, ['rev-parse', '--verify', '--quiet', 'HEAD']),
-        ])
-        const common = commonRaw.trim()
-        const head = headRaw.trim()
-        if (common && head) await this.standby.warm(common, root, head)
+        if (signal.aborted) return
+        const common = (
+          await this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+        ).trim()
+        if (!common || signal.aborted) return
+        if (fromOrigin) {
+          await this.fetchOrigin(root, signal, common)
+          if (signal.aborted) return
+        }
+        if (this.standby.has(common)) return
+        const head = await this.resolveWarmBaseCommit(root, fromOrigin)
+        if (head && !signal.aborted) await this.standby.warm(common, root, head)
       } catch {
         // Background pre-warming must never surface errors or block thread creation.
       }
     })()
+    this.backgroundTasks.add(task)
+    void task.finally(() => {
+      this.backgroundTasks.delete(task)
+    })
+  }
+  /** Clears cached origin freshness for a repository (e.g. after push or PR merge). */
+  async invalidateOriginFreshness(cwd: string): Promise<void> {
+    try {
+      const common = (
+        await this.git.command(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+      ).trim()
+      if (!common) return
+      const key = await realpath(common).catch(() => common)
+      this.lastOriginFetch.delete(key)
+    } catch {
+      // Non-git folders have no origin freshness entry to clear.
+    }
+  }
+  /** Cancels background pre-warming, removes standby worktrees, and closes SSH control sockets. */
+  async dispose(): Promise<void> {
+    this.disposed = true
+    this.backgroundController.abort(new Error('TaskCheckout disposed'))
+    const pending = [...this.backgroundTasks]
+    if (pending.length) await Promise.allSettled(pending)
+    await Promise.allSettled([this.standby.dispose(), this.sshMultiplex.dispose()])
+  }
+  private isOriginFresh(key: string): boolean {
+    if (this.originFetchFreshnessMs <= 0) return false
+    const fetchedAt = this.lastOriginFetch.get(key)
+    return fetchedAt !== undefined && this.now() - fetchedAt < this.originFetchFreshnessMs
+  }
+  private async resolveWarmBaseCommit(root: string, fromOrigin: boolean): Promise<string> {
+    if (!fromOrigin) {
+      return (await this.git.command(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).trim()
+    }
+    const [current, originDefault] = await Promise.all([
+      this.git.command(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then(
+        (value) => value.trim(),
+        () => '',
+      ),
+      this.git.command(root, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).then(
+        (value) => value.trim(),
+        () => '',
+      ),
+    ])
+    const candidates = [
+      ...new Set(
+        [
+          current ? `refs/remotes/origin/${current}` : '',
+          originDefault,
+          'refs/remotes/origin/main',
+          'refs/remotes/origin/master',
+          'HEAD',
+        ].filter(Boolean),
+      ),
+    ]
+    for (const ref of candidates) {
+      const commit = await this.git
+        .command(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+        .then(
+          (value) => value.trim(),
+          () => '',
+        )
+      if (commit) return commit
+    }
+    return ''
   }
   /** Delegated runs keep primary-project defaults but may execute in a linked project. */
   executionRepository(id: string) {
@@ -627,39 +745,109 @@ export class TaskCheckout {
         await this.git.command(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
       ).trim()
     const key = await realpath(common)
+    if (this.isOriginFresh(key) && !this.originFetches.has(key)) return
     return this.originFetches.run(
       key,
       (sharedSignal) =>
-        this.git.measureCheckout(root, 'fetch', () => this.refreshOrigin(root, sharedSignal)),
+        this.git.measureCheckout(root, 'fetch', () => this.refreshOrigin(root, key, sharedSignal)),
       signal,
     )
   }
-  private async refreshOrigin(root: string, signal?: AbortSignal) {
-    const remotes = (await this.git.command(root, ['remote']))
-      .split('\n')
-      .map((name) => name.trim())
-    if (!remotes.includes('origin')) return
-    const fetched = await this.git
-      .checkoutCommand(root, ['fetch', '--quiet', '--no-tags', 'origin'], signal, undefined, 30000)
-      .then(() => true)
-      .catch((error: unknown) => {
+  private async refreshOrigin(root: string, key: string, signal?: AbortSignal) {
+    const [originUrl, originHead, currentBranch, coreSshCommand] = await Promise.all([
+      this.git.command(root, ['remote', 'get-url', 'origin']).then(
+        (value) => value.trim(),
+        () => undefined,
+      ),
+      this.git.command(root, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']).then(
+        (value) => value.trim(),
+        () => undefined,
+      ),
+      this.git.command(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).then(
+        (value) => value.trim(),
+        () => undefined,
+      ),
+      this.git.command(root, ['config', '--get', 'core.sshCommand']).then(
+        (value) => value.trim(),
+        () => undefined,
+      ),
+    ])
+    if (!originUrl) return
+    signal?.throwIfAborted()
+
+    const defaultBranch = originHead?.startsWith('refs/remotes/origin/')
+      ? originHead.slice('refs/remotes/origin/'.length)
+      : undefined
+    let currentTrackedOnOrigin = false
+    if (defaultBranch && currentBranch && currentBranch !== defaultBranch) {
+      currentTrackedOnOrigin = await this.git
+        .command(root, ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${currentBranch}`])
+        .then(
+          () => true,
+          () => false,
+        )
+    }
+    signal?.throwIfAborted()
+
+    const baseEnv = this.git.nonInteractiveEnv()
+    const ssh = await this.sshMultiplex.environment(originUrl, baseEnv, coreSshCommand)
+    const fetchEnv = englishGitMessagesEnv(ssh.env ? { ...baseEnv, ...ssh.env } : baseEnv)
+
+    const runFetch = async (refspecs: string[]): Promise<'ok' | 'missing-ref' | 'failed'> => {
+      try {
+        await this.git.checkoutCommand(
+          root,
+          ['fetch', '--quiet', '--no-tags', 'origin', ...refspecs],
+          signal,
+          fetchEnv,
+          30000,
+        )
+        return 'ok'
+      } catch (error: unknown) {
         if (error instanceof OwnedProcessShutdownError || signal?.aborted) throw error
-        return false
-      })
+        if (isMissingRemoteRefError(error)) return 'missing-ref'
+        if (ssh.target) void this.sshMultiplex.evict(ssh.target)
+        return 'failed'
+      }
+    }
+
+    let fetched = false
+    let needsSetHead = !defaultBranch
+    if (defaultBranch) {
+      const primaryRefspecs =
+        currentTrackedOnOrigin && currentBranch
+          ? [originRefspec(defaultBranch), originRefspec(currentBranch)]
+          : [originRefspec(defaultBranch)]
+      let outcome = await runFetch(primaryRefspecs)
+      if (outcome === 'missing-ref' && primaryRefspecs.length > 1) {
+        // The current branch was likely deleted on origin; keep fetching just the default branch.
+        outcome = await runFetch([originRefspec(defaultBranch)])
+      }
+      if (outcome === 'missing-ref') {
+        // Origin's default branch may have been renamed; fall back to a full fetch and re-learn origin/HEAD.
+        needsSetHead = true
+        outcome = await runFetch([])
+      }
+      fetched = outcome === 'ok'
+    } else {
+      fetched = (await runFetch([])) === 'ok'
+    }
+
     signal?.throwIfAborted()
     // A second remote request cannot teach us the default branch while origin is offline.
     if (!fetched) return
-    // Learn origin's default branch once, for clones that never recorded origin/HEAD.
-    const known = await this.git
-      .command(root, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])
-      .then(() => true)
-      .catch(() => false)
-    if (!known)
+    // Learn origin's default branch once, for clones that never recorded origin/HEAD (or after a rename).
+    if (needsSetHead)
       await this.git
-        .checkoutCommand(root, ['remote', 'set-head', 'origin', '--auto'], signal, undefined, 30000)
+        .checkoutCommand(root, ['remote', 'set-head', 'origin', '--auto'], signal, fetchEnv, 30000)
         .catch((error: unknown) => {
           if (error instanceof OwnedProcessShutdownError || signal?.aborted) throw error
         })
+    // Cache freshness only for network remotes after a successful fetch so offline attempts retry
+    // and local filesystem remotes stay immediately fresh.
+    if (isNetworkRemoteUrl(originUrl)) {
+      this.lastOriginFetch.set(key, this.now())
+    }
   }
   private async prepare(
     id: string,

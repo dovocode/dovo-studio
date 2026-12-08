@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentRun } from '../../execution/types.js'
 import { acpAdapter, createAcpAdapter } from './acp.js'
+import { recoverContext } from '../../execution/handover.js'
 import { decode, defaultTaskHarness, resourceSettingsSchema } from '@dovo/protocol'
 import { taskToolsServer } from '../../../agent-tools/config.js'
 import { providerFixture } from '../shared/provider-fixture.js'
@@ -103,6 +104,31 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (input.method === 'session/prompt' && process.env.TEST_ACP_NATIVE_OUTCOME) {
     const fixture = process.env.TEST_ACP_NATIVE_OUTCOME;
+    if (fixture === 'corrupt-history' || fixture === 'corrupt-history-text-only') {
+      const errorText = '⚠ agent executor error: generating and executing: Error 0, Message: antigravity executor: invalid Gemini function call history: request.contents[147]: functionCall appears before 2 pending functionResponse part(s), Status: , Details: []';
+      const sendChunk = (text) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: input.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } }) + '\\n');
+      if (input.params.sessionId === 'corrupted-session') {
+        if (fixture === 'corrupt-history') {
+          const { DatabaseSync } = require('node:sqlite');
+          const db = new DatabaseSync(require('node:path').join(process.env.GEMINI_HOME, 'antigravity-acp', 'conversations', input.params.sessionId + '.db'));
+          db.prepare('INSERT INTO steps VALUES (?, ?, ?)').run(2, 17, Buffer.from(errorText));
+          db.close();
+        }
+        sendChunk('⚠ agent ');
+        sendChunk(errorText.slice('⚠ agent '.length));
+        respond(input.id, { stopReason: 'end_turn' });
+        return;
+      }
+      sendChunk('Recovered cleanly');
+      respond(input.id, { stopReason: 'end_turn' });
+      return;
+    }
+    if (fixture === 'benign-warning') {
+      update('⚠ Careful: ');
+      update('check the lockfile first.');
+      respond(input.id, { stopReason: 'end_turn' });
+      return;
+    }
     if (fixture !== 'quoted') {
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(require('node:path').join(process.env.GEMINI_HOME, 'antigravity-acp', 'conversations', 'session.db'));
@@ -457,12 +483,23 @@ it('applies Antigravity model and reasoning changes in the same idle session', a
   }
 })
 
-async function antigravityFailureFixture(mode: 'receipt' | 'missing' | 'quoted' | 'quota') {
+async function antigravityFailureFixture(
+  mode:
+    | 'receipt'
+    | 'missing'
+    | 'quoted'
+    | 'quota'
+    | 'corrupt-history'
+    | 'corrupt-history-text-only'
+    | 'benign-warning',
+  overrides: Partial<AgentRun> = {},
+) {
   const { cwd, launch } = await fixture(false, true)
   const profile = join(cwd, 'profile')
   const directory = join(profile, 'antigravity-acp', 'conversations')
   await mkdir(directory, { recursive: true })
-  const db = new Database(join(directory, 'session.db'))
+  const dbName = `${overrides.sessionId ?? 'session'}.db`
+  const db = new Database(join(directory, dbName))
   try {
     db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)')
     db.prepare('INSERT INTO steps VALUES (?, ?, ?)').run(1, 17, Buffer.from('503 auth_not_found'))
@@ -475,7 +512,7 @@ async function antigravityFailureFixture(mode: 'receipt' | 'missing' | 'quoted' 
       ...launch,
       env: { ...launch.env, GEMINI_HOME: profile, TEST_ACP_NATIVE_OUTCOME: mode },
     },
-    { signal: AbortSignal.timeout(1500) },
+    { signal: AbortSignal.timeout(3000), ...overrides },
   )
   input.run.agent.acpInstallationId = 'antigravity-acp'
   return input
@@ -511,6 +548,32 @@ it('captures the reset time from an owned Antigravity terminal quota failure', a
   const { quotaResetAt } = failure as { quotaResetAt: number }
   expect(quotaResetAt).toBeGreaterThanOrEqual(before + 282000)
   expect(quotaResetAt).toBeLessThanOrEqual(Date.now() + 282000)
+})
+
+it.each(['corrupt-history', 'corrupt-history-text-only'] as const)(
+  'recovers a corrupted Antigravity Gemini function call history (%s) into a fresh session without polluting output',
+  async (mode) => {
+    const input = await antigravityFailureFixture(mode, { sessionId: 'corrupted-session' })
+    const acceptedCalls = vi.fn<() => void>()
+    input.run.onPromptAccepted = acceptedCalls
+    const fresh = vi.fn<(failedRun: AgentRun) => Promise<AgentRun>>(async (failedRun) => ({
+      ...failedRun,
+      sessionId: undefined,
+      prompt: 'Bounded history + retry',
+    }))
+    const adapter = recoverContext(acpAdapter, fresh, () => false)
+    await adapter.run(input.run)
+    expect(fresh).toHaveBeenCalledTimes(1)
+    expect(acceptedCalls).toHaveBeenCalled()
+    expect(input.output.join('')).toBe('Recovered cleanly')
+    expect(input.output.join('')).not.toContain('agent executor error')
+  },
+)
+
+it('flushes normal Antigravity replies that start with a warning symbol', async () => {
+  const input = await antigravityFailureFixture('benign-warning')
+  await acpAdapter.run(input.run)
+  expect(input.output.join('')).toBe('⚠ Careful: check the lockfile first.')
 })
 
 it('selects the restrictive mode for a tools-none turn', async () => {

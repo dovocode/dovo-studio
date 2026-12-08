@@ -685,6 +685,7 @@ export function scmRoute(request: IncomingMessage, path: string) {
               input.taskId ? s.store.taskSummary(input.taskId).pullRequest : undefined,
             ),
           )
+          yield* serviceResult(s.checkouts.invalidateOriginFreshness(cwd))
           return { ok: true }
         }
         if (path === '/api/scm/open-folder') {
@@ -765,6 +766,8 @@ export function scmRoute(request: IncomingMessage, path: string) {
           const action = decode(pullActionSchema, input)
           const result = yield* serviceResult(s.pulls.act(cwd, action))
           s.pullCache.invalidate(cwd, action.number)
+          if (action.action === 'merge')
+            yield* serviceResult(s.checkouts.invalidateOriginFreshness(cwd))
           return yield* serviceResult(result)
         }
         if (path === '/api/scm/branches') return yield* listBranchesEffect(s, cwd)

@@ -5,6 +5,10 @@ export class PendingCheckouts<T> {
     { controller: AbortController; callers: Set<symbol>; result: Promise<T> }
   >()
 
+  has(id: string): boolean {
+    return this.pending.has(id)
+  }
+
   run(id: string, prepare: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted()
     let entry = this.pending.get(id)

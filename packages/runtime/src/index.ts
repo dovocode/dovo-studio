@@ -230,7 +230,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                         () => services.botWakeups.dispose(),
                         closeTitles,
                         () => services.dictation.dispose(),
-                        () => services.checkouts.standby.dispose(),
+                        () => services.checkouts.dispose(),
                         closeTasks,
                         // Stops sandbox admission and drains startup cleanup before SQLite
                         // closes and a replacement runtime can start its own cleanup.

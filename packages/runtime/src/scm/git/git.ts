@@ -1322,6 +1322,10 @@ export class GitService {
       })
     }
   }
+  /** Non-interactive Git environment (disables terminal/GCM credential prompts) with optional overrides. */
+  nonInteractiveEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    return extra ? { ...this.nonInteractive(), ...extra } : this.nonInteractive()
+  }
   // Credential helpers answer or fail; git must never wait on a terminal prompt.
   private nonInteractive() {
     return { ...processEnvironment(), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }
