@@ -9,6 +9,7 @@ import { Icon, type IconName } from '../ui/controls/icon'
 import { useAction } from '../ui/controls/use-action'
 import { Sheet } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
+import { MobileBotHome } from './bot-home'
 
 export function BotWorkSummary(props: {
   task: Task
@@ -37,6 +38,10 @@ function BotWorkControls({
   const { colors, styles } = useTheme()
   const lastMessageId = task.messages.at(-1)?.id
   const [revision, setRevision] = useState<{ revision: string; lastMessageId: string }>()
+  const [homeOpen, setHomeOpen] = useState(false)
+  const openItems = (snapshot?.botItems ?? []).filter(
+    (item) => item.botId === task.id && item.status !== 'done' && item.status !== 'canceled',
+  )
   const action = useAction()
   const work = botWorkSummary(
     task,
@@ -101,6 +106,10 @@ function BotWorkControls({
       style={{ paddingHorizontal: 16, paddingVertical: 6, gap: 4 }}
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        {snapshot?.botItemsSupported &&
+          chip('checkCircle', uiText('Home'), openItems.length, uiText('Bot Home'), () =>
+            setHomeOpen(true),
+          )}
         {chip(
           'routines',
           uiText('Routines'),
@@ -149,6 +158,11 @@ function BotWorkControls({
             .filter(Boolean)
             .join(' · ')}
         </Text>
+      )}
+      {homeOpen && (
+        <Sheet title={uiText('Bot Home')} onClose={() => setHomeOpen(false)}>
+          <MobileBotHome task={task} />
+        </Sheet>
       )}
       {!!revision && (
         <Sheet

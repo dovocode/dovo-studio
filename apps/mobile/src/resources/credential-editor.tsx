@@ -1,10 +1,19 @@
+import { useState } from 'react'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import type { CredentialField } from '@dovo/protocol'
+import type { CredentialField, ExternalSecretReference } from '@dovo/protocol'
 import { View } from 'react-native'
+import { useRuntime } from '../runtime/connection/provider'
 import { SettingsField as Field } from '../screens/settings-controls'
 import { Text } from '../ui/content/text'
 import { SettingsAction as Action } from '../screens/settings-controls'
 import { useTheme } from '../ui/theme'
+import { MobileExternalSecretPicker } from './external-secret-picker'
+
+function formatSecretRefValue(ref: ExternalSecretReference): string {
+  if (ref.provider === '1password') return ref.reference
+  if (ref.provider === 'keychain') return `keychain://${ref.service}/${ref.account}`
+  return `aws-sm://${ref.region}/${ref.secretId}${ref.jsonKey ? `#${ref.jsonKey}` : ''}`
+}
 export function CredentialEditor({
   fields,
   onChange,
@@ -15,8 +24,9 @@ export function CredentialEditor({
   disabled: boolean
 }) {
   const uiText = useInterfaceText()
-
+  const { snapshot } = useRuntime()
   const { styles } = useTheme()
+  const [showExternalPicker, setShowExternalPicker] = useState(false)
 
   const change = (index: number, patch: Partial<CredentialField>) =>
     onChange(fields.map((field, i) => (i === index ? { ...field, ...patch } : field)))
@@ -68,6 +78,27 @@ export function CredentialEditor({
         label={uiText('Add credential')}
         onPress={() => onChange([...fields, { name: '', value: '', replacing: true }])}
       />
+      {snapshot?.externalSecretsSupported && (
+        <View style={{ gap: 8 }}>
+          <Action
+            secondary
+            disabled={disabled}
+            label={uiText('Use reference')}
+            onPress={() => setShowExternalPicker((prev) => !prev)}
+          />
+          {showExternalPicker && (
+            <MobileExternalSecretPicker
+              onSelect={(ref) => {
+                onChange([
+                  ...fields,
+                  { name: '', value: formatSecretRefValue(ref), replacing: true },
+                ])
+                setShowExternalPicker(false)
+              }}
+            />
+          )}
+        </View>
+      )}
       <Text style={styles.muted}>
         <InterfaceText>
           {'Changes take effect when you save. Remove a row to clear its saved value.'}

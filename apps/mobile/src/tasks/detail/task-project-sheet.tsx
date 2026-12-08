@@ -1,7 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { randomUUID } from 'expo-crypto'
 import {
   aggregateRuntimeTasks,
@@ -38,6 +38,7 @@ import { CommitSection } from './commit-section'
 import { ThreadServers } from './thread-servers'
 import { ThreadInfoCustomization } from './thread-info-customization'
 import { ThreadInfoUsage } from './thread-info-usage'
+import { MobileTerminalHandoffBanner } from '../../workspace/usage-roster-and-handoff'
 import { ThreadSandboxBadge } from './thread-sandbox'
 import { HarnessSettings } from './harness-settings'
 import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
@@ -138,7 +139,7 @@ export function TaskProjectSheet({
 }) {
   const uiText = useInterfaceText()
 
-  const { snapshot, profile, connected, callEffect, overviews } = useRuntime()
+  const { snapshot, profile, connected, call, callEffect, overviews } = useRuntime()
   const { colors, styles } = useTheme()
   const { act, busy, error } = useAction()
   const repository = snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
@@ -261,6 +262,16 @@ export function TaskProjectSheet({
           <>
             <ThreadInfoUsage task={task} detailed={details} />
             <ThreadSandboxBadge task={task} />
+            {snapshot?.chatTerminalHandoffSupported && (
+              <MobileTerminalHandoffBanner
+                owner={snapshot.threadExecutionOwners?.[task.id] ?? { kind: 'structured-chat' }}
+                computerName={profile?.name ?? ''}
+                onOpenTerminal={() => onClose()}
+                onReturnToChat={() => {
+                  void call('/api/tasks/return-from-terminal', { taskId: task.id }, Schema.Unknown)
+                }}
+              />
+            )}
           </>
         )}
       </>

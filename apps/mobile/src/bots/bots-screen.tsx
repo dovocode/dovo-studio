@@ -15,6 +15,7 @@ import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { CreateBot } from './bot-create'
 import { BotSettings } from './bot-settings'
+import { MobileActivityInboxSheet } from '../workspace/activity-inbox-sheet'
 import { useAction } from '../ui/controls/use-action'
 
 export default function BotsScreen() {
@@ -30,6 +31,7 @@ export default function BotsScreen() {
   const { styles } = useTheme()
   const [query, setQuery] = useState('')
   const [creating, setCreating] = useState(false)
+  const [inboxOpen, setInboxOpen] = useState(false)
   const [settings, setSettings] = useState<{ runtimeId: string; taskId: string }>()
   const { act, busy, error } = useAction()
   const projection = useMemo(() => taskListProjection(overviews, Date.now()), [overviews])
@@ -58,6 +60,11 @@ export default function BotsScreen() {
       <ScreenHeader
         title={uiText('Bots')}
         buttons={[
+          {
+            label: uiText('Activity Inbox'),
+            icon: 'checkCircle',
+            onPress: () => setInboxOpen(true),
+          },
           {
             label: uiText('New Bot'),
             icon: 'add',
@@ -118,6 +125,7 @@ export default function BotsScreen() {
           />
         )}
       />
+      {inboxOpen && <MobileActivityInboxSheet onClose={() => setInboxOpen(false)} />}
       {creating && (
         <CreateBot
           onClose={() => setCreating(false)}
