@@ -584,9 +584,11 @@ const productionRoot=createRoot(document.getElementById('app'));let instance=0;w
           )
           builder.onResolve({ filter: /^\.\.?\// }, (args) =>
             args.importer.endsWith('/detail/task-conversation.tsx') &&
-            !['../chat/artifact-open-context', '../chat/conversation-visibility'].includes(
-              args.path,
-            )
+            ![
+              '../chat/artifact-open-context',
+              '../chat/conversation-visibility',
+              '../workspace-selector',
+            ].includes(args.path)
               ? { path: args.path, namespace: 'production' }
               : undefined,
           )
@@ -617,6 +619,7 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
             else {
               const names = {
                 'bot-mentions-strip': 'BotMentionsStrip',
+                'active-subagents-strip': 'ActiveSubagentsStrip',
                 'composer-activity': 'ComposerActivity',
                 'task-questions': 'TaskQuestions',
                 // Private input is covered by the secure-input and mobile continuity suites.

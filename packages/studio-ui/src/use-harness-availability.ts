@@ -12,7 +12,7 @@ import {
 } from '@dovo/protocol'
 
 const cache = new DiscoveryCache<HarnessAvailability>(30_000, {
-  cacheable: (choices) => choices.length > 0,
+  cacheable: (choices) => choices.length > 0 && choices.every((item) => item.available),
   retainOnError: false,
   maxPending: 64,
 })

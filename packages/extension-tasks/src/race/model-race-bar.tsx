@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { responses, summarizeModelRace, type Task } from '@dovo/protocol'
-import { sameWorkspaceFields, useWorkspaceSelector } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Toggle, cn } from '@dovo/studio-ui'
 import { CheckCircle2, LoaderCircle, Trophy, XCircle } from 'lucide-react'
+import { useSelectedWorkspace } from '../workspace-selector'
 
 /**
  * Persistent in-thread comparison bar displayed whenever a thread belongs to an active
@@ -17,15 +17,12 @@ export function ModelRaceBar({
   onSelectTask: (taskId: string) => void
 }) {
   const uiText = useInterfaceText()
-  const { request, connected, allTasks, cleanupSupported } = useWorkspaceSelector(
-    (state) => ({
-      request: state.request,
-      connected: state.connected,
-      allTasks: state.snapshot?.workspace.tasks ?? [],
-      cleanupSupported: state.snapshot?.modelRaceWorktreeCleanupSupported === true,
-    }),
-    sameWorkspaceFields,
-  )
+  const { request, connected, allTasks, cleanupSupported } = useSelectedWorkspace((state) => ({
+    request: state.request,
+    connected: state.connected,
+    allTasks: state.snapshot?.workspace.tasks ?? [],
+    cleanupSupported: state.snapshot?.modelRaceWorktreeCleanupSupported === true,
+  }))
   const [busy, setBusy] = useState(false)
   const [removeWorktrees, setRemoveWorktrees] = useState(true)
   const [error, setError] = useState('')

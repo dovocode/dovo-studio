@@ -251,7 +251,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 74 : 45)
+      expect(tools).toHaveLength(full ? 75 : 46)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0

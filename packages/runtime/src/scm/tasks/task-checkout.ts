@@ -689,7 +689,9 @@ export class TaskCheckout {
       !task.pullRequest &&
       !task.worktreeIncludeChanges &&
       (await this.standby.claim(common, root, directory, branch, head, signal))
-    if (!claimed) {
+    if (claimed) {
+      this.store.rememberWorktree(common, await realpath(directory).catch(() => directory))
+    } else {
       await this.git.addWorktree(
         root,
         directory,

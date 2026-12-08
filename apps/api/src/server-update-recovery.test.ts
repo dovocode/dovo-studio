@@ -1037,6 +1037,7 @@ it('holds paired work until the serving candidate has a durable activation commi
       expect((await request('/health', undefined)).status).toBe(200)
       expect(await (await request('/api/snapshot?scope=overview', owner.token)).json()).toEqual({
         owner: true,
+        protocolVersion: 2,
         releaseVersion: expect.any(String),
       })
       expect((await request('/api/snapshot?scope=overview', token)).status).toBe(503)

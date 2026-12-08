@@ -82,9 +82,16 @@ try {
   await page.setContent('<div id="app"></div>')
   await page.bringToFront()
   await page.addScriptTag({ content: built.outputFiles[0].text })
-  await page.waitForFunction(() => window.listeners?.size > 0)
+  await page.waitForFunction(() => window.listeners?.size > 0 && window.previewSyncs.length === 1)
   await page.evaluate((entry) => window.updateRuntimes([entry]), runtime)
-  await page.waitForFunction(() => window.previewSyncs.length >= 2)
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.equal(
+    await page.evaluate(() => window.previewSyncs.length),
+    1,
+    'Unchanged empty input preview items should not trigger a redundant sync',
+  )
   const previewTarget = {
     runtimeId: 'runtime',
     entityId: 'one',

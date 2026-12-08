@@ -751,6 +751,7 @@ it('keeps read-only providers from sending task terminal or device input', async
       'browser',
       'workflow',
       'subagent_spawn',
+      'subagent_spawn_many',
       'subagent_list',
       'subagent_answer',
       'subagent_send',

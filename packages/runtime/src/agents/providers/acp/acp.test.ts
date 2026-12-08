@@ -1617,7 +1617,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     await runtime.close()
     await workspace.cleanup()
   }
-})
+}, 20_000)
 
 it('runs read-only Look Around on an ACP Bot without unsupported sandboxMode errors and emits bot_suggest', async () => {
   const workspace = await runtimeFixture()

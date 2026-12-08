@@ -195,7 +195,6 @@ const compactCoreTools = new Set([
   'terminal_read',
   'terminal_input',
   'subagent_spawn',
-  'subagent_spawn_many',
   'subagent_list',
   'subagent_read',
   'subagent_wait',
@@ -218,7 +217,6 @@ const subagentCompactCoreTools = new Set([
   'terminal_read',
   'terminal_input',
   'subagent_spawn',
-  'subagent_spawn_many',
   'subagent_list',
   'subagent_read',
   'subagent_wait',
@@ -928,7 +926,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_spawn_many',
       description:
-        'Launch 1-6 independent subagents in parallel in a single call. Each item accepts the same fields as subagent_spawn (key, name, prompt, optional provider/agentId/model/reasoning/permission/execution/repositoryId/runtimeId). Returns per-child results.',
+        'Launch 1-6 independent subagents in parallel in one call (same fields as subagent_spawn). Returns per-child results.',
       inputSchema: {
         type: 'object' as const,
         properties: {
