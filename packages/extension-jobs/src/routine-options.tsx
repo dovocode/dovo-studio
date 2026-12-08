@@ -55,6 +55,11 @@ export function RoutineOptions({
               snapshot?.automationConcurrencySupported,
           )
           .filter((key) => !['mcpServer', 'mcpUri'].includes(key) || mcpMonitoringSupported)
+          .filter(
+            (key) =>
+              !['precheckCommand', 'precheckInvert', 'sessionReuse'].includes(key) ||
+              snapshot?.automationPrecheckSupported,
+          )
           .map((key) => (
             <FormField key={key} label={routineOptionLabels[key]}>
               {key === 'startupRetry' ? (
@@ -67,12 +72,44 @@ export function RoutineOptions({
                   <option value="no">No</option>
                   <option value="yes">Yes, before provider acceptance only</option>
                 </ChoicePicker>
+              ) : key === 'sessionReuse' ? (
+                <ChoicePicker
+                  aria-label={routineOptionLabels[key]}
+                  value={fields[key]}
+                  disabled={disabled}
+                  onValueChange={(value) =>
+                    setFields((f) => ({
+                      ...f,
+                      sessionReuse:
+                        value === 'reuse-until-compact' ? 'reuse-until-compact' : 'fresh',
+                    }))
+                  }
+                >
+                  <option value="fresh">Fresh worker every run</option>
+                  <option value="reuse-until-compact">Reuse worker until compaction</option>
+                </ChoicePicker>
+              ) : key === 'precheckInvert' ? (
+                <ChoicePicker
+                  aria-label={routineOptionLabels[key]}
+                  value={fields[key]}
+                  disabled={disabled}
+                  onValueChange={(value) => setFields((f) => ({ ...f, precheckInvert: value }))}
+                >
+                  <option value="no">No (exit 0 runs model)</option>
+                  <option value="yes">Yes (non-zero runs model)</option>
+                </ChoicePicker>
               ) : (
                 <Input
                   aria-label={routineOptionLabels[key]}
                   value={fields[key]}
                   disabled={disabled}
-                  placeholder={key === 'start' || key === 'end' ? 'HH:mm' : undefined}
+                  placeholder={
+                    key === 'start' || key === 'end'
+                      ? 'HH:mm'
+                      : key === 'precheckCommand'
+                        ? 'git status --porcelain | grep -q .'
+                        : undefined
+                  }
                   onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
                 />
               )}

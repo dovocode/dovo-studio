@@ -6,6 +6,7 @@ import {
   defaultPipelineWait,
   githubEventChoices,
   automationScheduleChoices,
+  automationRruleChoices,
   projectDisplayName,
 } from '@dovo/protocol'
 import {
@@ -132,7 +133,10 @@ export function NodeInspector({
                   aria-label="Schedule preset"
                   value={
                     !customSchedule &&
-                    automationScheduleChoices.some((item) => item.id === data.schedule)
+                    [
+                      ...automationScheduleChoices,
+                      ...(snapshot?.automationRruleSupported ? automationRruleChoices : []),
+                    ].some((item) => item.id === data.schedule)
                       ? data.schedule
                       : 'custom'
                   }
@@ -141,16 +145,31 @@ export function NodeInspector({
                     if (value !== 'custom') field({ schedule: value })
                   }}
                 >
-                  {automationScheduleChoices.map((item) => (
+                  {[
+                    ...automationScheduleChoices.filter((item) => item.id !== 'custom'),
+                    ...(snapshot?.automationRruleSupported ? automationRruleChoices : []),
+                    ...automationScheduleChoices.filter((item) => item.id === 'custom'),
+                  ].map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
                   ))}
                 </ChoicePicker>
               </FormField>
-              <FormField label="Cron expression">
+              <FormField
+                label={
+                  snapshot?.automationRruleSupported
+                    ? 'Cron or RRULE expression'
+                    : 'Cron expression'
+                }
+              >
                 <Input
                   value={data.schedule}
+                  placeholder={
+                    snapshot?.automationRruleSupported
+                      ? '0 9 * * 1-5 or FREQ=MONTHLY;BYDAY=1MO;BYHOUR=9;BYMINUTE=0'
+                      : '0 9 * * 1-5'
+                  }
                   onChange={(event) => field({ schedule: event.target.value })}
                 />
               </FormField>

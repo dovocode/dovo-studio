@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import { ScanLine } from 'lucide-react'
 import {
   browserElementDraft,
+  type BrowserAnnotationItem,
   type BrowserElement,
   type BrowserElementCapture,
   type BrowserElementPoint,
 } from '@dovo/protocol'
+import { BrowserDesignAnnotationTray } from './browser-design-tray'
 import { updateTask, useWorkspace } from '@dovo/studio-core'
 import {
   Button,
@@ -72,6 +74,12 @@ export function BrowserElementFeedback({
   const [point, setPoint] = useState({ x: 0.5, y: 0.5 })
   const [comment, setComment] = useState('Please update this element:')
   const [includeImage, setIncludeImage] = useState(false)
+  const [trayMode, setTrayMode] = useState<'off' | 'grab' | 'draw'>('off')
+  const [trayItems, setTrayItems] = useState<BrowserAnnotationItem[]>([])
+  const [drawStrokes, setDrawStrokes] = useState<
+    { tool: 'pen'; color: string; points: { x: number; y: number }[] }[]
+  >([])
+  const drawingActive = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -278,6 +286,7 @@ export function BrowserElementFeedback({
                   }))
                 }}
                 onClick={(event) => {
+                  if (trayMode === 'draw') return
                   const bounds = event.currentTarget.getBoundingClientRect()
                   void select(
                     event.detail === 0
@@ -288,12 +297,55 @@ export function BrowserElementFeedback({
                         },
                   )
                 }}
+                onPointerDown={(event) => {
+                  if (trayMode !== 'draw') return
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
+                  const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
+                  drawingActive.current = true
+                  setDrawStrokes((prev) => [
+                    ...prev,
+                    { tool: 'pen', color: '#ef4444', points: [{ x, y }] },
+                  ])
+                }}
+                onPointerMove={(event) => {
+                  if (trayMode !== 'draw' || !drawingActive.current) return
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  const x = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width))
+                  const y = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height))
+                  setDrawStrokes((prev) => {
+                    const last = prev.at(-1)
+                    if (!last) return prev
+                    return [...prev.slice(0, -1), { ...last, points: [...last.points, { x, y }] }]
+                  })
+                }}
+                onPointerUp={() => {
+                  drawingActive.current = false
+                }}
               >
                 <img
                   src={image.image}
                   alt="Captured browser page"
                   className="block h-auto w-full"
                 />
+                {drawStrokes.length > 0 && (
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="pointer-events-none absolute inset-0 size-full"
+                  >
+                    {drawStrokes.map((stroke, idx) => (
+                      <polyline
+                        key={idx}
+                        fill="none"
+                        stroke={stroke.color}
+                        strokeWidth="0.7"
+                        points={stroke.points.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
+                      />
+                    ))}
+                  </svg>
+                )}
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-primary/30"
@@ -324,6 +376,93 @@ export function BrowserElementFeedback({
                     />
                     Attach a cropped screenshot
                   </label>
+                  {store.snapshot?.browserDesignModeSupported && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => {
+                            setTrayItems((prev) => [
+                              ...prev,
+                              {
+                                id: `item-${Date.now()}-${prev.length + 1}`,
+                                kind: 'element',
+                                element: {
+                                  selector: element.selector,
+                                  tag: element.tag,
+                                  rect: element.rect,
+                                  text: element.text,
+                                  label: element.label,
+                                  outerHtmlExcerpt: element.outerHtmlExcerpt ?? '',
+                                  domNeighborhood: element.domNeighborhood ?? '',
+                                  computedCss: element.computedCss ?? {},
+                                  ...(element.sourceLocation
+                                    ? { sourceLocation: element.sourceLocation }
+                                    : {}),
+                                },
+                                note: comment,
+                                createdAt: new Date().toISOString(),
+                              },
+                            ])
+                          }}
+                        >
+                          Queue in Design Tray ({trayItems.length})
+                        </Button>
+                        {drawStrokes.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => {
+                              setTrayItems((prev) => [
+                                ...prev,
+                                {
+                                  id: `draw-${Date.now()}-${prev.length + 1}`,
+                                  kind: 'drawing',
+                                  strokes: drawStrokes,
+                                  note: comment,
+                                  createdAt: new Date().toISOString(),
+                                },
+                              ])
+                              setDrawStrokes([])
+                            }}
+                          >
+                            Save drawing to Tray ({drawStrokes.length})
+                          </Button>
+                        )}
+                      </div>
+                      {trayItems.length > 0 && (
+                        <BrowserDesignAnnotationTray
+                          snapshot={image.snapshot}
+                          items={trayItems}
+                          mode={trayMode}
+                          onModeChange={setTrayMode}
+                          onUpdateNote={(id, note) =>
+                            setTrayItems((prev) =>
+                              prev.map((item) => (item.id === id ? { ...item, note } : item)),
+                            )
+                          }
+                          onRemoveItem={(id) =>
+                            setTrayItems((prev) => prev.filter((item) => item.id !== id))
+                          }
+                          onClear={() => setTrayItems([])}
+                          onSendBatch={(draftText) => {
+                            store.setWorkspace((workspace) =>
+                              updateTask(workspace, taskId, (task) => ({
+                                ...task,
+                                draft: task.draft ? `${task.draft}\n\n${draftText}` : draftText,
+                              })),
+                            )
+                            setTrayItems([])
+                            close()
+                            setNotice('Design tray annotations added to the draft.')
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </>

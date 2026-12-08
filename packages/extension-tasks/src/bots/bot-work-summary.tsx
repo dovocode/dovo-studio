@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Archive, CalendarClock, Users } from 'lucide-react'
+import { Archive, CalendarClock, Inbox, Users } from 'lucide-react'
 import { botResultSchema, botWorkSummary, taskIsWorking, type Task } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@dovo/studio-ui'
+import { BotHomePanel } from './bot-home'
 
 export function BotWorkSummary(props: {
   task: Task
@@ -28,7 +29,13 @@ function BotWorkControls({
   onWorkers: () => void
 }) {
   const uiText = useInterfaceText()
+  const host = useStudioHost()
   const { workspace, snapshot, connected, request } = useWorkspace()
+  const [homeOpen, setHomeOpen] = useState(false)
+  const openItems = (snapshot?.botItems ?? []).filter(
+    (item) => item.botId === task.id && item.status !== 'done' && item.status !== 'canceled',
+  )
+  const needsYouCount = openItems.filter((item) => item.status === 'needs-you').length
   const work = botWorkSummary(
     task,
     workspace.tasks,
@@ -58,6 +65,21 @@ function BotWorkControls({
     >
       {!connected && (
         <span className="shrink-0 text-muted-foreground">{uiText('Last saved state')}</span>
+      )}
+      {snapshot?.botItemsSupported && (
+        <Button
+          variant={needsYouCount > 0 ? 'default' : 'outline'}
+          size="sm"
+          className="rounded-full"
+          aria-label={uiText('Bot Home')}
+          title={uiText('Bot Home')}
+          onClick={() => setHomeOpen(true)}
+        >
+          <Inbox aria-hidden="true" className="size-3.5" />
+          <span className="rounded-full bg-muted/80 px-1.5 tabular-nums text-foreground">
+            {openItems.length}
+          </span>
+        </Button>
       )}
       <Button
         variant="outline"
@@ -105,6 +127,19 @@ function BotWorkControls({
       >
         <Archive aria-hidden="true" className="size-3.5" />
       </Button>
+      <Dialog open={homeOpen} onOpenChange={setHomeOpen}>
+        <DialogContent className="max-h-[82vh] max-w-2xl overflow-y-auto">
+          <DialogTitle>{uiText('Bot Home')}</DialogTitle>
+          <DialogDescription>{task.title}</DialogDescription>
+          <BotHomePanel
+            task={task}
+            onOpenTask={(targetId) => {
+              setHomeOpen(false)
+              host.navigate({ viewId: 'tasks', entityId: targetId })
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={!!revision}
         onOpenChange={(open) => {

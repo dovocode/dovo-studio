@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ThreadInfoSettingsSlot } from './thread-info-panel'
 import { ThreadInfoUsage } from './thread-info-usage'
+import { ChatTerminalHandoffBanner } from '../bots/usage-roster-and-handoff'
 import { ThreadSharing } from '../chat/thread-sharing'
 import { useRepositoryOpen } from '@dovo/studio-core/repository-open'
 import { TaskAgentLineage } from './task-agent-lineage'
@@ -634,7 +635,31 @@ export function TaskProjectPanel({
         )}
       </>
     ),
-    usage: <ThreadInfoUsage task={task} detailed={details} />,
+    usage: (
+      <>
+        <ThreadInfoUsage task={task} detailed={details} />
+        {snapshot?.chatTerminalHandoffSupported && details && (
+          <div className="studio-project-section border-t border-border/60 pt-2">
+            <ChatTerminalHandoffBanner
+              owner={snapshot.threadExecutionOwners?.[task.id] ?? { kind: 'structured-chat' }}
+              computerName={snapshot.runtimeHost || 'This computer'}
+              disabled={!connected}
+              onHandoffToTerminal={() => {
+                void request(
+                  '/api/tasks/handoff-to-terminal',
+                  { taskId: task.id },
+                  Schema.Struct({ terminalId: Schema.String }),
+                ).then((res) => onTerminal?.(res.terminalId))
+              }}
+              onOpenTerminal={(terminalId) => onTerminal?.(terminalId)}
+              onReturnToChat={() => {
+                void request('/api/tasks/return-from-terminal', { taskId: task.id }, Schema.Unknown)
+              }}
+            />
+          </div>
+        )}
+      </>
+    ),
     servers: onBrowser && <ThreadServers taskId={task.id} onOpen={onBrowser} />,
     pulls: (
       <>

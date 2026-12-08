@@ -50,8 +50,11 @@ import {
 } from '@dovo/studio-ui'
 import { FileTree } from './file-tree'
 import { PierreEditor } from './pierre-editor'
+import { Schema } from 'effect'
 import { ReviewFeedback } from './review-feedback'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
+import { ReviewAnnotationTray } from './review-annotation-tray'
+import type { LineAttributionSpan, ReviewAnnotation } from '@dovo/protocol'
 type DiffSource =
   | { kind: 'working' | 'branch' | 'latest' }
   | { kind: 'turn' | 'review'; id: string }
@@ -107,6 +110,11 @@ function PrimaryReviewPane({
     [onEditingChange],
   )
   const [reviewError, setReviewError] = useApplicationState('')
+  const [batchedAnnotations, setBatchedAnnotations] = useApplicationState<ReviewAnnotation[]>([])
+  const [showAiAttribution, setShowAiAttribution] = useApplicationState(false)
+  const [attributionSpans, setAttributionSpans] = useApplicationState<LineAttributionSpan[]>([])
+  const [annLine, setAnnLine] = useApplicationState('1')
+  const [annNote, setAnnNote] = useApplicationState('')
   const [actionsOpen, setActionsOpen] = useApplicationState(
     () => reviewFindings(task).length > 0 || pendingReviewComments(task).length > 0,
   )
@@ -760,6 +768,107 @@ function PrimaryReviewPane({
           {actionsOpen && source.kind === 'working' && (
             <div className="max-h-[34%] shrink-0 overflow-y-auto border-b bg-muted/10">
               <ReviewCommentsTray task={task} className="p-1.5" />
+              {snapshot?.batchedReviewAnnotationsSupported && (
+                <div className="space-y-1.5 p-1.5">
+                  {file && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <input
+                        aria-label="Annotation line"
+                        value={annLine}
+                        onChange={(e) => setAnnLine(e.target.value)}
+                        placeholder="L1-5"
+                        className="h-7 w-16 rounded border border-input bg-background px-1.5 font-mono text-xs"
+                      />
+                      <input
+                        aria-label="Annotation note"
+                        value={annNote}
+                        onChange={(e) => setAnnNote(e.target.value)}
+                        placeholder={
+                          file.path.toLowerCase().endsWith('.md')
+                            ? 'Add Markdown spec annotation…'
+                            : 'Add batched diff annotation…'
+                        }
+                        className="h-7 min-w-36 flex-1 rounded border border-input bg-background px-2 text-xs"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!annNote.trim()}
+                        onClick={() => {
+                          const m = annLine.trim().match(/^L?(\d+)(?:\s*-\s*L?(\d+))?$/i)
+                          const startLine = Math.max(1, Number(m?.[1] ?? 1))
+                          const endLine = Math.max(startLine, Number(m?.[2] ?? startLine))
+                          const lines = (file.after ?? '').split('\n')
+                          setBatchedAnnotations((prev) => [
+                            ...prev,
+                            {
+                              id: randomUUID(),
+                              targetKind: file.path.toLowerCase().endsWith('.md')
+                                ? 'markdown'
+                                : 'diff',
+                              path: file.path,
+                              baseRevision: changedFileFingerprint(file),
+                              startLine,
+                              endLine,
+                              anchorText: lines
+                                .slice(startLine - 1, endLine)
+                                .join('\n')
+                                .slice(0, 400),
+                              note: annNote.trim(),
+                              status: 'draft',
+                              createdAt: new Date().toISOString(),
+                            },
+                          ])
+                          setAnnNote('')
+                        }}
+                      >
+                        + Tray
+                      </Button>
+                    </div>
+                  )}
+                  {(batchedAnnotations.length > 0 ||
+                    showAiAttribution ||
+                    snapshot.diffAttributionSupported) && (
+                    <ReviewAnnotationTray
+                      annotations={batchedAnnotations}
+                      showAiAttribution={showAiAttribution}
+                      attributionSpans={attributionSpans}
+                      onToggleAiAttribution={
+                        snapshot.diffAttributionSupported
+                          ? (next) => {
+                              setShowAiAttribution(next)
+                              if (next && connected && file) {
+                                void request(
+                                  '/api/review/attribution/get',
+                                  { checkoutId: task.id, filePath: file.path },
+                                  Schema.Unknown,
+                                )
+                                  .then((res) => {
+                                    const spans =
+                                      (
+                                        res as {
+                                          attribution?: { spans?: LineAttributionSpan[] }
+                                        }
+                                      )?.attribution?.spans ?? []
+                                    setAttributionSpans(spans)
+                                  })
+                                  .catch(() => {})
+                              }
+                            }
+                          : undefined
+                      }
+                      onRemove={(id) =>
+                        setBatchedAnnotations((prev) => prev.filter((item) => item.id !== id))
+                      }
+                      onClear={() => setBatchedAnnotations([])}
+                      onSendBatch={(promptText) => {
+                        onReference?.(promptText)
+                        setBatchedAnnotations([])
+                      }}
+                    />
+                  )}
+                </div>
+              )}
               <ReviewFindings
                 task={task}
                 className="p-1.5"
