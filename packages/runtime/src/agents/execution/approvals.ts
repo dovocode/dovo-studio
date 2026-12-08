@@ -80,6 +80,10 @@ export class Approvals {
       resolve: (decision: ApprovalDecision, end?: ApprovalEnd, recorded?: ApprovalDecision) => void
     }
   >()
+  private _revision = 0
+  get revision() {
+    return this._revision
+  }
   private outcomes = new Map<string, { end: ApprovalEnd; decision: ApprovalDecision }>()
   list() {
     return [...this.requests.values()].map((r) => r.info)
@@ -124,6 +128,7 @@ export class Approvals {
         clearTimeout(timer)
         signal.removeEventListener('abort', abort)
         this.requests.delete(id)
+        this._revision++
         this.outcomes.set(id, { end, decision: recorded })
         if (this.outcomes.size > outcomeLimit)
           this.outcomes.delete(this.outcomes.keys().next().value!)
@@ -169,6 +174,7 @@ export class Approvals {
         },
         resolve: finish,
       })
+      this._revision++
       signal.addEventListener('abort', abort, { once: true })
     })
   }

@@ -10,6 +10,7 @@ import {
   isNamedModelId,
   modelDisplayName,
   modelPreferenceKey,
+  selectedCatalogModel,
   runtimeDefaultsSchema,
   type RuntimeDefaults,
   type ModelCatalog,
@@ -441,6 +442,7 @@ function ComputerModelPicker({
         ) : (
           providers
             .filter((choice) => ['all', 'favorites'].includes(filter) || choice.id === filter)
+            .sort((a, b) => Number(b.id === selection) - Number(a.id === selection))
             .map((choice) => {
               const candidate =
                 choice.id === selection
@@ -678,6 +680,7 @@ function ProviderModels({
   useEffect(() => setLimit(pageSize), [query, favoritesOnly])
   const matches = (...values: string[]) =>
     !search || values.some((value) => value.toLowerCase().includes(search))
+  const resolvedModelId = selectedCatalogModel(catalog, candidate.model)?.id || candidate.model
   const models = modelCatalogChoices(catalog?.models ?? [])
     .filter(
       (model) =>
@@ -687,7 +690,7 @@ function ProviderModels({
             !preferences?.[
               modelPreferenceKey(candidate.provider, model.id, candidate.acpInstallationId)
             ]?.disabled) ||
-          (selected && model.id === candidate.model)) &&
+          (selected && model.id === resolvedModelId)) &&
         (!favoritesOnly || favorite(candidate, model.id)) &&
         matches(model.name, model.id, choice.name),
     )
@@ -732,7 +735,7 @@ function ProviderModels({
     }
   })
   const shown = models.filter(
-    (model, index) => index < limit || (selected && model.id === candidate.model),
+    (model, index) => index < limit || (selected && model.id === resolvedModelId),
   )
   const rows = [
     ...shown.map((model) => ({ id: model.id, name: model.name })),
@@ -791,7 +794,7 @@ function ProviderModels({
                         : model.name
                   }
                   accessibilityState={{
-                    selected: selected && model.id === candidate.model,
+                    selected: selected && model.id === resolvedModelId,
                     disabled:
                       disabled ||
                       !!preferences?.[
@@ -846,7 +849,7 @@ function ProviderModels({
                         </Text>
                       )}
                   </View>
-                  {selected && model.id === candidate.model && (
+                  {selected && model.id === resolvedModelId && (
                     <Icon name="check" size={16} color={colors.accent} />
                   )}
                 </Pressable>

@@ -108,14 +108,24 @@ it('deduplicates built-in model aliases while keeping configured identities and 
       tasks: workspace.tasks.map((entry) => ({ ...entry, repositoryId: 'project' })),
     }))
     available.add('claude')
-    const scoped = decode(modelMentionsSchema, await (await call('gpt')).json())
-    expect(scoped.models.map((model) => model.reference)).toEqual([
-      'model:agent%3Adovo%3Acodex/gpt%2Fexact',
-      'model:agent%3Aother-account/gpt%2Fexact',
-      'model:agent%3Awork/gpt%2Fexact',
+    // Unavailable probes stay cached briefly (15s) to avoid repeated CLI spawns per keystroke.
+    const cachedScoped = decode(modelMentionsSchema, await (await call('gpt')).json())
+    expect(cachedScoped.models.map((model) => model.reference)).not.toContain(
       'model:harness%3Aclaude/gpt%2Fexact',
-      'model:harness%3Acodex/gpt%2Fexact',
-    ])
+    )
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16_000)
+    try {
+      const scoped = decode(modelMentionsSchema, await (await call('gpt')).json())
+      expect(scoped.models.map((model) => model.reference)).toEqual([
+        'model:agent%3Adovo%3Acodex/gpt%2Fexact',
+        'model:agent%3Aother-account/gpt%2Fexact',
+        'model:agent%3Awork/gpt%2Fexact',
+        'model:harness%3Aclaude/gpt%2Fexact',
+        'model:harness%3Acodex/gpt%2Fexact',
+      ])
+    } finally {
+      nowSpy.mockRestore()
+    }
   } finally {
     get.mockRestore()
     await runtime.close()

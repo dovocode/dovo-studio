@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { snapshotTag } from './body.js'
+import { markImmutableSnapshotValue, snapshotTag } from './body.js'
 
 it('invalidates snapshot tags for nested task contents, shell, order and device metadata', () => {
   const a = { id: 'a', messages: [{ text: 'hello' }], files: [{ after: 'one' }] }
@@ -94,4 +94,19 @@ it('reads changing runtime state even when service collections reuse their ident
   const before = snapshotTag({ workspace, runs })
   runs[0]!.status = 'completed'
   expect(snapshotTag({ workspace, runs })).not.toBe(before)
+})
+it('caches marked immutable snapshot values while matching structuredClone byte-for-byte', () => {
+  let reads = 0
+  const defaults = markImmutableSnapshotValue({
+    get label() {
+      reads++
+      return 'stable-defaults'
+    },
+  })
+  const first = snapshotTag({ workspace: { tasks: [] }, defaults, revision: 1 })
+  expect(reads).toBe(1)
+  const second = snapshotTag({ workspace: { tasks: [] }, defaults, revision: 2 })
+  expect(reads).toBe(1)
+  expect(second).not.toBe(first)
+  expect(snapshotTag({ workspace: { tasks: [] }, defaults: { label: 'stable-defaults' }, revision: 1 })).toBe(first)
 })

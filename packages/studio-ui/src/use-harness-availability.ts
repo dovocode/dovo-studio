@@ -12,7 +12,7 @@ import {
 } from '@dovo/protocol'
 
 const cache = new DiscoveryCache<HarnessAvailability>(30_000, {
-  cacheable: (choices) => choices.length > 0 && choices.every((item) => item.available),
+  cacheable: (choices) => choices.length > 0,
   retainOnError: false,
   maxPending: 64,
 })
@@ -83,8 +83,8 @@ export function useHarnessAvailability(
     }
   }, [key, active, prefetch, visible, connected, request, refreshVersion])
   const usable =
-    connected && (cache.isFresh(key) || (state.key === key && !state.loading && !state.error))
-  const ready = (usable ? (choices ?? []) : []).filter((item) => item.available)
+    connected && choices !== null && (cache.isFresh(key) || (state.key === key && !state.error))
+  const ready = (usable ? choices : []).filter((item) => item.available)
   return {
     claudeAutoLimits: new Map(
       ready.flatMap(({ id, claudeAutoDisabledBy }) =>
@@ -101,6 +101,7 @@ export function useHarnessAvailability(
       ? ready.flatMap((item) => (item.sandbox?.note ? [{ id: item.id, ...item.sandbox }] : []))
       : [],
     loading: active && visible && connected && (state.key !== key || state.loading),
+    loaded: usable,
     error: state.key === key ? state.error : '',
     refresh: () => setRefreshVersion((version) => version + 1),
   }

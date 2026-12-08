@@ -115,7 +115,9 @@ export async function handleAgentToolsMcpRequest(
     pullRequestWatchingEnabled: grant.pullRequestWatching,
     skillsEnabled: grant.skillsEnabled ?? (grant.skills?.length ?? 0) > 0,
     compactToolsEnabled: grant.compactTools ?? false,
+    isSubagent: grant.isSubagent ?? false,
     botSuggestEnabled: grant.botSuggestEnabled ?? grant.memoryScopes.includes('bot'),
+    schemaProfile: grant.schemaProfile,
     terminals: state.terminals,
     codeResults: state.codeResults,
   })

@@ -39,12 +39,14 @@ export type ModelRaceResult = Schema.Schema.Type<typeof modelRaceResultSchema>
 export const modelRacePickSchema = strictStruct({
   winnerId: id,
   loserIds: mutableArray(id).pipe(Schema.check(Schema.isMaxLength(10))),
+  removeWorktrees: Schema.optional(Schema.Boolean),
 })
 export type ModelRacePick = Schema.Schema.Type<typeof modelRacePickSchema>
 
 export interface ModelRaceSummaryRow {
   id: string
   title: string
+  label: string
   status: Task['status']
   provider: string
   model: string
@@ -55,7 +57,10 @@ export interface ModelRaceSummaryRow {
 }
 
 export function summarizeModelRace(
-  tasks: readonly Pick<Task, 'id' | 'title' | 'status' | 'harness' | 'files' | 'turns'>[],
+  tasks: readonly Pick<
+    Task,
+    'id' | 'title' | 'raceLabel' | 'status' | 'harness' | 'files' | 'turns'
+  >[],
 ): ModelRaceSummaryRow[] {
   const rank = (status: Task['status']) =>
     status === 'review' || status === 'done'
@@ -83,6 +88,7 @@ export function summarizeModelRace(
       return {
         id: task.id,
         title: task.title,
+        label: task.raceLabel?.trim() || task.harness?.model || task.harness?.provider || task.title,
         status: task.status,
         provider: task.harness?.provider ?? '',
         model: task.harness?.model ?? '',

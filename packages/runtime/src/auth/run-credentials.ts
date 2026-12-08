@@ -30,7 +30,9 @@ export interface RunPolicy {
   linkedProjects?: boolean
   skillsEnabled?: boolean
   compactTools?: boolean
+  isSubagent?: boolean
   botSuggestEnabled?: boolean
+  schemaProfile?: string
 }
 type Credential = RunPolicy & {
   expiresAt: number

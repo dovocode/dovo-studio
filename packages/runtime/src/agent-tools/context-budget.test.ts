@@ -180,20 +180,18 @@ it.each([false, true])(
       ])
         expect(childInput({ ...base, provider }).valid).toBe(true)
       for (const target of [
+        {},
+        { checkoutId: 'linked' },
         { agentId: 'agent' },
         { repositoryId: 'repo' },
         { runtimeId: 'runtime' },
       ]) {
         expect(childInput({ ...base, ...target }).valid).toBe(true)
-        expect(childInput({ ...base, ...target, provider: 'acp' }).valid).toBe(true)
+        if ('agentId' in target || 'repositoryId' in target || 'runtimeId' in target)
+          expect(childInput({ ...base, ...target, provider: 'acp' }).valid).toBe(true)
         expect(childInput({ ...base, ...target, provider: 'unknown' }).valid).toBe(false)
       }
-      for (const input of [
-        {},
-        { checkoutId: 'linked' },
-        { provider: 'acp' },
-        { provider: 'unknown' },
-      ])
+      for (const input of [{ provider: 'acp' }, { provider: 'unknown' }, { agentId: '' }])
         expect(childInput({ ...base, ...input }).valid).toBe(false)
       const responseSchema = tools.find((tool) => tool.name === 'response_prepare')
       if (!responseSchema) throw new Error('Missing response_prepare')
@@ -745,13 +743,42 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
       throw error
     }
   }
+  const subagentCompactConfig = taskToolsServer(
+    'compact-subagent-test',
+    1,
+    'not-a-live-credential',
+    '127.0.0.1',
+    false,
+    true,
+    'run',
+    true,
+    true,
+    ['system'],
+    true,
+    undefined,
+    undefined,
+    { threads: true, automations: true, browsers: true, ui: true, diagnostics: true },
+    true,
+    true,
+    true,
+    false,
+    true,
+  )
   const full = await listFor(fullConfig)
   const compact = await listFor(compactConfig)
+  const subagentCompact = await listFor(subagentCompactConfig)
   try {
     const fullChars = JSON.stringify(full.tools).length
     const compactChars = JSON.stringify(compact.tools).length
-    expect(compact.tools.length).toBeLessThanOrEqual(18)
+    expect(compact.tools.length).toBeLessThanOrEqual(19)
     expect(compactChars).toBeLessThan(fullChars * 0.35)
+    expect(subagentCompact.tools.length).toBeLessThan(compact.tools.length)
+    const subagentNames = subagentCompact.tools.map((tool) => tool.name)
+    expect(subagentNames).toContain('code')
+    expect(subagentNames).toContain('subagent_wait')
+    expect(subagentNames).not.toContain('a2ui')
+    expect(subagentNames).not.toContain('vision')
+    expect(subagentNames).not.toContain('browser')
     const codeTool = compact.tools.find((tool) => tool.name === 'code')
     expect(codeTool?.description).toContain('recall_context')
     expect(codeTool?.description).toContain('dashboards')
@@ -784,5 +811,7 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     await full.transport.close()
     await compact.client.close()
     await compact.transport.close()
+    await subagentCompact.client.close()
+    await subagentCompact.transport.close()
   }
 })

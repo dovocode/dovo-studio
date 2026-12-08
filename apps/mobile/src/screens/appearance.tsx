@@ -365,154 +365,7 @@ export default function AppearanceScreen() {
                 </Pressable>
               )
             })}
-            {customSkins.map((custom) => {
-              const selected = skin === custom.id
-              const preview = customSkinPreview(custom)
-              return (
-                <View
-                  key={custom.id}
-                  style={{
-                    width: '48%',
-                    flexGrow: 1,
-                    minWidth: 132,
-                    borderRadius: 16,
-                    padding: 12,
-                    gap: 8,
-                    backgroundColor: selected ? colors.selection : colors.background,
-                    borderWidth: selected ? 1.5 : 1,
-                    borderColor: selected ? colors.accent : colors.border,
-                  }}
-                >
-                  <Pressable
-                    testID={'Studio skin ' + custom.name}
-                    accessibilityRole="radio"
-                    accessibilityLabel={custom.name}
-                    accessibilityHint={custom.description}
-                    accessibilityState={{ checked: selected }}
-                    aria-checked={selected}
-                    onPress={() => updateMobilePreferences({ skin: custom.id })}
-                    style={({ pressed }) => ({
-                      gap: 10,
-                      opacity: pressed ? 0.78 : 1,
-                    })}
-                  >
-                    <View
-                      accessible={false}
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        gap: 12,
-                        paddingVertical: 6,
-                      }}
-                    >
-                      <SkinOrb
-                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
-                        colors={preview.light}
-                      />
-                      <SkinOrb
-                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
-                        colors={preview.dark}
-                      />
-                    </View>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                      }}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
-                      >
-                        {custom.name}
-                      </Text>
-                      {selected && <Icon name="check" size={14} color={colors.accent} />}
-                    </View>
-                    <Text
-                      numberOfLines={2}
-                      style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
-                    >
-                      {custom.description}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={uiText('Remove')}
-                    onPress={() =>
-                      updateMobilePreferences({
-                        customSkins: removeCustomStudioSkin(customSkins, custom.id),
-                        ...(skin === custom.id ? { skin: 'none' } : {}),
-                      })
-                    }
-                    style={{ alignSelf: 'flex-end', paddingVertical: 2 }}
-                  >
-                    <Text style={[styles.muted, { fontSize: 12, color: colors.error }]}>
-                      {uiText('Remove')}
-                    </Text>
-                  </Pressable>
-                </View>
-              )
-            })}
           </View>
-          {skin === 'winter' && (
-            <Choice
-              label={uiText('Snowfall')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Frost only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Flurry') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'summer' && (
-            <Choice
-              label={uiText('Sun & fireflies')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Sunlit only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Fireflies') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'terminal' && (
-            <Choice
-              label={uiText('CRT effects')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Clean CRT') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Matrix rain') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {resolveStudioSkin(skin, customSkins).kind === 'custom' && (
-            <Choice
-              label={uiText('Skin effects')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Chrome only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Lively') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
         </SettingsGroup>
         <SettingsGroup
           title={uiText('Skin')}
@@ -695,6 +548,20 @@ export default function AppearanceScreen() {
               }}
             />
           )}
+          {skin === 'spring' && (
+            <Choice
+              label={uiText('Blossom breeze')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Blossom only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Petal drift') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
           {skin === 'summer' && (
             <Choice
               label={uiText('Sun & fireflies')}
@@ -709,6 +576,20 @@ export default function AppearanceScreen() {
               }}
             />
           )}
+          {skin === 'autumn' && (
+            <Choice
+              label={uiText('Falling leaves')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Hearth only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Autumn gust') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
           {skin === 'terminal' && (
             <Choice
               label={uiText('CRT effects')}
@@ -717,6 +598,90 @@ export default function AppearanceScreen() {
                 { id: 'minimal', name: uiText('Clean CRT') },
                 { id: 'gentle', name: uiText('Gentle') },
                 { id: 'lively', name: uiText('Matrix rain') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'synthwave' && (
+            <Choice
+              label={uiText('Neon pulse')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Grid only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Overdrive') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'blueprint' && (
+            <Choice
+              label={uiText('Drafting lines')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Sheet only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Telemetry') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'paper' && (
+            <Choice
+              label={uiText('Paper dust')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Paper only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Gold leaf') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'obsidian' && (
+            <Choice
+              label={uiText('Gilded motes')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Trim only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Gilded shimmer') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'oceanic' && (
+            <Choice
+              label={uiText('Ocean drift')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Glass only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Bioluminescence') },
+              ]}
+              onChange={(value) => {
+                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+              }}
+            />
+          )}
+          {skin === 'arcade' && (
+            <Choice
+              label={uiText('Phosphor glow')}
+              value={skinEffects}
+              items={[
+                { id: 'minimal', name: uiText('Bezel only') },
+                { id: 'gentle', name: uiText('Gentle') },
+                { id: 'lively', name: uiText('Phosphor rain') },
               ]}
               onChange={(value) => {
                 if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
@@ -1005,14 +970,22 @@ function PaletteOrb({ colors }: { colors: StudioThemeColors }) {
 }
 
 function SkinOrb({ id, colors }: { id: StudioSkinId; colors: StudioSkinPreview }) {
-  const isTerminal = id === 'terminal'
+  const isSharp = id === 'terminal' || id === 'blueprint' || id === 'synthwave' || id === 'arcade'
+  const isParticleOrb =
+    id === 'winter' ||
+    id === 'spring' ||
+    id === 'autumn' ||
+    id === 'paper' ||
+    id === 'obsidian' ||
+    id === 'oceanic'
+  const isSunOrb = id === 'summer' || id === 'synthwave'
   return (
     <View
       accessible={false}
       style={{
         width: 34,
         height: 34,
-        borderRadius: isTerminal ? 6 : 17,
+        borderRadius: isSharp ? 6 : 17,
         backgroundColor: colors.skyBottom,
         borderWidth: 2,
         borderColor: colors.accent,
@@ -1031,7 +1004,7 @@ function SkinOrb({ id, colors }: { id: StudioSkinId; colors: StudioSkinPreview }
           backgroundColor: colors.skyTop,
         }}
       />
-      {id === 'winter' ? (
+      {isParticleOrb ? (
         <>
           <View
             style={{
@@ -1070,7 +1043,7 @@ function SkinOrb({ id, colors }: { id: StudioSkinId; colors: StudioSkinPreview }
             }}
           />
         </>
-      ) : id === 'summer' ? (
+      ) : isSunOrb ? (
         <>
           <View
             style={{
@@ -1096,7 +1069,7 @@ function SkinOrb({ id, colors }: { id: StudioSkinId; colors: StudioSkinPreview }
             }}
           />
         </>
-      ) : isTerminal ? (
+      ) : isSharp ? (
         <>
           <View
             style={{

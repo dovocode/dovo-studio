@@ -21,13 +21,13 @@ import {
 import type { Services } from '../../services.js'
 import type { RuntimeFailure } from '../../errors.js'
 import { serviceResult } from './effect.js'
+import { markImmutableSnapshotValue } from './body.js'
 import { snapshotWorkspace, pagedSummaryTask } from './snapshot-overview.js'
 import { discoverProjectIcon } from '../../scm/repositories/project-icon.js'
 import { desktopAppUpdateInfo, canUpdateDesktop } from '../desktop-updates.js'
 import { canUpdateServer } from '../server-updates.js'
 import { readLastCrash } from '../../storage/last-crash.js'
 import { modelCatalogGenerations } from '../../agents/catalogs/model-cache.js'
-import { reconcileBotItemAutoWaits } from '../../agents/tasks/bot-item-auto-wait.js'
 const projections = new WeakMap<
   Services,
   { source: WeakRef<Workspace>; workspace: WeakRef<Workspace> }
@@ -130,6 +130,10 @@ function pagedWorkspace(
   return value
 }
 let cowVolumeCache: { key: string; checkedAt: number; mismatchedProjects: string[] } | undefined
+const publicDefaultsCache = new WeakMap<
+  object,
+  ReturnType<typeof decode<typeof runtimeDefaultsSchema>>
+>()
 
 function detectCrossVolumeProjects(
   worktreesRoot: string,
@@ -365,12 +369,18 @@ export function runtimeSnapshot(
           : projected
       }),
     )
-    const botSuggestions = s.botSuggestions.list()
-    const botRooms = s.botRooms.list()
+    const botSuggestions = markImmutableSnapshotValue(s.botSuggestions.list())
+    const botRooms = markImmutableSnapshotValue(s.botRooms.list())
     const botAccessRequests = s.externalTrust.listAccessRequests()
-    reconcileBotItemAutoWaits(s.botItems, s.store.get().tasks, s.jobs.list())
-    const botItems = s.botItems.list()
+    const botItems = markImmutableSnapshotValue(s.botItems.list())
     const threadExecutionOwners = s.sessionLifecycle.listActivePtyOwners()
+    let publicDefaults = publicDefaultsCache.get(currentDefaults)
+    if (!publicDefaults) {
+      publicDefaults = markImmutableSnapshotValue(
+        decode(runtimeDefaultsSchema, s.store.publicValue(currentDefaults)),
+      )
+      publicDefaultsCache.set(currentDefaults, publicDefaults)
+    }
     const snapshot: RuntimeSnapshot & {
       catalogGenerations: NonNullable<RuntimeSnapshot['catalogGenerations']>
     } = {
@@ -397,7 +407,7 @@ export function runtimeSnapshot(
         process.env.DOVO_RELEASE_DISTRIBUTION === 'desktop'
           ? canUpdateDesktop()
           : canUpdateServer(),
-      defaults: decode(runtimeDefaultsSchema, s.store.publicValue(currentDefaults)),
+      defaults: publicDefaults,
       scopedAgentsSupported: true,
       harnessInstructionsSupported: true,
       permissionPolicySupported: true,
@@ -461,8 +471,12 @@ export function runtimeSnapshot(
       taskCheckpointsSupported: true,
       ...(botItems.length ? { botItems } : {}),
       modelRaceSupported: true,
+      modelRaceWorktreeCleanupSupported: true,
       compactAgentToolsSupported: true,
       compactAgentToolsEnabled: preferences.compactAgentTools,
+      localRepoDiscoverySupported: true,
+      manualSubagentSpawnSupported: true,
+      localSubagentWorktreeSupported: true,
       inProcessAgentToolsMcp: true,
       botMentionAutoRunSupported: true,
       projectFilePagingSupported: true,

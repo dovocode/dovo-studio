@@ -1,8 +1,62 @@
 import type { SettingsScope } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { responses, useWorkspace, type Agent, type ProviderStatus } from '@dovo/studio-core'
+import {
+  responses,
+  type Agent,
+  type ProviderStatus,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
-import { CircleCheck, CircleX } from 'lucide-react'
+import { Check, CircleCheck, CircleX, Copy } from 'lucide-react'
+import { useState } from 'react'
+
+const PROVIDER_SETUP_COMMANDS: Partial<
+  Record<Agent['provider'], { label: string; command: string }>
+> = {
+  claude: {
+    label: 'Install & sign in to Claude Code',
+    command: 'npm install -g @anthropic-ai/claude-code && claude',
+  },
+  codex: {
+    label: 'Install & sign in to Codex CLI',
+    command: 'npm install -g @openai/codex && codex login',
+  },
+  opencode: {
+    label: 'Install OpenCode CLI',
+    command: 'npm install -g opencode-ai',
+  },
+  cursor: {
+    label: 'Sign in to Cursor CLI',
+    command: 'cursor-agent login',
+  },
+  copilot: {
+    label: 'Sign in to GitHub Copilot CLI',
+    command: 'gh auth login',
+  },
+  pi: {
+    label: 'Install Pi coding agent',
+    command: 'npm install -g @mariozechner/pi-coding-agent',
+  },
+  hermes: {
+    label: 'Sign in to Hermes CLI',
+    command: 'hermes login',
+  },
+  vibe: {
+    label: 'Install Mistral Vibe CLI',
+    command: 'uv tool install mistral-vibe && vibe',
+  },
+  grok: {
+    label: 'Sign in to Grok CLI',
+    command: 'grok auth login',
+  },
+}
+
+const selectProviderCheckWorkspace = (store: WorkspaceContextValue) => ({
+  connected: store.connected,
+  request: store.request,
+})
+
 export function ProviderCheck({
   agent,
   repositoryId,
@@ -12,10 +66,12 @@ export function ProviderCheck({
   repositoryId?: string
   settingsScope?: SettingsScope
 }) {
-  const { connected, request } = useWorkspace()
+  const { connected, request } = useSelectedWorkspace(selectProviderCheckWorkspace)
   const [result, setResult] = useApplicationState<ProviderStatus | null>(null)
   const [error, setError] = useApplicationState('')
   const [busy, setBusy] = useApplicationState(false)
+  const [copied, setCopied] = useState(false)
+  const setup = PROVIDER_SETUP_COMMANDS[agent.provider]
   function check() {
     setBusy(true)
     setError('')
@@ -33,6 +89,13 @@ export function ProviderCheck({
       .catch((error: unknown) => setError(error instanceof Error ? error.message : String(error)))
       .finally(() => setBusy(false))
   }
+  const copyCommand = () => {
+    if (!setup || typeof navigator === 'undefined' || !navigator.clipboard) return
+    void navigator.clipboard.writeText(setup.command).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    })
+  }
   return (
     <div className="mt-3 space-y-3">
       <p className="leading-relaxed">
@@ -43,19 +106,57 @@ export function ProviderCheck({
         {busy ? 'Checking…' : 'Check provider'}
       </Button>
       {result && (
-        <p role="status" className="flex items-start gap-2 text-xs">
-          {result.available ? (
-            <CircleCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
-          ) : (
-            <CircleX aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-          )}
-          <span className="min-w-0 break-words">
-            <span className="font-medium text-foreground">
-              {result.available ? 'Ready' : 'Not available'}
+        <div role="status" className="space-y-2 text-xs">
+          <p className="flex items-start gap-2">
+            {result.available ? (
+              <CircleCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
+            ) : (
+              <CircleX aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+            )}
+            <span className="min-w-0 break-words">
+              <span className="font-medium text-foreground">
+                {result.available ? 'Ready' : 'Not available'}
+              </span>
+              {result.detail ? ` · ${result.detail}` : ''}
             </span>
-            {result.detail ? ` · ${result.detail}` : ''}
-          </span>
-        </p>
+          </p>
+          {!result.available && setup && (
+            <div className="rounded-lg border bg-muted/40 p-2.5">
+              <p className="mb-1.5 font-medium text-foreground">{setup.label}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <code className="break-all rounded bg-background px-2 py-1 font-mono text-[11px] text-foreground">
+                  {setup.command}
+                </code>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2 text-[11px]"
+                    onClick={copyCommand}
+                  >
+                    {copied ? (
+                      <Check aria-hidden="true" className="size-3" />
+                    ) : (
+                      <Copy aria-hidden="true" className="size-3" />
+                    )}
+                    {copied ? 'Copied' : 'Copy command'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[11px]"
+                    disabled={!connected || busy}
+                    onClick={check}
+                  >
+                    Re-check
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">

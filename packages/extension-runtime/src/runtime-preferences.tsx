@@ -238,7 +238,7 @@ export function RunningTaskPreferences({
           >
             <Toggle
               label="Compact MCP tool discovery"
-              checked={value?.compactAgentTools ?? false}
+              checked={value?.compactAgentTools ?? true}
               disabled={disabled}
               onChange={(compactAgentTools) => save({ compactAgentTools })}
             />

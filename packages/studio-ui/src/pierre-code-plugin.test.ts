@@ -71,12 +71,12 @@ it('bounds streaming prefixes by count, evicts least recently used results and s
   ])
   const first = await run(plugin, 'first', 'text')
   const second = await run(plugin, 'second', 'text')
-  for (let index = 0; index < 18; index++) await run(plugin, `prefix ${index}`, 'text')
+  for (let index = 0; index < 118; index++) await run(plugin, `prefix ${index}`, 'text')
   expect(await run(plugin, 'first', 'text')).toBe(first)
   await run(plugin, 'overflow', 'text')
   expect(await run(plugin, 'first', 'text')).toBe(first)
   expect(await run(plugin, 'second', 'text')).not.toBe(second)
-  const oversized = 'x'.repeat(300_000)
+  const oversized = 'x'.repeat(1_100_000)
   expect(await run(plugin, oversized, 'text')).not.toBe(await run(plugin, oversized, 'text'))
   // An oversized miss does not evict useful smaller entries.
   expect(await run(plugin, 'first', 'text')).toBe(first)
@@ -87,7 +87,7 @@ it('bounds retained bytes before the entry count is exhausted', async () => {
     studioSyntaxTheme('sand', 'light'),
     studioSyntaxTheme('sand', 'dark'),
   ])
-  const source = 'x'.repeat(140_000)
+  const source = 'x'.repeat(550_000)
   const first = await run(plugin, source, 'text')
   await run(plugin, source + 'second', 'text')
   expect(await run(plugin, source, 'text')).not.toBe(first)

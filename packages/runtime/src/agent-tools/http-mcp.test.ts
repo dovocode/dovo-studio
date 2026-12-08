@@ -116,8 +116,12 @@ it('serves dovo_task tools in-process over Streamable HTTP MCP with run-token au
   const names = listed.tools.map((tool) => tool.name)
   expect(names).toContain('code')
   expect(names).toContain('todos')
-  expect(names).toContain('analyze_blast_radius')
-  expect(names).toContain('recall_context')
+  // Compact tool mode is on by default, deferring secondary tools into `code` discovery.
+  const codeDescription = listed.tools.find((tool) => tool.name === 'code')?.description ?? ''
+  expect(codeDescription).toContain('analyze_blast_radius')
+  expect(codeDescription).toContain('recall_context')
+  expect(names).not.toContain('analyze_blast_radius')
+  expect(names).not.toContain('recall_context')
 
   // Verify the host-attached session-bound `dovo_mcp_` transport secret is present on dovo_task,
   // authenticates while active, and returns 401 as soon as the turn finishes and retires.
@@ -167,6 +171,43 @@ it('serves dovo_task tools in-process over Streamable HTTP MCP with run-token au
     body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }),
   })
   expect(idleResponse.status).toBe(401)
+
+  // Opting out of compact tool mode advertises the full catalog directly on the next turn.
+  s.preferences.save({ compactAgentTools: false })
+  let finishFull!: () => void
+  const fullGate = new Promise<void>((resolve) => {
+    finishFull = resolve
+  })
+  cleanups.push(async () => finishFull())
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      runs.push(run)
+      await fullGate
+      run.onText('Done full')
+    },
+  })
+  const fullExecution = await s.tasks.start(task.id)
+  await waitForRuntime(() => expect(runs).toHaveLength(2))
+  const fullServer = runs[1].agent.resources?.mcpServers.find(
+    (server) => server.name === 'dovo_task',
+  )
+  const fullListRes = await fetch(fullServer!.url!, {
+    method: 'POST',
+    headers: {
+      ...fullServer!.headerValues,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/list' }),
+  })
+  expect(fullListRes.status).toBe(200)
+  const fullListJson = (await fullListRes.json()) as { result: { tools: Array<{ name: string }> } }
+  const fullNames = fullListJson.result.tools.map((tool) => tool.name)
+  expect(fullNames).toContain('analyze_blast_radius')
+  expect(fullNames).toContain('recall_context')
+  finishFull()
+  await fullExecution.done
 })
 
 it('keeps streaming snapshotTag deterministic while reusing unchanged message prefix digests', () => {
@@ -412,6 +453,22 @@ it('normalizes Accept headers, returns 405 on GET/DELETE, and runs ask_question,
 
   const wakeups = await rpc('bot_wakeup', { action: 'list' })
   expect(wakeups.isError).toBe(false)
+
+  const spawnedMany = await rpc('subagent_spawn_many', {
+    children: [
+      { key: 'batch-1', name: 'Batch A', prompt: 'Check module A', provider: 'codex' },
+      { key: 'batch-2', name: 'Batch B', prompt: 'Check module B', provider: 'codex' },
+    ],
+  })
+  expect(spawnedMany.isError).toBe(false)
+  const batchPayload = JSON.parse(spawnedMany.text) as {
+    spawned: number
+    failed: number
+    results: Array<{ ok: boolean; key: string; name: string }>
+  }
+  expect(batchPayload.spawned).toBe(2)
+  expect(batchPayload.failed).toBe(0)
+  expect(batchPayload.results.map((entry) => entry.key)).toEqual(['batch-1', 'batch-2'])
 
   finish()
   await execution.done

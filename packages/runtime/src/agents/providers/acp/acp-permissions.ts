@@ -92,6 +92,7 @@ const DOVO_TASK_READ_ONLY_GATED_TOOLS = new Set([
   'studio_ui',
   'mcp_events',
   'subagent_spawn',
+  'subagent_spawn_many',
   'subagent_send',
   'subagent_answer',
   'subagent_cancel',

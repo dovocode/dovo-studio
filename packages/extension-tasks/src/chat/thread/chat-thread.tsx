@@ -13,6 +13,7 @@ import {
   providerDisplayName,
   type HarnessHandoffMarker,
   type PendingMessage,
+  type ThreadAction,
   conversationPageSchema,
   taskTranscript,
   readConversationHistory,
@@ -396,7 +397,26 @@ export function ChatThread({
     [task.id, groups],
   )
   const actionTask = fullTask?.threadActions?.length ? fullTask : undefined
-  const actionMessages = actionTask ? task.messages : undefined
+  const actionsByMessage = useMemo<ReadonlyMap<string, readonly ThreadAction[]>>(() => {
+    const threadActions = actionTask?.threadActions
+    if (!threadActions?.length) return emptyActionsByMessage
+    const lastByTurn = new Map<string, string>()
+    for (const item of task.messages) {
+      if (item.turnId) lastByTurn.set(item.turnId, item.id)
+    }
+    const grouped = new Map<string, ThreadAction[]>()
+    for (const action of threadActions) {
+      const anchorId = lastByTurn.get(action.runId)
+      if (!anchorId) continue
+      let list = grouped.get(anchorId)
+      if (!list) {
+        list = []
+        grouped.set(anchorId, list)
+      }
+      list.push(action)
+    }
+    return grouped.size ? grouped : emptyActionsByMessage
+  }, [actionTask?.threadActions, task.messages])
   const actionScope = actionTask ? botScope(activeRuntimeId, connection) : undefined
   const highlightedMessage = selectedMatch?.id
   const taskRunning = task.status === 'running'
@@ -421,7 +441,7 @@ export function ChatThread({
       highlightedMessage,
       pending,
       actionTask,
-      actionMessages,
+      actionsByMessage,
       actionScope,
     }),
     [
@@ -442,7 +462,7 @@ export function ChatThread({
       highlightedMessage,
       pending,
       actionTask,
-      actionMessages,
+      actionsByMessage,
       actionScope,
     ],
   )
@@ -760,6 +780,8 @@ export function ChatThread({
   )
 }
 
+const emptyActionsByMessage: ReadonlyMap<string, readonly ThreadAction[]> = new Map()
+
 type TurnContent = Pick<
   Parameters<typeof ChatMessage>[0],
   | 'taskId'
@@ -783,7 +805,7 @@ type TurnContent = Pick<
   highlightedMessage?: string
   pending?: readonly PendingMessage[] | null
   actionTask?: Task
-  actionMessages?: Task['messages']
+  actionsByMessage: ReadonlyMap<string, readonly ThreadAction[]>
   actionScope?: number
 }
 
@@ -836,6 +858,7 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
     )
       return false
   }
+  let turnHasActions = false
   for (const message of next.group.messages) {
     const id = message.id
     const prevTurn = a.turns.get(id)
@@ -851,9 +874,27 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
       (b.pending?.find((item) => item.message.id === id) ?? null)
     )
       return false
+    const prevActions = a.actionsByMessage.get(id)
+    const nextActions = b.actionsByMessage.get(id)
+    if (prevActions?.length || nextActions?.length) {
+      turnHasActions = true
+      if (
+        !prevActions ||
+        !nextActions ||
+        prevActions.length !== nextActions.length ||
+        prevActions.some((item, index) => item !== nextActions[index])
+      )
+        return false
+    }
   }
-  const hasActions = !!(a.actionTask?.threadActions?.length || b.actionTask?.threadActions?.length)
-  if (hasActions && (a.actionTask !== b.actionTask || a.actionMessages !== b.actionMessages))
+  if (
+    turnHasActions &&
+    (a.actionTask?.id !== b.actionTask?.id ||
+      a.actionTask?.repositoryId !== b.actionTask?.repositoryId ||
+      a.actionTask?.agentId !== b.actionTask?.agentId ||
+      a.actionTask?.harness !== b.actionTask?.harness ||
+      a.actionTask?.status !== b.actionTask?.status)
+  )
     return false
   return true
 }
@@ -873,7 +914,7 @@ const ChatTurnSection = memo(function ChatTurnSection({
     highlightedMessage,
     pending,
     actionTask,
-    actionMessages,
+    actionsByMessage,
     actionScope,
     ...messageProps
   } = content
@@ -928,14 +969,8 @@ const ChatTurnSection = memo(function ChatTurnSection({
                       pending={pending?.find((item) => item.message.id === message.id) ?? null}
                       restoreNotice={restoreNotice}
                     />
-                    {actionTask?.threadActions
-                      ?.filter((action) => {
-                        const anchor = actionMessages
-                          ?.filter((item) => item.turnId === action.runId)
-                          .at(-1)
-                        return anchor?.id === message.id
-                      })
-                      .map((action) => (
+                    {actionTask &&
+                      actionsByMessage.get(message.id)?.map((action) => (
                         <ThreadActionCard
                           onTerminal={content.onTerminal}
                           key={`${actionScope}:${action.id}`}

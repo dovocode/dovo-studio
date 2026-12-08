@@ -1,0 +1,86 @@
+import { configureNativeTooltips } from '@dovo/studio-ui/native-tooltip'
+import { registerCanvasStylesheetLoader } from '@dovo/studio-ui/canvas-styles'
+import { decode, threadWindowTargetSchema } from '@dovo/protocol'
+import { lazy, Suspense } from 'react'
+import { useAccount, useAppPreferences } from '@dovo/studio-core'
+import { Workbench, registerSkinsStylesheetLoader } from '@dovo/studio-shell'
+
+registerSkinsStylesheetLoader(() => import('@dovo/studio-ui/skins.css'))
+registerCanvasStylesheetLoader(() => import('@dovo/studio-ui/canvas.css'))
+import { tasksExtension } from '@dovo/extension-tasks'
+import { BrowserStartup } from '@dovo/extension-tasks/browser-startup'
+import { scmExtension } from '@dovo/extension-scm'
+import { agentsExtension } from '@dovo/extension-agents'
+import { jobsExtension } from '@dovo/extension-jobs'
+import { runtimeExtension, WindowsRuntimeGate } from '@dovo/extension-runtime'
+
+const ThreadShare = lazy(() =>
+  import('@dovo/extension-tasks/thread-share').then((mod) => ({ default: mod.ThreadShare })),
+)
+
+if (typeof window.dovo?.browser === 'function') {
+  document.documentElement.dataset.nativeBrowserOverlay = 'true'
+  configureNativeTooltips(window.dovo.nativeTooltip, window.dovo.onNativeTooltipDismiss)
+}
+
+const extensions = [tasksExtension, scmExtension, agentsExtension, jobsExtension, runtimeExtension]
+
+function SharingDeviceSync() {
+  useAccount(window.dovo.accountStorage, window.dovo.openExternalLink, useAppPreferences())
+  return null
+}
+
+const captureThread = window.location.hash.startsWith('#thread-share=')
+const threadHash = captureThread ? '#thread-share=' : '#thread='
+const threadWindow = window.location.hash.startsWith(threadHash)
+  ? decode(
+      threadWindowTargetSchema,
+      JSON.parse(decodeURIComponent(window.location.hash.slice(threadHash.length))),
+    )
+  : undefined
+const browserWindowId = /^#browser-window=([a-f0-9-]{36})$/.exec(window.location.hash)?.[1]
+
+export function DesktopWorkbench() {
+  return (
+    <WindowsRuntimeGate>
+      {window.dovo?.accountStorage && <SharingDeviceSync />}
+      {!threadWindow && !browserWindowId && <BrowserStartup browser={window.dovo?.browser} />}
+      <Workbench
+        extensions={extensions}
+        threadWindow={threadWindow}
+        captureContent={
+          captureThread && threadWindow ? (
+            <Suspense fallback={null}>
+              <ThreadShare taskId={threadWindow.taskId} runtimeId={threadWindow.runtimeId} />
+            </Suspense>
+          ) : undefined
+        }
+        browserWindowId={browserWindowId}
+        browserPageOnly={!!browserWindowId && window.dovo?.browserPageOnly}
+        openBrowserWindow={window.dovo?.openBrowserWindow}
+        onBrowserMediaChange={window.dovo?.onBrowserMediaChange}
+        onBrowserWorkspaceFocus={window.dovo?.onBrowserWorkspaceFocus}
+        onBrowserPreviewInput={window.dovo?.onBrowserPreviewInput}
+        popOutThread={window.dovo?.popOutThread}
+        appInfo={window.dovo?.appInfo}
+        desktopPlatform={window.dovo?.platform}
+        fileDrag={window.dovo?.fileDrag}
+        repositoryOpener={window.dovo?.repositoryOpener}
+        pickDirectory={window.dovo?.pickDirectory}
+        defaultBrowser={window.dovo?.defaultBrowser}
+        browser={window.dovo?.browser}
+        browserFrames={window.dovo?.browserFrames}
+        browserExtensions={window.dovo?.browserExtensions}
+        onBrowserContextAction={window.dovo?.onBrowserContextAction}
+        onOpenLink={window.dovo?.onOpenLink}
+        openBrowserLink={window.dovo?.openBrowserLink}
+        accountStorage={window.dovo?.accountStorage}
+        openExternalLink={window.dovo?.openExternalLink}
+        inputPreview={threadWindow || browserWindowId ? undefined : window.dovo?.inputPreview}
+        taskLauncher={threadWindow || browserWindowId ? undefined : window.dovo?.taskLauncher}
+        updates={window.dovo?.updates}
+        windowColors={window.dovo?.setWindowColors}
+      />
+    </WindowsRuntimeGate>
+  )
+}

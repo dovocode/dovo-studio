@@ -94,6 +94,7 @@ export interface TaskToolsMcpScope {
   pullRequestWatchingEnabled: boolean
   skillsEnabled: boolean
   compactToolsEnabled: boolean
+  isSubagent?: boolean
   botSuggestEnabled?: boolean
   schemaProfile?: string
   terminals?: Set<string>
@@ -188,16 +189,40 @@ const compactCoreTools = new Set([
   'ask_question',
   'secure_input',
   'todos',
+  'task_checkpoint',
   'browser',
   'terminal_run',
   'terminal_read',
   'terminal_input',
   'subagent_spawn',
+  'subagent_spawn_many',
   'subagent_list',
   'subagent_read',
+  'subagent_wait',
   'a2ui',
   'skill_read',
+  'bot_item',
   'bot_suggest',
+  'bot_wakeup',
+  'bot_history',
+  'propose_skill',
+  'memory_list',
+  'memory_read',
+  'memory_write',
+])
+const subagentCompactCoreTools = new Set([
+  'code',
+  'ask_question',
+  'todos',
+  'terminal_run',
+  'terminal_read',
+  'terminal_input',
+  'subagent_spawn',
+  'subagent_spawn_many',
+  'subagent_list',
+  'subagent_read',
+  'subagent_wait',
+  'skill_read',
   'memory_list',
   'memory_read',
   'memory_write',
@@ -206,6 +231,7 @@ const strictInputs = new Set([
   'studio_extensions',
   'dashboards',
   'subagent_spawn',
+  'subagent_spawn_many',
   'pipeline_watch',
   'pull_request_watch',
   'pipeline_ci',
@@ -230,6 +256,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   const pullRequestWatchingEnabled = scope.pullRequestWatchingEnabled
   const skillsEnabled = scope.skillsEnabled
   const compactToolsEnabled = scope.compactToolsEnabled
+  const isSubagent = scope.isSubagent ?? false
   const botSuggestEnabled = scope.botSuggestEnabled ?? memoryScopes.includes('bot')
   const schemaProfile = scope.schemaProfile
   const artifacts = () => {
@@ -819,7 +846,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_spawn',
       description:
-        'Delegate authorized work with goal/context/constraints. Local: built-in provider or named agentId. Explicit computer/project can inherit. Discover missing IDs with subagent_list/studio_discover. Retry identical key/arguments; fresh key for new work. Inherits access; results use child inbox.',
+        'Delegate work with goal/context/constraints. Omit provider/agentId to inherit this harness/model, or pick a provider/agentId. Retry identical key; inherits access.',
       inputSchema: {
         type: 'object' as const,
         properties: {
@@ -828,7 +855,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           prompt: { type: 'string' as const },
           provider: {
             type: 'string' as const,
-            description: 'Required locally unless agentId is set. For OpenCode use "opencode".',
+            description:
+              'Omit to inherit harness/model. For OpenCode use "opencode". ACP needs agentId.',
             enum: [
               'codex',
               'claude',
@@ -858,9 +886,10 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           execution: {
             type: 'string' as const,
             enum: ['main', 'worktree'],
-            description: 'Project checkout mode; omit for defaults.',
+            description:
+              'Checkout mode: use "worktree" for an isolated local Git worktree or choose "main"/"worktree" with repositoryId.',
           },
-          agentId: { type: 'string' as const },
+          agentId: { type: 'string' as const, minLength: 1 },
           model: { type: 'string' as const },
           reasoning: { type: 'string' as const },
           approvalPolicy: {
@@ -883,6 +912,10 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         anyOf: [
           {
             type: 'object',
+            not: { required: ['provider'] },
+          },
+          {
+            type: 'object',
             properties: {
               provider: { not: { const: 'acp' } },
             },
@@ -890,6 +923,65 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           },
           ...['agentId', 'repositoryId', 'runtimeId'].map((field) => ({ required: [field] })),
         ],
+      },
+    },
+    {
+      name: 'subagent_spawn_many',
+      description:
+        'Launch 1-6 independent subagents in parallel in a single call. Each item accepts the same fields as subagent_spawn (key, name, prompt, optional provider/agentId/model/reasoning/permission/execution/repositoryId/runtimeId). Returns per-child results.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          children: {
+            type: 'array' as const,
+            minItems: 1,
+            maxItems: 6,
+            items: {
+              type: 'object' as const,
+              properties: {
+                key: { type: 'string' as const },
+                name: { type: 'string' as const },
+                prompt: { type: 'string' as const },
+                provider: {
+                  type: 'string' as const,
+                  enum: [
+                    'codex',
+                    'claude',
+                    'vibe',
+                    'opencode',
+                    'hermes',
+                    'copilot',
+                    'grok',
+                    'muse',
+                    'cursor',
+                    'acp',
+                  ],
+                },
+                checkoutId: { type: 'string' as const },
+                runtimeId: { type: 'string' as const },
+                repositoryId: { type: 'string' as const },
+                execution: { type: 'string' as const, enum: ['main', 'worktree'] },
+                agentId: { type: 'string' as const, minLength: 1 },
+                model: { type: 'string' as const },
+                reasoning: { type: 'string' as const },
+                approvalPolicy: {
+                  type: 'string' as const,
+                  enum: ['untrusted', 'on-failure', 'on-request', 'never'],
+                },
+                sandboxMode: {
+                  type: 'string' as const,
+                  enum: ['read-only', 'workspace-write', 'danger-full-access'],
+                },
+                permission: {
+                  type: 'string' as const,
+                  enum: ['read-only', 'ask', 'workspace-write', 'auto', 'full-access'],
+                },
+              },
+              required: ['key', 'name', 'prompt'],
+            },
+          },
+        },
+        required: ['children'],
       },
     },
     {
@@ -935,25 +1027,49 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         required: ['id', 'key', 'prompt'],
       },
     },
-    ...(['read', 'wait', 'cancel'] as const).map((action) => ({
-      name: `subagent_${action}`,
+    {
+      name: 'subagent_read',
       description:
-        action === 'wait'
-          ? 'Wait up to 20s for a result, question or human approval. Timeout leaves the child running. No raw tool output.'
-          : action === 'read'
-            ? 'Read a child result/status by id. Consumes its unread inbox notice; adds no chat message.'
-            : 'Stop an owned child and its descendants. Offline cancellation remains pending until confirmed.',
+        'Read a child result/status by id. Consumes its unread inbox notice; adds no chat message.',
       inputSchema: {
         type: 'object' as const,
         properties: {
           id: { type: 'string' as const },
-          ...(action === 'wait'
-            ? { timeoutMs: { type: 'integer' as const, minimum: 0, maximum: 20000 } }
-            : {}),
         },
         required: ['id'],
       },
-    })),
+    },
+    {
+      name: 'subagent_wait',
+      description:
+        'Wait up to 60s for child id or ids (mode="any"|"all") to finish or ask. Wakes immediately; timeout leaves children running.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          id: { type: 'string' as const },
+          ids: {
+            type: 'array' as const,
+            items: { type: 'string' as const },
+            minItems: 1,
+            maxItems: 12,
+          },
+          mode: { type: 'string' as const, enum: ['any', 'all'] },
+          timeoutMs: { type: 'integer' as const, minimum: 0, maximum: 60000 },
+        },
+      },
+    },
+    {
+      name: 'subagent_cancel',
+      description:
+        'Stop an owned child and its descendants. Offline cancellation remains pending until confirmed.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          id: { type: 'string' as const },
+        },
+        required: ['id'],
+      },
+    },
     ...(memoryScopes.includes('bot')
       ? [
           {
@@ -2001,15 +2117,43 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             }),
           )
         case 'subagent_spawn':
-          // Keep the existing local requirement when a converter drops required-only branches.
-          if (
-            !input.agentId &&
-            !input.repositoryId &&
-            !input.runtimeId &&
-            (!input.provider || input.provider === 'acp')
-          )
-            throw new Error('Local child starts need a built-in provider or a named agentId')
+          // Explicit generic ACP without an agentId or explicit project/computer target is ambiguous.
+          if (!input.agentId && !input.repositoryId && !input.runtimeId && input.provider === 'acp')
+            throw new Error('ACP child starts need a named agentId')
           return text(await post('/api/subagents/spawn', { ...input, taskId: task, parentRunId }))
+        case 'subagent_spawn_many': {
+          const items = Array.isArray(input.children) ? input.children : []
+          if (!items.length || items.length > 6)
+            throw new Error('children must be an array of 1 to 6 subagent specs')
+          const settled = await Promise.allSettled(
+            items.map(async (rawItem) => {
+              const item =
+                rawItem && typeof rawItem === 'object' ? (rawItem as Record<string, unknown>) : {}
+              if (!item.agentId && !item.repositoryId && !item.runtimeId && item.provider === 'acp')
+                throw new Error('ACP child starts need a named agentId')
+              return post('/api/subagents/spawn', { ...item, taskId: task, parentRunId })
+            }),
+          )
+          const results = settled.map((entry, index) => {
+            const spec =
+              items[index] && typeof items[index] === 'object'
+                ? (items[index] as Record<string, unknown>)
+                : {}
+            return entry.status === 'fulfilled'
+              ? { ok: true, key: spec.key, name: spec.name, child: entry.value }
+              : {
+                  ok: false,
+                  key: spec.key,
+                  name: spec.name,
+                  error: entry.reason instanceof Error ? entry.reason.message : String(entry.reason),
+                }
+          })
+          return text({
+            spawned: results.filter((entry) => entry.ok).length,
+            failed: results.filter((entry) => !entry.ok).length,
+            results,
+          })
+        }
         case 'subagent_list':
           return text(
             await post('/api/subagents/list', {
@@ -2024,7 +2168,6 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         case 'subagent_send':
           return text(await post('/api/subagents/send', { ...input, taskId: task, parentRunId }))
         case 'subagent_read':
-        case 'subagent_wait':
         case 'subagent_cancel':
           return text(
             await post(`/api/subagents/${name.slice('subagent_'.length)}`, {
@@ -2034,6 +2177,23 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               parentRunId,
             }),
           )
+        case 'subagent_wait': {
+          const ids = Array.isArray(input.ids)
+            ? input.ids.map((item, index) => string(item, `ids[${index}]`))
+            : undefined
+          const id = input.id !== undefined ? string(input.id, 'id') : undefined
+          if (!id && !ids?.length) throw new Error('id or ids is required')
+          return text(
+            await post('/api/subagents/wait', {
+              ...(id ? { id } : {}),
+              ...(ids?.length ? { ids } : {}),
+              ...(input.mode ? { mode: input.mode } : {}),
+              timeoutMs: input.timeoutMs,
+              taskId: task,
+              parentRunId,
+            }),
+          )
+        }
         case 'artifact_list':
           artifacts()
           return text(await post('/api/artifacts/list', { taskId: task }))
@@ -2384,10 +2544,9 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   }
   const advertisedTools = (() => {
     if (!compactToolsEnabled) return enabledTools
-    const core = enabledTools.filter((tool) => compactCoreTools.has(tool.name))
-    const deferred = enabledTools
-      .filter((tool) => !compactCoreTools.has(tool.name))
-      .map((tool) => tool.name)
+    const coreSet = isSubagent ? subagentCompactCoreTools : compactCoreTools
+    const core = enabledTools.filter((tool) => coreSet.has(tool.name))
+    const deferred = enabledTools.filter((tool) => !coreSet.has(tool.name)).map((tool) => tool.name)
     if (!deferred.length) return core
     return core.map((tool) =>
       tool.name === 'code'

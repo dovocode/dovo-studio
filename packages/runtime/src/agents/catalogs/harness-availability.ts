@@ -10,7 +10,7 @@ export class HarnessAvailabilityCache {
   private waiting: Array<() => void> = []
 
   /** One shared bounded queue prevents several clients from spawning a probe per choice. */
-  private async probe(load: () => Promise<boolean>) {
+  private async probe<T>(load: () => Promise<T>): Promise<T> {
     if (this.active < 4) this.active++
     else await new Promise<void>((resolve) => this.waiting.push(resolve))
     try {
@@ -43,16 +43,23 @@ export class HarnessAvailabilityCache {
     const request = Promise.resolve()
       .then(() =>
         this.probe(async () => {
-          if (key !== configuredModelCatalogKey(agent, registry, installations)) return false
+          if (key !== configuredModelCatalogKey(agent, registry, installations))
+            return { value: false, cache: false }
           const adapter = await registry.get(agent.provider)
-          if (key !== configuredModelCatalogKey(agent, registry, installations)) return false
+          if (key !== configuredModelCatalogKey(agent, registry, installations))
+            return { value: false, cache: false }
           const value = (await adapter.probe(agent)).available
-          return key === configuredModelCatalogKey(agent, registry, installations) && value
+          const unchanged = key === configuredModelCatalogKey(agent, registry, installations)
+          return { value: unchanged && value, cache: unchanged }
         }),
       )
-      .catch(() => false)
-      .then((value) => {
-        if (value) this.entries.set(key, { value, expires: Date.now() + 30_000 })
+      .catch(() => ({ value: false, cache: false }))
+      .then(({ value, cache }) => {
+        if (cache)
+          this.entries.set(key, {
+            value,
+            expires: Date.now() + (value ? 30_000 : 15_000),
+          })
         if (this.entries.size > 128) {
           const oldest = this.entries.keys().next().value
           if (oldest !== undefined) this.entries.delete(oldest)

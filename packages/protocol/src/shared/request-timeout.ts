@@ -15,6 +15,7 @@ export function runtimeRequestTimeout(path: string, input?: unknown) {
   if (path === '/api/dictation/transcribe') return 300000
   if (path === '/api/agents/model-mentions') return 120000
   if (path === '/api/tasks/prompt-suggestion') return 60000
+  if (path === '/api/subagents/wait') return 75000
   // The temporary avatar agent has a five-minute deadline; allow time for cleanup.
   if (path === '/api/bots/avatar/generate') return 330000
 

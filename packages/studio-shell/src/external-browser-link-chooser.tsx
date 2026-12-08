@@ -72,11 +72,7 @@ export function ExternalBrowserLinkChooser({
   onOpen: (tabId: string) => void
 }) {
   const { browser } = useStudioHost()
-  const { runtimes, localRuntimeId } = useWorkspace()
-  const { browserProfiles } = useAppPreferences()
   const [links, setLinks] = useState<{ id: string; url: string }[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   useEffect(
     () =>
       subscribe((url) =>
@@ -86,9 +82,37 @@ export function ExternalBrowserLinkChooser({
   )
   const link = links[0]
   if (!link || !browser) return null
+  return (
+    <ExternalBrowserLinkChooserDialog
+      browser={browser}
+      link={link}
+      queuedCount={links.length}
+      onOpen={onOpen}
+      onConsume={(id) => setLinks((previous) => previous.filter((item) => item.id !== id))}
+    />
+  )
+}
+
+function ExternalBrowserLinkChooserDialog({
+  browser,
+  link,
+  queuedCount,
+  onOpen,
+  onConsume,
+}: {
+  browser: NonNullable<ReturnType<typeof useStudioHost>['browser']>
+  link: { id: string; url: string }
+  queuedCount: number
+  onOpen: (tabId: string) => void
+  onConsume: (id: string) => void
+}) {
+  const { runtimes, localRuntimeId } = useWorkspace()
+  const { browserProfiles } = useAppPreferences()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const dismiss = () => {
     if (busy) return
-    setLinks((previous) => previous.filter((item) => item.id !== link.id))
+    onConsume(link.id)
     setError('')
   }
   const choose = async (profileId: string, runtimeId?: string) => {
@@ -116,7 +140,7 @@ export function ExternalBrowserLinkChooser({
       })
       updateAppPreferences({ browserWorkspaceEnabled: true })
       onOpen(link.id)
-      setLinks((previous) => previous.filter((item) => item.id !== link.id))
+      onConsume(link.id)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -167,9 +191,9 @@ export function ExternalBrowserLinkChooser({
             {error}
           </p>
         )}
-        {links.length > 1 && (
+        {queuedCount > 1 && (
           <p role="status" className="text-xs text-muted-foreground">
-            {links.length} links waiting
+            {queuedCount} links waiting
           </p>
         )}
         <Button variant="ghost" disabled={busy} onClick={dismiss}>

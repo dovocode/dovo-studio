@@ -367,8 +367,12 @@ export class Tasks {
   onCommandCompleted(listener: (event: CompletedCommand) => void) {
     return this.runner.onCommandCompleted(listener)
   }
-  setServerEnvironment(environment: (taskId: string) => Record<string, string>) {
+  setServerEnvironment(
+    environment: (taskId: string) => Record<string, string>,
+    trackProcess?: (taskId: string, child: import('node:child_process').ChildProcess) => void,
+  ) {
     this.runner.serverEnvironment = environment
+    this.runner.serverProcessTracker = trackProcess
   }
   private mcpApps?: McpApps
   private secureInputs?: SecureInputs
@@ -2194,7 +2198,7 @@ export class Tasks {
           goalCommand(text) ||
           this.approvals.list().some((approval) => approval.taskId === id) ||
           this.questions.list().some((question) => question.taskId === id) ||
-          planModeRequested(this.store.task(id).messages))
+          this.store.taskPlanModeRequested(id))
       )
         return undefined
       if (this.steering.has(id))
@@ -2207,7 +2211,7 @@ export class Tasks {
       if (run.controller.signal.aborted)
         throw new HttpError(409, 'The turn is stopping. Queue this message instead.')
       // Steered input would join the read-only plan turn instead of the access the user expects.
-      if (planModeRequested(this.store.task(id).messages))
+      if (this.store.taskPlanModeRequested(id))
         throw new HttpError(409, 'The agent is planning read-only. Queue this message instead.')
       const finalizing = task.runPhase === 'finalizing'
       if (fromQueue) {
@@ -3401,6 +3405,25 @@ export class Tasks {
       )
   }
 
+  /** Wait briefly for an active run fiber to settle after cancellation before mutating its checkout. */
+  async waitUntilIdle(id: string, timeoutMs = 5000): Promise<void> {
+    const run = this.running.get(id)
+    if (!run?.fiber) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs)
+      timer.unref()
+    })
+    try {
+      await Promise.race([
+        Effect.runPromise(Fiber.await(run.fiber)).catch(() => undefined),
+        timeout,
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
   /** Shared non-blocking forms: native message questions and the regular MCP tool. */
   askQuestion(id: string, runId: string, prompt: QuestionPrompt, requestId?: string) {
     const run = this.running.get(id)
@@ -4359,10 +4382,7 @@ export class Tasks {
       .digest('hex')}`
     if (!prompt.trim()) throw new HttpError(400, 'Add a follow-up prompt')
     // A plan turn must not wake a child that can still write; replays stay acknowledged.
-    if (
-      !this.store.taskSubmission(id, messageId) &&
-      planModeRequested(this.store.task(taskId).messages)
-    ) {
+    if (!this.store.taskSubmission(id, messageId) && this.store.taskPlanModeRequested(taskId)) {
       const ceiling = this.delegationCeiling(this.store.taskSummary(taskId))
       const childAgent = resolveTaskAgent(child, this.store.get().agents)
       if (!ceiling || !childAgent || !permissionPolicyWithinCeiling(ceiling, childAgent))
@@ -4517,21 +4537,90 @@ export class Tasks {
       before: start > 0 ? page[0]?.id : undefined,
     }
   }
+  private isSubagentWaitSettled(result: ReturnType<Tasks['subagentResult']>): boolean {
+    return (
+      !result.running ||
+      Boolean('questions' in result && result.questions?.length) ||
+      Boolean('pendingApprovals' in result && result.pendingApprovals)
+    )
+  }
   async subagentWait(taskId: string, id: string, timeoutMs = 20000, parentRunId?: string) {
     const deadline = Date.now() + timeoutMs
     let result = this.subagentResult(taskId, id, true, parentRunId)
-    while (
-      result.running &&
-      !('questions' in result && result.questions?.length) &&
-      !('pendingApprovals' in result && result.pendingApprovals) &&
-      Date.now() < deadline
-    ) {
-      await new Promise<void>((resolve) =>
-        setTimeout(resolve, Math.min(250, deadline - Date.now())),
-      )
-      result = this.subagentResult(taskId, id, true, parentRunId)
+    if (this.isSubagentWaitSettled(result) || Date.now() >= deadline) return result
+    await new Promise<void>((resolve) => {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(deadlineTimer)
+        clearInterval(fallbackTimer)
+        unsubscribe()
+        resolve()
+      }
+      const check = () => {
+        try {
+          result = this.subagentResult(taskId, id, true, parentRunId)
+          if (this.isSubagentWaitSettled(result) || Date.now() >= deadline) finish()
+        } catch {
+          finish()
+        }
+      }
+      const unsubscribe = this.store.onCommitted(check)
+      const deadlineTimer = setTimeout(finish, Math.max(0, deadline - Date.now()))
+      deadlineTimer.unref?.()
+      const fallbackTimer = setInterval(check, 250)
+      fallbackTimer.unref?.()
+      queueMicrotask(check)
+    })
+    return this.subagentResult(taskId, id, true, parentRunId)
+  }
+  async subagentWaitMany(
+    taskId: string,
+    ids: readonly string[],
+    mode: 'any' | 'all' = 'any',
+    timeoutMs = 20000,
+    parentRunId?: string,
+  ) {
+    const uniqueIds = [...new Set(ids)]
+    const deadline = Date.now() + timeoutMs
+    const readAll = () =>
+      uniqueIds.map((childId) => this.subagentResult(taskId, childId, true, parentRunId))
+    const done = (results: ReturnType<Tasks['subagentResult']>[]) =>
+      mode === 'all'
+        ? results.every((item) => this.isSubagentWaitSettled(item))
+        : results.some((item) => this.isSubagentWaitSettled(item))
+    let children = readAll()
+    if (!done(children) && Date.now() < deadline) {
+      await new Promise<void>((resolve) => {
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          clearTimeout(deadlineTimer)
+          clearInterval(fallbackTimer)
+          unsubscribe()
+          resolve()
+        }
+        const check = () => {
+          try {
+            children = readAll()
+            if (done(children) || Date.now() >= deadline) finish()
+          } catch {
+            finish()
+          }
+        }
+        const unsubscribe = this.store.onCommitted(check)
+        const deadlineTimer = setTimeout(finish, Math.max(0, deadline - Date.now()))
+        deadlineTimer.unref?.()
+        const fallbackTimer = setInterval(check, 250)
+        fallbackTimer.unref?.()
+        queueMicrotask(check)
+      })
+      children = readAll()
     }
-    return result
+    const completed = done(children)
+    return { mode, completed, timedOut: !completed, children }
   }
   /** A UI-requested review owns a fresh session and never queues a result to the author. */
   createIndependentReviewer(taskId: string, reviewId: string, prompt: string, agentId?: string) {
@@ -4547,29 +4636,22 @@ export class Tasks {
         400,
         'This provider does not support read-only reviews. Choose another reviewer.',
       )
-    return this.store.transaction(() => {
-      const reviewer = this.create({
-        title: `Review: ${parent.title}`,
-        repositoryId: parent.repositoryId,
-        execution: parent.execution,
-        agentId: agentId ?? parent.agentId,
-        harness: decode(taskHarnessSchema, { ...configured, permission: 'read-only' }),
-        objective: prompt,
-        origin: 'code-review',
-        messageSource: { kind: 'system', label: 'Code review' },
-      })
-      this.store.updateTask(reviewer.id, (task) => ({
-        ...task,
-        setupCommand: undefined,
-        worktreeFromOrigin: undefined,
-        delegation: {
-          parentTaskId: parent.id,
-          parentRunId: reviewId,
-          key: `review:${reviewId}`,
-          completion: 'read',
-        },
-      }))
-      return this.store.task(reviewer.id)
+    return this.create({
+      title: `Review: ${parent.title}`,
+      repositoryId: parent.repositoryId,
+      execution: parent.execution,
+      agentId: agentId ?? parent.agentId,
+      harness: decode(taskHarnessSchema, { ...configured, permission: 'read-only' }),
+      objective: prompt,
+      origin: 'code-review',
+      messageSource: { kind: 'system', label: 'Code review' },
+      clearSetupDefaults: true,
+      delegation: {
+        parentTaskId: parent.id,
+        parentRunId: reviewId,
+        key: `review:${reviewId}`,
+        completion: 'read',
+      },
     })
   }
   childLaunchScope(taskId: string, parentRunId?: string) {
@@ -4596,9 +4678,7 @@ export class Tasks {
   /** An unanswered plan request caps delegation at read-only, like the plan turn itself. */
   delegationCeiling(task: Parameters<typeof resolveTaskAgent>[0]) {
     const agent = resolveTaskAgent(task, this.store.get().agents)
-    return agent && planModeRequested(this.store.task(task.id).messages)
-      ? planModeAgent(agent)
-      : agent
+    return agent && this.store.taskPlanModeRequested(task.id) ? planModeAgent(agent) : agent
   }
   subagentSpawn(input: SubagentSpawn) {
     const parent = this.store.taskSummary(input.taskId)
@@ -4618,6 +4698,7 @@ export class Tasks {
           input.approvalPolicy,
           input.sandboxMode,
           input.checkoutId,
+          ...(input.execution ? [input.execution] : []),
         ]),
       )
       .digest('hex')
@@ -4649,28 +4730,42 @@ export class Tasks {
     const agents = this.store.agentsFor(parent.repositoryId)
     const parentAgent = this.delegationCeiling(parent)
     if (!parentAgent) throw new HttpError(400, 'Choose a parent agent before delegation')
-    const preset = input.agentId ? agents.find((agent) => agent.id === input.agentId) : undefined
+    const inheritedPreset =
+      !input.agentId && !input.provider && parent.agentId
+        ? agents.find((agent) => agent.id === parent.agentId)
+        : undefined
+    const preset = input.agentId
+      ? agents.find((agent) => agent.id === input.agentId)
+      : inheritedPreset
     if (input.agentId && !preset)
       throw new HttpError(404, 'Named agent configuration not found in this project')
     if (preset && input.provider && input.provider !== preset.provider)
       throw new HttpError(400, 'The selected configuration uses another harness')
-    if (!preset && (!input.provider || input.provider === 'acp'))
+    if (!preset && input.provider === 'acp')
       throw new HttpError(400, 'Choose a built-in harness or a named ACP configuration')
-    const provider = input.provider ?? parentAgent.provider
+    const provider = input.provider ?? preset?.provider ?? parentAgent.provider
     const inherited = [parentAgent, this.store.taskDefaults(parent.repositoryId).harness].find(
       (agent) => agent.provider === provider,
     )
+    const inheritParentModel =
+      !input.provider && !input.agentId && provider === parentAgent.provider
     const base = preset ?? {
       ...defaultTaskHarness(provider),
       ...(inherited
         ? {
             endpoint: inherited.endpoint,
+            acpInstallationId: inherited.acpInstallationId,
+            acpMode: inherited.acpMode,
+            acpConfig: inherited.acpConfig,
             executablePath: inherited.executablePath,
             configDirectory: inherited.configDirectory,
             cloudIntegrations: inherited.cloudIntegrations,
             args: inherited.args,
             env: inherited.env,
             serviceTier: inherited.serviceTier,
+            ...(inheritParentModel
+              ? { model: parentAgent.model, reasoning: parentAgent.reasoning }
+              : {}),
           }
         : {}),
     }
@@ -4702,42 +4797,44 @@ export class Tasks {
       !permissionPolicyWithinCeiling(parentAgent, harness, selectedCheckout?.access === 'read-only')
     )
       throw new HttpError(403, 'Child permissions cannot exceed their parent or checkout access')
-    const child = this.store.transaction(() => {
-      const child = this.create({
-        title: input.name,
-        repositoryId: parent.repositoryId,
-        execution: parent.execution,
-        linkedCheckouts: parent.linkedCheckouts,
-        agentId: preset?.id ?? '',
-        objective: input.prompt,
-        harness,
-        origin: 'dovo-subagent',
-        messageSource: {
-          kind: 'thread',
-          runtimeId: 'local',
-          threadId: parent.id,
-          title: parent.title.slice(0, 400),
+    const isolatedWorktree = input.execution === 'worktree'
+    if (isolatedWorktree) {
+      if (input.checkoutId)
+        throw new HttpError(400, 'Choose either an inherited checkoutId or execution: "worktree"')
+      const repo = this.store.get().repositories.find((item) => item.id === parent.repositoryId)
+      if (!repo || repo.kind)
+        throw new HttpError(400, 'Isolated subagent worktrees require a Git project')
+    }
+    const child = this.create({
+      title: input.name,
+      repositoryId: parent.repositoryId,
+      execution: isolatedWorktree ? 'worktree' : parent.execution,
+      linkedCheckouts: parent.linkedCheckouts,
+      agentId: preset?.id ?? '',
+      objective: input.prompt,
+      harness,
+      origin: 'dovo-subagent',
+      messageSource: {
+        kind: 'thread',
+        runtimeId: 'local',
+        threadId: parent.id,
+        title: parent.title.slice(0, 400),
+      },
+      clearSetupDefaults: true,
+      delegation: {
+        parentTaskId: parent.id,
+        parentRunId: run.id,
+        checkoutId: input.checkoutId,
+        ...(isolatedWorktree ? { isolatedWorktree: true } : {}),
+        key: input.key,
+        fingerprint,
+        permissionLimits: {
+          permission: input.permission,
+          approvalPolicy: input.approvalPolicy,
+          sandboxMode: input.sandboxMode,
         },
-      })
-      this.store.updateTask(child.id, (task) => ({
-        ...task,
-        setupCommand: undefined,
-        worktreeFromOrigin: undefined,
-        delegation: {
-          parentTaskId: parent.id,
-          parentRunId: run.id,
-          checkoutId: input.checkoutId,
-          key: input.key,
-          fingerprint,
-          permissionLimits: {
-            permission: input.permission,
-            approvalPolicy: input.approvalPolicy,
-            sandboxMode: input.sandboxMode,
-          },
-          completion: 'pending',
-        },
-      }))
-      return child
+        completion: 'pending',
+      },
     })
     // Register through the normal executor. Admission closes the race with parent cancellation.
     void runClientEffect(
@@ -4763,6 +4860,161 @@ export class Tasks {
         this.deliverCompletions()
       })
     return this.subagentResult(parent.id, child.id, false)
+  }
+  /** Directly launch a Dovo child agent on behalf of a human user, even when the parent thread is idle. */
+  spawnManualSubagent(input: {
+    taskId: string
+    name: string
+    prompt: string
+    agentId?: string
+    provider?: SubagentSpawn['provider']
+    model?: string
+    reasoning?: string
+    permission?: SubagentSpawn['permission']
+    execution?: SubagentSpawn['execution']
+  }) {
+    const parent = this.store.taskSummary(input.taskId)
+    if (parent.example || parent.archived || parent.archivedAt || parent.replica)
+      throw new HttpError(409, 'Open an active thread on this computer before spawning a subagent')
+    let ancestor = parent
+    let depth = 0
+    while (ancestor.delegation) {
+      if (++depth >= 3) throw new HttpError(409, 'Maximum child agent nesting reached')
+      ancestor = this.store.taskSummary(ancestor.delegation.parentTaskId)
+    }
+    depth += ancestor.coordinationDepth ?? 0
+    if (depth >= 3) throw new HttpError(409, 'Maximum child agent nesting reached')
+    const maxActiveChildren = this.maxActiveChildAgents()
+    if (
+      this.store
+        .get()
+        .tasks.filter(
+          (child) =>
+            child.delegation?.parentTaskId === parent.id && this.hasWorkingFamily(child.id),
+        ).length >= maxActiveChildren
+    )
+      throw new HttpError(
+        409,
+        `Wait for a child to finish before launching another (maximum ${maxActiveChildren} active children)`,
+      )
+    const agents = this.store.agentsFor(parent.repositoryId)
+    const parentAgent = this.delegationCeiling(parent)
+    if (!parentAgent) throw new HttpError(400, 'Choose a parent agent before spawning a subagent')
+    const inheritedPreset =
+      !input.agentId && !input.provider && parent.agentId
+        ? agents.find((agent) => agent.id === parent.agentId)
+        : undefined
+    const preset = input.agentId
+      ? agents.find((agent) => agent.id === input.agentId)
+      : inheritedPreset
+    if (input.agentId && !preset)
+      throw new HttpError(404, 'Named agent configuration not found in this project')
+    if (preset && input.provider && input.provider !== preset.provider)
+      throw new HttpError(400, 'The selected configuration uses another harness')
+    if (!preset && input.provider === 'acp')
+      throw new HttpError(400, 'Choose a built-in harness or a named ACP configuration')
+    const provider = input.provider ?? preset?.provider ?? parentAgent.provider
+    const inherited = [parentAgent, this.store.taskDefaults(parent.repositoryId).harness].find(
+      (agent) => agent.provider === provider,
+    )
+    const inheritParentModel =
+      !input.provider && !input.agentId && provider === parentAgent.provider
+    const base = preset ?? {
+      ...defaultTaskHarness(provider),
+      ...(inherited
+        ? {
+            endpoint: inherited.endpoint,
+            acpInstallationId: inherited.acpInstallationId,
+            acpMode: inherited.acpMode,
+            acpConfig: inherited.acpConfig,
+            executablePath: inherited.executablePath,
+            configDirectory: inherited.configDirectory,
+            cloudIntegrations: inherited.cloudIntegrations,
+            args: inherited.args,
+            env: inherited.env,
+            serviceTier: inherited.serviceTier,
+            ...(inheritParentModel
+              ? { model: parentAgent.model, reasoning: parentAgent.reasoning }
+              : {}),
+          }
+        : {}),
+    }
+    const ceiling = parentAgent.permission
+    const permission = resolveProviderAccess(
+      base.provider,
+      delegatedAccess(ceiling, input.permission ?? parentAgent.permission),
+    )
+    if (delegatedAccess(ceiling, permission) !== permission)
+      throw new HttpError(
+        400,
+        `${base.provider} has no access mode within the parent's ${ceiling} access`,
+      )
+    const harness = decode(taskHarnessSchema, {
+      ...base,
+      model: input.model ?? base.model,
+      reasoning: input.reasoning ?? base.reasoning,
+      permission,
+      approvalPolicy: parentAgent.approvalPolicy,
+      sandboxMode: parentAgent.sandboxMode,
+    })
+    const policyIssue = permissionPolicyIssue(harness)
+    if (policyIssue) throw new HttpError(400, policyIssue)
+    if (!permissionPolicyWithinCeiling(parentAgent, harness, false))
+      throw new HttpError(403, 'Child permissions cannot exceed their parent access')
+    const isolatedWorktree = input.execution === 'worktree'
+    if (isolatedWorktree) {
+      const repo = this.store.get().repositories.find((item) => item.id === parent.repositoryId)
+      if (!repo || repo.kind)
+        throw new HttpError(400, 'Isolated subagent worktrees require a Git project')
+    }
+    const key = `manual:${randomUUID()}`
+    const child = this.create({
+      title: input.name.trim(),
+      repositoryId: parent.repositoryId,
+      execution: isolatedWorktree ? 'worktree' : parent.execution,
+      linkedCheckouts: parent.linkedCheckouts,
+      agentId: preset?.id ?? '',
+      objective: input.prompt.trim(),
+      harness,
+      origin: 'dovo-subagent',
+      messageSource: { kind: 'user' },
+      clearSetupDefaults: true,
+      delegation: {
+        parentTaskId: parent.id,
+        parentRunId: parent.activeRunId ?? key,
+        ...(isolatedWorktree ? { isolatedWorktree: true } : {}),
+        key,
+        permissionLimits: {
+          permission: input.permission,
+        },
+        completion: 'read',
+      },
+    })
+    void runClientEffect(
+      this.startEffect(
+        child.id,
+        false,
+        () =>
+          this.store.taskSummary(child.id).delegation?.completion !== 'disposed' &&
+          this.store.taskSummary(child.id).status === 'draft',
+      ),
+    )
+      .then(({ completion }) => runClientEffect(completion))
+      .catch((error: unknown) => {
+        const current = this.store.get().tasks.find((task) => task.id === child.id)
+        if (!current) return
+        if (current.status === 'draft')
+          this.store.updateTask(child.id, (task) => ({
+            ...task,
+            status: 'failed',
+            error: errorMessage(error),
+          }))
+      })
+    return {
+      id: child.id,
+      name: child.title,
+      status: this.store.taskSummary(child.id).status,
+    }
   }
   /** Startup work is owned by this executor, so shutdown also drains its current task. */
   continueAfterRestart(
@@ -5023,13 +5275,16 @@ export class Tasks {
       worktreeIncludeChanges?: Task['worktreeIncludeChanges']
       existingWorktreePath?: Task['existingWorktreePath']
       checkoutBranch?: Task['checkoutBranch']
+      delegation?: Task['delegation']
+      clearSetupDefaults?: boolean
     },
   ) {
     if (input.linkedCheckouts) this.checkouts.linked.validate(input.linkedCheckouts)
-    const { messageSource, ...taskInput } = input
+    const { messageSource, clearSetupDefaults, ...taskInput } = input
     const defaults = this.store.taskDefaults(input.repositoryId)
     const task: Task = {
       ...defaults,
+      ...(clearSetupDefaults ? { setupCommand: undefined, worktreeFromOrigin: undefined } : {}),
       id: randomUUID(),
       ...taskInput,
       execution: input.execution ?? defaults.execution,
@@ -5073,7 +5328,14 @@ export class Tasks {
         ...warmAgent,
         env: { ...warmAgent.env, ...this.runner.serverEnvironment(task.id) },
       }
-      this.registry.prewarm(withServerEnv, { cwd: repo?.path })
+      const claudePlugins =
+        warmAgent.provider === 'claude' && this.runner.claudePlugins
+          ? this.runner.claudePlugins(this.store.taskResources(task, warmAgent))
+          : undefined
+      this.registry.prewarm(withServerEnv, {
+        cwd: repo?.path,
+        ...(claudePlugins?.length ? { claudePlugins } : {}),
+      })
     }
     return this.store.task(task.id)
   }

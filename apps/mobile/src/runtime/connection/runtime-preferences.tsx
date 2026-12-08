@@ -350,7 +350,7 @@ export function RuntimePreferences({ section }: { section?: RuntimePreferencesSe
                   <SettingsSwitchRow
                     first
                     label={uiText('Compact MCP tool discovery')}
-                    value={value?.compactAgentTools ?? false}
+                    value={value?.compactAgentTools ?? true}
                     disabled={disabled}
                     onValueChange={(compactAgentTools) => save({ compactAgentTools })}
                   />

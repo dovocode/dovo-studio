@@ -154,3 +154,28 @@ it('keeps setup usable when an installed Codex cannot advertise models', async (
   expect(s.titles.read()).toMatchObject({ model: 'gpt-6-luna', reasoning: 'low' })
   expect(warn).toHaveBeenCalledOnce()
 })
+
+it('selects another installed harness such as OpenCode when Codex and Claude are unavailable', async () => {
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'test-owner-token-at-least-thirty-two-characters',
+    port: 0,
+  })
+  closers.push(runtime.close)
+  vi.spyOn(runtime.services.agents, 'get').mockImplementation(async (provider) => ({
+    probe: async () => ({ provider, available: provider === 'opencode', detail: '' }),
+    models: async () => ({
+      models: [{ id: 'anthropic/claude-sonnet-4', name: 'Claude Sonnet 4', isDefault: true }],
+      reasoning: [],
+    }),
+    run: async () => {},
+  }))
+  await initializeAgentDefaults(runtime.services)
+  expect(configuredTaskHarness(runtime.services.defaults.get())).toMatchObject({
+    provider: 'opencode',
+  })
+  expect(runtime.services.titles.read()).toMatchObject({
+    harness: { provider: 'opencode' },
+    model: 'anthropic/claude-sonnet-4',
+  })
+})

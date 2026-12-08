@@ -189,10 +189,12 @@ export default function UnifiedWorkspace({ entityId }: StudioViewProps) {
   return <WorkspaceContent browserTabId={entityId} />
 }
 
+const workspaceContentPreferenceKeys = ['threadSectionOrder'] as const
+
 function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
   const uiText = useInterfaceText()
 
-  const preferences = useAppPreferences()
+  const preferences = useAppPreferences(workspaceContentPreferenceKeys)
   const store = useWorkspace()
   const computers = useWorkspaceComputers()
   const host = useStudioHost()

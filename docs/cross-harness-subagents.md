@@ -13,18 +13,25 @@ shared checkout. Children cannot receive broader access than their parent, inclu
 configuration or subsequent editor changes. Read-only parents can delegate read-only investigation.
 
 `subagent_list` returns available configurations and this parent's children. `subagent_spawn` takes
-`key`, `name`, `prompt`, either `provider` or `agentId`, and optional model, reasoning and
-permission. A stable key reuses the child for retries within the same parent attempt; different
-requests using the same key are rejected. The active-child limit defaults to four per parent thread
-across attempts. Configure it per computer in **Settings → Computers → Running tasks → Maximum
-concurrent child agents** (or the computer's settings on mobile). Lowering it prevents new launches
-without stopping existing children. Each active direct child counts once even when its descendants
-are working. The nesting limit remains three levels. Warm tool connections are bound to their
-provider session. Child launches still require an active parent attempt and are attributed to that
-attempt; retired session bindings are rejected. ACP requires a named configuration selecting its
-installed integration. Provider-only children inherit connection/account settings from a matching
-parent harness or project default. Unsupported restricted access is refused before creating a child;
-child access never expands to accommodate a provider.
+`key`, `name`, `prompt`, optional `provider` or `agentId` (omitting both inherits the parent
+thread's harness, named configuration, and model), optional `execution: "worktree"` to run a local
+same-repo Git child in its own isolated worktree (gated by `localSubagentWorktreeSupported`), and
+optional model, reasoning and permission. A stable key reuses the child for retries within the same
+parent attempt; different requests using the same key are rejected. The active-child limit defaults
+to four per parent thread across attempts. Users can also launch a subagent directly from a thread's
+**Agents** panel on desktop and mobile (including while the parent thread is idle, with optional
+read-only and isolated worktree modes) via `POST /api/tasks/subagent-spawn`, gated by
+`manualSubagentSpawnSupported`. Active subagents also appear in a live status strip above the
+desktop composer with one-click Inspect and Stop controls. Configure the active-child limit per
+computer in **Settings → Computers → Running tasks → Maximum concurrent child agents** (or the
+computer's settings on mobile). Lowering it prevents new launches without stopping existing
+children. Each active direct child counts once even when its descendants are working. The nesting
+limit remains three levels. Warm tool connections are bound to their provider session. Child
+launches from an agent still require an active parent attempt and are attributed to that attempt;
+retired session bindings are rejected. Explicit `provider: "acp"` requires a named configuration
+selecting its installed integration. Provider-only children inherit connection/account settings from
+a matching parent harness or project default. Unsupported restricted access is refused before
+creating a child; child access never expands to accommodate a provider.
 
 Interactive turns reuse available warm provider and MCP connections, preserving native children.
 Idle transports across Codex, Claude, ACP (including Grok), Hermes and Muse share a four-process
@@ -39,12 +46,14 @@ Session configuration changes require live native children to finish or stop fir
 controls use Dovo's ownership and access checks, so read-only parents can launch and receive
 read-only children without a Codex approval prompt.
 
-`subagent_wait` waits up to 20 seconds. If `running` is still true, the child keeps working; wait
-again or finish your turn and receive its completion asynchronously. A finished result contains the
-child's assistant answer and outcome, excluding tool output and raw events. Results become available
-after provider execution and checkout finalization finish. The parent incorporates the answer in its
-own response. Use a fresh child/key and full context for each new review round. A child failure is
-returned to the parent without failing the parent automatically.
+`subagent_wait` waits up to 60 seconds for one child (`id`) or several children (`ids` with
+`mode: "any" | "all"`) and wakes immediately when local children finish instead of polling. If
+`running` is still true, the child keeps working; wait again or finish your turn and receive its
+completion asynchronously. A finished result contains the child's assistant answer and outcome,
+excluding tool output and raw events. Results become available after provider execution and checkout
+finalization finish. The parent incorporates the answer in its own response. Use a fresh child/key
+and full context for each new review round. A child failure is returned to the parent without
+failing the parent automatically.
 
 Normal parent replies leave children working. Completed answers and failures go to a durable
 **subagent inbox**, separate from the editable prompt queue and conversation messages. They do not

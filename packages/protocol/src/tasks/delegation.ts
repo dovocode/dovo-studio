@@ -35,7 +35,24 @@ export const subagentReadSchema = mutableStruct({
   timeoutMs: Schema.optional(
     Schema.Number.pipe(
       Schema.check(Schema.isInt()),
-      Schema.check(Schema.isBetween({ minimum: 0, maximum: 20000 })),
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 60000 })),
+    ),
+  ),
+})
+export const subagentWaitSchema = mutableStruct({
+  ...subagentScopeSchema.fields,
+  id: Schema.optional(id),
+  ids: Schema.optional(
+    Schema.Array(id).pipe(
+      Schema.check(Schema.isMinLength(1)),
+      Schema.check(Schema.isMaxLength(12)),
+    ),
+  ),
+  mode: Schema.optional(Schema.Literals(['any', 'all'])),
+  timeoutMs: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 0, maximum: 60000 })),
     ),
   ),
 })

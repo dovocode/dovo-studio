@@ -105,17 +105,14 @@ it('probes configured providers independently, authenticates, caches and never e
     ])
     expect(JSON.stringify(entries)).not.toContain('private credential')
     const calls = probe.mock.calls.length
-    const unavailableCalls = probe.mock.calls.filter(
-      ([agent]) =>
-        agent.provider !== 'claude' &&
-        runtime.services.agents.configure(agent).endpoint !== '/custom/codex',
-    ).length
+    // Clean `available: false` results are cached for 15s; only the thrown `muse` probe retries.
     await call()
-    expect(probe).toHaveBeenCalledTimes(calls + unavailableCalls)
+    expect(probe).toHaveBeenCalledTimes(calls + 1)
+    // Changing a command invalidates only the affected provider key (plus the uncached `muse` error).
     runtime.services.commands.save({ ...runtime.services.commands.get(), codex: '/custom/codex' })
     const changed = decode(harnessAvailabilitySchema, await (await call()).json())
     expect(changed.find((entry) => entry.id === 'harness:codex')?.available).toBe(true)
-    expect(probe).toHaveBeenCalledTimes(calls + unavailableCalls * 2)
+    expect(probe).toHaveBeenCalledTimes(calls + 3)
   } finally {
     get.mockRestore()
     await runtime.close()

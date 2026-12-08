@@ -1,11 +1,63 @@
+import { readFileSync } from 'node:fs'
 import { freemem, totalmem } from 'node:os'
+
+const VOLATILE_PREWARM_ENV_KEYS = new Set([
+  'DOVO_STUDIO_SERVER_RUNTIME',
+  'DOVO_STUDIO_SERVER_THREAD',
+  'DOVO_STUDIO_SERVER_SOURCE',
+])
+
+/** Strip per-thread server-attribution env vars so prewarmed spares match across threads and subagents. */
+export function stripVolatilePrewarmEnv<T extends string | undefined>(
+  env: Readonly<Record<string, T>> | undefined,
+): Record<string, T> | undefined {
+  if (!env) return undefined
+  let changed = false
+  const cleaned: Record<string, T> = {}
+  for (const [key, value] of Object.entries(env)) {
+    if (VOLATILE_PREWARM_ENV_KEYS.has(key)) {
+      changed = true
+      continue
+    }
+    cleaned[key] = value
+  }
+  return changed ? cleaned : { ...env }
+}
+
+let cachedAvailableMem: { at: number; bytes: number } | undefined
+
+export function resetAvailableMemoryCache() {
+  cachedAvailableMem = undefined
+}
+
+/** Reclaimable page cache is not memory pressure: read Linux MemAvailable when present. */
+export function availableMemoryBytes(): number {
+  if (process.platform === 'linux') {
+    const now = Date.now()
+    if (cachedAvailableMem && now - cachedAvailableMem.at < 2000) return cachedAvailableMem.bytes
+    try {
+      const meminfo = readFileSync('/proc/meminfo', 'utf8')
+      const match = /^MemAvailable:\s+(\d+)\s+kB$/m.exec(meminfo)
+      if (match) {
+        const bytes = Number(match[1]) * 1024
+        if (Number.isFinite(bytes) && bytes > 0) {
+          cachedAvailableMem = { at: now, bytes }
+          return bytes
+        }
+      }
+    } catch {
+      // Fall back to os.freemem() when /proc/meminfo is inaccessible.
+    }
+  }
+  return freemem()
+}
 
 /** Host pressure includes provider children; runtime RSS alone cannot account for them. */
 export function releaseIdleProvider() {
   const total = totalmem()
   return (
     process.memoryUsage().rss > Math.min(1024 * 1024 * 1024, total / 4) ||
-    freemem() < Math.min(512 * 1024 * 1024, total / 10)
+    availableMemoryBytes() < Math.min(512 * 1024 * 1024, total / 10)
   )
 }
 

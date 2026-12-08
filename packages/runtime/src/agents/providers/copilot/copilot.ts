@@ -11,7 +11,11 @@ import { decode, questionPromptSchema } from '@dovo/protocol'
 import type { AgentDiscovery } from '@dovo/protocol'
 import type { AgentAdapter, AgentRun } from '../../execution/types.js'
 import { processEnvironment } from '../../../process.js'
-import { mcpHeaders, mcpServerEnvironment } from '../../configuration/mcp-settings.js'
+import {
+  mcpHeaders,
+  mcpServerEnvironment,
+  usesInProcessHttpMcp,
+} from '../../configuration/mcp-settings.js'
 import { nativeWait } from '../shared/native.js'
 
 export async function copilotExecutable(command: string, env: NodeJS.ProcessEnv, cwd: string) {
@@ -161,7 +165,7 @@ function configuration(run: AgentRun, signal: AbortSignal): SessionConfig {
     for (const server of run.agent.resources?.mcpServers ?? []) {
       if (!server.enabled) continue
       mcpServers[server.name] =
-        server.transport === 'stdio'
+        server.transport === 'stdio' && !usesInProcessHttpMcp(server)
           ? {
               type: 'stdio',
               command: server.command,

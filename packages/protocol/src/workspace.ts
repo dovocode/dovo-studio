@@ -1043,6 +1043,8 @@ export const taskSchema = mutableStruct({
       parentTaskId: maxValue(minValue(Schema.String, 1), 200),
       parentRunId: maxValue(minValue(Schema.String, 1), 200),
       checkoutId: Schema.optional(Schema.String),
+      /** True when a local same-repo subagent owns its own isolated Git worktree. */
+      isolatedWorktree: Schema.optional(Schema.Boolean),
       /** Explicit narrower choices survive parent policy changes. Other dimensions follow. */
       permissionLimits: Schema.optional(
         mutableStruct({
@@ -1177,6 +1179,10 @@ export const taskSchema = mutableStruct({
   spendPause: Schema.optional(spendPauseSchema),
   /** Lightweight agent- or human-updated milestone status shown in sidebar rows. */
   statusCheckpoint: Schema.optional(taskStatusCheckpointSchema),
+  /** Shared identifier linking parallel Best-of-N Model Race competitor threads. */
+  raceId: Schema.optional(Schema.String),
+  /** Short competitor label shown in the in-thread Model Race comparison bar. */
+  raceLabel: Schema.optional(Schema.String),
   snoozedUntil: Schema.optional(Schema.NullOr(isoDateTime(Schema.String))),
   agentOverrides: Schema.optional(taskModelSchema),
   harness: Schema.optional(Schema.NullOr(taskHarnessSchema)),

@@ -2103,10 +2103,23 @@ export const sameRuntimeFields = sameShallowFields
 
 /** Host-scoped controls never borrow the globally active computer's workspace or credentials. */
 export function RuntimeScope({ runtimeId, children }: { runtimeId: string; children: ReactNode }) {
-  const runtime = useRuntime()
-  const entry = runtime.overviews.find((item) => item.profile.id === runtimeId)
+  const selectScope = useCallback(
+    (runtime: Runtime) => ({
+      runtime,
+      entry: runtime.overviews.find((item) => item.profile.id === runtimeId),
+      readRuntimeEffect: runtime.readRuntimeEffect,
+      refreshRuntimeEffect: runtime.refreshRuntimeEffect,
+    }),
+    [runtimeId],
+  )
+  const { runtime, entry, readRuntimeEffect, refreshRuntimeEffect } = useRuntimeSelector(
+    selectScope,
+    (previous, next) =>
+      previous.entry === next.entry &&
+      previous.readRuntimeEffect === next.readRuntimeEffect &&
+      previous.refreshRuntimeEffect === next.refreshRuntimeEffect,
+  )
   const profile = entry?.profile
-  const { readRuntimeEffect, refreshRuntimeEffect } = runtime
   const readEffect = useCallback<CallEffect>(
     (path, input, schema, method, options) =>
       profile

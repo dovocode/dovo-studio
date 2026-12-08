@@ -9,6 +9,7 @@
     "./fonts": "./src/fonts.ts",
     "./themes": "./src/themes.ts",
     "./skins": "./src/skins.ts",
+    "./skin-svg": "./src/skin-svg.ts",
     "./preferences": "./src/preferences.ts",
     "./code-themes": "./src/code-themes.ts",
     "./clock": "./src/clock.ts",

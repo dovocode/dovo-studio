@@ -98,7 +98,38 @@ import {
   type ReactNode,
 } from 'react'
 import { Text } from '../../ui/content/text'
-import { RuntimeScope, useRuntime } from '../../runtime/connection/provider'
+import {
+  RuntimeScope,
+  sameRuntimeFields,
+  useRuntimeSelector,
+  type Runtime,
+} from '../../runtime/connection/provider'
+
+const selectTaskDetailRuntime = (runtime: Runtime) => ({
+  profile: runtime.profile,
+  overviews: runtime.overviews,
+  connection: runtime.connection,
+  snapshot: runtime.snapshot,
+  connected: runtime.connected,
+  refresh: runtime.refresh,
+  readCache: runtime.readCache,
+})
+const selectInspectorThreadRuntime = (runtime: Runtime) => ({
+  profiles: runtime.profiles,
+  overviews: runtime.overviews,
+  refreshRuntime: runtime.refreshRuntime,
+  recovering: runtime.recovering,
+})
+const selectTaskDetailContentRuntime = (runtime: Runtime) => ({
+  snapshot: runtime.snapshot,
+  connected: runtime.connected,
+  profile: runtime.profile,
+  callEffect: runtime.callEffect,
+  activeId: runtime.activeId,
+  connection: runtime.connection,
+  profiles: runtime.profiles,
+  overviews: runtime.overviews,
+})
 import { Action } from '../../ui/controls/action'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
@@ -301,7 +332,8 @@ export function TaskDetail({
 
   const { width } = useWindowDimensions()
 
-  const { profile, overviews, connection, snapshot, connected, refresh, readCache } = useRuntime()
+  const { profile, overviews, connection, snapshot, connected, refresh, readCache } =
+    useRuntimeSelector(selectTaskDetailRuntime, sameRuntimeFields)
   const panes = useTaskPanes()
   const detailWidth = inspector?.width ?? (panes.detailWidth || width)
   const compactToolbar = Platform.OS === 'ios' && detailWidth < compactThreadToolbarWidth
@@ -488,7 +520,10 @@ function InspectedThread({
   const { styles } = useTheme()
   const { focused } = useNavigation()
   const keyboardVisible = useSoftwareKeyboard()
-  const { profiles, overviews, refreshRuntime, recovering } = useRuntime()
+  const { profiles, overviews, refreshRuntime, recovering } = useRuntimeSelector(
+    selectInspectorThreadRuntime,
+    sameRuntimeFields,
+  )
   const [approvalId, setApprovalId] = useState(target.approvalId)
   const [questionId, setQuestionId] = useState(target.questionId)
   const owner = resolveThreadRuntime(target, profiles, overviews)
@@ -601,7 +636,7 @@ function TaskDetailContent({
   const { width, fontScale } = useWindowDimensions()
   const panes = useTaskPanes()
   const { snapshot, connected, profile, callEffect, activeId, connection, profiles, overviews } =
-    useRuntime()
+    useRuntimeSelector(selectTaskDetailContentRuntime, sameRuntimeFields)
   const copyStudioId = useCopyThreadStudioId(
     task,
     snapshot?.runtimeId ?? profile?.connection.runtimeId,

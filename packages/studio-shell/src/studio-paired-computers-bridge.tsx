@@ -9,7 +9,8 @@ import {
   connectionSchema,
   studioPeerRegistrationSchema,
 } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspaceExact } from './workspace-selector'
 import type { RuntimeConnection, StudioTools } from '@dovo/protocol'
 
 const local = (connection: RuntimeConnection) => {
@@ -19,15 +20,19 @@ const local = (connection: RuntimeConnection) => {
 const enabled = (tools?: StudioTools) =>
   tools && (tools.threads || tools.automations || tools.browsers || tools.diagnostics)
 
-/** Share saved pairings. Remote Studio grants require the target runtime’s setting. */
-export function StudioPairedComputersBridge() {
-  const { connection, connected, snapshot, runtimeRegistry, runtimes } = useWorkspace()
+const selectPairedRegistrations = ({
+  connection,
+  connected,
+  snapshot,
+  runtimeRegistry,
+  runtimes,
+}: WorkspaceContextValue) => {
   const targets = new Map<string, RuntimeConnection>()
   for (const runtime of runtimes)
     if (runtime.connected)
       targets.set(runtime.profile.connection.address, runtime.profile.connection)
   if (connection && connected) targets.set(connection.address, connection)
-  const registrations = JSON.stringify(
+  return JSON.stringify(
     [...targets.values()].map((target) => {
       const targetSnapshot =
         runtimes.find((runtime) => runtime.profile.connection.address === target.address)
@@ -51,6 +56,11 @@ export function StudioPairedComputersBridge() {
       }
     }),
   )
+}
+
+/** Share saved pairings. Remote Studio grants require the target runtime’s setting. */
+export function StudioPairedComputersBridge() {
+  const registrations = useSelectedWorkspaceExact(selectPairedRegistrations)
   useEffect(() => {
     const sources = decode(
       mutableArray(

@@ -230,6 +230,7 @@ export class PeerConnections {
     )
   }
   private reap() {
+    if (this.rooms.size === 0) return
     const active = this.active()
     for (const [id, room] of this.rooms) {
       for (const [session, relay] of room.customRelays)

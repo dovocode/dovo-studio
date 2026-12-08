@@ -45,6 +45,7 @@ export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
     export const Input=props=><input {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export * as ContextMenu from '@radix-ui/react-context-menu';
+    export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});
   `,
   '../chat/composer/composer': `
     import {useWorkspace} from '@dovo/studio-core';

@@ -129,7 +129,7 @@ import { SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import { usageHistory } from './endpoints/usage-history.js'
 import { usageLimits } from './endpoints/usage-limits.js'
 import { usageResets } from './endpoints/usage-resets.js'
-import { PAIRING_PROTOCOL_VERSION } from '@dovo/protocol'
+import { PAIRING_PROTOCOL_VERSION, RUNTIME_PROTOCOL_VERSION } from '@dovo/protocol'
 import { routeProgram, serviceResult } from './support/effect.js'
 import { recentConversationMessages, uuidSchema } from '@dovo/protocol'
 import { mutableStruct } from '@dovo/protocol'
@@ -2654,6 +2654,21 @@ export function route(
         if (before !== undefined && !id)
           throw new HttpError(400, 'Choose one thread for paged search')
         return searchRuntimeHistory(s, query, id, before, scope)
+      }
+      if (method === 'GET' && path === '/api/runtime/identity') {
+        return {
+          owner: device.owner,
+          protocolVersion: RUNTIME_PROTOCOL_VERSION,
+          runtimeId: s.runtimeId,
+          runtimeInstanceId: s.instanceId,
+          releaseVersion: process.env.DOVO_RELEASE_VERSION || undefined,
+          releaseDistribution:
+            process.env.DOVO_RELEASE_DISTRIBUTION === 'desktop'
+              ? 'desktop'
+              : process.env.DOVO_SERVER_DISTRIBUTION === 'archive'
+                ? 'archive'
+                : 'source',
+        }
       }
       if (method === 'GET' && path === '/api/snapshot') {
         return yield* runtimeSnapshot(

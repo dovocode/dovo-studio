@@ -73,6 +73,14 @@ export class ThreadWatch {
   private busy = false
   private stopped = false
   private poller?: ReturnType<typeof startPolling>
+  private listeners = new Set<(parentId: string, threadId: string) => void>()
+
+  onChanged(listener: (parentId: string, threadId: string) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
   constructor(
     private db: Database.Database,
     private s: Dependencies,
@@ -120,6 +128,13 @@ export class ThreadWatch {
       .prepare('INSERT OR REPLACE INTO task_thread_watches VALUES (?,?)')
       .run(key(state), JSON.stringify(state))
     revisions.set(this.db, (revisions.get(this.db) ?? 0) + 1)
+    for (const listener of this.listeners) {
+      try {
+        listener(state.parentId, state.threadId)
+      } catch {
+        // Listener errors must never disrupt watch persistence.
+      }
+    }
   }
   private current(state: State) {
     const row = this.db.prepare('SELECT value FROM task_thread_watches WHERE id=?').get(key(state))

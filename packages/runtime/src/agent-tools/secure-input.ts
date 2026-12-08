@@ -43,6 +43,10 @@ const requestId = (taskId: string, runId: string, key: string) =>
 
 /** Values exist only during decryption/delivery. No store, terminal, question or provider path. */
 export class SecureInputs {
+  private _revision = 0
+  get revision() {
+    return this._revision
+  }
   private entries = new Map<string, Entry>()
   private work = new Set<Promise<void>>()
   private closed = false
@@ -120,6 +124,7 @@ export class SecureInputs {
     }
     entry.timer.unref()
     this.entries.set(id, entry)
+    this._revision++
     signal.addEventListener('abort', abort, { once: true })
     if (signal.aborted) abort()
     this.publish()
@@ -179,6 +184,7 @@ export class SecureInputs {
     if (!['pending', 'running'].includes(entry.info.status)) return
     if (status === 'expired' && entry.info.status !== 'pending') return
     entry.info = { ...entry.info, status }
+    this._revision++
     entry.cancelledBy = cancelledBy
     entry.secret.fill(0)
     clearTimeout(entry.timer)
@@ -229,6 +235,7 @@ export class SecureInputs {
     entry.secret.fill(0)
     clearTimeout(entry.timer)
     entry.info = { ...entry.info, status: 'running' }
+    this._revision++
     this.publish()
     const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(60_000)])
     const consuming = Promise.resolve().then(() => {
@@ -253,5 +260,6 @@ export class SecureInputs {
     for (const entry of this.entries.values()) this.finish(entry, 'cancelled', false, 'shutdown')
     await Promise.allSettled([...this.work])
     this.entries.clear()
+    this._revision++
   }
 }

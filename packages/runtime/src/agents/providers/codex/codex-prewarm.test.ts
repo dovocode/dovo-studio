@@ -9,7 +9,7 @@ function fakeSpare(key: string) {
     exitCode: null as number | null,
     killed: false,
     pid: undefined,
-    kill: vi.fn(() => {
+    kill: vi.fn<() => boolean>(() => {
       raw.killed = true
       raw.exitCode = 0
       raw.emit('exit', 0, null)
@@ -17,11 +17,13 @@ function fakeSpare(key: string) {
     }),
   })
   const child = raw as unknown as ChildProcess
-  const rpc = { dispose: vi.fn() } as unknown as CodexSpare['rpc']
+  const dispose = vi.fn<() => void>()
+  const rpc = { dispose } as unknown as CodexSpare['rpc']
   return {
     spare: { key, child, rpc, initialized: { userAgent: 'codex/test' } } satisfies CodexSpare,
     child,
     rpc,
+    dispose,
   }
 }
 
@@ -53,7 +55,7 @@ it('prepares, claims matching spare, rejects mismatched keys, and disposes clean
   prewarmer.prepare()
   await prewarmer.waitForPending()
   expect(prewarmer.claim('key-b')).toBeUndefined()
-  expect(second.rpc.dispose).toHaveBeenCalledOnce()
+  expect(second.dispose).toHaveBeenCalledOnce()
 
   await prewarmer.dispose()
 })
@@ -100,6 +102,29 @@ it('handles ENOENT cleanly when the configured codex binary is missing', async (
     'Codex prewarming unavailable:',
     expect.stringMatching(/ENOENT|__dovo_missing_codex_binary__/i),
   )
+
+  await prewarmer.dispose()
+})
+
+it('warms multiple spares up to maxSpares without aborting in-flight spares of the same key', async () => {
+  vi.spyOn(warmProcesses, 'releaseIdleProvider').mockReturnValue(false)
+  const first = fakeSpare('key-multi')
+  const second = fakeSpare('key-multi')
+  const start = vi
+    .fn<() => Promise<CodexSpare>>()
+    .mockResolvedValueOnce(first.spare)
+    .mockResolvedValueOnce(second.spare)
+  const prewarmer = new CodexPrewarmer(start, 2)
+  prewarmer.remember({ key: 'key-multi', endpoint: 'codex', args: [], cwd: '/tmp' })
+
+  prewarmer.prepare(2)
+  // Repeated prepare with same key while pending must not abort in-flight starts.
+  prewarmer.prepare(2)
+  await prewarmer.waitForPending()
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(prewarmer.claim('key-multi')).toBe(first.spare)
+  expect(prewarmer.claim('key-multi')).toBe(second.spare)
+  expect(prewarmer.has()).toBe(false)
 
   await prewarmer.dispose()
 })

@@ -1,7 +1,11 @@
 import { attachLocalPreviewSocket } from './support/local-preview-socket.js'
 import { BinaryTerminalStream } from '../terminal/binary-stream.js'
 import { createTerminalViewers } from '../terminal/viewers.js'
-import { STUDIO_BROWSER_SCOPE, isBrowserLoopbackAddress } from '@dovo/protocol'
+import {
+  RUNTIME_PROTOCOL_VERSION,
+  STUDIO_BROWSER_SCOPE,
+  isBrowserLoopbackAddress,
+} from '@dovo/protocol'
 import { isRunToken } from '../auth/run-credentials.js'
 import { authorizeRunTerminal, authenticateRuntimeOperation } from '../auth/run-authorization.js'
 import { serveTaskFile } from './endpoints/task-files.js'
@@ -136,14 +140,18 @@ export function createRuntimeServer(
           const authorization = request.headers.authorization
           if (
             request.method === 'GET' &&
-            url.pathname === '/api/snapshot' &&
-            url.searchParams.get('scope') === 'overview' &&
+            (url.pathname === '/api/runtime/identity' ||
+              (url.pathname === '/api/snapshot' && url.searchParams.get('scope') === 'overview')) &&
             authorization?.startsWith('Bearer ')
           ) {
             const device = services.devices.authenticate(authorization.slice(7))
             if (device.owner) {
               response.setHeader('Cache-Control', 'no-store')
-              return { owner: true, releaseVersion: process.env.DOVO_RELEASE_VERSION }
+              return {
+                owner: true,
+                protocolVersion: RUNTIME_PROTOCOL_VERSION,
+                releaseVersion: process.env.DOVO_RELEASE_VERSION,
+              }
             }
           }
           response.setHeader('Retry-After', '1')

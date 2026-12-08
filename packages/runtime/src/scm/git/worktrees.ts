@@ -208,6 +208,7 @@ export function removeWorktreeEffect(
   s: WorktreeServices & Pick<Services, 'tasks'>,
   path: string,
   orphanOnly = false,
+  force = false,
 ) {
   const remove = runtimeProgram(
     Effect.gen(function* () {
@@ -221,7 +222,7 @@ export function removeWorktreeEffect(
       if (shells.length) throw shellInUse(shells)
       if (entry.state === 'active')
         throw new HttpError(409, 'This worktree belongs to an active task. Archive the task first.')
-      if (entry.dirty)
+      if (!force && entry.dirty)
         throw new HttpError(
           409,
           'This worktree has uncommitted changes. Commit or discard them before removing it.',
@@ -234,7 +235,7 @@ export function removeWorktreeEffect(
         const common = (
           await s.git.command(top, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
         ).trim()
-        if (await worktreeChanged(s.git, path))
+        if (!force && (await worktreeChanged(s.git, path)))
           throw new HttpError(
             409,
             'This worktree has uncommitted changes. Commit or discard them before removing it.',
@@ -258,8 +259,11 @@ export function removeWorktreeEffect(
         const ids = owners.map((task) => task.id)
         const reservation = s.tasks.reserveDeletion(ids)
         try {
-          // No --force: Git refuses a checkout that became dirty or locked.
-          await s.git.command(top, ['worktree', 'remove', path])
+          // Force is used only for explicit user-approved race loser cleanup; default keeps dirty checkouts safe.
+          await s.git.command(
+            top,
+            force ? ['worktree', 'remove', '--force', path] : ['worktree', 'remove', path],
+          )
           s.store.forgetWorktree(common, path)
         } finally {
           s.tasks.releaseDeletion(ids, reservation)

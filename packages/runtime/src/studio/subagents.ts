@@ -10,6 +10,7 @@ import {
   subagentListSchema,
   subagentReadSchema,
   subagentSendSchema,
+  subagentWaitSchema,
   subagentAnswerSchema,
   taskHarnessSchema,
   threadWatchSnapshotSchema,
@@ -111,8 +112,10 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
     studioComputer(s, input.runtimeId, input.taskId)?.id ?? input.runtimeId ?? 'local'
   const targeted = !!input.repositoryId || runtimeId !== 'local'
   if (!targeted) {
-    if (input.execution)
+    if (input.execution && input.execution !== 'worktree')
       throw new HttpError(400, 'Set repositoryId to create a child in a separate checkout')
+    if (input.execution === 'worktree' && input.checkoutId)
+      throw new HttpError(400, 'Choose either an inherited checkoutId or execution: "worktree"')
     const retry = s.store
       .get()
       .tasks.some(
@@ -163,20 +166,12 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
         pending.set(input.taskId, (pending.get(input.taskId) ?? 0) + 1)
         try {
           const control = { ...policy, readOnly: false }
-          const discovered = decode(
-            Schema.Struct({
-              agents: Schema.Array(Schema.Struct({ id: Schema.String, provider: Schema.String })),
-              capabilities: Schema.optional(Schema.Struct({ targetedSubagents: Schema.Number })),
-            }),
-            await routedStudioTool(
-              s,
-              input.taskId,
-              'discover',
-              { repositoryId: repositoryId === SCRATCH_PROJECT_ID ? undefined : repositoryId },
-              runtimeId,
-              () => {},
-              control,
-            ),
+          const discovered = await discoverTargetCached(
+            s,
+            input.taskId,
+            runtimeId,
+            repositoryId,
+            control,
           )
           if (discovered.capabilities?.targetedSubagents !== 1)
             throw new HttpError(
@@ -406,13 +401,63 @@ export async function readChild(
 }
 export async function waitChild(
   s: Services,
-  input: typeof subagentReadSchema.Type,
+  input: typeof subagentWaitSchema.Type,
   policy?: StudioPolicy,
 ) {
+  const timeoutMs = input.timeoutMs ?? 20000
+  if (input.ids?.length) {
+    const uniqueIds = [...new Set(input.ids)]
+    const mode = input.mode ?? 'any'
+    const allLocal = uniqueIds.every((childId) => !ownedTarget(s, input.taskId, childId))
+    if (allLocal)
+      return s.tasks.subagentWaitMany(input.taskId, uniqueIds, mode, timeoutMs, input.parentRunId)
+    const deadline = Date.now() + timeoutMs
+    const settled = (result: Awaited<ReturnType<typeof readChild>>) =>
+      !result.running ||
+      Boolean('questions' in result && result.questions?.length) ||
+      Boolean('pendingApprovals' in result && result.pendingApprovals) ||
+      Boolean('offline' in result && result.offline)
+    const readAll = () =>
+      Promise.all(
+        uniqueIds.map((childId) =>
+          readChild(
+            s,
+            { taskId: input.taskId, parentRunId: input.parentRunId, id: childId },
+            policy,
+          ),
+        ),
+      )
+    const done = (children: Awaited<ReturnType<typeof readChild>>[]) =>
+      mode === 'all' ? children.every(settled) : children.some(settled)
+    let children = await readAll()
+    const watchThreadIds = new Set(
+      uniqueIds
+        .map((id) => ownedTarget(s, input.taskId, id)?.threadId)
+        .filter((id): id is string => !!id),
+    )
+    while (!done(children) && Date.now() < deadline) {
+      await waitForThreadWatchOrTimeout(
+        s,
+        input.taskId,
+        watchThreadIds,
+        Math.min(2000, deadline - Date.now()),
+      )
+      children = await readAll()
+    }
+    const completed = done(children)
+    return { mode, completed, timedOut: !completed, children }
+  }
+  if (!input.id) throw new HttpError(400, 'Choose a child id or ids to wait for')
   if (!ownedTarget(s, input.taskId, input.id))
-    return s.tasks.subagentWait(input.taskId, input.id, input.timeoutMs, input.parentRunId)
-  const deadline = Date.now() + (input.timeoutMs ?? 20000)
-  let result = await readChild(s, input, policy)
+    return s.tasks.subagentWait(input.taskId, input.id, timeoutMs, input.parentRunId)
+  const deadline = Date.now() + timeoutMs
+  let result = await readChild(
+    s,
+    { taskId: input.taskId, parentRunId: input.parentRunId, id: input.id, timeoutMs },
+    policy,
+  )
+  const singleWatchId = ownedTarget(s, input.taskId, input.id)?.threadId
+  const singleWatchIds = new Set(singleWatchId ? [singleWatchId] : [])
   while (
     result.running &&
     !('questions' in result && result.questions?.length) &&
@@ -420,11 +465,106 @@ export async function waitChild(
     !('offline' in result && result.offline) &&
     Date.now() < deadline
   ) {
-    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(1000, deadline - Date.now())))
-    result = await readChild(s, input, policy)
+    await waitForThreadWatchOrTimeout(
+      s,
+      input.taskId,
+      singleWatchIds,
+      Math.min(2000, deadline - Date.now()),
+    )
+    result = await readChild(
+      s,
+      { taskId: input.taskId, parentRunId: input.parentRunId, id: input.id, timeoutMs },
+      policy,
+    )
   }
   return result
 }
+type DiscoveredTarget = {
+  readonly agents: readonly { readonly id: string; readonly provider: string }[]
+  readonly capabilities?: { readonly targetedSubagents: number }
+}
+const DISCOVER_CACHE_TTL_MS = 30_000
+const discoverCaches = new WeakMap<
+  Services,
+  Map<string, { expiresAt: number; value?: DiscoveredTarget; pending?: Promise<DiscoveredTarget> }>
+>()
+
+function discoverTargetCached(
+  s: Services,
+  taskId: string,
+  runtimeId: string | undefined,
+  repositoryId: string | undefined,
+  control: StudioPolicy,
+): Promise<DiscoveredTarget> {
+  let map = discoverCaches.get(s)
+  if (!map) {
+    map = new Map()
+    discoverCaches.set(s, map)
+  }
+  const cacheKey = `${runtimeId ?? 'local'}\0${repositoryId ?? ''}`
+  const now = Date.now()
+  const existing = map.get(cacheKey)
+  if (existing?.value && existing.expiresAt > now) {
+    return Promise.resolve(existing.value)
+  }
+  if (existing?.pending) {
+    return existing.pending
+  }
+  const pending = routedStudioTool(
+    s,
+    taskId,
+    'discover',
+    { repositoryId: repositoryId === SCRATCH_PROJECT_ID ? undefined : repositoryId },
+    runtimeId,
+    () => {},
+    control,
+  ).then(
+    (raw) => {
+      const value = decode(
+        Schema.Struct({
+          agents: Schema.Array(Schema.Struct({ id: Schema.String, provider: Schema.String })),
+          capabilities: Schema.optional(Schema.Struct({ targetedSubagents: Schema.Number })),
+        }),
+        raw,
+      )
+      map.set(cacheKey, { value, expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS })
+      return value
+    },
+    (error) => {
+      if (map.get(cacheKey)?.pending === pending) map.delete(cacheKey)
+      throw error
+    },
+  )
+  map.set(cacheKey, { expiresAt: now + DISCOVER_CACHE_TTL_MS, pending })
+  return pending
+}
+
+function waitForThreadWatchOrTimeout(
+  s: Services,
+  parentTaskId: string,
+  watchIds: ReadonlySet<string>,
+  timeoutMs: number,
+): Promise<void> {
+  if (timeoutMs <= 0) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      stop()
+      resolve()
+    }
+    const stop = s.threadWatch.onChanged((changedParentId, changedThreadId) => {
+      if (changedParentId === parentTaskId && (!watchIds.size || watchIds.has(changedThreadId))) {
+        done()
+      }
+    })
+    const timer = setTimeout(done, timeoutMs)
+    timer.unref?.()
+  })
+}
+
 export async function cancelChild(
   s: Services,
   input: typeof subagentReadSchema.Type,

@@ -201,6 +201,11 @@ export function ComposerWorkspace({
               variant="ghost"
               className="h-6 gap-1.5 px-2 text-[0.6875rem] font-normal"
               aria-label="Working directory"
+              title={
+                task.execution === 'worktree' || task.existingWorktreePath
+                  ? 'Worktree runs on its own branch and folder so parallel agents do not overwrite your uncommitted files.'
+                  : 'Local checkout edits your current branch directly. Switch to New worktree to isolate parallel agents.'
+              }
               data-value={task.execution ?? 'main'}
               disabled={disabled}
             >

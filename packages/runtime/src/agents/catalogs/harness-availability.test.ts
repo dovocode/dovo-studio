@@ -58,7 +58,9 @@ it('keeps missing ACP installations unavailable without failing other choices', 
   await registry.dispose()
 })
 
-it('retries unavailable and error results immediately while still coalescing concurrent probes', async () => {
+it('caches unavailable probes briefly, retries errors immediately, and bypasses cache on refresh', async () => {
+  let now = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
   const registry = new AgentRegistry()
   const adapter = await registry.get('codex')
   const agent = { ...defaultTaskHarness('codex'), id: 'a', name: 'A' }
@@ -74,7 +76,14 @@ it('retries unavailable and error results immediately while still coalescing con
       [false, false],
     )
     expect(probe).toHaveBeenCalledTimes(1)
+    // Thrown probe errors are not cached so recovery retries immediately.
     expect(await cache.check(agent, registry)).toBe(false)
+    expect(probe).toHaveBeenCalledTimes(2)
+    // Clean unavailable results are cached for 15s to prevent repeated probe storms.
+    expect(await cache.check(agent, registry)).toBe(false)
+    expect(probe).toHaveBeenCalledTimes(2)
+    // Advancing past the negative TTL (or passing refresh=true) re-probes immediately.
+    now = 15_001
     expect(await cache.check(agent, registry)).toBe(true)
     expect(await cache.check(agent, registry)).toBe(true)
     expect(probe).toHaveBeenCalledTimes(3)

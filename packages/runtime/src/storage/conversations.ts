@@ -190,6 +190,10 @@ export class Conversations {
       task_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL,
       ordinal INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(task_id, kind, item_id));
       CREATE INDEX IF NOT EXISTS conversation_items_order ON conversation_items(task_id, kind, ordinal);
+      CREATE INDEX IF NOT EXISTS conversation_items_role_order
+        ON conversation_items(task_id, kind, json_extract(value, '$.role'), ordinal DESC);
+      CREATE INDEX IF NOT EXISTS conversation_items_turn_status_order
+        ON conversation_items(task_id, kind, json_extract(value, '$.status'), ordinal DESC);
       CREATE TABLE IF NOT EXISTS conversation_index (
       task_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
       assistant_id TEXT, search_text TEXT, PRIMARY KEY(task_id, kind, item_id));

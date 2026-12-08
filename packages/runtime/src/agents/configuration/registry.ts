@@ -43,6 +43,7 @@ export class AgentRegistry {
     private policy?: ManagedPolicy,
     readonly refreshPath?: () => Promise<void>,
     private prewarmCodex: () => boolean = () => false,
+    private waitForPath?: () => Promise<void>,
   ) {
     const providers = [
       ['vibe', () => import('../providers/vibe/vibe.js').then((m) => m.createVibeAdapter())],
@@ -280,6 +281,7 @@ export class AgentRegistry {
             }
           }
           const acpLaunch = this.launch(agent)
+          await this.waitForPath?.()
           if (!run.prepareSandbox) return adapter.run({ ...run, agent, acpLaunch })
           const sandbox = await run.prepareSandbox(agent, acpLaunch)
           run.signal.throwIfAborted()
@@ -289,6 +291,7 @@ export class AgentRegistry {
           const configured = this.configure(agent)
           this.launch(configured)
           return this.secretReferences.resolve(configured).then(async (resolved) => {
+            await this.waitForPath?.()
             const launch = this.launch(resolved)
             const blocked = await this.sandboxWritableCommand(resolved, launch)
             if (!blocked) return adapter.probe(resolved, launch)
@@ -311,6 +314,7 @@ export class AgentRegistry {
                 const configured = this.configure(agent)
                 this.launch(configured)
                 return this.secretReferences.resolve(configured).then(async (resolved) => {
+                  await this.waitForPath?.()
                   const launch = this.launch(resolved)
                   const blocked = await this.sandboxWritableCommand(resolved, launch)
                   if (blocked) throw new Error(sandboxWritableDetail(blocked))
@@ -351,6 +355,7 @@ export class AgentRegistry {
     if (agent.provider !== 'codex' && agent.provider !== 'claude' && agent.provider !== 'acp')
       return
     void (async () => {
+      await this.waitForPath?.()
       await this.host.activate(`dovo.provider.${agent.provider}`)
       if (this.disposed) return
       const adapter = this.adapters.get(agent.provider)

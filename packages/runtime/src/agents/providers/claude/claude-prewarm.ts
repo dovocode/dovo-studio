@@ -7,7 +7,11 @@ import {
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk/core'
 import type { AgentRun } from '../../execution/types.js'
-import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
+import {
+  IdleProviders,
+  releaseIdleProvider,
+  stripVolatilePrewarmEnv,
+} from '../../execution/warm-processes.js'
 import { nativeWait } from '../shared/native.js'
 
 export type ClaudeBinding = {
@@ -23,12 +27,17 @@ export class ClaudePrewarmer {
     key: string
     bind: (value: ClaudeBinding) => void
   }>(async ({ spare }) => spare.close())
-  private pending?: Promise<void>
+  private pending = new Set<Promise<void>>()
+  private slotSequence = 0
   private stopped = false
   private generation = 0
   private unavailableKey?: string
+  private pendingKey?: string
   private template?: () => { options: Options; bind: (value: ClaudeBinding) => void }
-  constructor(private start = prewarm) {}
+  constructor(
+    private start = prewarm,
+    private maxSpares = 3,
+  ) {}
   private host(options: Options): Options {
     const {
       cwd: _cwd,
@@ -41,6 +50,7 @@ export class ClaudePrewarmer {
     } = options
     return {
       ...host,
+      ...(host.env ? { env: stripVolatilePrewarmEnv(host.env) } : {}),
       systemPrompt:
         typeof host.systemPrompt === 'object' &&
         !Array.isArray(host.systemPrompt) &&
@@ -61,50 +71,63 @@ export class ClaudePrewarmer {
   remember(template: () => { options: Options; bind: (value: ClaudeBinding) => void }) {
     this.template = template
   }
-  prepare() {
+  prepare(targetCount = 1) {
     if (this.stopped || releaseIdleProvider() || !this.template) return
-    const template = this.template()
-    const key = this.key(template.options)
-    const existing = this.idle.get('spare')
-    if (existing) {
-      if (existing.key === key) return
-      this.idle.delete('spare')
-      existing.spare.close()
+    const firstTemplate = this.template()
+    const key = this.key(firstTemplate.options)
+    const desired = Math.max(1, Math.min(this.maxSpares, targetCount))
+    let matching = 0
+    for (const [slotId, existing] of [...this.idle.entries()]) {
+      if (existing.key === key) {
+        matching++
+      } else {
+        this.idle.delete(slotId)
+        existing.spare.close()
+      }
     }
-    if (this.pending) {
+    if (this.pending.size > 0 && this.pendingKey !== key) {
       this.generation++
-      this.pending = undefined
+      this.pending.clear()
+      this.pendingKey = undefined
     }
     if (this.unavailableKey === key) return
+    const needed = desired - matching - this.pending.size
+    if (needed <= 0) return
+    this.pendingKey = key
     const generation = this.generation
-    this.pending = (async () => {
-      try {
-        const spare = await this.start({
-          options: this.host(template.options),
-          initializeTimeoutMs: 15_000,
-        })
-        // A parked process's rejected claim must always have an observer.
-        void spare.claimed.catch(() => {})
-        if (this.stopped || generation !== this.generation || releaseIdleProvider()) {
-          spare.close()
-          return
+    for (let i = 0; i < needed; i++) {
+      const template = i === 0 ? firstTemplate : this.template()
+      const promise = (async () => {
+        try {
+          const spare = await this.start({
+            options: this.host(template.options),
+            initializeTimeoutMs: 15_000,
+          })
+          // A parked process's rejected claim must always have an observer.
+          void spare.claimed.catch(() => {})
+          if (this.stopped || generation !== this.generation || releaseIdleProvider()) {
+            spare.close()
+            return
+          }
+          const slotId = `spare:${++this.slotSequence}`
+          const record = { spare, key, bind: template.bind }
+          this.idle.set(slotId, record)
+          void spare.exited.then(() => {
+            if (this.idle.get(slotId) === record) this.idle.delete(slotId)
+          })
+          await this.idle.prune()
+        } catch (error) {
+          this.unavailableKey = key
+          console.warn(
+            'Claude prewarming unavailable:',
+            error instanceof Error ? error.message : String(error),
+          )
         }
-        const record = { spare, key, bind: template.bind }
-        this.idle.set('spare', record)
-        void spare.exited.then(() => {
-          if (this.idle.get('spare') === record) this.idle.delete('spare')
-        })
-        await this.idle.prune()
-      } catch (error) {
-        this.unavailableKey = key
-        console.warn(
-          'Claude prewarming unavailable:',
-          error instanceof Error ? error.message : String(error),
-        )
-      } finally {
-        this.pending = undefined
-      }
-    })()
+      })().finally(() => {
+        this.pending.delete(promise)
+      })
+      this.pending.add(promise)
+    }
   }
   async claim(
     options: Options,
@@ -112,14 +135,19 @@ export class ClaudePrewarmer {
     prompt: string | AsyncIterable<SDKUserMessage>,
     signal?: AbortSignal,
   ): Promise<Query | undefined> {
-    const record = this.idle.get('spare')
-    this.idle.delete('spare')
-    this.generation++ // A pending spare belongs to the previous host configuration.
-    if (!record) return
-    if (record.key !== this.key(options) || releaseIdleProvider() || options.resume) {
-      record.spare.close()
-      return
+    const wantedKey = this.key(options)
+    let record:
+      | { spare: SpareProcess; key: string; bind: (value: ClaudeBinding) => void }
+      | undefined
+    for (const [slotId, candidate] of [...this.idle.entries()]) {
+      this.idle.delete(slotId)
+      if (candidate.key === wantedKey && !releaseIdleProvider() && !options.resume) {
+        record = candidate
+        break
+      }
+      candidate.spare.close()
     }
+    if (!record) return
     record.bind(binding)
     const abort = () => record.spare.close()
     if (signal?.aborted) {
@@ -164,11 +192,11 @@ export class ClaudePrewarmer {
     this.stopped = true
     this.generation++
     this.template = undefined
-    await this.idle.release('spare')
-    const pending = this.pending
-    this.pending = undefined
-    if (pending) {
-      await Promise.race([pending.catch(() => undefined), new Promise((r) => setTimeout(r, 1500))])
+    for (const slotId of [...this.idle.entries()].map(([id]) => id)) await this.idle.release(slotId)
+    const inflight = [...this.pending]
+    this.pending.clear()
+    if (inflight.length) {
+      await Promise.race([Promise.allSettled(inflight), new Promise((r) => setTimeout(r, 1500))])
     }
   }
 }

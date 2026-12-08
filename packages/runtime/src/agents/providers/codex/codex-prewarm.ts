@@ -110,7 +110,7 @@ async function defaultStartCodexSpare(
 }
 
 /**
- * Bounded single-slot prewarmer for host Codex `app-server` processes. Backed by the shared
+ * Bounded multi-slot prewarmer for host Codex `app-server` processes. Backed by the shared
  * `IdleProviders` memory-pressure pool so spares are evicted automatically under RAM pressure and
  * cleanly terminated on runtime shutdown. Never used for sandboxed runs.
  */
@@ -120,105 +120,122 @@ export class CodexPrewarmer {
     spare.child.stdin?.end()
     await stopOwnedChild(spare.child).catch(() => undefined)
   })
-  private pending?: Promise<void>
-  private pendingAbort?: AbortController
+  private pending = new Set<Promise<void>>()
+  private pendingAborts = new Set<AbortController>()
+  private slotSequence = 0
   private stopped = false
   private generation = 0
   private unavailableKey?: string
+  private pendingKey?: string
   private template?: CodexSpareTemplate
 
-  constructor(private start: StartCodexSpare = defaultStartCodexSpare) {}
+  constructor(
+    private start: StartCodexSpare = defaultStartCodexSpare,
+    private maxSpares = 2,
+  ) {}
 
   remember(template: CodexSpareTemplate) {
     this.template = template
   }
 
   has(key?: string): boolean {
-    const spare = this.idle.get('spare')
-    if (!spare) return false
-    return key ? spare.key === key : true
+    for (const spare of this.idle.values()) {
+      if (!key || spare.key === key) return true
+    }
+    return false
   }
 
-  prepare() {
+  prepare(targetCount = 1) {
     if (this.stopped || releaseIdleProvider() || !this.template) return
     const template = this.template
-    const existing = this.idle.get('spare')
-    if (existing) {
-      if (existing.key === template.key) return
-      this.idle.delete('spare')
-      existing.rpc.dispose()
-      void stopOwnedChild(existing.child).catch(() => undefined)
+    const desired = Math.max(1, Math.min(this.maxSpares, targetCount))
+    let matching = 0
+    for (const [slotId, existing] of [...this.idle.entries()]) {
+      if (existing.key === template.key && existing.child.exitCode === null) {
+        matching++
+      } else {
+        this.idle.delete(slotId)
+        existing.rpc.dispose()
+        void stopOwnedChild(existing.child).catch(() => undefined)
+      }
     }
-    if (this.pending) {
+    if (this.pending.size > 0 && this.pendingKey !== template.key) {
       this.generation++
-      this.pendingAbort?.abort()
-      this.pending = undefined
+      for (const controller of this.pendingAborts) controller.abort()
+      this.pendingAborts.clear()
+      this.pending.clear()
+      this.pendingKey = undefined
     }
     if (this.unavailableKey === template.key) return
+    const needed = desired - matching - this.pending.size
+    if (needed <= 0) return
+    this.pendingKey = template.key
     const generation = this.generation
-    const controller = new AbortController()
-    this.pendingAbort = controller
-    this.pending = (async () => {
-      try {
-        const spare = await this.start(template, controller.signal)
-        if (this.stopped || generation !== this.generation || releaseIdleProvider()) {
-          spare.rpc.dispose()
-          spare.child.stdin?.end()
-          await stopOwnedChild(spare.child).catch(() => undefined)
-          return
+    for (let i = 0; i < needed; i++) {
+      const controller = new AbortController()
+      this.pendingAborts.add(controller)
+      const promise = (async () => {
+        try {
+          const spare = await this.start(template, controller.signal)
+          if (this.stopped || generation !== this.generation || releaseIdleProvider()) {
+            spare.rpc.dispose()
+            spare.child.stdin?.end()
+            await stopOwnedChild(spare.child).catch(() => undefined)
+            return
+          }
+          const slotId = `spare:${++this.slotSequence}`
+          this.idle.set(slotId, spare)
+          spare.child.once('exit', () => {
+            if (this.idle.get(slotId) === spare) this.idle.delete(slotId)
+          })
+          await this.idle.prune()
+        } catch (error) {
+          if (!controller.signal.aborted && !this.stopped) {
+            this.unavailableKey = template.key
+            console.warn(
+              'Codex prewarming unavailable:',
+              error instanceof Error ? error.message : String(error),
+            )
+          }
         }
-        this.idle.set('spare', spare)
-        spare.child.once('exit', () => {
-          if (this.idle.get('spare') === spare) this.idle.delete('spare')
-        })
-        await this.idle.prune()
-      } catch (error) {
-        if (!controller.signal.aborted && !this.stopped) {
-          this.unavailableKey = template.key
-          console.warn(
-            'Codex prewarming unavailable:',
-            error instanceof Error ? error.message : String(error),
-          )
-        }
-      } finally {
-        if (this.pendingAbort === controller) {
-          this.pendingAbort = undefined
-          this.pending = undefined
-        }
-      }
-    })()
+      })().finally(() => {
+        this.pendingAborts.delete(controller)
+        this.pending.delete(promise)
+      })
+      this.pending.add(promise)
+    }
   }
 
   claim(key: string): CodexSpare | undefined {
-    const spare = this.idle.get('spare')
-    this.idle.delete('spare')
-    this.generation++
-    if (!spare) return undefined
-    if (spare.key !== key || spare.child.exitCode !== null || releaseIdleProvider()) {
+    for (const [slotId, spare] of [...this.idle.entries()]) {
+      if (spare.key === key && spare.child.exitCode === null && !releaseIdleProvider()) {
+        this.idle.delete(slotId)
+        return spare
+      }
+      this.idle.delete(slotId)
       spare.rpc.dispose()
       void stopOwnedChild(spare.child).catch(() => undefined)
-      return undefined
     }
-    return spare
+    return undefined
   }
 
   async waitForPending(): Promise<void> {
-    await this.pending
+    await Promise.allSettled([...this.pending])
   }
 
   async dispose(): Promise<void> {
     this.stopped = true
     this.generation++
-    this.pendingAbort?.abort()
-    this.pendingAbort = undefined
-    const pending = this.pending
-    this.pending = undefined
-    if (pending) {
-      await Promise.race([pending.catch(() => undefined), new Promise((r) => setTimeout(r, 1500))])
+    for (const controller of this.pendingAborts) controller.abort()
+    this.pendingAborts.clear()
+    const inflight = [...this.pending]
+    this.pending.clear()
+    if (inflight.length) {
+      await Promise.race([Promise.allSettled(inflight), new Promise((r) => setTimeout(r, 1500))])
     }
-    const spare = this.idle.get('spare')
+    const spares = [...this.idle.values()]
     this.idle.clear()
-    if (spare) {
+    for (const spare of spares) {
       spare.rpc.dispose()
       spare.child.stdin?.end()
       await stopOwnedChild(spare.child).catch(() => undefined)

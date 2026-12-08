@@ -2,7 +2,12 @@ import { ChildThreadName } from './child-thread-name'
 import { TaskWorkflows } from './task-workflows'
 import {
   buildThreadTree,
+  defaultTaskHarness,
+  mutableStruct,
   nativeFailureKey,
+  providerDisplayName,
+  resolveScopedAgents,
+  resolveTaskAgent,
   threadFailureKey,
   taskFailureVersion,
   subagentVisible,
@@ -11,7 +16,9 @@ import {
   unlistedThreadBranches,
   visibleThreadChildren,
   workspacePatchResultSchema,
+  type TaskHarness,
 } from '@dovo/protocol'
+import { Schema } from 'effect'
 import { taskRowPatch } from '../list/task-row-actions'
 import { NestedThreads } from '../list/nested-threads'
 import { useApplicationState } from '@dovo/studio-core/state'
@@ -19,28 +26,232 @@ import { useEffect, useMemo } from 'react'
 import { subagentElapsed, subagentMetadata } from '@dovo/studio-core'
 import {
   type Task,
-  useWorkspace,
+  type WorkspaceContextValue,
   useAppPreferences,
   updateAppPreferences,
   responses,
 } from '@dovo/studio-core'
-import { Bot, ChevronRight } from 'lucide-react'
+import { useSelectedWorkspace } from '../workspace-selector'
+import { Bot, ChevronRight, Plus } from 'lucide-react'
 import { useStudioHost } from '@dovo/studio-core'
-import { Button, Toggle, cn } from '@dovo/studio-ui'
+import {
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+  Toggle,
+  cn,
+  useHarnessAvailability,
+  useHarnessCatalog,
+} from '@dovo/studio-ui'
 import { indexTaskSubagents, taskFamilyRunToken } from '@dovo/protocol'
 import type { Subagent } from '@dovo/protocol'
+const SUBAGENT_PRESETS = [
+  {
+    id: 'reviewer',
+    label: 'Code reviewer',
+    name: 'Code reviewer',
+    permission: 'read-only' as const,
+    prompt: 'Review the recent changes in this workspace for bugs, edge cases, and missing tests.',
+  },
+  {
+    id: 'researcher',
+    label: 'Researcher',
+    name: 'Codebase researcher',
+    permission: 'read-only' as const,
+    prompt: 'Investigate the relevant modules and summarize the architecture and key files.',
+  },
+  {
+    id: 'helper',
+    label: 'Parallel helper',
+    name: 'Parallel helper',
+    permission: 'inherit' as const,
+    prompt: '',
+  },
+] as const
+
+const spawnManualResultSchema = mutableStruct({
+  id: Schema.String,
+  name: Schema.String,
+  status: Schema.String,
+})
+
+const taskAgentsPreferenceKeys = ['hideFinishedSubagents'] as const
+
+const selectTaskAgentsWorkspace = (store: WorkspaceContextValue) => ({
+  connected: store.connected,
+  workspace: store.workspace,
+  request: store.request,
+  snapshot: store.snapshot,
+  activeRuntimeId: store.activeRuntimeId,
+})
+
+const DEFAULT_MODEL_VALUE = '__default__'
+const DEFAULT_REASONING_VALUE = '__default__'
+
+function formatSubagentHandoff(name: string, summary: string, branch?: string) {
+  const trimmed = summary.trim().slice(0, 4000)
+  const header = branch
+    ? `Subagent "${name}" (branch \`${branch}\`) finished with:`
+    : `Subagent "${name}" finished with:`
+  return `${header}\n\n${trimmed}`
+}
+
 export function TaskAgents({
   task,
   onOpenThread,
+  onInsertResult,
+  defaultSpawnOpen = false,
 }: {
   task: Task
   onOpenThread: (thread: { taskId: string; agent: Subagent }) => void
+  onInsertResult?: (text: string) => void
+  defaultSpawnOpen?: boolean
 }) {
   const host = useStudioHost()
-  const { connected, workspace, request, snapshot, activeRuntimeId } = useWorkspace()
-  const { hideFinishedSubagents } = useAppPreferences()
+  const { connected, workspace, request, snapshot, activeRuntimeId } =
+    useSelectedWorkspace(selectTaskAgentsWorkspace)
+  const { hideFinishedSubagents } = useAppPreferences(taskAgentsPreferenceKeys)
   const [stopping, setStopping] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
+  const [spawnOpen, setSpawnOpen] = useApplicationState(defaultSpawnOpen)
+  const [spawnName, setSpawnName] = useApplicationState('Code reviewer')
+  const [spawnPrompt, setSpawnPrompt] = useApplicationState('')
+  const [spawnTarget, setSpawnTarget] = useApplicationState('inherit')
+  const [spawnModel, setSpawnModel] = useApplicationState(DEFAULT_MODEL_VALUE)
+  const [spawnReasoning, setSpawnReasoning] = useApplicationState(DEFAULT_REASONING_VALUE)
+  const [spawnReadOnly, setSpawnReadOnly] = useApplicationState(true)
+  const [spawnWorktree, setSpawnWorktree] = useApplicationState(false)
+  const [spawning, setSpawning] = useApplicationState(false)
+  useEffect(() => {
+    if (defaultSpawnOpen) setSpawnOpen(true)
+  }, [defaultSpawnOpen])
+  const canManualSpawn =
+    connected && snapshot?.manualSubagentSpawnSupported === true && !task.archived && !task.replica
+  const taskRepo = workspace.repositories.find((repo) => repo.id === task.repositoryId)
+  const canSpawnWorktree =
+    snapshot?.localSubagentWorktreeSupported === true && !!taskRepo && !taskRepo.kind
+  const scopedAgents = useMemo(
+    () =>
+      resolveScopedAgents(snapshot?.defaults, task.bot ? undefined : taskRepo, workspace.agents),
+    [snapshot?.defaults, task.bot, taskRepo, workspace.agents],
+  )
+  const availability = useHarnessAvailability(
+    task.repositoryId,
+    spawnOpen && canManualSpawn,
+    scopedAgents,
+    false,
+    Boolean(task.containerSandbox),
+  )
+  const targetOptions = useMemo(() => {
+    const items: Array<{ value: string; label: string }> = [
+      { value: 'inherit', label: 'Same harness & model as this thread' },
+    ]
+    const seen = new Set<string>(['inherit'])
+    for (const agent of scopedAgents) {
+      const value = `agent:${agent.id}`
+      if (seen.has(value)) continue
+      if (availability.available.size > 0 && !availability.available.has(value)) continue
+      seen.add(value)
+      items.push({ value, label: agent.name })
+    }
+    const providers = [
+      'codex',
+      'claude',
+      'opencode',
+      'cursor',
+      'copilot',
+      'pi',
+      'hermes',
+      'vibe',
+      'grok',
+      'muse',
+    ] as const
+    for (const provider of providers) {
+      const value = `harness:${provider}`
+      if (availability.available.size > 0 && !availability.available.has(value)) continue
+      items.push({ value, label: providerDisplayName(provider) })
+    }
+    return items
+  }, [scopedAgents, availability.available])
+  const previewHarness = useMemo<TaskHarness>(() => {
+    if (spawnTarget.startsWith('agent:')) {
+      const id = spawnTarget.slice('agent:'.length)
+      const preset = scopedAgents.find((agent) => agent.id === id)
+      if (preset) return preset
+    }
+    if (spawnTarget.startsWith('harness:')) {
+      const provider = spawnTarget.slice('harness:'.length) as Parameters<
+        typeof defaultTaskHarness
+      >[0]
+      return defaultTaskHarness(provider)
+    }
+    return resolveTaskAgent(task, workspace.agents) ?? defaultTaskHarness('codex')
+  }, [spawnTarget, scopedAgents, task, workspace.agents])
+  const { catalog: spawnCatalog } = useHarnessCatalog(previewHarness, spawnOpen && canManualSpawn)
+  const visibleModels = useMemo(
+    () => (spawnCatalog?.models ?? []).filter((item) => !item.hidden),
+    [spawnCatalog],
+  )
+  const selectedModelEntry = useMemo(
+    () =>
+      visibleModels.find(
+        (item) =>
+          item.id === (spawnModel === DEFAULT_MODEL_VALUE ? previewHarness.model : spawnModel),
+      ),
+    [visibleModels, spawnModel, previewHarness.model],
+  )
+  const reasoningOptions = useMemo(
+    () => selectedModelEntry?.reasoning ?? spawnCatalog?.reasoning ?? [],
+    [selectedModelEntry, spawnCatalog],
+  )
+  const handleTargetChange = (nextTarget: string) => {
+    setSpawnTarget(nextTarget)
+    setSpawnModel(DEFAULT_MODEL_VALUE)
+    setSpawnReasoning(DEFAULT_REASONING_VALUE)
+  }
+  const launchSubagent = async () => {
+    if (!spawnName.trim() || !spawnPrompt.trim() || spawning) return
+    setSpawning(true)
+    setError('')
+    try {
+      const targetPayload = spawnTarget.startsWith('agent:')
+        ? { agentId: spawnTarget.slice('agent:'.length) }
+        : spawnTarget.startsWith('harness:')
+          ? { provider: spawnTarget.slice('harness:'.length) }
+          : {}
+      const modelPayload =
+        spawnModel !== DEFAULT_MODEL_VALUE && spawnModel.trim() ? { model: spawnModel.trim() } : {}
+      const reasoningPayload =
+        spawnReasoning !== DEFAULT_REASONING_VALUE && spawnReasoning.trim()
+          ? { reasoning: spawnReasoning.trim() }
+          : {}
+      await request(
+        '/api/tasks/subagent-spawn',
+        {
+          taskId: task.id,
+          name: spawnName.trim(),
+          prompt: spawnPrompt.trim(),
+          ...targetPayload,
+          ...modelPayload,
+          ...reasoningPayload,
+          ...(spawnReadOnly ? { permission: 'read-only' } : {}),
+          ...(canSpawnWorktree && spawnWorktree ? { execution: 'worktree' } : {}),
+        },
+        spawnManualResultSchema,
+      )
+      setSpawnPrompt('')
+      setSpawnOpen(false)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSpawning(false)
+    }
+  }
   const completeChild = async (child: Task) => {
     setStopping(true)
     setError('')
@@ -76,30 +287,27 @@ export function TaskAgents({
   }
   const [now, setNow] = useApplicationState(Date.now)
   const indexed = useMemo(() => indexTaskSubagents(workspace.tasks), [workspace.tasks])
-  const tree = useMemo(
-    () =>
-      buildThreadTree(
-        workspace.tasks.map((item) => {
-          const repository = workspace.repositories.find(
-            (repository) => repository.id === item.repositoryId,
-          )
-          return {
-            key: JSON.stringify([activeRuntimeId, item.id]),
-            task: item,
-            needsInput: false,
-            projectName:
-              repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'No Project'),
-            source: {
-              runtimeId: activeRuntimeId,
-              name: 'This computer',
-              online: connected,
-              snapshot,
-            },
-          }
-        }),
-      ),
-    [workspace.tasks, workspace.repositories, snapshot, activeRuntimeId, connected],
-  )
+  const tree = useMemo(() => {
+    const repoMap = new Map(workspace.repositories.map((repo) => [repo.id, repo]))
+    return buildThreadTree(
+      workspace.tasks.map((item) => {
+        const repository = repoMap.get(item.repositoryId)
+        return {
+          key: JSON.stringify([activeRuntimeId, item.id]),
+          task: item,
+          needsInput: false,
+          projectName:
+            repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'No Project'),
+          source: {
+            runtimeId: activeRuntimeId,
+            name: 'This computer',
+            online: connected,
+            snapshot,
+          },
+        }
+      }),
+    )
+  }, [workspace.tasks, workspace.repositories, snapshot, activeRuntimeId, connected])
   const thread = tree.nodes.get(JSON.stringify([activeRuntimeId, task.id]))
   const agents = indexed(task)
   const listed = new Set(
@@ -180,6 +388,17 @@ export function TaskAgents({
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 text-muted-foreground">
         <span className="text-[0.625rem] uppercase tracking-wider">Spawned agents</span>
         <div className="flex items-center gap-2 text-xs">
+          {canManualSpawn && (
+            <Button
+              size="sm"
+              variant={spawnOpen ? 'secondary' : 'outline'}
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={() => setSpawnOpen(!spawnOpen)}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              Spawn
+            </Button>
+          )}
           <span>Hide finished</span>
           <Toggle
             label="Hide finished"
@@ -188,6 +407,136 @@ export function TaskAgents({
           />
         </div>
       </div>
+      {canManualSpawn && spawnOpen && (
+        <div className="mx-4 mb-3 space-y-2.5 rounded-lg border bg-card p-3 text-xs">
+          <div className="flex flex-wrap gap-1.5">
+            {SUBAGENT_PRESETS.map((preset) => (
+              <Button
+                key={preset.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-[11px]"
+                onClick={() => {
+                  setSpawnName(preset.name)
+                  setSpawnReadOnly(preset.permission === 'read-only')
+                  if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
+                  if (preset.prompt) setSpawnPrompt(preset.prompt)
+                }}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+          <Input
+            aria-label="Subagent name"
+            placeholder="Subagent name (e.g. Code reviewer)"
+            value={spawnName}
+            onChange={(event) => setSpawnName(event.target.value)}
+            className="h-8 text-xs"
+          />
+          <Select value={spawnTarget} onValueChange={handleTargetChange}>
+            <SelectTrigger aria-label="Subagent harness" className="h-8 w-full text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {targetOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {(visibleModels.length > 0 || reasoningOptions.length > 0) && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {visibleModels.length > 0 && (
+                <Select value={spawnModel} onValueChange={setSpawnModel}>
+                  <SelectTrigger aria-label="Subagent model" className="h-8 w-full text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={DEFAULT_MODEL_VALUE}>
+                      Default model{previewHarness.model ? ` (${previewHarness.model})` : ''}
+                    </SelectItem>
+                    {visibleModels.map((model) => (
+                      <SelectItem key={model.id} value={model.id}>
+                        {model.name || model.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {reasoningOptions.length > 0 && (
+                <Select value={spawnReasoning} onValueChange={setSpawnReasoning}>
+                  <SelectTrigger aria-label="Subagent reasoning" className="h-8 w-full text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={DEFAULT_REASONING_VALUE}>Default reasoning</SelectItem>
+                    {reasoningOptions.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.name || option.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+          )}
+          <Textarea
+            aria-label="Subagent prompt"
+            placeholder="What should this subagent investigate or build?"
+            rows={3}
+            value={spawnPrompt}
+            onChange={(event) => setSpawnPrompt(event.target.value)}
+            className="text-xs"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Toggle
+                  label="Read-only subagent"
+                  checked={spawnReadOnly}
+                  onChange={setSpawnReadOnly}
+                />
+                <span>Read-only</span>
+              </label>
+              {canSpawnWorktree && (
+                <label
+                  className="flex items-center gap-2 text-xs text-muted-foreground"
+                  title="Creates a separate Git worktree branch so parallel subagents never overwrite your files"
+                >
+                  <Toggle
+                    label="Isolated worktree"
+                    checked={spawnWorktree}
+                    onChange={setSpawnWorktree}
+                  />
+                  <span>Isolated worktree</span>
+                </label>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={spawning}
+                onClick={() => setSpawnOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={spawning || !spawnName.trim() || !spawnPrompt.trim()}
+                onClick={() => void launchSubagent()}
+              >
+                {spawning ? 'Launching…' : 'Launch subagent'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       {(activeAgents.size > 0 || canStopRemote) && (
         <Button
           className="mx-4 mb-3"
@@ -208,7 +557,14 @@ export function TaskAgents({
         <div className="px-4 py-8 text-center text-xs text-muted-foreground">
           <Bot className="mx-auto mb-3 size-5" />
           No subagents yet.
-          <p className="mt-2">Agents spawned by a supported harness appear here as they work.</p>
+          <p className="mt-2">
+            Spawn a parallel reviewer or researcher directly, or let your thread delegate work.
+          </p>
+          {canManualSpawn && !spawnOpen && (
+            <Button size="sm" variant="outline" className="mt-3" onClick={() => setSpawnOpen(true)}>
+              Spawn subagent
+            </Button>
+          )}
         </div>
       )}
       {(!!agents.length || !!remote.length) && !visibleAgents.length && !visibleRemote.length && (
@@ -307,15 +663,69 @@ export function TaskAgents({
                     runtimeIdentity={snapshot?.runtimeId}
                   />
                 )}
-                {childId && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => host.navigate({ viewId: 'tasks', entityId: childId })}
-                  >
-                    Open child thread · {agent.provider}
-                  </Button>
+                {child?.delegation?.isolatedWorktree && child.checkoutBranch && (
+                  <p className="font-mono text-[11px] text-muted-foreground">
+                    Worktree branch: {child.checkoutBranch}
+                    {child.files.length > 0 ? ` · ${child.files.length} changed files` : ''}
+                  </p>
                 )}
+                <div className="flex flex-wrap gap-1.5">
+                  {onInsertResult &&
+                    !active &&
+                    (agent.result?.trim() ||
+                      child?.messages
+                        .filter((message) => message.role === 'assistant')
+                        .at(-1)
+                        ?.text.trim()) && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          const summary =
+                            agent.result?.trim() ||
+                            child?.messages
+                              .filter((message) => message.role === 'assistant')
+                              .at(-1)
+                              ?.text.trim() ||
+                            ''
+                          onInsertResult(
+                            formatSubagentHandoff(
+                              child?.title ?? agent.name,
+                              summary,
+                              child?.checkoutBranch,
+                            ),
+                          )
+                        }}
+                      >
+                        Insert into parent
+                      </Button>
+                    )}
+                  {onInsertResult &&
+                    !active &&
+                    child?.delegation?.isolatedWorktree &&
+                    child.checkoutBranch && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          onInsertResult(
+                            `Review and apply the relevant changes from subagent "${child.title}" on branch \`${child.checkoutBranch}\` into this checkout.`,
+                          )
+                        }
+                      >
+                        Apply worktree diff
+                      </Button>
+                    )}
+                  {childId && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => host.navigate({ viewId: 'tasks', entityId: childId })}
+                    >
+                      Open child thread · {agent.provider}
+                    </Button>
+                  )}
+                </div>
                 {child && (
                   <Button
                     size="sm"

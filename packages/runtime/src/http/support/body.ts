@@ -12,6 +12,27 @@ const observers = new WeakMap<IncomingMessage, (value: unknown) => void>()
 const contentFingerprints = new WeakMap<object, string>()
 const taskFingerprints = new WeakMap<object, string>()
 const workspaceFingerprints = new WeakMap<object, string>()
+const immutableSnapshotValues = new WeakSet<object>()
+const immutableJsonStrings = new WeakMap<object, string>()
+
+/**
+ * Mark a strictly immutable snapshot field value (e.g. cached defaults or cached Bot store arrays)
+ * so `snapshotTag` reuses its serialized JSON string across 50Hz streaming ticks without walking
+ * the object graph again, while preserving byte-identical digests for `structuredClone` inputs.
+ */
+export function markImmutableSnapshotValue<T extends object>(value: T): T {
+  immutableSnapshotValues.add(value)
+  return value
+}
+
+function cachedImmutableJson(value: object): string {
+  let serialized = immutableJsonStrings.get(value)
+  if (serialized === undefined) {
+    serialized = JSON.stringify(value)
+    immutableJsonStrings.set(value, serialized)
+  }
+  return serialized
+}
 const recentMessagePrefixes: Array<{ messages: readonly unknown[]; prefixDigest: string }> = []
 const digest = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('base64url')
@@ -103,15 +124,34 @@ function workspaceFingerprint(workspace: object) {
 }
 export function snapshotTag(data: unknown) {
   if (!data || typeof data !== 'object' || !('workspace' in data)) return undefined
-  const { workspace, ...state } = data
+  const record = data as Record<string, unknown>
+  const workspace = record.workspace
   if (!workspace || typeof workspace !== 'object') return undefined
   // The smaller runtime state can change independently of the workspace revision.
+  // Serialize each non-workspace field deterministically while reusing cached JSON for
+  // explicitly marked immutable subtrees (defaults, cached Bot lists) across streaming ticks.
   const hash = createHash('sha256')
     .update('snapshot-digests:')
     .update(workspaceFingerprint(workspace))
-    .update(JSON.stringify(state))
-    .digest('base64url')
-  return `W/"snapshot-${hash}"`
+    .update('{')
+  let first = true
+  for (const key of Object.keys(record)) {
+    if (key === 'workspace') continue
+    const value = record[key]
+    if (value === undefined) continue
+    const serialized =
+      value !== null && typeof value === 'object' && immutableSnapshotValues.has(value)
+        ? cachedImmutableJson(value)
+        : JSON.stringify(value)
+    if (serialized === undefined) continue
+    if (!first) hash.update(',')
+    first = false
+    hash.update(JSON.stringify(key))
+    hash.update(':')
+    hash.update(serialized)
+  }
+  hash.update('}')
+  return `W/"snapshot-${hash.digest('base64url')}"`
 }
 function matchesTag(header: string | undefined, tag: string) {
   return (header ?? '').split(',').some((value) => {

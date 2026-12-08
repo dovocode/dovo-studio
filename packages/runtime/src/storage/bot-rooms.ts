@@ -16,6 +16,20 @@ import {
 import { HttpError } from '../errors.js'
 
 export class BotRoomStore {
+  private _revision = 0
+  private allCache?: BotRoom[]
+  private activeCache?: BotRoom[]
+
+  get revision(): number {
+    return this._revision
+  }
+
+  private invalidate(): void {
+    this.allCache = undefined
+    this.activeCache = undefined
+    this._revision++
+  }
+
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS bot_rooms (
       id TEXT PRIMARY KEY,
@@ -42,11 +56,14 @@ export class BotRoomStore {
   }
 
   list(includeArchived = false): BotRoom[] {
-    const rows = this.db
-      .prepare<[], { payload: string }>('SELECT payload FROM bot_rooms ORDER BY updated_at DESC')
-      .all()
-    const rooms = rows.map((r) => decode(botRoomSchema, JSON.parse(r.payload)))
-    return includeArchived ? rooms : rooms.filter((r) => !r.archivedAt)
+    if (!this.allCache) {
+      const rows = this.db
+        .prepare<[], { payload: string }>('SELECT payload FROM bot_rooms ORDER BY updated_at DESC')
+        .all()
+      this.allCache = rows.map((r) => decode(botRoomSchema, JSON.parse(r.payload)))
+      this.activeCache = this.allCache.filter((r) => !r.archivedAt)
+    }
+    return includeArchived ? this.allCache : (this.activeCache ?? [])
   }
 
   get(roomId: string): BotRoom | undefined {
@@ -63,6 +80,7 @@ export class BotRoomStore {
          ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
       )
       .run(room.id, JSON.stringify(room), room.updatedAt)
+    this.invalidate()
   }
 
   create(input: {

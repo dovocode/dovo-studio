@@ -61,9 +61,9 @@ export function createPierreCodePlugin(themes: [SourceTheme, SourceTheme]): Code
     // Both limits matter for streaming, where every growing prefix has a different key.
     const bytes =
       key.length * 4 + highlighted.tokens.reduce((sum, line) => sum + 32 + line.length * 256, 0)
-    const budget = 1024 * 1024
+    const budget = 4 * 1024 * 1024
     if (bytes <= budget) {
-      while (entries.size >= 20 || retainedBytes + bytes > budget) {
+      while (entries.size >= 120 || retainedBytes + bytes > budget) {
         const oldest = entries.entries().next().value
         if (!oldest) break
         entries.delete(oldest[0])

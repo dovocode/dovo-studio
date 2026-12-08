@@ -7,6 +7,7 @@ import {
   subagentReadSchema,
   subagentSendSchema,
   subagentSpawnSchema,
+  subagentWaitSchema,
 } from '@dovo/protocol'
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
@@ -44,9 +45,10 @@ export function subagentsRoute(
         return yield* serviceResult(answerChild(s, decode(subagentAnswerSchema, raw), run))
       if (path === '/api/subagents/send')
         return yield* serviceResult(sendChild(s, decode(subagentSendSchema, raw), run))
+      if (path === '/api/subagents/wait')
+        return yield* serviceResult(waitChild(s, decode(subagentWaitSchema, raw), run))
       const input = decode(subagentReadSchema, raw)
       if (path === '/api/subagents/read') return yield* serviceResult(readChild(s, input, run))
-      if (path === '/api/subagents/wait') return yield* serviceResult(waitChild(s, input, run))
       if (path === '/api/subagents/cancel') return yield* serviceResult(cancelChild(s, input, run))
       throw new HttpError(404, 'Unknown child agent action')
     }),

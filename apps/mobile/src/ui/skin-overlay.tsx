@@ -187,12 +187,29 @@ export function MobileSkinOverlay() {
 
   if (skin === 'none' || highContrast) return null
 
-  const activeParticles =
+  const density = customSkin?.particles.density ?? 1
+  const speed = customSkin?.particles.speed ?? 1
+  const sizeScale = customSkin?.particles.sizeScale ?? 1
+  const opacityScale = customSkin?.particles.opacity ?? 1
+  const baseParticles =
     skinEffects === 'minimal' || customSkin?.particles.kind === 'none'
       ? []
       : skinEffects === 'lively'
         ? mobileParticles
         : mobileParticles.filter((particle) => !particle.livelyOnly)
+  const activeParticles = customSkin
+    ? baseParticles
+        .slice(
+          0,
+          Math.max(0, Math.min(mobileParticles.length, Math.round(baseParticles.length * density))),
+        )
+        .map((particle) => ({
+          ...particle,
+          size: Math.max(2, particle.size * sizeScale),
+          duration: Math.max(3000, Math.round(particle.duration / speed)),
+          opacity: Math.min(0.95, Math.max(0.1, particle.opacity * opacityScale)),
+        }))
+    : baseParticles
 
   const dark = mode === 'dark'
   const palette = customSkin
@@ -205,11 +222,19 @@ export function MobileSkinOverlay() {
         direction:
           customSkin.particles.direction === 'up' ||
           customSkin.particles.kind === 'fireflies' ||
-          customSkin.particles.kind === 'embers'
+          customSkin.particles.kind === 'embers' ||
+          customSkin.particles.kind === 'bubbles' ||
+          customSkin.particles.kind === 'sparks'
             ? ('up' as const)
             : ('down' as const),
-        square: customSkin.chromeStyle === 'sharp',
-        roundedBottom: customSkin.chromeStyle === 'sharp' ? 0 : 22,
+        square:
+          customSkin.chromeStyle === 'sharp' ||
+          customSkin.chromeStyle === 'retro' ||
+          customSkin.particles.kind === 'diamonds' ||
+          customSkin.particles.kind === 'confetti' ||
+          customSkin.particles.kind === 'matrix',
+        roundedBottom:
+          customSkin.chromeStyle === 'sharp' || customSkin.surfaces?.radius === 'sharp' ? 0 : 22,
       }
     : skin === 'winter'
       ? {
@@ -222,27 +247,123 @@ export function MobileSkinOverlay() {
           square: false,
           roundedBottom: 24,
         }
-      : skin === 'summer'
+      : skin === 'spring'
         ? {
-            particleColor: dark ? '#fef08a' : '#f59e0b',
-            topRim: dark ? 'rgba(251, 191, 36, 0.34)' : 'rgba(245, 158, 11, 0.36)',
-            topTint: dark ? 'rgba(251, 146, 60, 0.09)' : 'rgba(254, 243, 199, 0.36)',
-            bottomFill: dark ? 'rgba(20, 184, 166, 0.18)' : 'rgba(56, 189, 248, 0.2)',
-            bottomRim: dark ? 'rgba(254, 240, 138, 0.44)' : 'rgba(245, 158, 11, 0.38)',
-            direction: 'up' as const,
-            square: false,
-            roundedBottom: 22,
-          }
-        : {
-            particleColor: dark ? '#4ade80' : '#15803d',
-            topRim: dark ? 'rgba(74, 222, 128, 0.42)' : 'rgba(22, 163, 74, 0.38)',
-            topTint: dark ? 'rgba(34, 197, 94, 0.07)' : 'rgba(220, 252, 231, 0.32)',
-            bottomFill: dark ? 'rgba(34, 197, 94, 0.12)' : 'rgba(220, 252, 231, 0.4)',
-            bottomRim: dark ? 'rgba(74, 222, 128, 0.45)' : 'rgba(22, 163, 74, 0.4)',
+            particleColor: dark ? '#fbcfe8' : '#ec4899',
+            topRim: dark ? 'rgba(244, 114, 182, 0.36)' : 'rgba(219, 39, 119, 0.34)',
+            topTint: dark ? 'rgba(244, 114, 182, 0.09)' : 'rgba(253, 242, 248, 0.42)',
+            bottomFill: dark ? 'rgba(192, 132, 252, 0.16)' : 'rgba(249, 213, 232, 0.5)',
+            bottomRim: dark ? 'rgba(252, 231, 243, 0.44)' : 'rgba(219, 39, 119, 0.38)',
             direction: 'down' as const,
-            square: true,
-            roundedBottom: 0,
+            square: false,
+            roundedBottom: 24,
           }
+        : skin === 'summer'
+          ? {
+              particleColor: dark ? '#fef08a' : '#f59e0b',
+              topRim: dark ? 'rgba(251, 191, 36, 0.34)' : 'rgba(245, 158, 11, 0.36)',
+              topTint: dark ? 'rgba(251, 146, 60, 0.09)' : 'rgba(254, 243, 199, 0.36)',
+              bottomFill: dark ? 'rgba(20, 184, 166, 0.18)' : 'rgba(56, 189, 248, 0.2)',
+              bottomRim: dark ? 'rgba(254, 240, 138, 0.44)' : 'rgba(245, 158, 11, 0.38)',
+              direction: 'up' as const,
+              square: false,
+              roundedBottom: 22,
+            }
+          : skin === 'autumn'
+            ? {
+                particleColor: dark ? '#fb923c' : '#c2410c',
+                topRim: dark ? 'rgba(251, 146, 60, 0.36)' : 'rgba(194, 65, 12, 0.34)',
+                topTint: dark ? 'rgba(234, 88, 12, 0.09)' : 'rgba(255, 237, 213, 0.4)',
+                bottomFill: dark ? 'rgba(180, 83, 9, 0.18)' : 'rgba(243, 207, 180, 0.48)',
+                bottomRim: dark ? 'rgba(254, 215, 170, 0.44)' : 'rgba(194, 65, 12, 0.38)',
+                direction: 'down' as const,
+                square: false,
+                roundedBottom: 20,
+              }
+            : skin === 'synthwave'
+              ? {
+                  particleColor: dark ? '#22d3ee' : '#be185d',
+                  topRim: dark ? 'rgba(244, 63, 94, 0.46)' : 'rgba(190, 24, 93, 0.4)',
+                  topTint: dark ? 'rgba(168, 85, 247, 0.11)' : 'rgba(252, 231, 243, 0.38)',
+                  bottomFill: dark ? 'rgba(236, 72, 153, 0.16)' : 'rgba(216, 180, 254, 0.34)',
+                  bottomRim: dark ? 'rgba(34, 211, 238, 0.48)' : 'rgba(8, 145, 178, 0.4)',
+                  direction: 'up' as const,
+                  square: true,
+                  roundedBottom: 0,
+                }
+              : skin === 'blueprint'
+                ? {
+                    particleColor: dark ? '#93c5fd' : '#1d4ed8',
+                    topRim: dark ? 'rgba(96, 165, 250, 0.42)' : 'rgba(29, 78, 216, 0.38)',
+                    topTint: dark ? 'rgba(37, 99, 235, 0.09)' : 'rgba(219, 234, 254, 0.38)',
+                    bottomFill: dark ? 'rgba(29, 78, 216, 0.16)' : 'rgba(191, 219, 254, 0.42)',
+                    bottomRim: dark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(29, 78, 216, 0.4)',
+                    direction: 'down' as const,
+                    square: true,
+                    roundedBottom: 0,
+                  }
+                : skin === 'paper'
+                  ? {
+                      particleColor: dark ? '#eab308' : '#b45309',
+                      topRim: dark ? 'rgba(239, 68, 68, 0.34)' : 'rgba(185, 28, 28, 0.34)',
+                      topTint: dark ? 'rgba(168, 152, 126, 0.08)' : 'rgba(246, 240, 228, 0.44)',
+                      bottomFill: dark ? 'rgba(168, 152, 126, 0.12)' : 'rgba(230, 219, 199, 0.46)',
+                      bottomRim: dark ? 'rgba(245, 230, 204, 0.38)' : 'rgba(184, 166, 141, 0.46)',
+                      direction: 'up' as const,
+                      square: true,
+                      roundedBottom: 4,
+                    }
+                  : skin === 'obsidian'
+                    ? {
+                        particleColor: dark ? '#fde68a' : '#ca8a04',
+                        topRim: dark ? 'rgba(245, 158, 11, 0.42)' : 'rgba(161, 98, 7, 0.36)',
+                        topTint: dark ? 'rgba(217, 119, 6, 0.08)' : 'rgba(254, 243, 199, 0.36)',
+                        bottomFill: dark ? 'rgba(180, 83, 9, 0.14)' : 'rgba(230, 215, 181, 0.4)',
+                        bottomRim: dark ? 'rgba(254, 243, 199, 0.4)' : 'rgba(161, 98, 7, 0.36)',
+                        direction: 'up' as const,
+                        square: false,
+                        roundedBottom: 8,
+                      }
+                    : skin === 'oceanic'
+                      ? {
+                          particleColor: dark ? '#67e8f9' : '#0891b2',
+                          topRim: dark ? 'rgba(6, 182, 212, 0.44)' : 'rgba(8, 145, 178, 0.38)',
+                          topTint: dark ? 'rgba(6, 182, 212, 0.1)' : 'rgba(207, 250, 254, 0.42)',
+                          bottomFill: dark
+                            ? 'rgba(14, 116, 144, 0.2)'
+                            : 'rgba(186, 230, 253, 0.46)',
+                          bottomRim: dark ? 'rgba(165, 243, 252, 0.44)' : 'rgba(8, 145, 178, 0.4)',
+                          direction: 'up' as const,
+                          square: false,
+                          roundedBottom: 24,
+                        }
+                      : skin === 'arcade'
+                        ? {
+                            particleColor: dark ? '#fbbf24' : '#b45309',
+                            topRim: dark ? 'rgba(251, 191, 36, 0.46)' : 'rgba(180, 83, 9, 0.38)',
+                            topTint: dark
+                              ? 'rgba(245, 158, 11, 0.09)'
+                              : 'rgba(254, 243, 199, 0.36)',
+                            bottomFill: dark
+                              ? 'rgba(180, 83, 9, 0.16)'
+                              : 'rgba(240, 217, 178, 0.42)',
+                            bottomRim: dark ? 'rgba(251, 191, 36, 0.48)' : 'rgba(180, 83, 9, 0.4)',
+                            direction: 'down' as const,
+                            square: true,
+                            roundedBottom: 0,
+                          }
+                        : {
+                            particleColor: dark ? '#4ade80' : '#15803d',
+                            topRim: dark ? 'rgba(74, 222, 128, 0.42)' : 'rgba(22, 163, 74, 0.38)',
+                            topTint: dark ? 'rgba(34, 197, 94, 0.07)' : 'rgba(220, 252, 231, 0.32)',
+                            bottomFill: dark
+                              ? 'rgba(34, 197, 94, 0.12)'
+                              : 'rgba(220, 252, 231, 0.4)',
+                            bottomRim: dark ? 'rgba(74, 222, 128, 0.45)' : 'rgba(22, 163, 74, 0.4)',
+                            direction: 'down' as const,
+                            square: true,
+                            roundedBottom: 0,
+                          }
 
   const bottomHeight = skinEffects === 'lively' ? 16 : skinEffects === 'minimal' ? 8 : 12
 

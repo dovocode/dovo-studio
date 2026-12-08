@@ -3,7 +3,10 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { TaskWorkflows } from './task-workflows'
 import {
   buildThreadTree,
+  mutableStruct,
   nativeFailureKey,
+  providerDisplayName,
+  resolveScopedAgents,
   threadFailureKey,
   taskFailureVersion,
   subagentVisible,
@@ -12,6 +15,7 @@ import {
   unlistedThreadBranches,
   visibleThreadChildren,
 } from '@dovo/protocol'
+import { Effect, Schema } from 'effect'
 import { NestedThreads } from '../list/nested-threads'
 import { useNavigation } from '../../shell/navigation'
 import { taskHref, type OpenThreadInInspector } from '../../shell/task-route'
@@ -31,13 +35,67 @@ import {
 import { useMemo } from 'react'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
-import { useRuntime } from '../../runtime/connection/provider'
+import {
+  sameRuntimeFields,
+  useRuntimeSelector,
+  type Runtime,
+} from '../../runtime/connection/provider'
+import { Field } from '../../ui/controls/field'
 import {
   useMobilePreferences,
   updateMobilePreferences,
 } from '../../runtime/preferences/app-preferences'
 import { useAction } from '../../ui/controls/use-action'
 import { Switch } from '../../ui/controls/switch'
+
+const selectMobileTaskAgentsRuntime = (runtime: Runtime) => ({
+  connected: runtime.connected,
+  profile: runtime.profile,
+  snapshot: runtime.snapshot,
+  callEffect: runtime.callEffect,
+})
+const manualSpawnResponseSchema = mutableStruct({
+  id: Schema.String,
+  name: Schema.String,
+  status: Schema.String,
+})
+const MOBILE_SUBAGENT_PRESETS = [
+  {
+    id: 'reviewer',
+    label: 'Code reviewer',
+    name: 'Code reviewer',
+    permission: 'read-only' as const,
+    prompt: 'Review the recent changes in this workspace for bugs, edge cases, and missing tests.',
+  },
+  {
+    id: 'researcher',
+    label: 'Researcher',
+    name: 'Codebase researcher',
+    permission: 'read-only' as const,
+    prompt: 'Investigate the relevant modules and summarize the architecture and key files.',
+  },
+  {
+    id: 'helper',
+    label: 'Parallel helper',
+    name: 'Parallel helper',
+    permission: 'inherit' as const,
+    prompt: '',
+  },
+] as const
+
+const MOBILE_SUBAGENT_PROVIDERS = [
+  'codex',
+  'claude',
+  'opencode',
+  'cursor',
+  'copilot',
+  'pi',
+  'hermes',
+  'vibe',
+  'grok',
+  'muse',
+] as const
+
 export function TaskAgents({
   task,
   onOpenThread,
@@ -51,40 +109,76 @@ export function TaskAgents({
 
   const { colors, styles } = useTheme()
 
-  const { connected, profile, snapshot, callEffect } = useRuntime()
+  const { connected, profile, snapshot, callEffect } = useRuntimeSelector(
+    selectMobileTaskAgentsRuntime,
+    sameRuntimeFields,
+  )
   const { hideFinishedSubagents } = useMobilePreferences()
   const { navigate } = useNavigation()
   const [now, setNow] = useApplicationState(Date.now)
   const [expanded, setExpanded] = useApplicationState<string | null>(null)
+  const [spawnOpen, setSpawnOpen] = useApplicationState(false)
+  const [spawnName, setSpawnName] = useApplicationState('Code reviewer')
+  const [spawnPrompt, setSpawnPrompt] = useApplicationState('')
+  const [spawnTarget, setSpawnTarget] = useApplicationState('inherit')
+  const [spawnModel, setSpawnModel] = useApplicationState('')
+  const [spawnReadOnly, setSpawnReadOnly] = useApplicationState(true)
+  const [spawnWorktree, setSpawnWorktree] = useApplicationState(false)
+  const spawnAction = useAction()
+  const canManualSpawn =
+    connected && snapshot?.manualSubagentSpawnSupported === true && !task.archived && !task.replica
+  const taskRepo = (snapshot?.workspace.repositories ?? []).find(
+    (repository) => repository.id === task.repositoryId,
+  )
+  const canSpawnWorktree =
+    snapshot?.localSubagentWorktreeSupported === true && !!taskRepo && !taskRepo.kind
+  const scopedAgents = useMemo(
+    () =>
+      resolveScopedAgents(
+        snapshot?.defaults,
+        task.bot ? undefined : taskRepo,
+        snapshot?.workspace.agents ?? [],
+      ),
+    [snapshot?.defaults, task.bot, taskRepo, snapshot?.workspace.agents],
+  )
+  const targetOptions = useMemo(() => {
+    const items: Array<{ value: string; label: string }> = [{ value: 'inherit', label: 'Same' }]
+    for (const agent of scopedAgents) {
+      items.push({ value: `agent:${agent.id}`, label: agent.name })
+    }
+    for (const provider of MOBILE_SUBAGENT_PROVIDERS) {
+      items.push({ value: `harness:${provider}`, label: providerDisplayName(provider) })
+    }
+    return items
+  }, [scopedAgents])
   const indexed = useMemo(
     () => indexTaskSubagents(snapshot?.workspace.tasks ?? []),
     [snapshot?.workspace.tasks],
   )
   const cancellation = useAction()
-  const tree = useMemo(
-    () =>
-      buildThreadTree(
-        (snapshot?.workspace.tasks ?? []).map((item) => {
-          const repository = (snapshot?.workspace.repositories ?? []).find(
-            (repository) => repository.id === item.repositoryId,
-          )
-          return {
-            key: JSON.stringify([profile?.id ?? null, item.id]),
-            task: item,
-            needsInput: false,
-            projectName:
-              repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'No Project'),
-            source: {
-              runtimeId: profile?.id ?? null,
-              name: profile?.name ?? 'This computer',
-              online: connected,
-              snapshot,
-            },
-          }
-        }),
-      ),
-    [snapshot, profile, connected],
-  )
+  const tree = useMemo(() => {
+    const repoMap = new Map(
+      (snapshot?.workspace.repositories ?? []).map((repository) => [repository.id, repository]),
+    )
+    return buildThreadTree(
+      (snapshot?.workspace.tasks ?? []).map((item) => {
+        const repository = repoMap.get(item.repositoryId)
+        return {
+          key: JSON.stringify([profile?.id ?? null, item.id]),
+          task: item,
+          needsInput: false,
+          projectName:
+            repository?.kind === 'scratch' ? 'No Project' : (repository?.name ?? 'No Project'),
+          source: {
+            runtimeId: profile?.id ?? null,
+            name: profile?.name ?? 'This computer',
+            online: connected,
+            snapshot,
+          },
+        }
+      }),
+    )
+  }, [snapshot?.workspace.tasks, snapshot?.workspace.repositories, snapshot?.runtimeId, profile, connected])
   const thread = tree.nodes.get(JSON.stringify([profile?.id ?? null, task.id]))
   const agents = indexed(task)
   const listed = new Set(
@@ -175,6 +269,9 @@ export function TaskAgents({
             <InterfaceText>{'SPAWNED AGENTS'}</InterfaceText>
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {canManualSpawn && (
+              <Action secondary label={uiText('Add')} onPress={() => setSpawnOpen(!spawnOpen)} />
+            )}
             <Text style={[styles.muted, { fontSize: 12 }]}>
               <InterfaceText>{'Hide finished'}</InterfaceText>
             </Text>
@@ -187,6 +284,149 @@ export function TaskAgents({
             />
           </View>
         </View>
+        {canManualSpawn && spawnOpen && (
+          <View
+            style={{
+              gap: 10,
+              padding: 12,
+              marginBottom: 12,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+            }}
+          >
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {MOBILE_SUBAGENT_PRESETS.map((preset) => (
+                <Action
+                  key={preset.id}
+                  secondary
+                  label={uiText(preset.label)}
+                  onPress={() => {
+                    setSpawnName(preset.name)
+                    setSpawnReadOnly(preset.permission === 'read-only')
+                    if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
+                    if (preset.prompt) setSpawnPrompt(preset.prompt)
+                  }}
+                />
+              ))}
+            </View>
+            <Field
+              label={uiText('Name')}
+              value={spawnName}
+              editable={!spawnAction.busy}
+              onChangeText={setSpawnName}
+            />
+            <View style={{ gap: 6 }}>
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                <InterfaceText>{'Harness / Agent'}</InterfaceText>
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {targetOptions.map((option) => (
+                    <Action
+                      key={option.value}
+                      secondary={spawnTarget !== option.value}
+                      label={option.label}
+                      onPress={() => setSpawnTarget(option.value)}
+                    />
+                  ))}
+                </View>
+              </ScrollView>
+            </View>
+            <Field
+              label={uiText('Model (optional)')}
+              placeholder={uiText('Default model')}
+              value={spawnModel}
+              editable={!spawnAction.busy}
+              onChangeText={setSpawnModel}
+            />
+            <Field
+              label={uiText('Prompt')}
+              value={spawnPrompt}
+              editable={!spawnAction.busy}
+              multiline
+              onChangeText={setSpawnPrompt}
+            />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text style={styles.muted}>
+                <InterfaceText>{'Read only'}</InterfaceText>
+              </Text>
+              <Switch
+                accessibilityLabel={uiText('Read only')}
+                value={spawnReadOnly}
+                onValueChange={setSpawnReadOnly}
+              />
+            </View>
+            {canSpawnWorktree && (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Text style={styles.muted}>
+                  <InterfaceText>{'Worktree'}</InterfaceText>
+                </Text>
+                <Switch
+                  accessibilityLabel={uiText('Worktree')}
+                  value={spawnWorktree}
+                  onValueChange={setSpawnWorktree}
+                />
+              </View>
+            )}
+            {!!spawnAction.error && (
+              <Text style={{ color: colors.error }}>{spawnAction.error}</Text>
+            )}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Action
+                secondary
+                label={uiText('Cancel')}
+                disabled={spawnAction.busy}
+                onPress={() => setSpawnOpen(false)}
+              />
+              <Action
+                label={uiText('Start')}
+                disabled={spawnAction.busy || !spawnName.trim() || !spawnPrompt.trim()}
+                onPress={() =>
+                  spawnAction.act(() =>
+                    callEffect(
+                      '/api/tasks/subagent-spawn',
+                      {
+                        taskId: task.id,
+                        name: spawnName.trim(),
+                        prompt: spawnPrompt.trim(),
+                        ...(spawnTarget.startsWith('agent:')
+                          ? { agentId: spawnTarget.slice('agent:'.length) }
+                          : spawnTarget.startsWith('harness:')
+                            ? { provider: spawnTarget.slice('harness:'.length) }
+                            : {}),
+                        ...(spawnModel.trim() ? { model: spawnModel.trim() } : {}),
+                        ...(spawnReadOnly ? { permission: 'read-only' } : {}),
+                        ...(canSpawnWorktree && spawnWorktree ? { execution: 'worktree' } : {}),
+                      },
+                      manualSpawnResponseSchema,
+                    ).pipe(
+                      Effect.tap(() =>
+                        Effect.sync(() => {
+                          setSpawnPrompt('')
+                          setSpawnOpen(false)
+                        }),
+                      ),
+                    ),
+                  )
+                }
+              />
+            </View>
+          </View>
+        )}
         {(activeAgents.size > 0 || canStopRemote) && (
           <Action
             secondary

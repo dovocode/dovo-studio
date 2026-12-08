@@ -106,7 +106,7 @@ it('selects one PR policy and preserves opt-outs, manual merge and remaining wor
   )
   expect(automatic).toContain('Do not launch them in parallel with the form.')
   expect(automatic).toContain(
-    'Untargeted local children need provider (OpenCode: "opencode") or configured agentId; never guess.',
+    'Omit provider and agentId to inherit this thread harness/model, or choose a built-in provider (OpenCode: "opencode") or named agentId (ACP requires agentId).',
   )
   expect(automatic).toContain('Omit unused optional fields, not null.')
   expect(automatic).toContain('Stop reading when the evidence answers the request')

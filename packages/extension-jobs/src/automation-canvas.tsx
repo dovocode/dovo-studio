@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { canConnect } from './graph'
 import { addEdge, applyEdgeChanges, applyNodeChanges, ReactFlowProvider } from '@xyflow/react'
 import type { Automation } from '@dovo/studio-core'
-import { Canvas, Controls } from '@dovo/studio-ui'
+import { Canvas, Controls } from '@dovo/studio-ui/canvas'
 import { AutomationNodeView, type FlowNode } from './automation-node'
 import type { RunStep } from './run-progress'
 const fitViewOptions = {

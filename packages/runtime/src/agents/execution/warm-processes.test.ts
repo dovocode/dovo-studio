@@ -1,7 +1,22 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-const memory = vi.hoisted(() => ({ free: 1024 ** 3, total: 64 * 1024 ** 3 }))
+const memory = vi.hoisted(() => ({
+  free: 1024 ** 3,
+  total: 64 * 1024 ** 3,
+  meminfo: null as string | null,
+}))
 vi.mock('node:os', () => ({ freemem: () => memory.free, totalmem: () => memory.total }))
-import { IdleProviders, releaseIdleProvider } from './warm-processes.js'
+vi.mock('node:fs', () => ({
+  readFileSync: (path: string) => {
+    if (path === '/proc/meminfo' && memory.meminfo !== null) return memory.meminfo
+    throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+  },
+}))
+import {
+  IdleProviders,
+  releaseIdleProvider,
+  resetAvailableMemoryCache,
+  stripVolatilePrewarmEnv,
+} from './warm-processes.js'
 const pools: Array<IdleProviders<{ working: boolean }>> = []
 function pool() {
   const close = vi.fn<(value: { working: boolean }) => Promise<void>>(async () => {})
@@ -14,6 +29,8 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   memory.free = 1024 ** 3
+  memory.meminfo = null
+  resetAvailableMemoryCache()
 })
 it('bounds idle providers across harnesses and releases all idle transports under pressure', async () => {
   const first = pool(),
@@ -89,4 +106,34 @@ it('releases idle providers when the host has little free memory', () => {
 it('releases idle providers when the runtime exceeds its memory budget', () => {
   vi.spyOn(process, 'memoryUsage').mockReturnValue({ ...process.memoryUsage(), rss: 2 * 1024 ** 3 })
   expect(releaseIdleProvider()).toBe(true)
+})
+it('prefers Linux MemAvailable over low os.freemem page-cache readings', () => {
+  if (process.platform !== 'linux') return
+  vi.spyOn(process, 'memoryUsage').mockReturnValue({
+    ...process.memoryUsage(),
+    rss: 100 * 1024 ** 2,
+  })
+  memory.free = 128 * 1024 ** 2
+  memory.meminfo =
+    'MemTotal:       65536000 kB\nMemFree:          131072 kB\nMemAvailable:   16777216 kB\n'
+  resetAvailableMemoryCache()
+  expect(releaseIdleProvider()).toBe(false)
+  memory.meminfo =
+    'MemTotal:       65536000 kB\nMemFree:          131072 kB\nMemAvailable:     262144 kB\n'
+  resetAvailableMemoryCache()
+  expect(releaseIdleProvider()).toBe(true)
+})
+it('strips volatile per-thread server attribution env vars from prewarm environments', () => {
+  expect(
+    stripVolatilePrewarmEnv({
+      PATH: '/usr/bin',
+      DOVO_STUDIO_SERVER_RUNTIME: 'rt-1',
+      DOVO_STUDIO_SERVER_THREAD: 'task-1',
+      DOVO_STUDIO_SERVER_SOURCE: 'agent',
+      CUSTOM: 'keep',
+    }),
+  ).toEqual({
+    PATH: '/usr/bin',
+    CUSTOM: 'keep',
+  })
 })

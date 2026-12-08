@@ -218,7 +218,7 @@ const skinId = maxValue(minValue(Schema.String, 1), 64)
 const skinEffects = Schema.Literals(['minimal', 'gentle', 'lively'])
 const skinPayload = Schema.Union([
   Schema.Record(Schema.String, Schema.Unknown),
-  maxValue(minValue(Schema.String, 1), 32768),
+  maxValue(minValue(Schema.String, 1), 393216),
 ])
 export const studioUICommandSchema = Schema.Union([
   mutableStruct({ action: Schema.Literal('list') }),

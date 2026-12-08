@@ -151,13 +151,19 @@ const existingRuntime = (requireCompatible = true, refreshOlder = false) =>
     if (!saved) return undefined
     return yield* Effect.tryPromise({
       try: async (signal) => {
-        const response = await fetch(saved.address + '/api/snapshot?scope=overview', {
+        const probeOptions = {
           headers: {
             Authorization: `Bearer ${saved.token}`,
           },
-          redirect: 'error',
+          redirect: 'error' as const,
           signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
-        })
+        }
+        // Prefer lightweight `/api/runtime/identity` to avoid serializing the workspace overview
+        // on desktop startup; fall back to `/api/snapshot?scope=overview` on older runtimes.
+        let response = await fetch(saved.address + '/api/runtime/identity', probeOptions)
+        if (response.status === 404) {
+          response = await fetch(saved.address + '/api/snapshot?scope=overview', probeOptions)
+        }
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
         const snapshot: unknown = await response.json()
         if (

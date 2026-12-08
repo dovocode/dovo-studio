@@ -195,14 +195,14 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
       }
     }
   }
-  const create = () => {
+  const create = (initialName = '') => {
     setOwner(
       entries.find((entry) => entry.profile.id === activeRuntimeId && entry.connected)?.profile
         .id ??
         entries.find((entry) => entry.connected)?.profile.id ??
         '',
     )
-    setName('')
+    setName(initialName)
     setError('')
     setCreating(true)
   }
@@ -287,7 +287,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
             aria-label={uiText('New automation')}
             title={uiText('New automation')}
             disabled={busy || !entries.some((entry) => entry.connected)}
-            onClick={create}
+            onClick={() => create()}
           >
             <Plus aria-hidden="true" className="size-3.5" />
           </Button>
@@ -504,9 +504,28 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                         {uiText('Retry loading automations')}
                       </Button>
                     ) : entries.length ? (
-                      <Button size="sm" disabled={busy} onClick={create}>
-                        {uiText('New automation')}
-                      </Button>
+                      <div className="flex flex-col items-center gap-2">
+                        <Button size="sm" disabled={busy} onClick={() => create()}>
+                          {uiText('New automation')}
+                        </Button>
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {(
+                            ['Daily repo digest', 'PR review check', 'Test & build sweep'] as const
+                          ).map((template) => (
+                            <Button
+                              key={template}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 px-2 text-xs"
+                              disabled={busy}
+                              onClick={() => create(template)}
+                            >
+                              {template}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
                     ) : undefined
                   }
                 />

@@ -69,7 +69,10 @@ import { guardSource } from '../../scm/forges/integration/source-context.js'
 import { branchChanges } from '../../scm/work/change-summary.js'
 import { ProjectInstructions } from '../../scm/repositories/project-instructions.js'
 import { repositoryPath } from '../../scm/repositories/paths.js'
-import sharp from 'sharp'
+import { discoverLocalRepositories } from '../../scm/repositories/discover-local.js'
+
+let sharpLoader: Promise<typeof import('sharp')> | undefined
+const loadSharp = () => (sharpLoader ??= import('sharp')).then((mod) => mod.default)
 import type { IncomingMessage } from 'node:http'
 import { Schema, Effect } from 'effect'
 import {
@@ -170,6 +173,7 @@ export function scmRoute(request: IncomingMessage, path: string) {
           if (source.length > 2 * 1024 * 1024)
             throw new HttpError(413, 'Choose an image smaller than 2 MB')
           try {
+            const sharp = yield* serviceResult(loadSharp())
             const image = yield* serviceResult(
               sharp(source, { limitInputPixels: 4 * 1024 * 1024 })
                 .resize(48, 48, { fit: 'contain', background: '#00000000' })
@@ -490,6 +494,14 @@ export function scmRoute(request: IncomingMessage, path: string) {
           }))
         }
         return inspected
+      }
+      if (method === 'POST' && path === '/api/scm/repositories/discover') {
+        const existingPaths = s.store
+          .get()
+          .repositories.filter((repo) => !repo.kind && repo.path)
+          .map((repo) => repo.path)
+        const candidates = yield* serviceResult(discoverLocalRepositories({ existingPaths }))
+        return { candidates }
       }
       if (method === 'POST' && path === '/api/scm/repositories/add')
         return yield* addRepositoryEffect(s, yield* serviceResult(body(request)))

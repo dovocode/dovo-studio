@@ -85,7 +85,7 @@ const definitions = [
     part: 'ui',
     schema: studioUICommandSchema,
     description:
-      'Inspect local Dovo desktop/web UI with a returned session ID. snapshot gives text/CSS; refresh after input. No JavaScript or remote UI. theme-read/theme-set manage palettes; skin-read/skin-set/skin-save/skin-delete manage built-in and custom skins (write actions denied read-only). Native mobile uses devices.',
+      'Inspect local Dovo desktop/web UI with a returned session ID. snapshot gives text/CSS; refresh after input. No JavaScript or remote UI. theme-read/theme-set manage palettes; skin-read/skin-set/skin-save/skin-delete manage built-in and deep custom skins including custom fonts, surface geometry, patterns, and sanitized SVGs (write actions denied read-only). Native mobile uses devices.',
   },
   {
     part: 'diagnostics',

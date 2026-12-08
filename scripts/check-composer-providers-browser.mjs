@@ -319,7 +319,28 @@ try {
   })
   await page.getByRole('button', { name: 'Choose agent and model' }).click()
   await waitRequests(11)
-  await finish(10, ['agent:acp-work', 'agent:acp-personal'])
+  await page.evaluate(() =>
+    window.pending[10].resolve([
+      { id: 'harness:codex', available: true },
+      { id: 'harness:cursor', available: false },
+      { id: 'agent:acp-work', available: true },
+      { id: 'agent:acp-personal', available: true },
+    ]),
+  )
+  await page.getByRole('button', { name: 'Work ACP models', exact: true }).waitFor()
+  if (
+    (await page
+      .getByRole('button', { name: 'Work ACP models', exact: true })
+      .getAttribute('aria-pressed')) !== 'true'
+  )
+    throw new Error('Opening model picker on a named ACP agent selected the wrong harness')
+  await page.getByRole('option', { name: 'Work ACP model', exact: true }).waitFor()
+  // Reopening with partial availability (some available: false) must reuse the client cache.
+  await page.getByRole('button', { name: 'Close model picker', exact: true }).click()
+  await page.getByRole('button', { name: 'Choose agent and model' }).click()
+  await page.getByRole('option', { name: 'Work ACP model', exact: true }).waitFor()
+  if (await page.evaluate(() => window.pending.length !== 11))
+    throw new Error('Reopening with partial availability did not reuse the cached availability')
   await page.getByRole('button', { name: 'Personal ACP models', exact: true }).click()
   const personalModel = page.getByRole('option', { name: 'Personal ACP model', exact: true })
   await personalModel.click({ timeout: 5_000 })

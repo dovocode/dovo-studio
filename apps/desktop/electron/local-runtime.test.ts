@@ -90,11 +90,41 @@ it('attaches to an authenticated existing server and leaves it running when desk
   expect(spawn).not.toHaveBeenCalled()
   expect(signal).not.toHaveBeenCalled()
   expect(request).toHaveBeenCalledWith(
-    connection.address + '/api/snapshot?scope=overview',
+    connection.address + '/api/runtime/identity',
     expect.objectContaining({
       headers: { Authorization: `Bearer ${connection.token}` },
       redirect: 'error',
     }),
+  )
+})
+
+it('falls back to /api/snapshot?scope=overview when connecting to an older runtime without /api/runtime/identity', async () => {
+  fixture.directory = mkdtempSync(join(tmpdir(), 'dovo-desktop-legacy-probe-'))
+  const connection = {
+    address: 'http://127.0.0.1:51465',
+    token: 'b'.repeat(32),
+    pid: process.pid,
+  }
+  writeFileSync(join(fixture.directory, 'runtime-connection.json'), JSON.stringify(connection))
+  const request = vi.fn<typeof fetch>(async (url) =>
+    String(url).endsWith('/api/runtime/identity')
+      ? new Response(null, { status: 404 })
+      : Response.json({ owner: true, protocolVersion: 2 }),
+  )
+  vi.stubGlobal('fetch', request)
+  const { startLocalRuntime, stopLocalRuntime } = await import('./local-runtime')
+  expect(await startLocalRuntime('/unused')).toEqual({
+    address: connection.address,
+    token: connection.token,
+  })
+  await stopLocalRuntime()
+  expect(request).toHaveBeenCalledWith(
+    connection.address + '/api/runtime/identity',
+    expect.anything(),
+  )
+  expect(request).toHaveBeenCalledWith(
+    connection.address + '/api/snapshot?scope=overview',
+    expect.anything(),
   )
 })
 

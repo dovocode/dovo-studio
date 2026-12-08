@@ -15,6 +15,18 @@ import {
 import { HttpError } from '../errors.js'
 
 export class BotSuggestionStore {
+  private _revision = 0
+  private allCache?: BotSuggestion[]
+
+  get revision(): number {
+    return this._revision
+  }
+
+  private invalidate(): void {
+    this.allCache = undefined
+    this._revision++
+  }
+
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS bot_suggestions (
       id TEXT PRIMARY KEY,
@@ -57,18 +69,15 @@ export class BotSuggestionStore {
   }
 
   list(botId?: string): BotSuggestion[] {
-    const rows = botId
-      ? this.db
-          .prepare<[string], { payload: string }>(
-            'SELECT payload FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC',
-          )
-          .all(botId)
-      : this.db
-          .prepare<[], { payload: string }>(
-            'SELECT payload FROM bot_suggestions ORDER BY updated_at DESC',
-          )
-          .all()
-    return rows.map((row) => decode(botSuggestionSchema, JSON.parse(row.payload)))
+    if (!this.allCache) {
+      const rows = this.db
+        .prepare<[], { payload: string }>(
+          'SELECT payload FROM bot_suggestions ORDER BY updated_at DESC',
+        )
+        .all()
+      this.allCache = rows.map((row) => decode(botSuggestionSchema, JSON.parse(row.payload)))
+    }
+    return botId ? this.allCache.filter((item) => item.botId === botId) : this.allCache
   }
 
   get(id: string): BotSuggestion | undefined {
@@ -89,6 +98,7 @@ export class BotSuggestionStore {
            updated_at = excluded.updated_at`,
       )
       .run(s.id, s.botId, s.fingerprint, s.status, JSON.stringify(s), s.updatedAt)
+    this.invalidate()
   }
 
   propose(
@@ -171,5 +181,6 @@ export class BotSuggestionStore {
   deleteByBot(botId: string): void {
     this.db.prepare('DELETE FROM bot_suggestions WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_look_around_configs WHERE bot_id = ?').run(botId)
+    this.invalidate()
   }
 }

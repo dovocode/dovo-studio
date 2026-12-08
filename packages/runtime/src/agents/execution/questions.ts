@@ -91,6 +91,10 @@ function answerFingerprint(
 export class Questions {
   /** Recent answers with the identity of the prompt they answered. */
   private answered = new Map<string, { fingerprint: string; prompt: string }>()
+  private _revision = 0
+  get revision() {
+    return this._revision
+  }
   private requests = new Map<string, Pending>()
   private responding = new Map<string, { fingerprint: string; promise: Promise<void> }>()
   constructor(
@@ -137,6 +141,7 @@ export class Questions {
     if (answers) this.respond(id, answers)
     else {
       request.info = { ...request.info, routing: 'human' }
+      this._revision++
       this.activity.add(
         'question',
         taskId,
@@ -279,6 +284,7 @@ export class Questions {
         }
         if (status !== 'cancelled') onUnanswered?.(unanswered)
         this.requests.delete(id)
+        this._revision++
         signal.removeEventListener('abort', abort)
         resolve(answers)
       }
@@ -297,6 +303,7 @@ export class Questions {
         finish,
         validate,
       })
+      this._revision++
       signal.addEventListener('abort', abort, {
         once: true,
       })
@@ -307,6 +314,7 @@ export class Questions {
         } catch (error) {
           // A full/stopped coordinator must never strand a question hidden from the human.
           this.requests.get(id)!.info = { ...info, routing: 'human' }
+          this._revision++
           this.onRequested?.(taskId, id)
           console.error('Could not route child question to parent', error)
         }

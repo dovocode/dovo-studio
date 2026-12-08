@@ -81,7 +81,7 @@ export class TaskCheckout {
   executionRepository(id: string) {
     let task = this.store.taskSummary(id)
     const visited = new Set<string>()
-    while (task.delegation) {
+    while (task.delegation && !task.delegation.isolatedWorktree) {
       if (visited.has(task.id)) throw new HttpError(400, 'Invalid child agent ancestry')
       visited.add(task.id)
       const parent = this.store.taskSummary(task.delegation.parentTaskId)
@@ -128,7 +128,7 @@ export class TaskCheckout {
         ? cwd
         : undefined
     }
-    if (task.delegation && !checkoutId)
+    if (task.delegation && !task.delegation.isolatedWorktree && !checkoutId)
       return this.reviewDirectory(
         task.delegation.parentTaskId,
         task.delegation.checkoutId,
@@ -197,7 +197,7 @@ export class TaskCheckout {
     visited.add(id)
     const task = this.store.taskSummary(id)
     if (!checkoutId && (task.importedCodexSession || task.importedPiSession)) return undefined
-    if (task.delegation && !checkoutId)
+    if (task.delegation && !task.delegation.isolatedWorktree && !checkoutId)
       return this.branchBase(task.delegation.parentTaskId, task.delegation.checkoutId, visited)
     if (checkoutId) {
       const link = task.linkedCheckouts?.find((item) => item.id === checkoutId)
@@ -228,7 +228,7 @@ export class TaskCheckout {
       if (!directory) throw new HttpError(404, 'The imported checkout is missing')
       return directory
     }
-    if (task.delegation && !checkoutId)
+    if (task.delegation && !task.delegation.isolatedWorktree && !checkoutId)
       return this.fileDirectory(task.delegation.parentTaskId, task.delegation.checkoutId, visited)
     const link = checkoutId
       ? task.linkedCheckouts?.find((item) => item.id === checkoutId)
@@ -259,7 +259,7 @@ export class TaskCheckout {
   }
   private async preparedDirectory(id: string, signal?: AbortSignal) {
     const task = this.store.taskSummary(id)
-    if (task.delegation)
+    if (task.delegation && !task.delegation.isolatedWorktree)
       return this.selectedDirectory(
         task.delegation.parentTaskId,
         task.delegation.checkoutId,
@@ -580,7 +580,7 @@ export class TaskCheckout {
       )
     }
     if (this.standbyEnabled() && !task.pullRequest) {
-      this.standby.scheduleWarm(common, root, head, 1500)
+      this.standby.scheduleWarm(common, root, head, this.standby.has(common) ? 1500 : 250)
     }
     this.store.updateTask(id, (current) => ({ ...current, checkoutBranch: branch }))
     return this.prepare(id, directory, steps, branch, signal, true)

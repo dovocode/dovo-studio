@@ -1,6 +1,11 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
+import { registerCanvasStylesheetLoader } from '@dovo/studio-ui/canvas-styles'
+import { registerSkinsStylesheetLoader } from '@dovo/studio-shell'
 
 import '../styles.css'
+
+registerSkinsStylesheetLoader(() => import('@dovo/studio-ui/skins.css'))
+registerCanvasStylesheetLoader(() => import('@dovo/studio-ui/canvas.css'))
 
 export const Route = createRootRoute({
   head: () => ({

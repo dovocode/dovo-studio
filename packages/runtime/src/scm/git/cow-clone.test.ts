@@ -283,3 +283,99 @@ it('parses git status exclusions and clones only clean tracked subtrees without 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('StandbyWorktreePool keeps 2 warm slots for parallel claims and disposes every slot cleanly', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-standby-multi-'))
+  try {
+    const repo = join(root, 'repo')
+    const worktrees = join(root, 'worktrees')
+    await mkdir(repo, { recursive: true })
+    const git = await initRepo(repo)
+    const commonDir = (
+      await git.command(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    ).trim()
+    const head = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+
+    const pool = new StandbyWorktreePool(git, () => worktrees, 2)
+    await pool.ensureTarget(commonDir, repo, head, 2)
+    expect(pool.size()).toBe(2)
+
+    const [claimedA, claimedB] = await Promise.all([
+      pool.claim(commonDir, repo, join(worktrees, 'wt-a'), 'dovo/slot-a', head),
+      pool.claim(commonDir, repo, join(worktrees, 'wt-b'), 'dovo/slot-b', head),
+    ])
+    expect(claimedA).toBe(true)
+    expect(claimedB).toBe(true)
+    expect(pool.size()).toBe(0)
+
+    await pool.ensureTarget(commonDir, repo, head, 2)
+    expect(pool.size()).toBe(2)
+    await pool.dispose()
+    expect(pool.size()).toBe(0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('StandbyWorktreePool prevents double-claiming a single non-matching slot and aborts in-flight waits promptly', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dovo-standby-race-'))
+  try {
+    const repo = join(root, 'repo')
+    const worktrees = join(root, 'worktrees')
+    await mkdir(repo, { recursive: true })
+    const git = await initRepo(repo)
+    const commonDir = (
+      await git.command(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+    ).trim()
+    const firstHead = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+    await writeFile(join(repo, 'second.txt'), 'two\n', 'utf8')
+    await git.command(repo, ['add', 'second.txt'])
+    await git.command(repo, ['commit', '-m', 'second'])
+    const secondHead = (await git.command(repo, ['rev-parse', 'HEAD'])).trim()
+
+    const pool = new StandbyWorktreePool(git, () => worktrees, 2)
+    await pool.warm(commonDir, repo, firstHead)
+    expect(pool.size()).toBe(1)
+
+    const results = await Promise.all([
+      pool.claim(commonDir, repo, join(worktrees, 'race-a'), 'dovo/race-a', secondHead),
+      pool.claim(commonDir, repo, join(worktrees, 'race-b'), 'dovo/race-b', secondHead),
+    ])
+    expect(results.filter(Boolean)).toHaveLength(1)
+    expect(pool.size()).toBe(0)
+
+    let markStarted: (() => void) | undefined
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    let releaseWarm: (() => void) | undefined
+    const warmGate = new Promise<void>((resolve) => {
+      releaseWarm = resolve
+    })
+    const blockingGit = Object.assign(Object.create(Object.getPrototypeOf(git)), git, {
+      addWorktree: () => {
+        markStarted?.()
+        return warmGate
+      },
+    })
+    const waitPool = new StandbyWorktreePool(blockingGit, () => worktrees, 1)
+    const warming = waitPool.warm(commonDir, repo, secondHead)
+    await started
+    const controller = new AbortController()
+    const pendingClaim = waitPool.claim(
+      commonDir,
+      repo,
+      join(worktrees, 'aborted'),
+      'dovo/aborted',
+      secondHead,
+      controller.signal,
+    )
+    controller.abort(new Error('cancelled'))
+    await expect(pendingClaim).rejects.toThrow('cancelled')
+    releaseWarm?.()
+    await warming
+    await waitPool.dispose()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

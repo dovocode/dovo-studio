@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { remoteMcpTool } from './studio/remote-mcp.js'
 import { studioDataDirectory } from './dashboards/data-sources.js'
 import { StudioExtensions } from './studio-extensions/extensions.js'
@@ -132,6 +133,7 @@ export function createServices(
   policy = ManagedPolicy.load(),
   refreshProviderPath?: () => Promise<void>,
   whenActive: (start: () => void) => void = (start) => start(),
+  waitForProviderPath?: () => Promise<void>,
 ): Services {
   db.prepare("INSERT OR IGNORE INTO documents (id, value) VALUES ('runtime-identity', ?)").run(
     JSON.stringify(randomUUID()),
@@ -276,6 +278,7 @@ export function createServices(
       policy,
       refreshProviderPath,
       () => preferences.get().enableStandbyWorktrees,
+      waitForProviderPath,
     ),
     browserLiveTools = new BrowserLiveTools(),
     deviceReservations = new DeviceReservationStore(),
@@ -469,7 +472,15 @@ export function createServices(
   const pullCodeReviews = new PullCodeReviews(db, { store, pulls, titles, activity, git })
   const taskReviews = new TaskReviews(db, { store, tasks, git, checkouts, activity })
   tasks.setMcpApps(mcpApps)
-  tasks.setServerEnvironment((id) => threadServers.environment(id, 'agent'))
+  tasks.setServerEnvironment(
+    (id) => threadServers.environment(id, 'agent'),
+    (id, child) => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
+      const unregister = threadServers.registerProcess(id, child.pid, 'agent')
+      child.once('exit', unregister)
+      child.once('close', unregister)
+    },
+  )
   mcpApps.setSendMessage((taskId, messageId, text) =>
     tasks.send(taskId, messageId, text, [], { kind: 'system', label: 'MCP app' }),
   )
@@ -672,8 +683,8 @@ export function createServices(
               !!(watchCounts?.pipelines || watchCounts?.pullRequests))))
       if (
         !!task.waitingForFeedback === waiting &&
-        JSON.stringify(task.threadWatches) === JSON.stringify(threadWatches) &&
-        JSON.stringify(task.watchCounts) === JSON.stringify(watchCounts)
+        isDeepStrictEqual(task.threadWatches, threadWatches) &&
+        isDeepStrictEqual(task.watchCounts, watchCounts)
       )
         return task
       return { ...task, waitingForFeedback: waiting || undefined, threadWatches, watchCounts }
@@ -718,7 +729,7 @@ export function createServices(
   }
   tasks.onTurnCompleted = async (id, turnId) => {
     try {
-      const completedTask = store.task(id)
+      const completedTask = store.taskWithFiles(id)
       const model = completedTask.harness?.model
       for (const f of completedTask.files) {
         if (typeof f.after === 'string' && !f.after.includes('\0') && f.after.length <= 512_000) {
@@ -942,20 +953,23 @@ export function createServices(
         const openQuestions = questions.list()
         const openTerminals = terminals.list()
         const hibernatedIds = new Set(sessionLifecycle.listHibernated().map((h) => h.taskId))
+        const pendingInputTasks = new Set<string>()
+        for (const approval of openApprovals) pendingInputTasks.add(approval.taskId)
+        for (const question of openQuestions) pendingInputTasks.add(question.taskId)
+        const activeParentTasks = new Set<string>()
+        for (const child of allTasks) {
+          if (child.archivedAt || (child.status !== 'running' && !child.activeRunId)) continue
+          if (child.delegation?.parentTaskId) activeParentTasks.add(child.delegation.parentTaskId)
+          if (child.botJob?.botId) activeParentTasks.add(child.botJob.botId)
+        }
+        const terminalTasks = new Set<string>()
+        for (const term of openTerminals) if (term.taskId) terminalTasks.add(term.taskId)
         for (const t of allTasks) {
           if (t.archivedAt || t.replica || !t.sessionId || hibernatedIds.has(t.id)) continue
           const lastActivityMs = Date.parse(t.updatedAt ?? t.createdAt)
           const idleMs = Number.isFinite(lastActivityMs) ? Math.max(0, now - lastActivityMs) : 0
-          const hasPending =
-            openApprovals.some((a) => a.taskId === t.id) ||
-            openQuestions.some((q) => q.taskId === t.id)
-          const hasChildren =
-            allTasks.some(
-              (c) =>
-                !c.archivedAt &&
-                (c.delegation?.parentTaskId === t.id || c.botJob?.botId === t.id) &&
-                (c.status === 'running' || Boolean(c.activeRunId)),
-            ) || openTerminals.some((term) => term.taskId === t.id)
+          const hasPending = pendingInputTasks.has(t.id)
+          const hasChildren = activeParentTasks.has(t.id) || terminalTasks.has(t.id)
           const provider = t.harness?.provider ?? ''
           const supportsResume = ['claude', 'codex', 'opencode', 'pi'].includes(provider)
           sessionLifecycle.tryHibernate(t.id, t.sessionId, {

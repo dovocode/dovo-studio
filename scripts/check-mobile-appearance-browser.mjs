@@ -390,6 +390,18 @@ try {
   )
   await load()
   assert.equal(await page.evaluate(() => window.currentTheme.skin), 'winter')
+  for (const [label, expectedId] of [
+    ['Sakura', 'spring'],
+    ['Synthwave', 'synthwave'],
+    ['Blueprint', 'blueprint'],
+    ['Atelier', 'paper'],
+    ['Obsidian Gold', 'obsidian'],
+    ['Deep Sea', 'oceanic'],
+    ['CRT Amber', 'arcade'],
+  ]) {
+    await page.getByRole('radio', { name: label, exact: true }).click()
+    await page.waitForFunction((id) => window.currentTheme.skin === id, expectedId)
+  }
   await page.getByRole('radio', { name: 'None', exact: true }).click()
   await page.waitForFunction(() => window.currentTheme.skin === 'none')
   await page.waitForFunction(

@@ -479,9 +479,17 @@ export const snapshotSchema = mutableStruct({
   botItems: Schema.optional(mutableArray(botItemSchema)),
   /** `/api/tasks/race` and `/api/tasks/race/pick` parallel Best-of-N worktree races. */
   modelRaceSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/tasks/race/pick` supports `removeWorktrees` cleanup and race tasks persist `raceId`/`raceLabel`. */
+  modelRaceWorktreeCleanupSupported: Schema.optional(Schema.Literal(true)),
   /** Progressive MCP tool discovery (`compactAgentTools` preference). */
   compactAgentToolsSupported: Schema.optional(Schema.Literal(true)),
   compactAgentToolsEnabled: Schema.optional(Schema.Boolean),
+  /** Safe bounded discovery of local Git repos in standard home project folders. */
+  localRepoDiscoverySupported: Schema.optional(Schema.Literal(true)),
+  /** Direct human-triggered subagent launch from the thread Agents panel. */
+  manualSubagentSpawnSupported: Schema.optional(Schema.Literal(true)),
+  /** Local same-repo subagents can run inside their own isolated Git worktree. */
+  localSubagentWorktreeSupported: Schema.optional(Schema.Literal(true)),
   /** Loopback in-process Streamable HTTP MCP endpoint (`/api/agent-tools/mcp`) available. */
   inProcessAgentToolsMcp: Schema.optional(Schema.Literal(true)),
   botMentionAutoRunSupported: Schema.optional(Schema.Literal(true)),
@@ -1064,7 +1072,7 @@ export const runtimePreferencesSchema = mutableStruct({
     Schema.withDecodingDefaultType(Effect.sync(() => true)),
   ),
   /** Advertise only core MCP tools eagerly and discover specialized Studio tools via code mode. */
-  compactAgentTools: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
+  compactAgentTools: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => true))),
   /** Allow paired human clients to authorize this runtime's access to their saved computers. */
   enableStudioPeerRegistration: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => true)),

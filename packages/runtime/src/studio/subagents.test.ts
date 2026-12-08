@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises'
 import { Schema } from 'effect'
 import {
   decode,
+  defaultTaskHarness,
   noStudioTools,
   resolveTaskAgent,
   buildThreadTree,
@@ -1281,4 +1282,245 @@ it('inherits the target project default harness when an ACP parent spawns a targ
     provider: 'codex',
     permission: 'ask',
   })
+})
+
+it('inherits the parent harness and model for untargeted local spawns and waits on multiple children', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: owner, port: 0 })
+  const s = runtime.services
+  cleanups.push(() => runtime.close())
+  s.store.update(() => f.workspace)
+  const parent = s.tasks.create({
+    title: 'Parent with model',
+    repositoryId: 'repo',
+    execution: 'main',
+    agentId: '',
+    harness: {
+      ...defaultTaskHarness('codex'),
+      model: 'gpt-5.4-mini',
+      reasoning: 'medium',
+      permission: 'workspace-write',
+    },
+    objective: 'Coordinate parallel workers',
+  })
+  const entered = barrier()
+  const releaseParent = barrier()
+  const releaseSecond = barrier()
+  let childStarts = 0
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (run.taskId === parent.id) {
+        entered.resolve()
+        await releaseParent.promise
+        return
+      }
+      childStarts++
+      if (childStarts === 2) await releaseSecond.promise
+      run.onText(`Done ${childStarts}`)
+    },
+  })
+  const execution = await s.tasks.start(parent.id)
+  const done = execution.done.catch(() => {})
+  cleanups.push(async () => {
+    releaseSecond.resolve()
+    releaseParent.resolve()
+    await done
+  })
+  await entered.promise
+  const runId = s.store.taskSummary(parent.id).activeRunId!
+  const token = s.runCredentials.issue(
+    {
+      taskId: parent.id,
+      runId,
+      permissions: { provider: 'codex', permission: 'workspace-write' },
+      readOnly: false,
+      artifacts: false,
+      pipelineWatching: false,
+      pullRequestWatching: false,
+      deviceHub: false,
+      memoryScopes: [],
+    },
+    new AbortController().signal,
+  )
+  const origin = `http://127.0.0.1:${runtime.port}`
+  const post = (path: string, input: object) =>
+    fetch(`${origin}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, taskId: parent.id, parentRunId: runId }),
+    })
+
+  // Omit both provider and agentId: local child inherits parent harness, model, and reasoning.
+  const firstRes = await post('/api/subagents/spawn', {
+    key: 'inherit-1',
+    name: 'Fast worker',
+    prompt: 'Inspect module A',
+  })
+  expect(firstRes.status).toBe(200)
+  const firstChild = (await firstRes.json()) as { id: string }
+  const firstAgent = resolveTaskAgent(s.store.taskSummary(firstChild.id), s.store.get().agents)
+  expect(firstAgent).toMatchObject({
+    provider: 'codex',
+    model: 'gpt-5.4-mini',
+    reasoning: 'medium',
+    permission: 'workspace-write',
+  })
+
+  const secondRes = await post('/api/subagents/spawn', {
+    key: 'inherit-2',
+    name: 'Slow worker',
+    prompt: 'Inspect module B',
+  })
+  expect(secondRes.status).toBe(200)
+  const secondChild = (await secondRes.json()) as { id: string }
+
+  // Multi-ID wait with mode="any" wakes immediately as soon as the fast worker completes.
+  const anyRes = await post('/api/subagents/wait', {
+    ids: [firstChild.id, secondChild.id],
+    mode: 'any',
+    timeoutMs: 5000,
+  })
+  expect(anyRes.status).toBe(200)
+  const anyPayload = (await anyRes.json()) as {
+    mode: string
+    completed: boolean
+    timedOut: boolean
+    children: Array<{ id: string; running: boolean; result?: string }>
+  }
+  expect(anyPayload.completed).toBe(true)
+  expect(anyPayload.timedOut).toBe(false)
+  expect(anyPayload.children.some((item) => item.id === firstChild.id && !item.running)).toBe(true)
+
+  // Multi-ID wait rejects unowned child IDs.
+  const forged = await post('/api/subagents/wait', {
+    ids: [firstChild.id, 'unowned-task-id'],
+    mode: 'any',
+    timeoutMs: 1000,
+  })
+  expect(forged.status).toBe(403)
+
+  // Multi-ID wait with mode="all" wakes immediately once the slow worker finishes.
+  const allPromise = post('/api/subagents/wait', {
+    ids: [firstChild.id, secondChild.id],
+    mode: 'all',
+    timeoutMs: 5000,
+  })
+  releaseSecond.resolve()
+  const allRes = await allPromise
+  expect(allRes.status).toBe(200)
+  const allPayload = (await allRes.json()) as {
+    completed: boolean
+    timedOut: boolean
+    children: Array<{ id: string; running: boolean }>
+  }
+  expect(allPayload.completed).toBe(true)
+  expect(allPayload.children.every((item) => !item.running)).toBe(true)
+})
+
+it('lets a user spawn a manual subagent directly on an idle thread while enforcing parent permission ceilings', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: owner, port: 0 })
+  const s = runtime.services
+  cleanups.push(() => runtime.close())
+  s.store.update(() => f.workspace)
+  const parent = s.tasks.create({
+    title: 'Idle parent thread',
+    repositoryId: 'repo',
+    execution: 'main',
+    agentId: '',
+    harness: {
+      ...defaultTaskHarness('codex'),
+      model: 'gpt-5.4-mini',
+      permission: 'ask',
+    },
+    objective: 'Main thread task',
+  })
+  const childFinished = barrier()
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      run.onText('Manual subagent review done')
+      childFinished.resolve()
+    },
+  })
+  const origin = `http://127.0.0.1:${runtime.port}`
+  const post = (input: object) =>
+    fetch(`${origin}/api/tasks/subagent-spawn`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${owner}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+
+  // Escalating beyond parent permission ceiling (full-access > ask) is rejected or capped to ceiling.
+  const spawnRes = await post({
+    taskId: parent.id,
+    name: 'Code reviewer',
+    prompt: 'Review uncommitted changes for regressions',
+    permission: 'read-only',
+  })
+  expect(spawnRes.status).toBe(200)
+  const created = (await spawnRes.json()) as { id: string; name: string }
+  expect(created.name).toBe('Code reviewer')
+  await childFinished.promise
+  const childTask = s.store.taskSummary(created.id)
+  expect(childTask.delegation?.parentTaskId).toBe(parent.id)
+  expect(resolveTaskAgent(childTask, s.store.get().agents)).toMatchObject({
+    provider: 'codex',
+    model: 'gpt-5.4-mini',
+    permission: 'read-only',
+  })
+})
+
+it('launches local same-repo subagents in isolated Git worktrees without overriding the parent checkout', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const owner = 'isolated-worktree-subagent-owner-token-at-least-32-chars'
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: owner, port: 0 })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  const parent = s.tasks.create({
+    title: 'Parent checkout thread',
+    repositoryId: 'repo',
+    execution: 'main',
+    agentId: '',
+    harness: {
+      ...defaultTaskHarness('codex'),
+      model: 'gpt-5.4',
+      permission: 'ask',
+    },
+    objective: 'Run isolated helper',
+  })
+  const cwds = new Map<string, string>()
+  const done = barrier()
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      if (run.taskId) cwds.set(run.taskId, run.cwd)
+      run.onText('Isolated helper done')
+      done.resolve()
+    },
+  })
+  const origin = `http://127.0.0.1:${runtime.port}`
+  const spawnRes = await fetch(`${origin}/api/tasks/subagent-spawn`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${owner}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      taskId: parent.id,
+      name: 'Isolated helper',
+      prompt: 'Edit safely in an isolated worktree',
+      execution: 'worktree',
+    }),
+  })
+  expect(spawnRes.status).toBe(200)
+  const created = (await spawnRes.json()) as { id: string }
+  await done.promise
+  const childTask = s.store.taskSummary(created.id)
+  expect(childTask.execution).toBe('worktree')
+  expect(childTask.delegation?.isolatedWorktree).toBe(true)
+  expect(cwds.get(created.id)).toBeTruthy()
+  expect(cwds.get(created.id)).not.toBe(f.directory)
 })

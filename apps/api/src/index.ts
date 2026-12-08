@@ -18,7 +18,7 @@ import { shutdownSignal } from './shutdown-signal.js'
 import { acquireProcessLock } from './process-lock.js'
 import { runtimeOwnerToken } from './owner-token.js'
 import { assertLaunchAllowed, waitForActivation } from './server-update-recovery.js'
-import { refreshableLoginPath } from './login-path.js'
+import { deferredLoginPath } from './login-path.js'
 
 if (!process.env.DOVO_RELEASE_VERSION) {
   try {
@@ -81,9 +81,10 @@ process.on('uncaughtException', (error) => {
 const profile = startupProfile('server')
 profile?.('modules loaded')
 const shutdown = shutdownSignal(process)
-const refreshProviderPath =
-  process.env.DOVO_LOGIN_PATH === 'off' ? undefined : refreshableLoginPath()
-profile?.('login path resolved')
+const loginPath = process.env.DOVO_LOGIN_PATH === 'off' ? undefined : deferredLoginPath()
+const refreshProviderPath = loginPath?.refresh
+const waitForProviderPath = loginPath?.whenReady
+profile?.('login path queued')
 
 const program = Effect.scoped(
   Effect.gen(function* () {
@@ -158,8 +159,6 @@ const program = Effect.scoped(
       })
     yield* Effect.gen(function* () {
       const runtime = yield* RuntimeHost
-      if (!activationId) yield* initialize(runtime.services)
-      profile?.('runtime and agent defaults ready')
       const address = connectionAddress(runtime.port)
       if (!activationId) yield* publish(runtime.port)
       yield* Effect.sync(() => {
@@ -172,6 +171,17 @@ const program = Effect.scoped(
         profile?.('connection published')
         process.send?.({ type: 'ready', port: runtime.port, address })
       })
+      if (!activationId) {
+        void (async () => {
+          try {
+            await waitForProviderPath?.()
+            await initializeAgentDefaults(runtime.services)
+            profile?.('agent defaults ready')
+          } catch (error) {
+            console.error('Could not initialize agent defaults:', error)
+          }
+        })()
+      }
       yield* Effect.never
     }).pipe(
       Effect.provide(
@@ -179,6 +189,7 @@ const program = Effect.scoped(
           databasePath,
           ownerToken,
           refreshProviderPath,
+          waitForProviderPath,
           host: desktopDualListener ? '127.0.0.1' : bindHost,
           port: desktopDualListener ? 0 : externalPort,
           waitForActivation: activationId

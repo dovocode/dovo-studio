@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChatImageEditContext, type ChatImageUpload } from './chat-image-edit-context'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
 import {
   attachmentReadSchema,
   taskImageReadSchema,
@@ -11,6 +12,12 @@ import {
 } from '@dovo/protocol'
 import { Dialog, DialogContent, DialogTitle } from '@dovo/studio-ui'
 
+const selectImageEditWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  connection: store.connection,
+})
+
 export function ChatImageEditProvider({
   children,
   disabled = false,
@@ -20,7 +27,7 @@ export function ChatImageEditProvider({
   disabled?: boolean
   onEdit?: () => void
 }) {
-  const { request, connected, connection } = useWorkspace()
+  const { request, connected, connection } = useSelectedWorkspace(selectImageEditWorkspace)
   const uploader = useRef<ChatImageUpload | null>(null)
   const [available, setAvailable] = useState(false)
   const [register] = useState(() => (upload: ChatImageUpload | null) => {

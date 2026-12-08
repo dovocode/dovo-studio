@@ -30,6 +30,9 @@ const genericFamilies = new Set([
   'ui-sans-serif',
   'ui-monospace',
   'ui-serif',
+  'ui-rounded',
+  'cursive',
+  'fantasy',
 ])
 
 /** Quote installed family names so commas/quotes cannot change the CSS font stack. */

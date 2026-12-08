@@ -13,7 +13,11 @@ import type { AgentAdapter } from '../../execution/types.js'
 import { processEnvironment } from '../../../process.js'
 import { stopOwnedChild } from '../../execution/stop-owned-child.js'
 import { nativeWait } from '../shared/native.js'
-import { mcpHeaders, mcpServerEnvironment } from '../../configuration/mcp-settings.js'
+import {
+  mcpHeaders,
+  mcpServerEnvironment,
+  usesInProcessHttpMcp,
+} from '../../configuration/mcp-settings.js'
 
 export function openCursorWorker(agent: AgentDiscovery, cwd: string, entry?: URL) {
   const compiled = new URL('./cursor-worker.js', import.meta.url)
@@ -133,7 +137,7 @@ export function createCursorAdapter(openWorker = openCursorWorker): AgentAdapter
               )
               .map((server) => [
                 server.name,
-                server.transport === 'stdio'
+                server.transport === 'stdio' && !usesInProcessHttpMcp(server)
                   ? {
                       type: 'stdio',
                       command: server.command,

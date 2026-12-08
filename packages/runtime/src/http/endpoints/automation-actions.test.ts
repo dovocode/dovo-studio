@@ -201,8 +201,15 @@ for (const kind of ['normal', 'automation', 'bot'] as const) {
       const before = t.s().jobs.list().length
       const threads = t.s().store.get().tasks.length
       const available = await tools.list()
-      expect(available.some((tool) => tool.name === 'automation_list')).toBe(true)
-      expect(available.some((tool) => tool.name === 'automation_prepare')).toBe(true)
+      const deferred = available.find((tool) => tool.name === 'code')?.description ?? ''
+      expect(
+        available.some((tool) => tool.name === 'automation_list') ||
+          deferred.includes('automation_list'),
+      ).toBe(true)
+      expect(
+        available.some((tool) => tool.name === 'automation_prepare') ||
+          deferred.includes('automation_prepare'),
+      ).toBe(true)
       const listed = await tools.call('automation_list', {})
       expect(listed.error).toBe(false)
       const catalog: unknown = JSON.parse(listed.text)

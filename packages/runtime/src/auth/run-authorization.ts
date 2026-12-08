@@ -226,24 +226,35 @@ export function authorizeRunRoute(
         '/api/subagents/answer',
       ].includes(path)
     ) {
-      const child = s.store.get().tasks.find((task) => task.id === input.id)
-      const targeted = s.threadWatch
-        .list(grant.taskId)
-        .some((watch) => watch.delegated && targetedChildId(watch) === input.id)
-      const native =
-        path !== '/api/subagents/send' &&
-        s.store
-          .taskSummary(grant.taskId)
-          .subagents?.some((agent) => agent.source !== 'dovo' && agent.completionId === input.id)
-      const savedNative =
-        path !== '/api/subagents/send' &&
-        typeof input.id === 'string' &&
-        input.id.startsWith('native-result:') &&
-        s.store
-          .taskSummary(grant.taskId)
-          .subagentInbox?.some((message) => message.subagentResultId === input.id)
-      if (child?.delegation?.parentTaskId !== grant.taskId && !targeted && !native && !savedNative)
-        denied()
+      const targetIds =
+        path === '/api/subagents/wait' && Array.isArray(input.ids) ? input.ids : [input.id]
+      if (!targetIds.length) denied()
+      const tasks = s.store.get().tasks
+      const watches = s.threadWatch.list(grant.taskId)
+      const parentSummary = s.store.taskSummary(grant.taskId)
+      for (const targetId of targetIds) {
+        if (typeof targetId !== 'string' || !targetId) denied()
+        const child = tasks.find((task) => task.id === targetId)
+        const targeted = watches.some(
+          (watch) => watch.delegated && targetedChildId(watch) === targetId,
+        )
+        const native =
+          path !== '/api/subagents/send' &&
+          parentSummary.subagents?.some(
+            (agent) => agent.source !== 'dovo' && agent.completionId === targetId,
+          )
+        const savedNative =
+          path !== '/api/subagents/send' &&
+          targetId.startsWith('native-result:') &&
+          parentSummary.subagentInbox?.some((message) => message.subagentResultId === targetId)
+        if (
+          child?.delegation?.parentTaskId !== grant.taskId &&
+          !targeted &&
+          !native &&
+          !savedNative
+        )
+          denied()
+      }
     }
     // Child access narrowing is enforced by Tasks.subagentSpawn, including read-only parents.
     return grant

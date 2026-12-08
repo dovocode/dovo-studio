@@ -57,7 +57,11 @@ for (const origin of ['normal', 'automation'] as const)
       const tools = await connect(input)
       try {
         const available = await tools.client.listTools()
-        expect(available.tools.some((tool) => tool.name === 'thread_prepare')).toBe(true)
+        const deferred = available.tools.find((tool) => tool.name === 'code')?.description ?? ''
+        expect(
+          available.tools.some((tool) => tool.name === 'thread_prepare') ||
+            deferred.includes('thread_prepare'),
+        ).toBe(true)
         const before = s.store.get().tasks.length
         const runs = s.jobs.list().length
         const result = CallToolResultSchema.parse(

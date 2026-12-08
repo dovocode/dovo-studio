@@ -23,12 +23,19 @@ beforeEach(() => {
 it('lets an agent read, save, activate, switch, and delete custom skins via studio_ui', () => {
   const initial = executeStudioUI(fakeDocument, { action: 'skin-read', sessionId: 'ui-1' }) as {
     skin: string
+    builtins: Array<{ id: string }>
     customSkins: unknown[]
-    schema: { badgeIcon: string[] }
+    schema: { badgeIcon: string[]; fonts: unknown; svg: unknown }
+    svgTemplates: Array<{ id: string; slot: string }>
   }
   expect(initial.skin).toBe('none')
+  expect(initial.builtins.map((item) => item.id)).toContain('synthwave')
+  expect(initial.builtins.map((item) => item.id)).toContain('blueprint')
   expect(initial.customSkins).toEqual([])
   expect(initial.schema.badgeIcon).toContain('sparkles')
+  expect(initial.schema.fonts).toBeDefined()
+  expect(initial.schema.svg).toBeDefined()
+  expect(initial.svgTemplates.some((item) => item.slot === 'brandIcon')).toBe(true)
 
   const saved = executeStudioUI(fakeDocument, {
     action: 'skin-save',
@@ -40,11 +47,19 @@ it('lets an agent read, save, activate, switch, and delete custom skins via stud
       description: 'Electric magenta-cyan skyline with crisp scanlines.',
       badgeIcon: 'zap',
       typography: 'mono',
-      chromeStyle: 'sharp',
+      chromeStyle: 'neon',
       backdrop: 'scanlines',
-      composerTop: 'glow-rail',
-      windowBottom: 'bezel',
-      particles: { kind: 'stars', direction: 'float' },
+      composerTop: 'custom-svg',
+      windowBottom: 'synth-grid',
+      particles: { kind: 'diamonds', direction: 'float', density: 1.2 },
+      surfaces: { radius: 'crisp', borderStyle: 'solid', brandText: 'NEON' },
+      fonts: { heading: 'Georgia', headingUppercase: true },
+      svg: {
+        brandIcon:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="var(--skin-custom-accent)"/></svg>',
+        composerTop:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 16"><line x1="0" y1="8" x2="400" y2="8" stroke="var(--skin-custom-accent)" stroke-width="2"/></svg>',
+      },
       effectsLabel: 'Neon glow',
       dark: {
         accent: '#f43f5e',
@@ -53,6 +68,7 @@ it('lets an agent read, save, activate, switch, and delete custom skins via stud
         border: '#9d174d',
         particle: '#67e8f9',
         rim: '#fda4af',
+        background: '#0d061b',
       },
       light: {
         accent: '#e11d48',
@@ -63,11 +79,16 @@ it('lets an agent read, save, activate, switch, and delete custom skins via stud
         rim: '#ffffff',
       },
     },
-  }) as { skin: string; effects: string; customSkins: Array<{ id: string; createdBy?: string }> }
+  }) as {
+    skin: string
+    effects: string
+    customSkins: Array<{ id: string; createdBy?: string; svg?: { brandIcon?: string } }>
+  }
   expect(saved.skin).toBe('custom-synthwave-neon')
   expect(saved.effects).toBe('lively')
   expect(saved.customSkins).toHaveLength(1)
   expect(saved.customSkins[0]?.createdBy).toBe('agent')
+  expect(saved.customSkins[0]?.svg?.brandIcon).toContain('<svg ')
 
   const switched = executeStudioUI(fakeDocument, {
     action: 'skin-set',

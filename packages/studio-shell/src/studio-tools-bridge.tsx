@@ -1,12 +1,18 @@
 import { useEffect } from 'react'
-import { useWorkspace } from '@dovo/studio-core'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { decode, randomUUID, studioUIPollResultSchema } from '@dovo/protocol'
 import { executeStudioUI } from './studio-tools-ui'
 
+const selectStudioToolsBridge = (store: WorkspaceContextValue) => ({
+  connection: store.connection,
+  connected: store.connected,
+  enabled: store.snapshot?.studioTools?.ui ?? false,
+})
+
 /** Opt-in bridge to this already paired desktop/web client. Native mobile uses Device Hub. */
 export function StudioToolsBridge() {
-  const { connection, connected, snapshot } = useWorkspace()
-  const enabled = snapshot?.studioTools?.ui ?? false
+  const { connection, connected, enabled } = useSelectedWorkspace(selectStudioToolsBridge)
   useEffect(() => {
     if (!enabled || !connected || !connection) return
     const hostname = new URL(connection.address).hostname

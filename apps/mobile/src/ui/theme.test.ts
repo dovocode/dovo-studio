@@ -88,3 +88,57 @@ it('resolves typography scale, app font, and bundled monospace font cleanly', ()
   expect(customTheme.typography.fontFamily).toBeTruthy()
   expect(customTheme.typography.monospaceFontFamily).toContain('JetBrainsMono')
 })
+
+it('applies deep custom skin surface overrides, typography, and geometry while preserving high contrast', () => {
+  const customSkin = {
+    id: 'custom-atelier' as const,
+    name: 'Atelier',
+    description: 'Warm ink and paper',
+    badgeIcon: 'feather' as const,
+    typography: 'serif' as const,
+    chromeStyle: 'paper' as const,
+    backdrop: 'paper-wash' as const,
+    composerTop: 'double-rule' as const,
+    windowBottom: 'none' as const,
+    particles: { kind: 'stars' as const },
+    surfaces: { radius: 'sharp' as const, borderWidth: 'medium' as const },
+    fonts: { app: 'Georgia' },
+    dark: {
+      accent: '#ef4444',
+      secondary: '#d97706',
+      surfaceTint: '#241e18',
+      border: '#5c4f40',
+      particle: '#eab308',
+      rim: '#f5e6cc',
+      background: '#161310',
+      card: '#1f1a15',
+      foreground: '#faf6ee',
+    },
+    light: {
+      accent: '#b91c1c',
+      secondary: '#b45309',
+      surfaceTint: '#f6f0e4',
+      border: '#d6c8b2',
+      particle: '#ca8a04',
+      rim: '#fffdf8',
+    },
+  }
+  const styled = createMobileTheme('dovo', 'dark', undefined, {
+    skin: customSkin.id,
+    customSkins: [customSkin],
+  })
+  expect(styled.colors.background).toBe('#161310')
+  expect(styled.colors.surface).toBe('#1f1a15')
+  expect(styled.colors.text).toBe('#faf6ee')
+  expect(styled.typography.fontFamily).toBe('Georgia')
+  expect(styled.styles.card.borderRadius).toBe(4)
+  expect(styled.styles.card.borderWidth).toBe(1.5)
+
+  const accessible = createMobileTheme('dovo', 'dark', undefined, {
+    skin: customSkin.id,
+    customSkins: [customSkin],
+    highContrast: true,
+  })
+  expect(accessible.colors.background).toBe('#000000')
+  expect(accessible.colors.text).toBe('#ffffff')
+})

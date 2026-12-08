@@ -5,7 +5,11 @@ import { parseDocument, stringify } from 'yaml'
 import { decode, decodeResult } from '@dovo/protocol'
 import type { Agent } from '@dovo/protocol'
 import { Schema } from 'effect'
-import { mcpHeaders, mcpServerEnvironment } from '../../configuration/mcp-settings.js'
+import {
+  mcpHeaders,
+  mcpServerEnvironment,
+  usesInProcessHttpMcp,
+} from '../../configuration/mcp-settings.js'
 import { processEnvironment } from '../../../process.js'
 
 const record = Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))
@@ -42,7 +46,7 @@ export async function hermesConfig(agent: Agent, parent = tmpdir()) {
     if (Object.hasOwn(mcp, server.name))
       throw new Error(`Hermes administrator policy already configures MCP server ${server.name}`)
     mcp[server.name] =
-      server.transport === 'stdio'
+      server.transport === 'stdio' && !usesInProcessHttpMcp(server)
         ? { command: server.command, args: server.args, env: mcpServerEnvironment(server) }
         : { url: server.url, transport: 'http', headers: mcpHeaders(server) }
   }

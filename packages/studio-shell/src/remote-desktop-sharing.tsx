@@ -1,7 +1,13 @@
 import { useState } from 'react'
-import { WorkspaceScope, useRuntimeSources, useWorkspace } from '@dovo/studio-core'
+import { WorkspaceScope, useRuntimeSources, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { remoteDesktopResponseSchema } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
+
+const selectSharingStatus = (store: WorkspaceContextValue) => ({
+  session: store.snapshot?.remoteDesktopSession,
+  request: store.request,
+})
 
 export function RemoteDesktopSharing() {
   const sources = useRuntimeSources().filter(
@@ -22,10 +28,9 @@ export function RemoteDesktopSharing() {
   )
 }
 function SharingStatus({ name }: { name: string }) {
-  const { snapshot, request } = useWorkspace()
+  const { session, request } = useSelectedWorkspace(selectSharingStatus)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const session = snapshot?.remoteDesktopSession
   if (!session) return null
   return (
     <div className="space-y-2">

@@ -8,9 +8,10 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import {
   modelCatalogSchema,
   modelDiscoveryInput,
-  useWorkspace,
   type TaskHarness,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 const modelLabels = (() => {
   try {
     return createModelLabels(localStorage)
@@ -28,8 +29,17 @@ export function useModelLabel(address: string | undefined, harness: ModelLabelHa
 }
 const cachedCatalogs = browserModelCatalogCache()
 const cachedSchema = Schema.NullOr(modelCatalogSchema)
+const selectHarnessCatalogWorkspace = (store: WorkspaceContextValue) => ({
+  request: store.request,
+  connected: store.connected,
+  connection: store.connection,
+  snapshot: store.snapshot,
+  activeRuntimeId: store.activeRuntimeId,
+})
 export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
-  const { request, connected, connection, snapshot, activeRuntimeId } = useWorkspace()
+  const { request, connected, connection, snapshot, activeRuntimeId } = useSelectedWorkspace(
+    selectHarnessCatalogWorkspace,
+  )
   const visible = useCatalogVisible()
   const savedModelName = useModelLabel(connection?.address, harness)
   const [state, setState] = useApplicationState({ key: '', loading: false, error: '' })

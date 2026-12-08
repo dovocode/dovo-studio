@@ -25,7 +25,8 @@ import { ComposerActivity } from '../chat/composer/composer-activity'
 import { TaskQuestions } from '../chat/thread/task-questions'
 import { TaskSecureInputs } from '../chat/thread/task-secure-inputs'
 import { RunControls } from '../chat/actions/run-controls'
-import { useAppPreferences, responses, useWorkspace, type Task } from '@dovo/studio-core'
+import { useAppPreferences, responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../workspace-selector'
 import { ChatThread } from '../chat/thread/chat-thread'
 import { Composer } from '../chat/composer/composer'
 import { MachineHandoffNotice } from './machine-handoff-notice'
@@ -38,12 +39,16 @@ import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
 import { BotMentionsStrip } from '../chat/thread/bot-mentions-strip'
 import { PlanApproval } from '../chat/thread/plan-approval'
 import { ReviewFindings } from '../chat/thread/review-findings'
+import { ActiveSubagentsStrip } from './active-subagents-strip'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
 import { Button } from '@dovo/studio-ui'
 import { ArtifactOpenContext } from '../chat/artifact-open-context'
 import { TaskPullLinkDialog } from '../dialogs/task-pull-link-dialog'
 import { ChatImageEditProvider } from '../chat/composer/chat-image-edit'
 import { ConversationVisibilityContext } from '../chat/conversation-visibility'
+const conversationPreferenceKeys = ['collapseComposerOnScroll', 'minimalComposer'] as const
+const EMPTY_THREAD_PENDING: readonly PendingMessage[] = []
+
 export function TaskConversation({
   task,
   historyLoaded,
@@ -54,6 +59,7 @@ export function TaskConversation({
   historyUnauthorized = false,
   onReview,
   onCodeReview,
+  onOpenAgents,
   onTerminal,
   onBrowser,
   onPullLink,
@@ -86,6 +92,7 @@ export function TaskConversation({
   historyUnauthorized?: boolean
   onReview: () => void
   onCodeReview?: (finding?: CodeFinding) => void
+  onOpenAgents?: () => void
   onTerminal?: (terminalId: string) => void
   onBrowser?: (url: string) => void
   onPullLink?: (url: string) => boolean
@@ -105,7 +112,9 @@ export function TaskConversation({
 }) {
   const uiText = useInterfaceText()
 
-  const { collapseComposerOnScroll, minimalComposer } = useAppPreferences()
+  const { collapseComposerOnScroll, minimalComposer } = useAppPreferences(
+    conversationPreferenceKeys,
+  )
   const [templateInsert, setTemplateInsert] = useState<{
     id: string
     text: string
@@ -141,24 +150,37 @@ export function TaskConversation({
   }, [collapseComposerOnScroll, minimalComposer])
   const [managePullTask, setManagePullTask] = useState<string | null>(null)
   const [pending, setPending] = useApplicationState<(PendingMessage & { scope: string })[]>([])
+  const selectConversationWorkspace = useCallback(
+    (store: WorkspaceContextValue) => ({
+      pendingMessages: store.pendingMessages,
+      connection: store.connection,
+      project: store.workspace.repositories.find((repository) => repository.id === task.repositoryId),
+      hasBlockingInput:
+        (store.snapshot?.questions ?? []).some((item) => item.taskId === task.id) ||
+        (store.snapshot?.secureInputs ?? []).some((item) => item.taskId === task.id) ||
+        (store.snapshot?.approvals ?? []).some((item) => item.taskId === task.id),
+      detailLoaded:
+        !store.snapshot?.detailTaskIds || store.snapshot.detailTaskIds.includes(task.id),
+      request: store.request,
+      connected: store.connected,
+      activeRuntimeId: store.activeRuntimeId,
+    }),
+    [task.id, task.repositoryId],
+  )
   const {
     pendingMessages: savedMessages,
     connection,
-    workspace,
-    snapshot,
+    project,
+    hasBlockingInput,
+    detailLoaded,
     request,
     connected,
     activeRuntimeId,
-  } = useWorkspace()
-  const hasBlockingInput =
-    (snapshot?.questions ?? []).some((item) => item.taskId === task.id) ||
-    (snapshot?.secureInputs ?? []).some((item) => item.taskId === task.id) ||
-    (snapshot?.approvals ?? []).some((item) => item.taskId === task.id)
+  } = useSelectedWorkspace(selectConversationWorkspace)
   const pendingRecovery =
     recoveryInsert?.taskId === task.id && recoveryInsert.scope === runtimeRecoveryScope(connection)
       ? recoveryInsert
       : null
-  const project = workspace.repositories.find((repository) => repository.id === task.repositoryId)
   const pendingScope = JSON.stringify([connection?.address, connection?.token, task.id])
   const onPending = useCallback(
     (message: PendingMessage | null) => {
@@ -195,14 +217,20 @@ export function TaskConversation({
       return next.length === items.length ? items : next
     })
   }, [id, messages, queue, pendingScope])
-  const threadPending = visiblePending.filter((item) => item.destination !== 'queue')
+  const threadPending = useMemo(() => {
+    const filtered = visiblePending.filter((item) => item.destination !== 'queue')
+    return filtered.length ? filtered : EMPTY_THREAD_PENDING
+  }, [visiblePending])
   const startingMessage = startingConversationMessage(task)
-  const queueTask = {
-    ...task,
-    queue: pendingMessageQueue(task, visiblePending).filter(
-      (message) => message.id !== startingMessage?.id,
-    ),
-  }
+  const queueTask = useMemo(
+    () => ({
+      ...task,
+      queue: pendingMessageQueue(task, visiblePending).filter(
+        (message) => message.id !== startingMessage?.id,
+      ),
+    }),
+    [task, visiblePending, startingMessage?.id],
+  )
   const displayedTask = useMemo(
     () => ({
       id,
@@ -246,8 +274,7 @@ export function TaskConversation({
     !task.historyBefore &&
     !compactions?.length &&
     !historyError
-  const loaded =
-    historyLoaded ?? (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(task.id))
+  const loaded = historyLoaded ?? detailLoaded
   const viewed = useTaskViewed(task, visible && loaded && !temporary)
   const preparation = taskPreparation(task)
   const startup = providerStartupLabel(task)
@@ -453,6 +480,11 @@ export function TaskConversation({
               )}
               <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
+              <ActiveSubagentsStrip
+                task={task}
+                onOpenAgents={onOpenAgents}
+                onInsertResult={useTemplate}
+              />
               <BotMentionsStrip task={task} />
             </>
           )}

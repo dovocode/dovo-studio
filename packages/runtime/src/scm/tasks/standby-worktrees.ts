@@ -25,56 +25,93 @@ interface StandbyEntry {
 }
 
 /**
- * Bounded 1-slot pre-warmed standby worktree pool per active git repository.
- * Pre-creates a detached clean worktree (including CoW caches) in the background so the next
- * thread worktree can claim it via `git worktree move` + `git checkout -B <branch>` in <300ms.
+ * Bounded multi-slot pre-warmed standby worktree pool per active git repository (default 2 slots).
+ * Pre-creates detached clean worktrees (including CoW caches) in the background so new threads,
+ * isolated subagents, and Model Race competitors can claim them in ~20-300ms.
  */
 export class StandbyWorktreePool {
-  private readonly slots = new Map<string, StandbyEntry>()
-  private readonly warming = new Map<string, Promise<void>>()
+  private readonly slots = new Map<string, StandbyEntry[]>()
+  private readonly warming = new Map<string, Set<Promise<void>>>()
   private readonly scheduled = new Map<string, ReturnType<typeof setTimeout>>()
   private disposed = false
 
   constructor(
     private readonly git: GitService,
     private readonly worktreesRoot: () => string,
+    private readonly maxSlots = 4,
   ) {}
 
   size(): number {
-    return this.slots.size
+    let total = 0
+    for (const entries of this.slots.values()) total += entries.length
+    return total
   }
 
   has(commonDir: string): boolean {
-    return this.slots.has(commonDir)
+    return (this.slots.get(commonDir)?.length ?? 0) > 0
   }
 
-  /** Pre-warm a single detached standby worktree for `repoRoot` at `baseCommit`. */
+  private countFor(commonDir: string): number {
+    return (this.slots.get(commonDir)?.length ?? 0) + (this.warming.get(commonDir)?.size ?? 0)
+  }
+
+  /** Pre-warm a detached standby worktree for `repoRoot` at `baseCommit` up to `maxSlots`. */
   async warm(commonDir: string, repoRoot: string, baseCommit: string): Promise<void> {
-    if (this.disposed || this.slots.has(commonDir)) return
+    if (this.disposed) return
+    const ready = this.slots.get(commonDir)?.length ?? 0
     const inflight = this.warming.get(commonDir)
-    if (inflight) return inflight
+    if (ready + (inflight?.size ?? 0) >= this.maxSlots) {
+      if (inflight?.size) await Promise.allSettled([...inflight])
+      return
+    }
+    const set = inflight ?? new Set<Promise<void>>()
+    this.warming.set(commonDir, set)
     const task = (async () => {
       const root = join(this.worktreesRoot(), '.standby')
       await mkdir(root, { recursive: true })
       const directory = join(root, `standby-${randomUUID().slice(0, 8)}`)
       try {
         await this.git.addWorktree(repoRoot, directory, ['--detach', directory, baseCommit])
-        this.slots.set(commonDir, { directory, baseCommit, createdAt: Date.now() })
+        if (this.disposed) {
+          await this.git
+            .command(repoRoot, ['worktree', 'remove', '--force', directory])
+            .catch(() => undefined)
+          await rm(directory, { recursive: true, force: true }).catch(() => undefined)
+          return
+        }
+        const entries = this.slots.get(commonDir) ?? []
+        entries.push({ directory, baseCommit, createdAt: Date.now() })
+        this.slots.set(commonDir, entries)
       } catch {
         await rm(directory, { recursive: true, force: true }).catch(() => undefined)
       }
     })().finally(() => {
-      this.warming.delete(commonDir)
+      set.delete(task)
+      if (!set.size && this.warming.get(commonDir) === set) this.warming.delete(commonDir)
     })
-    this.warming.set(commonDir, task)
+    set.add(task)
     return task
   }
 
+  /** Ensure up to `targetSlots` (clamped to `maxSlots`) standby worktrees are warm for `commonDir`. */
+  async ensureTarget(
+    commonDir: string,
+    repoRoot: string,
+    baseCommit: string,
+    targetSlots = this.maxSlots,
+  ): Promise<void> {
+    const goal = Math.min(Math.max(1, targetSlots), this.maxSlots)
+    const missing = goal - this.countFor(commonDir)
+    if (missing <= 0 || this.disposed) return
+    await Promise.allSettled(
+      Array.from({ length: missing }, () => this.warm(commonDir, repoRoot, baseCommit)),
+    )
+  }
+
   /**
-   * Atomically claim the standby worktree, moving it to `targetDirectory` and creating `branch`
-   * at `expectedCommit`. Even when `main` moved ahead since warming, checking out `expectedCommit`
-   * inside the clean standby worktree only touches delta files instead of checking out the full tree.
-   * Skips claiming when `expectedCommit` uses `.worktreesparse` and differs from `slot.baseCommit`.
+   * Atomically claim a standby worktree, moving it to `targetDirectory` and creating `branch`
+   * at `expectedCommit`. Prefers an exact-commit slot for ~20ms O(1) branch attachment, and waits
+   * briefly (up to 300ms) for an almost-finished in-flight warm before falling back.
    */
   async claim(
     commonDir: string,
@@ -84,15 +121,49 @@ export class StandbyWorktreePool {
     expectedCommit: string,
     signal?: AbortSignal,
   ): Promise<boolean> {
-    const slot = this.slots.get(commonDir)
-    if (!slot) return false
+    let entries = this.slots.get(commonDir)
+    if (!entries?.length) {
+      const inflight = this.warming.get(commonDir)
+      if (inflight?.size && !signal?.aborted) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        let wake: (() => void) | undefined
+        const wait = new Promise<void>((resolve) => {
+          wake = resolve
+          timer = setTimeout(resolve, 1000)
+          timer.unref()
+        })
+        const onAbort = () => {
+          if (timer) clearTimeout(timer)
+          wake?.()
+        }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        try {
+          await Promise.race([Promise.any([...inflight]).catch(() => undefined), wait])
+        } finally {
+          if (timer) clearTimeout(timer)
+          signal?.removeEventListener('abort', onAbort)
+        }
+        signal?.throwIfAborted()
+        entries = this.slots.get(commonDir)
+      }
+    }
+    if (!entries?.length) return false
+    const exactIndex = entries.findIndex((entry) => entry.baseCommit === expectedCommit)
+    let slotIndex = exactIndex >= 0 ? exactIndex : 0
+    let slot = entries[slotIndex]!
     if (slot.baseCommit !== expectedCommit) {
       const sparseEntry = await this.git
         .command(repoRoot, ['ls-tree', expectedCommit, '--', '.worktreesparse'])
         .catch(() => 'skip')
       if (sparseEntry.trim()) return false
+      entries = this.slots.get(commonDir)
+      if (!entries?.length) return false
+      const nextExact = entries.findIndex((entry) => entry.baseCommit === expectedCommit)
+      slotIndex = nextExact >= 0 ? nextExact : 0
+      slot = entries[slotIndex]!
     }
-    this.slots.delete(commonDir)
+    entries.splice(slotIndex, 1)
+    if (!entries.length) this.slots.delete(commonDir)
     let moved = false
     try {
       signal?.throwIfAborted()
@@ -139,14 +210,17 @@ export class StandbyWorktreePool {
     }
   }
 
-  /** Schedule background replenishment after a short delay so it never competes with active turn startup. */
+  /** Schedule background replenishment up to `maxSlots` after a short delay so it never competes with active turn startup. */
   scheduleWarm(commonDir: string, repoRoot: string, baseCommit: string, delayMs = 1500): void {
-    if (this.disposed || this.slots.has(commonDir) || this.warming.has(commonDir)) return
+    if (this.disposed || this.countFor(commonDir) >= this.maxSlots) return
     const existing = this.scheduled.get(commonDir)
     if (existing) clearTimeout(existing)
     const timer = setTimeout(() => {
       this.scheduled.delete(commonDir)
-      if (!this.disposed) void this.warm(commonDir, repoRoot, baseCommit).catch(() => undefined)
+      if (!this.disposed)
+        void this.ensureTarget(commonDir, repoRoot, baseCommit, this.maxSlots).catch(
+          () => undefined,
+        )
     }, delayMs)
     timer.unref()
     this.scheduled.set(commonDir, timer)
@@ -157,9 +231,13 @@ export class StandbyWorktreePool {
     this.disposed = true
     for (const timer of this.scheduled.values()) clearTimeout(timer)
     this.scheduled.clear()
-    const pending = [...this.warming.values()]
+    const pending: Promise<void>[] = []
+    for (const set of this.warming.values()) pending.push(...set)
     if (pending.length) await Promise.allSettled(pending)
-    const entries = [...this.slots.entries()]
+    const entries: Array<[string, StandbyEntry]> = []
+    for (const [commonDir, list] of this.slots.entries()) {
+      for (const slot of list) entries.push([commonDir, slot])
+    }
     this.slots.clear()
     await Promise.allSettled(
       entries.map(async ([commonDir, slot]) => {

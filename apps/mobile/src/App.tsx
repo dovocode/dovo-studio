@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { InterfaceLanguageProvider, interfaceDirection } from '@dovo/studio-core/interface-language'
 import { resolveInterfaceLanguage } from '@dovo/protocol'
 import { getLocales } from 'expo-localization'
@@ -45,33 +45,32 @@ function DeferredQuickActions() {
 function ThemedApp() {
   const { colors, mode } = useTheme()
   const { browserWorkspaceEnabled, interfaceLanguage } = useMobilePreferences()
-  const base = mode === 'dark' ? DarkTheme : DefaultTheme
-  const theme = {
-    ...base,
-    colors: {
-      ...base.colors,
-      primary: colors.accent,
-      background: colors.background,
-      card: colors.background,
-      text: colors.text,
-      border: colors.border,
-      notification: colors.accent,
-    },
-  }
+  const deviceLanguages = useMemo(() => getLocales().map((locale) => locale.languageTag), [])
+  const direction = useMemo(
+    () => interfaceDirection(resolveInterfaceLanguage(interfaceLanguage, deviceLanguages)),
+    [interfaceLanguage, deviceLanguages],
+  )
+  const theme = useMemo(() => {
+    const base = mode === 'dark' ? DarkTheme : DefaultTheme
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.accent,
+        background: colors.background,
+        card: colors.background,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.accent,
+      },
+    }
+  }, [mode, colors.accent, colors.background, colors.text, colors.border])
   return (
-    <InterfaceLanguageProvider
-      language={interfaceLanguage}
-      deviceLanguages={getLocales().map((locale) => locale.languageTag)}
-    >
+    <InterfaceLanguageProvider language={interfaceLanguage} deviceLanguages={deviceLanguages}>
       <GestureHandlerRootView
         style={{
           flex: 1,
-          direction: interfaceDirection(
-            resolveInterfaceLanguage(
-              interfaceLanguage,
-              getLocales().map((locale) => locale.languageTag),
-            ),
-          ),
+          direction,
         }}
       >
         <SafeAreaProvider>

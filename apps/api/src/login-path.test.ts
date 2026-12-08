@@ -62,3 +62,30 @@ it.skipIf(process.platform === 'win32')(
     }
   },
 )
+
+it.skipIf(process.platform === 'win32')(
+  'merges known tool dirs immediately and resolves login shell PATH asynchronously',
+  async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dovo-deferred-path-'))
+    try {
+      const home = join(directory, 'home')
+      mkdirSync(join(home, '.local/bin'), { recursive: true })
+      const shell = join(directory, 'shell')
+      writeFileSync(
+        shell,
+        '#!/bin/sh\nsleep 0.05\nprintf "__DOVO_LOGIN_PATH__%s__DOVO_LOGIN_PATH__" "/custom/bin:/usr/bin"\n',
+        { mode: 0o700 },
+      )
+      const env = { SHELL: shell, PATH: '/usr/bin:/bin', HOME: home }
+      const started = Date.now()
+      const deferred = loginPath.deferredLoginPath(env)
+      const syncElapsed = Date.now() - started
+      expect(syncElapsed).toBeLessThan(100)
+      expect(env.PATH).toContain(join(home, '.local/bin'))
+      await deferred.whenReady()
+      expect(env.PATH).toContain('/custom/bin')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  },
+)

@@ -1120,6 +1120,24 @@ try {
   await page.getByRole('option', { name: 'Clean CRT', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.skinEffects === 'minimal')
   assert.equal(await page.locator('.studio-terminal-glyph').count(), 0)
+  // Exercise all eight new built-in skins (Sakura, Autumn, Synthwave, Blueprint, Atelier, Obsidian Gold, Deep Sea, CRT Amber).
+  for (const [label, id, brandClass] of [
+    ['Sakura', 'spring', '.studio-spring-brand-icon'],
+    ['Autumn', 'autumn', '.studio-autumn-brand-icon'],
+    ['Synthwave', 'synthwave', '.studio-synth-brand-icon'],
+    ['Blueprint', 'blueprint', '.studio-blueprint-brand-icon'],
+    ['Atelier', 'paper', '.studio-paper-brand-icon'],
+    ['Obsidian Gold', 'obsidian', '.studio-obsidian-brand-icon'],
+    ['Deep Sea', 'oceanic', '.studio-oceanic-brand-icon'],
+    ['CRT Amber', 'arcade', '.studio-arcade-brand-icon'],
+  ]) {
+    await skinGroup.getByRole('radio', { name: label, exact: true }).locator('..').click()
+    await page.waitForFunction((expected) => document.documentElement.dataset.skin === expected, id)
+    assert.equal(await page.locator(`[data-skin-overlay="${id}"]`).count(), 1)
+    assert.equal(await page.locator(brandClass).count(), 1)
+  }
+  await skinGroup.getByRole('radio', { name: 'Terminal', exact: true }).locator('..').click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'terminal')
   assert.equal(
     JSON.parse(await page.evaluate(() => localStorage.getItem('dovo.app-preferences.v1'))).skin,
     'terminal',
@@ -1133,7 +1151,7 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
   assert.equal(await page.locator('[data-skin-overlay]').count(), 0)
   assert.equal(await page.locator('.studio-terminal-brand-icon').count(), 0)
-  // Agent-created / imported custom skin flow: prompt dispatch, JSON import, live render, persistence, and removal.
+  // Agent-created / imported deep custom skin flow: prompt dispatch, JSON import with custom fonts + SVGs + deep palette, live render, Skin Studio editor, persistence, and removal.
   await page.evaluate(() => {
     window.lastAgentPrompt = ''
     window.addEventListener('dovo:start-agent-prompt', (event) => {
@@ -1144,6 +1162,7 @@ try {
   await page.getByRole('button', { name: 'Design with agent', exact: true }).click()
   assert.ok((await page.evaluate(() => window.lastAgentPrompt)).includes('Sakura twilight'))
   assert.ok((await page.evaluate(() => window.lastAgentPrompt)).includes('skin-save'))
+  await mode('Dark')
   await page.getByRole('button', { name: 'Import JSON', exact: true }).click()
   await page.getByLabel('Custom skin JSON', { exact: true }).fill(
     JSON.stringify({
@@ -1151,11 +1170,62 @@ try {
       description: 'Cherry blossoms drifting through dusk.',
       badgeIcon: 'sparkles',
       typography: 'serif',
-      chromeStyle: 'frosted',
+      chromeStyle: 'glass',
       backdrop: 'mist',
-      composerTop: 'wave-glint',
-      windowBottom: 'horizon',
-      particles: { kind: 'petals', direction: 'down' },
+      composerTop: 'custom-svg',
+      windowBottom: 'custom-svg',
+      particles: { kind: 'svg', direction: 'diagonal', density: 1.2 },
+      surfaces: {
+        radius: 'crisp',
+        borderStyle: 'double',
+        glassBlur: 10,
+        grain: 0.08,
+        backdropOpacity: 1.15,
+        messageStyle: 'tinted',
+        assistantStyle: 'left-bar',
+        buttonStyle: 'gradient',
+        sidebarStyle: 'accent-rail',
+        headerStyle: 'accent-line',
+        codeBlockStyle: 'accent-left',
+        scrollbarStyle: 'pill',
+        focusStyle: 'glow',
+        windowFrame: 'corner-brackets',
+        brandText: 'SAKURA',
+      },
+      pattern: {
+        kind: 'custom-svg',
+        scale: 40,
+        opacity: 0.14,
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="2" fill="var(--skin-custom-accent)"/></svg>',
+      },
+      fonts: {
+        app: 'Georgia',
+        heading: 'Georgia',
+        headingUppercase: true,
+        headingItalic: true,
+        headingGlow: true,
+        bodyLineHeight: 'relaxed',
+        codeLigatures: true,
+      },
+      svg: {
+        brandIcon:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="var(--skin-custom-accent)"/></svg>',
+        corner:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M4 4L40 40" stroke="var(--skin-custom-accent)" stroke-width="2"/></svg>',
+        composerTop:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 16"><line x1="8" y1="8" x2="392" y2="8" stroke="var(--skin-custom-accent)" stroke-width="2"/></svg>',
+        windowBottom:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 60"><path d="M0 60V30H1440V60Z" fill="var(--skin-custom-secondary)" opacity="0.2"/></svg>',
+        particle:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="var(--skin-custom-particle)"/></svg>',
+        watermark:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" stroke="var(--skin-custom-accent)" fill="none"/></svg>',
+        watermarkOpacity: 0.08,
+        watermarkSize: 180,
+        watermarkPosition: 'bottom-right',
+        divider:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 16"><line x1="0" y1="8" x2="600" y2="8" stroke="var(--skin-custom-accent)"/></svg>',
+      },
       effectsLabel: 'Petals',
       dark: {
         accent: '#f472b6',
@@ -1164,6 +1234,9 @@ try {
         border: '#7e3a67',
         particle: '#fbcfe8',
         rim: '#fce7f3',
+        background: '#160c1b',
+        codeBackground: '#100715',
+        link: '#f9a8d4',
       },
       light: {
         accent: '#db2777',
@@ -1181,11 +1254,91 @@ try {
       document.documentElement.dataset.skin === 'custom' &&
       document.documentElement.dataset.skinId === 'custom-sakura-twilight',
   )
+  const deepState = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement)
+    const ds = document.documentElement.dataset
+    return {
+      background: root.getPropertyValue('--background').trim(),
+      codeBg: root.getPropertyValue('--skin-custom-code-bg').trim(),
+      link: root.getPropertyValue('--skin-custom-link').trim(),
+      appFont: root.getPropertyValue('--app-font-family').trim(),
+      headingFont: root.getPropertyValue('--skin-heading-font').trim(),
+      composerCap: root.getPropertyValue('--skin-custom-composer-cap').trim(),
+      buttonStyle: ds.skinButtonStyle,
+      sidebarStyle: ds.skinSidebarStyle,
+      headerStyle: ds.skinHeaderStyle,
+      assistantStyle: ds.skinAssistantStyle,
+      codeBlockStyle: ds.skinCodeBlockStyle,
+      headingItalic: ds.skinHeadingItalic,
+      headingGlow: ds.skinHeadingGlow,
+      brandBadge: document.querySelector('.studio-custom-brand-badge')?.textContent,
+      brandSvg: document.querySelectorAll('.studio-titlebar-brand svg.studio-custom-brand-icon')
+        .length,
+      corners: document.querySelectorAll('.studio-custom-corner').length,
+      bottomSvg: document.querySelectorAll('.studio-custom-window-bottom').length,
+      patternSvg: document.querySelectorAll('.studio-custom-pattern-svg pattern').length,
+      watermarkSvg: document.querySelectorAll('.studio-custom-watermark svg').length,
+      dividerSvg: document.querySelectorAll('.studio-custom-divider').length,
+      frameBrackets: document.querySelectorAll('.studio-custom-window-frame-brackets').length,
+      grain: document.querySelectorAll('.studio-custom-grain').length,
+    }
+  })
+  assert.equal(deepState.background, '#160c1b')
+  assert.equal(deepState.codeBg, '#100715')
+  assert.equal(deepState.link, '#f9a8d4')
+  assert.equal(deepState.buttonStyle, 'gradient')
+  assert.equal(deepState.sidebarStyle, 'accent-rail')
+  assert.equal(deepState.headerStyle, 'accent-line')
+  assert.equal(deepState.assistantStyle, 'left-bar')
+  assert.equal(deepState.codeBlockStyle, 'accent-left')
+  assert.equal(deepState.headingItalic, 'true')
+  assert.equal(deepState.headingGlow, 'true')
+  assert.ok(deepState.appFont.includes('Georgia'))
+  assert.ok(deepState.headingFont.includes('Georgia'))
+  assert.match(deepState.composerCap, /^url\("data:image\/svg\+xml,/)
+  assert.equal(deepState.brandBadge, 'SAKURA')
+  assert.equal(deepState.brandSvg, 1)
+  assert.equal(deepState.corners, 2)
+  assert.equal(deepState.bottomSvg, 1)
+  assert.equal(deepState.patternSvg, 1)
+  assert.equal(deepState.watermarkSvg, 1)
+  assert.equal(deepState.dividerSvg, 1)
+  assert.equal(deepState.frameBrackets, 1)
+  assert.equal(deepState.grain, 1)
   assert.equal(await page.locator('[data-skin-overlay="custom-sakura-twilight"]').count(), 1)
   await page.reload()
   await ready()
   assert.equal(await page.locator('html').getAttribute('data-skin'), 'custom')
   assert.equal(await page.locator('html').getAttribute('data-skin-id'), 'custom-sakura-twilight')
+  // Exercise interactive Skin Studio editor: live preview on preset load, cancel reverts cleanly, then create & save.
+  await page.getByRole('button', { name: 'Create custom skin', exact: true }).click()
+  await page.getByTestId('skin-studio-editor').waitFor()
+  await page.getByRole('tab', { name: 'Presets & JSON', exact: true }).click()
+  await page.getByRole('button', { name: /Cyberpunk Neon/ }).click()
+  await page.waitForFunction(
+    () =>
+      document.documentElement.dataset.skinId === 'custom-cyberpunk-neon' &&
+      document.documentElement.dataset.skinButtonStyle === 'glow',
+  )
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.waitForFunction(
+    () => document.documentElement.dataset.skinId === 'custom-sakura-twilight',
+  )
+  await page.getByRole('button', { name: 'Create custom skin', exact: true }).click()
+  await page.getByTestId('skin-studio-editor').waitFor()
+  await page.getByLabel('Skin name', { exact: true }).fill('Studio Blueprint Lab')
+  await page.getByRole('tab', { name: 'Surfaces & Controls', exact: true }).click()
+  await page.getByLabel('Skin button style', { exact: true }).selectOption('retro-bevel')
+  await page.getByRole('tab', { name: 'Custom SVGs', exact: true }).click()
+  await page.getByRole('button', { name: 'Origami prism', exact: true }).click()
+  await page.getByRole('button', { name: 'Save & apply custom skin', exact: true }).click()
+  await page.waitForFunction(
+    () =>
+      document.documentElement.dataset.skinId === 'custom-studio-blueprint-lab' &&
+      document.documentElement.dataset.skinButtonStyle === 'retro-bevel',
+  )
+  await page.getByRole('button', { name: 'Remove Studio Blueprint Lab', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
   await page.getByRole('button', { name: 'Remove Sakura Twilight', exact: true }).click()
   await page.waitForFunction(() => document.documentElement.dataset.skin === 'none')
   assert.equal(await page.locator('[data-skin-overlay]').count(), 0)

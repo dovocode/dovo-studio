@@ -62,6 +62,7 @@ export default function DevicesScreen() {
   const [pairingBusy, setPairingBusy] = useApplicationState(false)
   const [pairTarget, setPairTarget] = useApplicationState<string | null | undefined>(undefined)
   const [editing, setEditing] = useApplicationState<RuntimeProfile | null>(null)
+  const [autoScan, setAutoScan] = useApplicationState(false)
   const params = useLocalSearchParams<{
     address?: string
     code?: string
@@ -69,6 +70,7 @@ export default function DevicesScreen() {
     expiresAt?: string
     pairingError?: string
     pair?: string
+    scan?: string
   }>()
   const [invitation, setInvitation] = useApplicationState<PairingInvitation | undefined>(undefined)
   const [invitationError, setInvitationError] = useApplicationState('')
@@ -78,8 +80,9 @@ export default function DevicesScreen() {
   useEffect(() => {
     if (params.pair !== '1') return
     setAdding(true)
-    router.setParams({ pair: undefined })
-  }, [params.pair])
+    if (params.scan === '1') setAutoScan(true)
+    router.setParams({ pair: undefined, scan: undefined })
+  }, [params.pair, params.scan])
   useEffect(() => {
     if (!params.code && !params.pairingError) return
     try {
@@ -326,8 +329,9 @@ export default function DevicesScreen() {
                 />
               )}
               <PairComputer
-                key={`${invitation?.code ?? discoveredAddress ?? 'manual'}:${pairTarget ?? 'new'}`}
+                key={`${invitation?.code ?? discoveredAddress ?? 'manual'}:${pairTarget ?? 'new'}:${autoScan ? 'scan' : 'form'}`}
                 initialAddress={discoveredAddress}
+                initialScan={autoScan && !invitation}
                 invitation={invitation}
                 replaceId={pairTarget ?? undefined}
                 onBusyChange={setPairingBusy}

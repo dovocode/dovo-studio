@@ -1,7 +1,9 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { decodeIco } from 'icojs'
-import sharp from 'sharp'
+
+let sharpLoader: Promise<typeof import('sharp')> | undefined
+const loadSharp = () => (sharpLoader ??= import('sharp')).then((mod) => mod.default)
 
 const candidates = [
   'app/icon.png',
@@ -62,6 +64,7 @@ export async function discoverProjectIcon(path: string): Promise<string | undefi
               )[0]?.buffer ?? new ArrayBuffer(0),
             )
           : file
+        const sharp = await loadSharp()
         const png = await sharp(source, { limitInputPixels: 4 * 1024 * 1024 })
           .resize(48, 48, { fit: 'contain', background: '#00000000' })
           .png({ palette: true })

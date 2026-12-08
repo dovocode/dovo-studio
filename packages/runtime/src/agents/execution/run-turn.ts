@@ -112,6 +112,7 @@ export class TurnStoreFailure extends Error {
 export type CompletedCommand = { taskId: string; turnId: string; tool: HookTool }
 export class TaskTurnRunner {
   serverEnvironment: (taskId: string) => Record<string, string> = () => ({})
+  serverProcessTracker?: (taskId: string, child: import('node:child_process').ChildProcess) => void
   private commandListeners = new Set<(event: CompletedCommand) => void>()
   onCommandCompleted(listener: (event: CompletedCommand) => void) {
     this.commandListeners.add(listener)
@@ -151,6 +152,81 @@ export class TaskTurnRunner {
   }
 
   private sharedSkills: SharedSkillBundles
+  private checkoutContextCache = new Map<
+    string,
+    {
+      at: number
+      githubEnvironment: Promise<Record<string, string>>
+      inspectedCheckout: Promise<Awaited<ReturnType<GitService['inspect']>> | undefined>
+    }
+  >()
+  private nestedWorktreeCache = new Map<
+    string,
+    {
+      at: number
+      promise: Promise<Awaited<ReturnType<LinkedCheckouts['discoverNestedWorktrees']>>>
+    }
+  >()
+  private cachedCheckoutContext(
+    cwd: string,
+    hasGit: boolean,
+    sandboxed: boolean,
+    reuseCached: boolean,
+  ) {
+    if (!hasGit) {
+      return {
+        githubEnvironment: Promise.resolve({} as Record<string, string>),
+        inspectedCheckout: Promise.resolve(undefined),
+      }
+    }
+    const key = `${cwd}\0${sandboxed ? '1' : '0'}`
+    const now = Date.now()
+    const cached = reuseCached ? this.checkoutContextCache.get(key) : undefined
+    if (cached && now - cached.at < 5000) return cached
+    const githubEnvironment = sandboxed
+      ? Promise.resolve({} as Record<string, string>)
+      : this.git.githubEnvironment(cwd)
+    const inspectedCheckout = this.git.inspect(cwd)
+    const entry = { at: now, githubEnvironment, inspectedCheckout }
+    this.checkoutContextCache.set(key, entry)
+    if (this.checkoutContextCache.size > 32) {
+      const oldest = this.checkoutContextCache.keys().next().value
+      if (oldest) this.checkoutContextCache.delete(oldest)
+    }
+    void Promise.all([githubEnvironment, inspectedCheckout]).catch(() => {
+      if (this.checkoutContextCache.get(key) === entry) this.checkoutContextCache.delete(key)
+    })
+    return entry
+  }
+  private cachedNestedWorktrees(
+    linkedCheckouts: LinkedCheckouts,
+    task: Parameters<LinkedCheckouts['discoverNestedWorktrees']>[0],
+    cwd: string,
+    signal: AbortSignal,
+    reuseCached: boolean,
+  ) {
+    const now = Date.now()
+    const cached = reuseCached ? this.nestedWorktreeCache.get(cwd) : undefined
+    if (cached && now - cached.at < 5000) {
+      if (signal.aborted) return Promise.reject(signal.reason)
+      return cached.promise
+    }
+    const promise = linkedCheckouts.discoverNestedWorktrees(
+      task,
+      cwd,
+      AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    )
+    const entry = { at: now, promise }
+    this.nestedWorktreeCache.set(cwd, entry)
+    if (this.nestedWorktreeCache.size > 32) {
+      const oldest = this.nestedWorktreeCache.keys().next().value
+      if (oldest) this.nestedWorktreeCache.delete(oldest)
+    }
+    void promise.catch(() => {
+      if (this.nestedWorktreeCache.get(cwd) === entry) this.nestedWorktreeCache.delete(cwd)
+    })
+    return promise
+  }
   private mcpApps?: McpApps
   setMcpApps(apps: McpApps) {
     this.mcpApps = apps
@@ -341,7 +417,7 @@ export class TaskTurnRunner {
         if (policyIssue) throw new HttpError(400, policyIssue)
         // A plan request narrows only the turn answering it; the next prompt restores the thread's
         // policy. Retries and restarts re-derive it from the same unanswered plan prompt.
-        const planTurn = planModeRequested(this.store.task(id).messages)
+        const planTurn = this.store.taskPlanModeRequested(id)
         const planIssue = planTurn ? planModeIssue(selectedAgent) : undefined
         if (planIssue) throw new HttpError(409, planIssue)
         const turnAgent = planTurn ? planModeAgent(selectedAgent) : selectedAgent
@@ -372,7 +448,13 @@ export class TaskTurnRunner {
           : Promise.resolve('')
         void primaryBeforeTask.catch(() => undefined)
         // Run independent pre-turn I/O concurrently: skill materialization, Cua discovery,
-        // GitHub env, and checkout branch inspection.
+        // GitHub env, and checkout branch inspection (delegated subagents reuse recent parent reads).
+        const checkoutContext = this.cachedCheckoutContext(
+          cwd,
+          hasGit,
+          Boolean(sandboxes),
+          Boolean(task.delegation),
+        )
         const [enabledSkills, cuaServer, githubEnvironment, inspectedCheckout] =
           yield* runtimeOperation(() =>
             Promise.all([
@@ -380,8 +462,8 @@ export class TaskTurnRunner {
               sandboxes
                 ? Promise.resolve(undefined)
                 : cuaAgentServer(this.commands.get(), configured.permission),
-              hasGit && !sandboxes ? this.git.githubEnvironment(cwd) : Promise.resolve({}),
-              hasGit ? this.git.inspect(cwd) : Promise.resolve(undefined),
+              checkoutContext.githubEnvironment,
+              checkoutContext.inspectedCheckout,
             ]),
           )
         const materializedSkills = new Map(enabledSkills.map((skill) => [skill.name, skill]))
@@ -619,7 +701,9 @@ export class TaskTurnRunner {
               linkedProjects: linkedProjectsEnabled,
               skillsEnabled: scopedSkillReads && enabledSkills.length > 0,
               compactTools: this.compactAgentToolsEnabled(),
+              isSubagent: task.origin === 'dovo-subagent' || Boolean(task.delegation),
               botSuggestEnabled: Boolean(task.bot || task.botJob),
+              schemaProfile: configured.provider === 'muse' ? 'muse' : undefined,
             },
             controller.signal,
           )
@@ -650,6 +734,7 @@ export class TaskTurnRunner {
               scopedSkillReads && enabledSkills.length > 0,
               this.compactAgentToolsEnabled(),
               Boolean(task.bot || task.botJob),
+              task.origin === 'dovo-subagent' || Boolean(task.delegation),
             ),
           )
           if (sandboxes)
@@ -682,7 +767,7 @@ export class TaskTurnRunner {
             if (
               !sandboxes &&
               taskToolsToken &&
-              ['claude', 'codex', 'acp', 'grok', 'opencode'].includes(agent.provider)
+              ['claude', 'codex', 'acp', 'grok', 'muse', 'opencode'].includes(agent.provider)
             ) {
               const localHost =
                 this.taskTools.host === '0.0.0.0' || this.taskTools.host === '::'
@@ -699,6 +784,28 @@ export class TaskTurnRunner {
                 'X-Dovo-Task-Id': id,
                 'X-Dovo-Run-Id': toolBinding.id,
               }
+            }
+          }
+        } else if (
+          !sandboxes &&
+          taskToolsToken &&
+          this.taskTools &&
+          ['cursor', 'copilot', 'vibe', 'hermes'].includes(agent.provider)
+        ) {
+          // Turn-scoped host harnesses that speak Streamable HTTP MCP also connect directly
+          // in-process with the run credential (retired on turn completion), avoiding stdio spawn.
+          const server = resources.mcpServers.find((server) => server.name === 'dovo_task')
+          if (server) {
+            const localHost =
+              this.taskTools.host === '0.0.0.0' || this.taskTools.host === '::'
+                ? '127.0.0.1'
+                : this.taskTools.host
+            const urlHost = localHost.includes(':') ? `[${localHost}]` : localHost
+            server.url = `http://${urlHost}:${this.taskTools.port}/api/agent-tools/mcp`
+            server.headerValues = {
+              Authorization: `Bearer ${taskToolsToken}`,
+              'X-Dovo-Task-Id': id,
+              ...(task.activeRunId ? { 'X-Dovo-Run-Id': task.activeRunId } : {}),
             }
           }
         }
@@ -762,7 +869,13 @@ export class TaskTurnRunner {
             !compact &&
             !continuingAfterRestart &&
             (captureGit || linkedProjectsEnabled)
-              ? linkedCheckouts.discoverNestedWorktrees(task, cwd, controller.signal)
+              ? this.cachedNestedWorktrees(
+                  linkedCheckouts,
+                  task,
+                  cwd,
+                  controller.signal,
+                  Boolean(task.delegation),
+                )
               : Promise.resolve([]),
             linkedCheckouts
               ? linkedCheckouts
@@ -1443,7 +1556,15 @@ export class TaskTurnRunner {
                       },
                     }
                   : {}),
-                onOwnedProcess: this.protectRun?.(id, turnId, controller),
+                onOwnedProcess: (() => {
+                  const protect = this.protectRun?.(id, turnId, controller)
+                  const trackServer = this.serverProcessTracker
+                  if (!protect && !trackServer) return undefined
+                  return (child) => {
+                    protect?.(child)
+                    trackServer?.(id, child)
+                  }
+                })(),
                 agent: {
                   ...agent,
                   env: { ...agent.env, ...githubEnvironment, ...this.serverEnvironment(id) },

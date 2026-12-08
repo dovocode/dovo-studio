@@ -51,6 +51,7 @@ import {
   resolveTaskAgent,
   taskResources,
   permissionPolicyWithinCeiling,
+  planModeRequested,
   taskFamilyIds,
   taskFamilyWorking,
   nativeAgentWorking,
@@ -965,7 +966,9 @@ export class WorkspaceStore {
           : validatedItems(turnSchema, history.turns, prior?.turns ?? [])
       const validated = { messages, ...(turns !== undefined ? { turns } : {}) }
       histories.set(task.id, validated)
-      return { ...withoutHistory(task), history: summarizeTaskHistory(validated) }
+      const historySummary = summarizeTaskHistory(validated)
+      this.planModeCache.set(historySummary, planModeRequested(validated.messages))
+      return { ...withoutHistory(task), history: historySummary }
     })
     // A business rule for edits only: a stored harness that a newer or older build no longer
     // supports must not keep the workspace from loading at startup.
@@ -1337,6 +1340,21 @@ export class WorkspaceStore {
     const task = this.workspace.tasks.find((t) => t.id === id)
     if (!task) throw new HttpError(404, 'Task not found')
     return task
+  }
+  private planModeCache = new WeakMap<TaskSummary['history'], boolean>()
+  /** True when the latest user prompt asked for plan mode without loading full history on unchanged metadata. */
+  taskPlanModeRequested(id: string): boolean {
+    const summary = this.taskSummary(id)
+    const cached = this.planModeCache.get(summary.history)
+    if (cached !== undefined) return cached
+    const retained = this.seed?.get(id) ?? this.histories.peek(summary)
+    const value = planModeRequested((retained ?? this.complete(summary)).messages)
+    this.planModeCache.set(summary.history, value)
+    return value
+  }
+  /** Task summary with hydrated diff files, without reading conversation history from SQLite. */
+  taskWithFiles(id: string): TaskSummary {
+    return this.hydrateTaskFiles(this.taskSummary(id))
   }
   /** The complete task, including every message and turn. Reads SQLite unless the bounded
    * history cache holds it. */

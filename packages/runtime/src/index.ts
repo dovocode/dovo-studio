@@ -26,6 +26,7 @@ export interface RuntimeOptions {
   port?: number
   external?: { host: string; port: number; enabled: boolean }
   refreshProviderPath?: () => Promise<void>
+  waitForProviderPath?: () => Promise<void>
   /** While this runs, the bound listener serves readiness and workers stay paused. */
   waitForActivation?: (
     port: number,
@@ -79,6 +80,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
             undefined,
             options.refreshProviderPath,
             verifying ? (start) => afterActivation.push(start) : undefined,
+            options.waitForProviderPath,
           ),
         catch: (cause) => new RuntimeStartupError({ operation: 'service initialization', cause }),
       })
@@ -169,7 +171,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
             .reconcile()
             .catch((error: unknown) => console.error('Sandbox reconcile failed:', error))
         })
-        if (db.name !== ':memory:') services.browsers.prepare()
+        // Playwright Chromium downloads lazily on first RemoteBrowsers launch rather than blocking boot.
       })
       if (!verifying) yield* startResources
       const http = yield* Effect.acquireRelease(
@@ -300,21 +302,26 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         catch: (cause) => new RuntimeStartupError({ operation: 'internet listener', cause }),
       })
       const peerAddress = peerListener.server.address()
+      const startupNetworkEffects: Array<Effect.Effect<void>> = []
       if (peerAddress && typeof peerAddress !== 'string')
-        yield* startOptional('Internet peer connections', () =>
-          services.peers.start(peerAddress.port),
+        startupNetworkEffects.push(
+          startOptional('Internet peer connections', () => services.peers.start(peerAddress.port)),
         )
       if (external) {
         const listener = new ExternalListener(services, external.host, external.port)
         network = listener
         services.network = listener
         if (external.enabled)
-          yield* Effect.promise(() =>
-            listener.set(external.host, external.port, true).catch((error) => {
-              console.error('External listener could not start:', error)
-            }),
+          startupNetworkEffects.push(
+            Effect.promise(() =>
+              listener.set(external.host, external.port, true).catch((error) => {
+                console.error('External listener could not start:', error)
+              }),
+            ),
           )
       }
+      if (startupNetworkEffects.length)
+        yield* Effect.all(startupNetworkEffects, { concurrency: 'unbounded', discard: true })
       yield* Effect.sync(() => {
         services.tasks.setTaskTools(address.port, options.ownerToken, address.address)
         services.tasks.continueAfterRestart(

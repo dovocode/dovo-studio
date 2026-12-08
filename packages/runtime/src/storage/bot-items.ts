@@ -21,6 +21,18 @@ import { HttpError } from '../errors.js'
 const MAX_EVENTS_PER_ITEM = 100
 
 export class BotItemStore {
+  private _revision = 0
+  private allCache?: BotItem[]
+
+  get revision(): number {
+    return this._revision
+  }
+
+  private invalidate(): void {
+    this.allCache = undefined
+    this._revision++
+  }
+
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS bot_items (
       id TEXT PRIMARY KEY,
@@ -78,6 +90,7 @@ export class BotItemStore {
         JSON.stringify(item),
         item.updatedAt,
       )
+    this.invalidate()
   }
 
   private recordEvent(
@@ -112,18 +125,15 @@ export class BotItemStore {
   }
 
   list(botId?: string): BotItem[] {
-    const rows = botId
-      ? this.db
-          .prepare<[string], { payload: string }>(
-            'SELECT payload FROM bot_items WHERE bot_id = ? ORDER BY updated_at DESC, number DESC',
-          )
-          .all(botId)
-      : this.db
-          .prepare<[], { payload: string }>(
-            'SELECT payload FROM bot_items ORDER BY updated_at DESC, number DESC',
-          )
-          .all()
-    return rows.map((row) => decode(botItemSchema, JSON.parse(row.payload)))
+    if (!this.allCache) {
+      const rows = this.db
+        .prepare<[], { payload: string }>(
+          'SELECT payload FROM bot_items ORDER BY updated_at DESC, number DESC',
+        )
+        .all()
+      this.allCache = rows.map((row) => decode(botItemSchema, JSON.parse(row.payload)))
+    }
+    return botId ? this.allCache.filter((item) => item.botId === botId) : this.allCache
   }
 
   get(id: string): BotItem | undefined {
@@ -337,5 +347,6 @@ export class BotItemStore {
       this.db.prepare('DELETE FROM bot_item_events WHERE item_id = ?').run(item.id)
     }
     this.db.prepare('DELETE FROM bot_items WHERE bot_id = ?').run(botId)
+    this.invalidate()
   }
 }

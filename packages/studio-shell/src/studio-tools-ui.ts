@@ -12,6 +12,7 @@ import {
   type StudioSkinEffects,
   type StudioSkinId,
 } from '@dovo/studio-core/skins'
+import { customSkinSvgTemplates } from '@dovo/studio-core/skin-svg'
 import type { StudioUICommand } from '@dovo/protocol'
 
 /** DOM-only operations; no page scripts, runtime credentials or native APIs are exposed. */
@@ -138,6 +139,7 @@ export function executeStudioUI(document: Document, command: StudioUICommand) {
       })),
       customSkins: current.customSkins,
       schema: customSkinSchemaGuide(),
+      svgTemplates: customSkinSvgTemplates.map(({ id, name, slot }) => ({ id, name, slot })),
       scope: 'This app device. Other computers and phones keep their own appearance.',
     }
   }

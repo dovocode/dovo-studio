@@ -39,19 +39,9 @@ export default function AgentsView() {
                 </Button>
               }
             />
-            {(scope === 'global' || scope === 'project') && (
-              <LinkCard
-                title="Installations & sign-in"
-                description="Provider installs, ACP agents, titles and dictation belong to one computer. Choose a computer in the Computer selector above to manage them."
-              />
-            )}
           </div>
-          {scope === 'environment' && (
-            <>
-              <HarnessInstructions />
-              <EnvironmentTools />
-            </>
-          )}
+          {scope === 'environment' && <HarnessInstructions />}
+          <EnvironmentTools scopedNotice={scope !== 'environment'} />
         </>
       )}
     </SettingsScopePage>
@@ -80,14 +70,15 @@ function LinkCard({
     </div>
   )
 }
-function EnvironmentTools() {
+function EnvironmentTools({ scopedNotice = false }: { scopedNotice?: boolean }) {
   const { connected, activeRuntimeId } = useWorkspace()
   const host = useStudioHost()
   return (
-    <Disclosure title="Installations & sign-in" data-setting-label="Installations & sign-in">
+    <Disclosure open title="Installations & sign-in" data-setting-label="Installations & sign-in">
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        Update provider tools and install agents from the ACP registry on this computer. Profiles
-        above use these installations.
+        {scopedNotice
+          ? 'Provider installs, ACP agents, titles and dictation apply to the active computer. Profiles above use these installations.'
+          : 'Update provider tools and install agents from the ACP registry on this computer. Profiles above use these installations.'}
       </p>
       {!connected && (
         <p role="status" className="mt-3 text-xs text-muted-foreground">

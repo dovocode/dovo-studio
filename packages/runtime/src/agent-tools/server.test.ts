@@ -2168,6 +2168,8 @@ it('validates encoded Studio and plan metadata before HTTP dispatch', async () =
     }
     const child = { key: 'review-api', name: 'Review API', prompt: 'Review input validation' }
     for (const target of [
+      {},
+      { checkoutId: 'linked-42' },
       { provider: 'claude' },
       { provider: 'opencode' },
       { provider: 'acp', agentId: 'configured-agent' },
@@ -2183,8 +2185,6 @@ it('validates encoded Studio and plan metadata before HTTP dispatch', async () =
     }
     const beforeChild = requests.length
     for (const target of [
-      {},
-      { checkoutId: 'linked-42' },
       { provider: 'acp' },
       { agentId: '' },
       { provider: 'claude', permissions: 'read-only' },

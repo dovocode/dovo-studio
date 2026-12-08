@@ -592,9 +592,12 @@ class RuntimeSync {
     const s = this.services
     return JSON.stringify([
       s.store.version(),
-      s.approvals.list(),
-      s.questions.list(),
-      s.secureInputs.list(),
+      s.approvals.revision,
+      s.questions.revision,
+      s.secureInputs.revision,
+      s.botSuggestions.revision,
+      s.botRooms.revision,
+      s.botItems.revision,
       s.terminals.list(),
       s.jobs.revision,
       s.studioExtensions.revision,

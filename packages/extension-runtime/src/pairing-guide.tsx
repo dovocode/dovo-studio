@@ -21,10 +21,25 @@ import {
   SelectValue,
 } from '@dovo/studio-ui'
 const CUSTOM_ADDRESS = '__custom__'
+
+function friendlyNetworkLabel(name: string, address: string): string {
+  const lower = name.toLowerCase()
+  if (
+    lower.includes('tailscale') ||
+    /^https?:\/\/100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./i.test(address)
+  )
+    return 'Tailscale'
+  if (lower.includes('netbird') || lower.startsWith('wt')) return 'NetBird'
+  if (/^(utun|tun|tap|wg|vpn)/i.test(lower)) return 'VPN'
+  return 'Local Wi-Fi'
+}
+
 export function PairingGuide({
   code,
   fallbackAddress,
   pending,
+  onEnableNetwork,
+  enablingNetwork = false,
 }: {
   code: {
     code: string
@@ -34,6 +49,8 @@ export function PairingGuide({
   }
   fallbackAddress?: string
   pending: boolean
+  onEnableNetwork?: () => void
+  enablingNetwork?: boolean
 }) {
   const available = [...(code.addresses?.map((item) => item.address) ?? []), fallbackAddress]
   const initialAddress =
@@ -131,8 +148,7 @@ export function PairingGuide({
             <SelectContent>
               {addresses.map((item) => (
                 <SelectItem key={item.address} value={item.address}>
-                  {/^(utun|tun|tap|tailscale|netbird)/i.test(item.name) ? 'VPN' : 'Local network'} (
-                  {item.name}) · {item.address}
+                  {friendlyNetworkLabel(item.name, item.address)} · {item.address}
                 </SelectItem>
               ))}
               <SelectItem value={CUSTOM_ADDRESS}>Enter another address…</SelectItem>
@@ -158,9 +174,17 @@ export function PairingGuide({
           Request received — approve your phone above to finish pairing.
         </p>
       ) : !address ? (
-        <p role="status" className="text-sm">
-          Enable LAN / VPN access above, or enter a reachable computer address to pair your phone.
-        </p>
+        <div className="space-y-2">
+          <p role="status" className="text-sm">
+            Enable LAN / VPN access or enter a reachable computer address to generate a QR code for
+            your phone.
+          </p>
+          {onEnableNetwork && (
+            <Button size="sm" disabled={enablingNetwork} onClick={onEnableNetwork}>
+              {enablingNetwork ? 'Enabling LAN / VPN access…' : 'Enable LAN / VPN access'}
+            </Button>
+          )}
+        </div>
       ) : (
         <div className="flex flex-wrap items-start gap-4">
           {qr && (
@@ -179,7 +203,7 @@ export function PairingGuide({
             </p>
             <p className="text-xs text-muted-foreground">
               {code.peer
-                ? `WebRTC + STUN · end-to-end encrypted. ${peerRelayDescription(code.peer.relay)}`
+                ? `Direct encrypted internet connection. ${peerRelayDescription(code.peer.relay)}`
                 : 'Or enter the address and this code in Computers:'}
             </p>
             <p className="select-all font-mono text-2xl tracking-widest">{code.code}</p>

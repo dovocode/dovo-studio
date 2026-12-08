@@ -595,8 +595,24 @@ export function startRuntimeSync(
   const reportedOnline = () => online || replacing()
   const live = { online: reportedOnline, watch, retry: recover, status: () => status }
   value.live = live
-  const publish = () => {
-    if (snapshot) options.onSnapshot(snapshot)
+  let publishRaf: number | undefined
+  const cancelScheduledPublish = () => {
+    if (publishRaf !== undefined && typeof cancelAnimationFrame === 'function')
+      cancelAnimationFrame(publishRaf)
+    publishRaf = undefined
+  }
+  const publish = (coalesce = false) => {
+    if (!snapshot) return
+    if (coalesce && typeof requestAnimationFrame === 'function') {
+      if (publishRaf !== undefined) return
+      publishRaf = requestAnimationFrame(() => {
+        publishRaf = undefined
+        if (!stopped && snapshot) options.onSnapshot(snapshot)
+      })
+      return
+    }
+    cancelScheduledPublish()
+    options.onSnapshot(snapshot)
   }
   // A suspended native socket may never emit close. Detach it first so late
   // callbacks cannot update the cursor or prevent a replacement connection.
@@ -676,6 +692,7 @@ export function startRuntimeSync(
       })
   }
   const resetBaseline = () => {
+    cancelScheduledPublish()
     snapshot = undefined
     epoch = undefined
     sequence = undefined
@@ -894,7 +911,7 @@ export function startRuntimeSync(
             (becameOnline || frame.type !== 'heartbeat' || Date.now() - publishedAt >= 30000)
           ) {
             publishedAt = Date.now()
-            publish()
+            publish(frame.type === 'delta' && !becameOnline)
           }
         } catch {
           // Never guess through a gap. Reopen with an empty cursor to request a complete baseline.
@@ -1008,6 +1025,7 @@ export function startRuntimeSync(
       handshakeProbe = undefined
       online = false
       replacingSince = undefined
+      cancelScheduledPublish()
       Effect.runFork(Fiber.interrupt(timer))
       if (retry) Effect.runFork(Fiber.interrupt(retry))
       closeSocket()

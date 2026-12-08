@@ -61,3 +61,29 @@ it('prepares, claims matching ACP spare, rejects mismatched keys, and disposes c
 
   await prewarmer.dispose()
 })
+
+it('warms multiple ACP spares for parallel spawns and serves them in FIFO order', async () => {
+  vi.spyOn(warmProcesses, 'releaseIdleProvider').mockReturnValue(false)
+  const first = fakeAcpSpare('agy-multi')
+  const second = fakeAcpSpare('agy-multi')
+  const start = vi
+    .fn<() => Promise<AcpSpare>>()
+    .mockResolvedValueOnce(first.spare)
+    .mockResolvedValueOnce(second.spare)
+  const prewarmer = new AcpPrewarmer(start, 2)
+  prewarmer.remember({
+    key: 'agy-multi',
+    launch: { command: 'agy', args: ['acp'], env: {} },
+    capabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: true },
+  })
+
+  prewarmer.prepare(2)
+  prewarmer.prepare(2)
+  await prewarmer.waitForPending()
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(prewarmer.claim('agy-multi')).toBe(first.spare)
+  expect(prewarmer.claim('agy-multi')).toBe(second.spare)
+  expect(prewarmer.has()).toBe(false)
+
+  await prewarmer.dispose()
+})

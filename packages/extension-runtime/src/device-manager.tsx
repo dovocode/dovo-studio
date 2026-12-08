@@ -8,9 +8,25 @@ import { Button } from '@dovo/studio-ui'
 import { type PeerConfig } from '@dovo/protocol'
 /** `connectPhone` starts pairing immediately, for entry points that exist only to pair. */
 export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean }) {
-  const { snapshot, request, connected, activeRuntimeId, runtimeRegistry, refreshRuntime } =
-    useWorkspace()
+  const {
+    snapshot,
+    request,
+    connected,
+    connection,
+    activeRuntimeId,
+    runtimeRegistry,
+    refreshRuntime,
+  } = useWorkspace()
   const profile = runtimeRegistry.profiles.find((entry) => entry.id === activeRuntimeId)
+  const runtimeNetworkBridge =
+    typeof window !== 'undefined' &&
+    'dovo' in window &&
+    window.dovo &&
+    typeof window.dovo === 'object' &&
+    'runtimeNetwork' in window.dovo &&
+    typeof window.dovo.runtimeNetwork === 'function'
+      ? (window.dovo.runtimeNetwork as (address: string, enabled?: boolean) => Promise<unknown>)
+      : undefined
   const [code, setCode] = useApplicationState<{
       code: string
       addresses?: { name: string; address: string }[]
@@ -183,6 +199,17 @@ export function DeviceManager({ connectPhone = false }: { connectPhone?: boolean
           code={code}
           fallbackAddress={profile?.connection.address}
           pending={!!snapshot?.pendingDevices.length}
+          enablingNetwork={busy}
+          onEnableNetwork={
+            runtimeNetworkBridge && connection
+              ? () =>
+                  act(async () => {
+                    await runtimeNetworkBridge(connection.address, true)
+                    if (profile) await refreshRuntime(profile)
+                    setCode(await request('/api/pair/code', {}, responses.pairCode))
+                  })
+              : undefined
+          }
         />
       )}
 

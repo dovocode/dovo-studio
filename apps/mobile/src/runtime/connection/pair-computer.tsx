@@ -35,12 +35,14 @@ export function PairComputer({
   replaceId,
   invitation,
   initialAddress,
+  initialScan = false,
   onBusyChange,
 }: {
   onPaired?: () => void
   inSheet?: boolean
   replaceId?: string
   initialAddress?: string
+  initialScan?: boolean
   invitation?: PairingInvitation
   onBusyChange?: (busy: boolean) => void
 }) {
@@ -69,7 +71,7 @@ export function PairComputer({
   useEffect(() => {
     onBusyChange?.(busy || !!pending || finishing)
   }, [busy, pending, finishing, onBusyChange])
-  const [scanning, setScanning] = useApplicationState(false)
+  const [scanning, setScanning] = useApplicationState(initialScan && !invitation)
   const pairingPhase = useRef<'waiting' | 'cancelled' | 'saving'>('waiting')
   const bootstrap = useRef<string | undefined>(undefined)
   const forgetBootstrap = () => {

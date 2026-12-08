@@ -12,8 +12,9 @@ import {
   permissionPolicyUIIssue,
   type ComposerControlSlots,
 } from '@dovo/studio-ui'
-import { useWorkspace } from '@dovo/studio-core'
-import { useState, type ReactNode } from 'react'
+import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useSelectedWorkspace } from '../../workspace-selector'
+import { useCallback, useState, type ReactNode } from 'react'
 import { HarnessDialog } from '../../dialogs/harness-dialog'
 import type { Task } from '@dovo/protocol'
 import { useInlineHarnessHandoff } from './inline-harness-handoff'
@@ -36,7 +37,18 @@ export function TurnModelControls({
   renderControls?: (controls: ComposerControlSlots) => ReactNode
   allowHandoff?: boolean
 }) {
-  const { workspace, snapshot } = useWorkspace()
+  const selectTurnModelWorkspace = useCallback(
+    (state: WorkspaceContextValue) => ({
+      repository: state.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+      workspaceAgents: state.workspace.agents,
+      defaults: state.snapshot?.defaults,
+      full: state.snapshot?.fullTurnSettingsSupported === true,
+      permissionPolicySupported: state.snapshot?.permissionPolicySupported === true,
+    }),
+    [task.repositoryId],
+  )
+  const { repository, workspaceAgents, defaults, full, permissionPolicySupported } =
+    useSelectedWorkspace(selectTurnModelWorkspace)
   const [configure, setConfigure] = useState(false)
   const [error, setError] = useState('')
   const handoff = useInlineHarnessHandoff(
@@ -44,15 +56,12 @@ export function TurnModelControls({
     allowHandoff && !disabled,
   )
   const selected = applyTurnSettings(agent, value ?? undefined)
-  const full = snapshot?.fullTurnSettingsSupported === true
-  const agents = resolveScopedAgents(
-    snapshot?.defaults,
-    workspace.repositories.find((repo) => repo.id === task.repositoryId),
-    workspace.agents,
-  )
+  const agents = resolveScopedAgents(defaults, repository, workspaceAgents)
+  const selectedAgent =
+    task.agentId && !value?.harness ? agents.find((item) => item.id === task.agentId) : undefined
   const change = async (next: TaskHarness) => {
     if (disabled || handoff.busy) return false
-    const issue = permissionPolicyUIIssue(next, snapshot?.permissionPolicySupported === true)
+    const issue = permissionPolicyUIIssue(next, permissionPolicySupported)
     if (issue) {
       setError(issue)
       return false
@@ -99,6 +108,7 @@ export function TurnModelControls({
         value={selected}
         disabled={!!disabled || handoff.busy}
         agents={agents}
+        selectedAgent={selectedAgent}
         repositoryId={task.repositoryId}
         lockedProvider={handoff.available ? undefined : agent.provider}
         lockedInstallationId={

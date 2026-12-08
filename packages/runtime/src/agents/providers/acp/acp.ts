@@ -56,7 +56,11 @@ import {
 } from './acp-connection.js'
 import { acpClientTools } from './acp-client-tools.js'
 import { updateSubagents } from '../../execution/subagents.js'
-import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
+import {
+  IdleProviders,
+  releaseIdleProvider,
+  stripVolatilePrewarmEnv,
+} from '../../execution/warm-processes.js'
 import { watchAntigravityTurn } from './antigravity-outcome.js'
 import { readAntigravityTranscript } from './antigravity-transcript.js'
 import { antigravityProfile } from './antigravity-profile.js'
@@ -166,7 +170,7 @@ function extractToolText(rawOutput: unknown, content: unknown): string {
 }
 
 function acpSpareKey(launch: AcpLaunch, capabilities: ClientCapabilities) {
-  const normalizedEnv = Object.entries(launch.env ?? {})
+  const normalizedEnv = Object.entries(stripVolatilePrewarmEnv(launch.env) ?? {})
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
     .sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify([launch.command, launch.args, normalizedEnv, capabilities])
@@ -181,7 +185,7 @@ export function createAcpAdapter(options?: {
     typeof options?.prewarm === 'function' ? options.prewarm() : (options?.prewarm ?? false)
   const antigravitySteerSettleMs = options?.antigravitySteerSettleMs ?? 1500
   const antigravityIdleSettleMs = options?.antigravityIdleSettleMs ?? 5000
-  const v2 = createAcpV2Adapter()
+  const v2 = createAcpV2Adapter({ prewarm: isPrewarmEnabled })
   const spares = new AcpPrewarmer()
   const idle = new IdleProviders<WarmAcp>(
     (value) => close(value),
@@ -743,8 +747,12 @@ export function createAcpAdapter(options?: {
         run.tools !== 'none' &&
         !acpV2Enabled(launch)
       ) {
-        spares.remember({ key: spareKey, launch, capabilities: initCapabilities })
-        if (prewarmed) spares.prepare()
+        spares.remember({
+          key: spareKey,
+          launch: { ...launch, env: stripVolatilePrewarmEnv(launch.env) ?? {} },
+          capabilities: initCapabilities,
+        })
+        spares.prepare()
       }
       const client = reusable?.client ?? prewarmed?.client ?? handlers
       if (reusable || prewarmed) Object.assign(client, handlers)
@@ -1315,8 +1323,16 @@ export function createAcpAdapter(options?: {
         elicitation: { form: {} },
         subagents: {},
       }
-      const key = acpSpareKey(launch, capabilities)
-      spares.remember({ key, launch, capabilities })
+      const cleanLaunch: AcpLaunch = {
+        ...launch,
+        env: stripVolatilePrewarmEnv(launch.env) ?? {},
+      }
+      if (acpV2Enabled(cleanLaunch)) {
+        v2.prewarm(cleanLaunch)
+        return
+      }
+      const key = acpSpareKey(cleanLaunch, capabilities)
+      spares.remember({ key, launch: cleanLaunch, capabilities })
       spares.prepare()
     },
     dispose: async () => {

@@ -593,6 +593,17 @@ const startup = Effect.gen(function* () {
     try: () => ManagedPolicy.load().requireClient('desktop'),
     catch: (error) => (error instanceof Error ? error : new Error(String(error))),
   })
+  // Overlap local runtime discovery/launch with Electron Chromium initialization.
+  // Keep errors captured so a pre-ready failure never produces an unhandled rejection.
+  const runtimeBoot: Promise<{ ok: true } | { ok: false; error: Error }> = startLocalRuntime(
+    __dirname,
+  ).then(
+    () => ({ ok: true as const }),
+    (cause: unknown) => ({
+      ok: false as const,
+      error: cause instanceof Error ? cause : new Error(String(cause)),
+    }),
+  )
   yield* Effect.tryPromise({
     try: () => app.whenReady(),
     catch: (error) => (error instanceof Error ? error : new Error(String(error))),
@@ -686,17 +697,11 @@ const startup = Effect.gen(function* () {
     setTimeout(checkUpdates, 5000).unref()
     setInterval(checkUpdates, 60 * 60 * 1000).unref()
   })
-  yield* Effect.tryPromise({
-    try: () => startLocalRuntime(__dirname),
-    catch: (error) => (error instanceof Error ? error : new Error(String(error))),
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        // Keep the window and updater available; the workspace displays connection errors.
-        console.error('Local runtime needs attention:', error.message)
-      }),
-    ),
-  )
+  const runtimeResult = yield* Effect.promise(() => runtimeBoot)
+  if (!runtimeResult.ok) {
+    // Keep the window and updater available; the workspace displays connection errors.
+    console.error('Local runtime needs attention:', runtimeResult.error.message)
+  }
   startupProfile?.('local runtime attempt finished')
   yield* activateOnStartup
 

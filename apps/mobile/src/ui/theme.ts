@@ -121,8 +121,59 @@ export function createMobileTheme(
   const skin = resolvedSkin.id
   const customSkin = resolvedSkin.kind === 'custom' ? resolvedSkin.skin : undefined
   const skinEffects = accessibility.skinEffects ?? defaultStudioSkinEffects
-  const colors = createMobileColors(palette, mode, accessibility)
-  const typography = resolveMobileTypography(accessibility)
+  const baseColors = createMobileColors(palette, mode, accessibility)
+  const customPalette = !accessibility.highContrast && customSkin ? customSkin[mode] : undefined
+  const colors: MobileColors = customPalette
+    ? {
+        ...baseColors,
+        ...(customPalette.background ? { background: customPalette.background } : {}),
+        ...(customPalette.card
+          ? { surface: customPalette.card, elevated: customPalette.card }
+          : {}),
+        ...(customPalette.foreground ? { text: customPalette.foreground } : {}),
+        ...(customPalette.mutedForeground ? { muted: customPalette.mutedForeground } : {}),
+        ...(customPalette.action
+          ? { accent: customPalette.action, action: customPalette.action }
+          : {}),
+        ...(customPalette.actionForeground ? { onAccent: customPalette.actionForeground } : {}),
+        ...(customPalette.selection ? { selection: customPalette.selection } : {}),
+        ...(customPalette.ring && !customPalette.action ? { accent: customPalette.ring } : {}),
+      }
+    : baseColors
+  const skinUiFont: '' | 'rounded' | 'serif' | 'mono' | undefined = customSkin
+    ? customSkin.typography === 'serif' ||
+      customSkin.typography === 'mono' ||
+      customSkin.typography === 'rounded'
+      ? customSkin.typography
+      : undefined
+    : skin === 'spring' || skin === 'autumn' || skin === 'paper' || skin === 'obsidian'
+      ? 'serif'
+      : skin === 'terminal' || skin === 'blueprint' || skin === 'arcade'
+        ? 'mono'
+        : skin === 'oceanic'
+          ? 'rounded'
+          : undefined
+  const baseTypography = resolveMobileTypography({
+    ...accessibility,
+    uiFontFamily: accessibility.uiFontFamily || skinUiFont,
+    monospaceFontFamily: customSkin?.fonts?.code || accessibility.monospaceFontFamily,
+  })
+  const fontScaleMultiplier = customSkin?.fonts?.scale ?? 1
+  const typography: MobileTypography = {
+    ...baseTypography,
+    ...(customSkin?.fonts?.app && !accessibility.uiFontFamily
+      ? { fontFamily: customSkin.fonts.app }
+      : {}),
+    ...(fontScaleMultiplier !== 1
+      ? {
+          textSize: Math.max(
+            13,
+            Math.min(22, Math.round(baseTypography.textSize * fontScaleMultiplier)),
+          ),
+          textScale: baseTypography.textScale * fontScaleMultiplier,
+        }
+      : {}),
+  }
   return {
     palette,
     skin,
@@ -175,17 +226,73 @@ function createStyles(
         ? mode === 'dark'
           ? 'rgba(186, 230, 253, 0.24)'
           : 'rgba(56, 189, 248, 0.34)'
-        : skin === 'summer'
+        : skin === 'spring'
           ? mode === 'dark'
-            ? 'rgba(251, 191, 36, 0.26)'
-            : 'rgba(245, 158, 11, 0.34)'
-          : skin === 'terminal'
+            ? 'rgba(244, 114, 182, 0.28)'
+            : 'rgba(219, 39, 119, 0.32)'
+          : skin === 'summer'
             ? mode === 'dark'
-              ? 'rgba(74, 222, 128, 0.32)'
-              : 'rgba(22, 163, 74, 0.34)'
-            : colors.border
-  const cardRadius =
-    skin === 'terminal' || customSkin?.chromeStyle === 'sharp' ? 6 : designTokens.radius.card
+              ? 'rgba(251, 191, 36, 0.26)'
+              : 'rgba(245, 158, 11, 0.34)'
+            : skin === 'autumn'
+              ? mode === 'dark'
+                ? 'rgba(251, 146, 60, 0.28)'
+                : 'rgba(194, 65, 12, 0.32)'
+              : skin === 'terminal'
+                ? mode === 'dark'
+                  ? 'rgba(74, 222, 128, 0.32)'
+                  : 'rgba(22, 163, 74, 0.34)'
+                : skin === 'synthwave'
+                  ? mode === 'dark'
+                    ? 'rgba(244, 63, 94, 0.36)'
+                    : 'rgba(190, 24, 93, 0.34)'
+                  : skin === 'blueprint'
+                    ? mode === 'dark'
+                      ? 'rgba(96, 165, 250, 0.36)'
+                      : 'rgba(29, 78, 216, 0.34)'
+                    : skin === 'paper'
+                      ? mode === 'dark'
+                        ? 'rgba(168, 152, 126, 0.34)'
+                        : 'rgba(184, 166, 141, 0.5)'
+                      : skin === 'obsidian'
+                        ? mode === 'dark'
+                          ? 'rgba(245, 158, 11, 0.36)'
+                          : 'rgba(161, 98, 7, 0.34)'
+                        : skin === 'oceanic'
+                          ? mode === 'dark'
+                            ? 'rgba(6, 182, 212, 0.38)'
+                            : 'rgba(8, 145, 178, 0.34)'
+                          : skin === 'arcade'
+                            ? mode === 'dark'
+                              ? 'rgba(251, 191, 36, 0.42)'
+                              : 'rgba(180, 83, 9, 0.36)'
+                            : colors.border
+  const cardRadius = customSkin?.surfaces?.radius
+    ? customSkin.surfaces.radius === 'sharp'
+      ? 4
+      : customSkin.surfaces.radius === 'crisp'
+        ? 8
+        : customSkin.surfaces.radius === 'pill'
+          ? 22
+          : designTokens.radius.card
+    : skin === 'terminal' ||
+        skin === 'blueprint' ||
+        skin === 'arcade' ||
+        customSkin?.chromeStyle === 'sharp' ||
+        customSkin?.chromeStyle === 'retro'
+      ? 6
+      : skin === 'synthwave' || skin === 'paper' || skin === 'obsidian'
+        ? 8
+        : designTokens.radius.card
+  const skinBorderWidth = highContrast
+    ? 1
+    : customSkin?.surfaces?.borderWidth === 'medium'
+      ? 1.5
+      : customSkin?.surfaces?.borderWidth === 'thin'
+        ? 1
+        : skin !== 'none'
+          ? StyleSheet.hairlineWidth
+          : 0
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: { padding: 16, gap: 12 },
@@ -194,7 +301,7 @@ function createStyles(
       backgroundColor: colors.surface,
       borderRadius: cardRadius,
       padding: 12,
-      borderWidth: highContrast ? 1 : skin !== 'none' ? StyleSheet.hairlineWidth : 0,
+      borderWidth: skinBorderWidth,
       borderColor: skinBorderColor,
       boxShadow: 'none',
       gap: 8,

@@ -13,7 +13,12 @@ import {
 } from '@dovo/protocol'
 import type { InputPreviewBridge, InputPreviewItem } from '@dovo/protocol'
 import { useEffect, useRef, useState } from 'react'
-import { readAppPreferences, useAppPreferences, useWorkspace } from '@dovo/studio-core'
+import {
+  readAppPreferences,
+  useAppPreferences,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useSelectedWorkspaceExact } from './workspace-selector'
 export {
   taskNotificationEvents,
   taskNotificationStates,
@@ -23,6 +28,8 @@ export {
   type TaskState,
   type NotificationTarget,
 } from '@dovo/protocol'
+
+const selectRuntimes = (store: WorkspaceContextValue) => store.runtimes
 
 /** Settings → General → Notifications: tell the user while Dovo is in the background. */
 export function useTaskNotifications(
@@ -34,10 +41,14 @@ export function useTaskNotifications(
 ) {
   const [notices, setNotices] = useState<TaskNotice[]>([])
   const notice = notices[0]
-  const { runtimes } = useWorkspace()
+  const runtimes = useSelectedWorkspaceExact(selectRuntimes)
   const preferences = useAppPreferences()
+  const lastPreviewSignature = useRef('')
   useEffect(() => {
-    if (!enabled || !preview) return
+    if (!enabled || !preview) {
+      lastPreviewSignature.current = ''
+      return
+    }
     const items: InputPreviewItem[] = []
     for (const entry of runtimes) {
       const snapshot = entry.snapshot
@@ -63,9 +74,15 @@ export function useTaskNotifications(
           request,
         })
     }
+    const signature = JSON.stringify([preferences.inputPreview, browserMode, items])
+    if (signature === lastPreviewSignature.current) return
+    lastPreviewSignature.current = signature
     void preview
       .sync({ enabled: preferences.inputPreview, showWhileFocused: browserMode, items })
-      .catch((error: unknown) => console.error('Could not update input preview', error))
+      .catch((error: unknown) => {
+        lastPreviewSignature.current = ''
+        console.error('Could not update input preview', error)
+      })
   }, [runtimes, preview, preferences.inputPreview, enabled, browserMode])
   useEffect(
     () => preview?.onOpenThread((target) => onOpen({ ...target, viewId: 'tasks' })),

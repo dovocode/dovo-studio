@@ -6,7 +6,11 @@ import { decode, mutableStruct, effectivePermissionPolicy, isImageAttachment } f
 import { processEnvironment } from '../../../process.js'
 import type { AgentAdapter, AgentInput, AgentRun } from '../../execution/types.js'
 import { stopOwnedChild } from '../../execution/stop-owned-child.js'
-import { mcpHeaders, mcpServerEnvironment } from '../../configuration/mcp-settings.js'
+import {
+  mcpHeaders,
+  mcpServerEnvironment,
+  usesInProcessHttpMcp,
+} from '../../configuration/mcp-settings.js'
 import { vibeAuthenticated, vibeModels } from '../../catalogs/vibe.js'
 import { checkedPolicyRun, toolPolicyDisposition } from '../shared/permission-policy.js'
 import { nativeObject as object, nativeText as text, nativeWait } from '../shared/native.js'
@@ -57,7 +61,7 @@ export function vibeSessionOptions(run: AgentRun) {
       : (run.agent.resources?.mcpServers ?? [])
           .filter((server) => server.enabled)
           .map((server) =>
-            server.transport === 'stdio'
+            server.transport === 'stdio' && !usesInProcessHttpMcp(server)
               ? {
                   transport: 'stdio',
                   name: server.name,

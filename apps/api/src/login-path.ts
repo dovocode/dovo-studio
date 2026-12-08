@@ -28,6 +28,44 @@ export function loginShellPath(env: NodeJS.ProcessEnv = process.env): string | u
   }
 }
 
+/** Non-blocking boot variant: merges known tool directories synchronously (<1ms) and resolves
+ * the full login shell PATH asynchronously in the background. */
+export function deferredLoginPath(env: NodeJS.ProcessEnv = process.env) {
+  const initial = env.PATH
+  let login: string | undefined
+  const update = () => {
+    if (process.platform !== 'win32')
+      env.PATH = mergePath(initial, login, knownToolDirectories(env))
+  }
+  update()
+  let pending: Promise<void> | undefined
+  const refresh = () => {
+    if (process.platform === 'win32') return Promise.resolve()
+    pending ??= new Promise<void>((resolve) => {
+      execFile(
+        shellFor(env),
+        pathArgs,
+        {
+          env: { ...env, PATH: initial },
+          timeout: 5000,
+          maxBuffer: 1024 * 1024,
+          encoding: 'utf8',
+        },
+        (error, output) => {
+          if (!error) login = markedPath(output) ?? login
+          update()
+          resolve()
+        },
+      ).stdin?.end()
+    }).finally(() => {
+      pending = undefined
+    })
+    return pending
+  }
+  const initialLoad = refresh()
+  return { refresh, whenReady: () => initialLoad }
+}
+
 /** Re-read only PATH. Running providers keep the environment they inherited at launch. */
 export function refreshableLoginPath(env: NodeJS.ProcessEnv = process.env) {
   const initial = env.PATH

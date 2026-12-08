@@ -72,7 +72,7 @@ import {
 import { Schema } from 'effect'
 import { mutableStruct, responses } from '@dovo/protocol'
 import { Text } from '../ui/content/text'
-import { useRuntime } from '../runtime/connection/provider'
+import { sameRuntimeFields, useRuntimeSelector, type Runtime } from '../runtime/connection/provider'
 import { FleetOverview } from '../runtime/connection/fleet-overview'
 import { ProjectThreadFilter } from '../tasks/list/project-thread-filter'
 import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
@@ -100,6 +100,14 @@ type TaskListItem =
   | { kind: 'group'; key: string; name: string; count: number }
   | { kind: 'task'; entry: RuntimeTask; section?: string }
 const sortOptions = taskSortOptions.filter((option) => option.id !== 'status')
+const selectTasksScreenRuntime = (runtime: Runtime) => ({
+  refreshAll: runtime.refreshAll,
+  overviews: runtime.overviews,
+  profiles: runtime.profiles,
+  activeId: runtime.activeId,
+  readRuntime: runtime.readRuntime,
+  ready: runtime.ready,
+})
 export default function TasksScreen({ archived = false }: { archived?: boolean }) {
   const uiText = useInterfaceText()
 
@@ -108,7 +116,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   const { width } = useWindowDimensions()
 
   const { navigate, focused } = useNavigation(),
-    { refreshAll, overviews, profiles, activeId, readRuntime, ready } = useRuntime()
+    { refreshAll, overviews, profiles, activeId, readRuntime, ready } = useRuntimeSelector(
+      selectTasksScreenRuntime,
+      sameRuntimeFields,
+    )
   const { view, setView, scrollOffset, messageResultFocus } = useTaskListView()
   const car = useCarMode() && !archived
   const searchInput = useRef<ComponentRef<typeof TextInput>>(null)
@@ -1570,6 +1581,14 @@ function Welcome() {
         <View style={{ gap: 10 }}>
           <Action
             wide
+            label={uiText('Scan pairing QR code')}
+            onPress={() =>
+              router.push({ pathname: '/settings/devices', params: { pair: '1', scan: '1' } })
+            }
+          />
+          <Action
+            wide
+            secondary
             label={uiText('Connect a computer')}
             onPress={() => router.push({ pathname: '/settings/devices', params: { pair: '1' } })}
           />

@@ -1,4 +1,10 @@
-import { harnessPluginCommandSchema, mcpOAuthCommandSchema } from '@dovo/protocol'
+import {
+  harnessPluginCommandSchema,
+  mcpOAuthCommandSchema,
+  providerSchema,
+  agentSchema,
+  executionSchema,
+} from '@dovo/protocol'
 import type { Agent } from '@dovo/protocol'
 import { claudeAutoDisabledBy } from '../../agents/configuration/claude-settings.js'
 import { agentSecretReferenceSchema } from '@dovo/protocol'
@@ -1421,6 +1427,23 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         return yield* serviceResult(
           s.tasks.startFork(input.id, input.forkId, input.text, input.attachmentIds),
         )
+      }
+      if (method === 'POST' && path === '/api/tasks/subagent-spawn') {
+        const input = decode(
+          strictStruct({
+            taskId: idSchema,
+            name: maxValue(minValue(Schema.String, 1), 100),
+            prompt: maxValue(minValue(Schema.String, 1), 20000),
+            agentId: Schema.optional(idSchema),
+            provider: Schema.optional(providerSchema),
+            model: Schema.optional(maxValue(Schema.String, 500)),
+            reasoning: Schema.optional(maxValue(Schema.String, 100)),
+            permission: Schema.optional(agentSchema.fields.permission),
+            execution: Schema.optional(executionSchema),
+          }),
+          yield* serviceResult(body(request)),
+        )
+        return s.tasks.spawnManualSubagent(input)
       }
       if (method === 'POST' && path === '/api/tasks/side-thread/create') {
         const input = decode(createSideThreadSchema, yield* serviceResult(body(request)))

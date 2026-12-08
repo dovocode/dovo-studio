@@ -714,8 +714,8 @@ export function createClaudeAdapter(): AgentAdapter {
               },
             }
           })
-          // Replenish the next spare immediately when one is claimed so parallel/rapid threads stay warm.
-          if (claimed) spares.prepare()
+          // Replenish immediately so parallel subagents and rapid follow-up threads stay warm.
+          spares.prepare()
         }
       } catch (error) {
         try {

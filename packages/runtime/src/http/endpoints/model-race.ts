@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { Effect } from 'effect'
 import {
   decode,
   defaultTaskHarness,
@@ -9,6 +10,7 @@ import {
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { HttpError } from '../../errors.js'
+import { removeWorktreeEffect } from '../../scm/git/worktrees.js'
 
 /**
  * Start a parallel Best-of-N multi-model race in isolated git worktrees.
@@ -28,7 +30,7 @@ export async function startModelRace(s: Services, raw: unknown): Promise<ModelRa
   const raceId = randomUUID()
   const now = new Date().toISOString()
   const baseTitle = input.title?.trim() || input.prompt.trim().slice(0, 60)
-  const agents = s.store.get().agents
+  const agents = s.store.agentsFor(repo.id)
   const created: ModelRaceResult['tasks'] = []
   const tasksToInsert: Task[] = []
 
@@ -42,6 +44,8 @@ export async function startModelRace(s: Services, raw: unknown): Promise<ModelRa
       id: taskId,
       repositoryId: input.repositoryId,
       title: `[Race · ${label}] ${baseTitle}`,
+      raceId,
+      raceLabel: label,
       agentId: savedAgent?.id ?? '',
       harness,
       execution: 'worktree',
@@ -89,26 +93,44 @@ export async function pickModelRaceWinner(s: Services, raw: unknown) {
   s.store.taskSummary(input.winnerId)
   const now = new Date().toISOString()
   const archivedIds: string[] = []
+  const removedWorktrees: string[] = []
+  const shouldRemoveWorktrees = input.removeWorktrees !== false
   for (const loserId of input.loserIds) {
     if (loserId === input.winnerId) continue
     const loser = s.store.get().tasks.find((task) => task.id === loserId)
     if (!loser) continue
     try {
-      await s.tasks.cancel(loserId)
+      s.tasks.cancel(loserId)
     } catch {
       /* Loser may already be idle. */
     }
+    await s.tasks.waitUntilIdle(loserId)
+    await s.agents.releaseTask(loserId).catch(() => undefined)
+    const worktreeDir = shouldRemoveWorktrees
+      ? await s.checkouts.reviewDirectory(loserId).catch(() => undefined)
+      : undefined
     s.store.updateTask(loserId, (task) => ({
       ...task,
       archivedAt: task.archivedAt ?? now,
       archived: true,
     }))
     archivedIds.push(loserId)
+    if (worktreeDir) {
+      const removed = await Effect.runPromise(
+        Effect.result(removeWorktreeEffect(s, worktreeDir, false, true)),
+      )
+      if (removed._tag === 'Success') removedWorktrees.push(worktreeDir)
+    }
   }
   s.activity.add(
     'task',
     input.winnerId,
-    `Selected as model race winner (archived ${archivedIds.length} competing worktree${archivedIds.length === 1 ? '' : 's'})`,
+    `Selected as model race winner (archived ${archivedIds.length} competing thread${archivedIds.length === 1 ? '' : 's'}${removedWorktrees.length ? `, removed ${removedWorktrees.length} worktree${removedWorktrees.length === 1 ? '' : 's'}` : ''})`,
   )
-  return { ok: true as const, winnerId: input.winnerId, archivedIds }
+  return {
+    ok: true as const,
+    winnerId: input.winnerId,
+    archivedIds,
+    removedWorktrees: removedWorktrees.length,
+  }
 }

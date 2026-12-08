@@ -1,3 +1,5 @@
 @import '@dovo/studio-ui/styles.css';
+@import '@dovo/studio-ui/skins.css';
+@import '@dovo/studio-ui/canvas.css';
 @import '../../../packages/extension-tasks/src/styles.css';
 @source './';

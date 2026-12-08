@@ -2018,13 +2018,26 @@ export function WorkspaceProvider({
       }),
     [runtimeRegistry.profiles, overviews, previews, mutationVersion, mutations],
   )
+  const visibleRuntimesRef = useRef(visibleRuntimes)
+  visibleRuntimesRef.current = visibleRuntimes
+  const presetSyncKey = useMemo(
+    () =>
+      visibleRuntimes
+        .map(
+          (entry) =>
+            `${entry.profile.id}:${entry.connected ? '1' : '0'}:${entry.snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0}:${(entry.snapshot?.workspace.agents ?? []).map((a) => `${a.id}:${a.globalPreset ? '1' : '0'}:${a.model}:${a.provider}:${a.permission}`).join(',')}`,
+        )
+        .join('|'),
+    [visibleRuntimes],
+  )
   useEffect(() => {
+    const currentRuntimes = visibleRuntimesRef.current
     const publishError = () =>
       setPresetSyncError(Array.from(failedPresetRequests.current.values()).at(-1)?.error ?? null)
     for (const id of failedPresetRequests.current.keys())
-      if (!visibleRuntimes.some((entry) => entry.profile.id === id))
+      if (!currentRuntimes.some((entry) => entry.profile.id === id))
         failedPresetRequests.current.delete(id)
-    for (const entry of visibleRuntimes) {
+    for (const entry of currentRuntimes) {
       if (!entry.connected || !entry.snapshot) {
         failedPresetRequests.current.delete(entry.profile.id)
         continue
@@ -2095,7 +2108,7 @@ export function WorkspaceProvider({
     retiredGlobalAgentPresets,
     globalModelPreferences,
     globalModelPreferencesUpdatedAt,
-    visibleRuntimes,
+    presetSyncKey,
     readRuntime,
     refreshRuntime,
   ])

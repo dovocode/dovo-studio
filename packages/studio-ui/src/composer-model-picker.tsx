@@ -22,10 +22,11 @@ import {
   providers,
   providerSchema,
   acpHarnessName,
-  useWorkspace,
   type Agent,
   type TaskHarness,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { useSelectedWorkspace } from './workspace-selector'
 import { changeHarnessProvider } from './harness-permissions'
 import { AgentAvatar } from './agent-avatar'
 import { Button } from './components/ui/button'
@@ -65,6 +66,12 @@ function harnessNoteLabel(id: string) {
     ? providers[value as keyof typeof providers].short
     : value
 }
+
+const selectModelPickerWorkspace = (store: WorkspaceContextValue) => ({
+  installations: store.snapshot?.acpInstallations,
+  modelPreferences: store.snapshot?.defaults?.modelPreferences,
+  request: store.request,
+})
 
 export function ComposerModelPicker({
   value,
@@ -113,9 +120,14 @@ export function ComposerModelPicker({
   const uiText = useInterfaceText()
 
   const ModeIcon = modelSelection ? modelModeIcons[modelSelection] : undefined
-  const { snapshot, request } = useWorkspace()
-  const installations = snapshot?.acpInstallations ?? []
+  const {
+    installations: snapshotInstallations,
+    modelPreferences,
+    request,
+  } = useSelectedWorkspace(selectModelPickerWorkspace)
+  const installations = snapshotInstallations ?? []
   const [open, setOpen] = useApplicationState(false)
+  const [hoverWarm, setHoverWarm] = useApplicationState(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [boundary, setBoundary] = useApplicationState<{
@@ -126,7 +138,13 @@ export function ComposerModelPicker({
   const settingsRef = useRef<HTMLDivElement>(null)
   const [choosing, setChoosing] = useApplicationState(false)
   const choosingRef = useRef(false)
-  const availability = useHarnessAvailability(repositoryId, open, agents, true, sandboxed)
+  const availability = useHarnessAvailability(
+    repositoryId,
+    open || hoverWarm,
+    agents,
+    true,
+    sandboxed,
+  )
   const [provider, setProvider] = useApplicationState(value.provider)
   const [installationId, setInstallationId] = useApplicationState(value.acpInstallationId)
   const [browsedAgentId, setBrowsedAgentId] = useApplicationState<string | undefined>(undefined)
@@ -145,9 +163,9 @@ export function ComposerModelPicker({
   const [savedPreferences, setSavedPreferences] =
     useApplicationState<RuntimeDefaults['modelPreferences']>(undefined)
   const [manageModels, setManageModels] = useApplicationState(false)
-  const snapshotPreferences = JSON.stringify(snapshot?.defaults?.modelPreferences ?? {})
+  const snapshotPreferences = JSON.stringify(modelPreferences ?? {})
   useEffect(() => setSavedPreferences(undefined), [snapshotPreferences])
-  const preferences = savedPreferences ?? snapshot?.defaults?.modelPreferences ?? {}
+  const preferences = savedPreferences ?? modelPreferences ?? {}
   const favorites = [
     ...new Set([
       ...legacyFavorites.filter((key) => preferences[key]?.favorite !== false),
@@ -207,10 +225,22 @@ export function ComposerModelPicker({
       (!lockedProvider || lockedProvider === 'acp') &&
       (lockedInstallationId === undefined || lockedInstallationId === installation.id),
   )
-  const browsedAgent = namedAcpAgents.find((agent) => agent.id === browsedAgentId)
+  const browsedAgent =
+    namedAcpAgents.find((agent) => agent.id === browsedAgentId) ??
+    (browsedAgentId && selectedAgent?.id === browsedAgentId && selectedAgent.provider === 'acp'
+      ? selectedAgent
+      : undefined)
+  const selectedAgentChoiceId =
+    selectedAgent &&
+    provider === selectedAgent.provider &&
+    (installationId ?? '') === (selectedAgent.acpInstallationId ?? '')
+      ? `agent:${selectedAgent.id}`
+      : undefined
   const selectedAvailable =
     availability.loading ||
-    availability.available.has(harnessChoiceId({ provider, acpInstallationId: installationId }))
+    !availability.available.size ||
+    availability.available.has(harnessChoiceId({ provider, acpInstallationId: installationId })) ||
+    (selectedAgentChoiceId ? availability.available.has(selectedAgentChoiceId) : false)
   const activeProvider =
     browsedAgent?.provider ??
     lockedProvider ??
@@ -228,7 +258,8 @@ export function ComposerModelPicker({
     browsedAgent && browsedAgent.id !== selectedAgent?.id
       ? browsedAgent
       : activeProvider === value.provider &&
-          (activeProvider !== 'acp' || activeInstallationId === value.acpInstallationId)
+          (activeProvider !== 'acp' ||
+            (activeInstallationId ?? '') === (value.acpInstallationId ?? ''))
         ? value
         : activeProvider === 'acp' && activeInstallationId
           ? {
@@ -240,9 +271,14 @@ export function ComposerModelPicker({
               acpConfig: undefined,
             }
           : changeHarnessProvider(value, activeProvider)
-  const harnessAvailable = availability.available.has(
-    browsedAgent ? `agent:${browsedAgent.id}` : harnessChoiceId(selectedHarness),
-  )
+  const harnessAvailable =
+    availability.available.has(
+      browsedAgent ? `agent:${browsedAgent.id}` : harnessChoiceId(selectedHarness),
+    ) ||
+    (selectedAgentChoiceId !== undefined &&
+      activeProvider === value.provider &&
+      (activeInstallationId ?? '') === (value.acpInstallationId ?? '') &&
+      availability.available.has(selectedAgentChoiceId))
   const {
     catalog,
     loading,
@@ -253,8 +289,19 @@ export function ComposerModelPicker({
   useEffect(() => {
     setProvider(value.provider)
     setInstallationId(value.acpInstallationId)
-  }, [value.provider, value.acpInstallationId])
+    setBrowsedAgentId(selectedAgent?.provider === 'acp' ? selectedAgent.id : undefined)
+  }, [value.provider, value.acpInstallationId, selectedAgent?.id, selectedAgent?.provider])
   const listId = useId()
+  const viewingSelectedHarness =
+    activeProvider === value.provider &&
+    (activeProvider !== 'acp' ||
+      (activeInstallationId ?? '') === (value.acpInstallationId ?? '')) &&
+    (!browsedAgent || browsedAgent.id === selectedAgent?.id)
+  const catalogChoices = modelCatalogChoices(catalog?.models ?? [])
+  const missingSavedCurrentModel =
+    viewingSelectedHarness &&
+    isNamedModelId(value.model, value.provider) &&
+    !catalogChoices.some((model) => model.id === value.model)
   const items: PickerItem[] = !open
     ? []
     : mode === 'agents'
@@ -306,7 +353,19 @@ export function ComposerModelPicker({
               : []
           })
         : [
-            ...modelCatalogChoices(catalog?.models ?? []).map((model) => ({
+            ...(missingSavedCurrentModel
+              ? [
+                  {
+                    id: value.model,
+                    name: selectedCatalog.modelName || modelDisplayName(value.model) || value.model,
+                    provider: activeProvider,
+                    installationId: selectedHarness.acpInstallationId,
+                    sourceAgentId: browsedAgent?.id ?? selectedAgent?.id,
+                    hidden: false,
+                  },
+                ]
+              : []),
+            ...catalogChoices.map((model) => ({
               ...model,
               provider: activeProvider,
               installationId: selectedHarness.acpInstallationId,
@@ -344,29 +403,40 @@ export function ComposerModelPicker({
   filtered.sort(
     (a, b) => Number(favorites.includes(itemKey(b))) - Number(favorites.includes(itemKey(a))),
   )
-  const selectedModelId =
-    value.model || selectedCatalogModel(selectedCatalog.catalog, value.model)?.id || ''
+  const activeSelectedCatalog = selectedCatalog.catalog ?? (viewingSelectedHarness ? catalog : null)
+  const resolvedSelectedModel = selectedCatalogModel(activeSelectedCatalog, value.model)
+  const selectedModelId = resolvedSelectedModel?.id || value.model || ''
   const isItemSelected = (item: PickerItem) =>
     item.agent
       ? item.agent.id === selectedAgent?.id
       : item.provider === value.provider &&
         item.id === selectedModelId &&
-        (item.provider !== 'acp' || item.installationId === value.acpInstallationId)
+        (item.provider !== 'acp' ||
+          (item.installationId ?? '') === (value.acpInstallationId ?? '')) &&
+        (!item.sourceAgentId || item.sourceAgentId === selectedAgent?.id)
   const selectedIndex = filtered.findIndex(isItemSelected)
-  const syncedOpenSelection = useRef(false)
+  const userNavigated = useRef(false)
   useEffect(() => {
     if (!open) {
-      syncedOpenSelection.current = false
+      userNavigated.current = false
       return
     }
-    if (query || syncedOpenSelection.current || selectedIndex < 0) return
-    syncedOpenSelection.current = true
+    if (query || userNavigated.current || selectedIndex < 0) return
     setActive(selectedIndex)
     const frame = requestAnimationFrame(() => {
       document.getElementById(`${listId}-${selectedIndex}`)?.scrollIntoView({ block: 'nearest' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [open, query, selectedIndex, listId])
+  }, [
+    open,
+    query,
+    selectedIndex,
+    listId,
+    mode,
+    activeProvider,
+    activeInstallationId,
+    browsedAgentId,
+  ])
   const applyChoice = async (item: (typeof items)[number]) => {
     if (
       disabled ||
@@ -429,6 +499,7 @@ export function ComposerModelPicker({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
+        if (!next) setHoverWarm(false)
         if (next) {
           const pane = triggerRef.current?.closest<HTMLElement>('[data-conversation-boundary]')
           const bounds = pane?.getBoundingClientRect()
@@ -441,9 +512,16 @@ export function ComposerModelPicker({
         setProvider(value.provider)
         setInstallationId(value.acpInstallationId)
         setBrowsedAgentId(selectedAgent?.provider === 'acp' ? selectedAgent.id : undefined)
-        setMode(selectedAgent && !builtInAgentDefinition(selectedAgent.id) ? 'agents' : 'models')
+        setMode(
+          selectedAgent &&
+            selectedAgent.provider !== 'acp' &&
+            !builtInAgentDefinition(selectedAgent.id)
+            ? 'agents'
+            : 'models',
+        )
         setQuery('')
         setActive(0)
+        userNavigated.current = false
       }}
     >
       <Popover.Trigger asChild>
@@ -453,6 +531,12 @@ export function ComposerModelPicker({
           disabled={disabled}
           aria-label="Choose agent and model"
           ref={triggerRef}
+          onPointerEnter={() => {
+            if (!disabled && !open && !hoverWarm) setHoverWarm(true)
+          }}
+          onPointerLeave={() => {
+            if (!open && hoverWarm) setHoverWarm(false)
+          }}
           title={
             modelSelection
               ? { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[modelSelection]
@@ -550,6 +634,7 @@ export function ComposerModelPicker({
                     placeholder={mode === 'agents' ? 'Search configurations…' : 'Search models…'}
                     value={query}
                     onChange={(event) => {
+                      userNavigated.current = true
                       setQuery(event.target.value)
                       setActive(0)
                     }}
@@ -573,6 +658,7 @@ export function ComposerModelPicker({
                         }
                       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                         event.preventDefault()
+                        userNavigated.current = true
                         const next =
                           (active + (event.key === 'ArrowDown' ? 1 : -1) + filtered.length) %
                           Math.max(filtered.length, 1)
@@ -718,6 +804,7 @@ export function ComposerModelPicker({
                         setMode('models')
                         setActive(0)
                         setQuery('')
+                        userNavigated.current = false
                       }}
                     >
                       <HarnessIcon provider={p} className="size-3.5" />
@@ -788,6 +875,7 @@ export function ComposerModelPicker({
                         setMode('models')
                         setActive(0)
                         setQuery('')
+                        userNavigated.current = false
                       }}
                     >
                       <HarnessIcon
@@ -891,7 +979,10 @@ export function ComposerModelPicker({
                           data-value={item.id}
                           disabled={disabled || choosing || !!preferences[key]?.disabled}
                           className="min-w-0 flex-1 px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          onMouseEnter={() => setActive(index)}
+                          onMouseEnter={() => {
+                            userNavigated.current = true
+                            setActive(index)
+                          }}
                           onClick={() => void choose(item)}
                         >
                           <span

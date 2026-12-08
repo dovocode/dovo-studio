@@ -223,6 +223,7 @@ export {
 } from './preferences'
 export * from './themes'
 export * from './skins'
+export * from './skin-svg'
 
 export { LauncherWorkspaceProvider } from './workspace/launcher-provider'
 

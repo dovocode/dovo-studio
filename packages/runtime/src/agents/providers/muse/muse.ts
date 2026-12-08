@@ -17,7 +17,11 @@ import {
 import type { AgentDiscovery } from '@dovo/protocol'
 import type { AgentAdapter, AgentRun, ApprovalScopes } from '../../execution/types.js'
 import { exec, processEnvironment } from '../../../process.js'
-import { mcpHeaders, mcpServerEnvironment } from '../../configuration/mcp-settings.js'
+import {
+  mcpHeaders,
+  mcpServerEnvironment,
+  usesInProcessHttpMcp,
+} from '../../configuration/mcp-settings.js'
 import { updateSubagents } from '../../execution/subagents.js'
 import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
 import { nativeObject as object, nativeText as text, nativeWait } from '../shared/native.js'
@@ -445,7 +449,8 @@ export function createMuseAdapter(): AgentAdapter {
       let run = checkedPolicyRun(inputRun, 'muse')
       const config = JSON.stringify(
         [run.agent, run.cwd, run.tools, run.sandbox?.container],
-        (key, value: unknown) => (key === 'DOVO_TASK_RUN_ID' ? undefined : value),
+        (key, value: unknown) =>
+          key === 'DOVO_TASK_RUN_ID' || key === 'X-Dovo-Run-Id' ? undefined : value,
       )
       const previous = run.taskId ? idle.get(run.taskId) : undefined
       if (previous && previous.sessionId === run.sessionId && previous.config === config) {
@@ -665,7 +670,7 @@ export function createMuseAdapter(): AgentAdapter {
             .filter((server) => server.enabled)
             .map((server) => [
               server.name,
-              server.transport === 'stdio'
+              server.transport === 'stdio' && !usesInProcessHttpMcp(server)
                 ? {
                     transport: 'stdio',
                     command: server.command,

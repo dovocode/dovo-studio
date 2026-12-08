@@ -19,7 +19,11 @@ import {
 import { codexQuestions, codexAsyncQuestions } from './codex-questions.js'
 import { formQuestions } from '../shared/form-questions.js'
 import { OwnedProcessShutdownError, stopOwnedChild } from '../../execution/stop-owned-child.js'
-import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
+import {
+  IdleProviders,
+  releaseIdleProvider,
+  stripVolatilePrewarmEnv,
+} from '../../execution/warm-processes.js'
 import type { ChildProcess } from 'node:child_process'
 import { spawnHarness } from '../../../sandbox/launcher.js'
 import { createMessageConnection, ErrorCodes, ResponseError } from 'vscode-jsonrpc/node'
@@ -80,7 +84,7 @@ function codexSpareKey(
   env: Readonly<Record<string, string | undefined>> | undefined,
   providerArgs: readonly string[],
 ) {
-  const normalizedEnv = Object.entries(env ?? {})
+  const normalizedEnv = Object.entries(stripVolatilePrewarmEnv(env) ?? {})
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
     .sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify([endpoint, args ?? [], normalizedEnv, providerArgs])
@@ -210,9 +214,9 @@ export function createCodexAdapter(
           endpoint,
           args: [...(run.agent.args ?? []), ...providerArgs],
           cwd: tmpdir(),
-          env: run.agent.env,
+          env: stripVolatilePrewarmEnv(run.agent.env),
         })
-        if (prewarmed) spares.prepare()
+        spares.prepare()
       }
       const child =
         reusable?.child ??
@@ -1146,7 +1150,7 @@ export function createCodexAdapter(
         endpoint,
         args: [...(agent.args ?? []), ...providerArgs],
         cwd: tmpdir(),
-        env: agent.env,
+        env: stripVolatilePrewarmEnv(agent.env),
       })
       spares.prepare()
     },

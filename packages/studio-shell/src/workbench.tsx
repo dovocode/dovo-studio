@@ -96,6 +96,7 @@ const TaskLauncher = lazy(() =>
 )
 import { ReportProblem } from './report-problem/report-problem'
 import { TitleBar, type DesktopPlatform } from './title-bar'
+import { useSelectedWorkspace } from './workspace-selector'
 import { workbenchDiagnosticContext } from './workbench-diagnostics'
 import { pullReviewDraftScope } from '@dovo/studio-core/pull-code-review'
 export type WorkbenchLocation =
@@ -242,6 +243,14 @@ export function Workbench(props: WorkbenchProps) {
     </ApplicationStateProvider>
   )
 }
+const selectBoundaryDiagnostic = (store: ReturnType<typeof useWorkspace>) => {
+  const entry = store.runtimes.find((runtime) => runtime.profile.id === store.activeRuntimeId)
+  return {
+    computerName: entry?.profile.name,
+    runtimeVersion: entry?.snapshot?.releaseVersion,
+  }
+}
+
 function WorkbenchErrorBoundary({
   children,
   appInfo,
@@ -249,20 +258,20 @@ function WorkbenchErrorBoundary({
   children: ReactNode
   appInfo: StudioHostApi['appInfo']
 }) {
-  const { runtimes, activeRuntimeId } = useWorkspace()
-  const entry = runtimes.find((runtime) => runtime.profile.id === activeRuntimeId)
+  const { computerName, runtimeVersion } = useSelectedWorkspace(selectBoundaryDiagnostic)
+  const diagnosticContext = useMemo(
+    () => ({
+      ...workbenchDiagnosticContext(
+        appInfo,
+        typeof navigator === 'undefined' ? undefined : navigator.platform,
+      ),
+      computerName,
+      runtimeVersion,
+    }),
+    [appInfo, computerName, runtimeVersion],
+  )
   return (
-    <ErrorBoundary
-      scope="app"
-      diagnosticContext={{
-        ...workbenchDiagnosticContext(
-          appInfo,
-          typeof navigator === 'undefined' ? undefined : navigator.platform,
-        ),
-        computerName: entry?.profile.name,
-        runtimeVersion: entry?.snapshot?.releaseVersion,
-      }}
-    >
+    <ErrorBoundary scope="app" diagnosticContext={diagnosticContext}>
       {children}
     </ErrorBoundary>
   )
@@ -1673,6 +1682,35 @@ function WorkbenchContent({
                       aliases,
                       run: () => navigate({ viewId: 'settings', entityId: sectionId }),
                     })),
+                    {
+                      id: 'dovo.open.pair-phone',
+                      title: uiText('Pair phone (QR code)'),
+                      category: uiText('Devices'),
+                      aliases: ['mobile', 'phone', 'qr', 'pair', 'ios', 'android', 'connect'],
+                      run: () => navigateSection('runtime'),
+                    },
+                    {
+                      id: 'dovo.open.model-race',
+                      title: uiText('Start Model Race…'),
+                      category: uiText('Models'),
+                      aliases: ['race', 'best of n', 'compare models', 'parallel', 'worktree'],
+                      run: () => {
+                        navigateSection('tasks')
+                        queueMicrotask(() => window.dispatchEvent(new Event('dovo:open-model-race')))
+                      },
+                    },
+                    {
+                      id: 'dovo.open.spawn-subagent',
+                      title: uiText('Spawn subagent…'),
+                      category: uiText('Agents'),
+                      aliases: ['subagent', 'delegate', 'worker', 'parallel', 'spawn'],
+                      run: () => {
+                        navigateSection('tasks')
+                        queueMicrotask(() =>
+                          window.dispatchEvent(new Event('dovo:open-spawn-subagent')),
+                        )
+                      },
+                    },
                     ...(
                       [
                         [
@@ -1686,9 +1724,49 @@ function WorkbenchContent({
                           ['skin', 'skins', 'summer', 'sun', 'sunset', 'fireflies', 'seasonal'],
                         ],
                         [
+                          'spring',
+                          'Spring',
+                          ['skin', 'skins', 'spring', 'blossom', 'sakura', 'seasonal'],
+                        ],
+                        [
+                          'autumn',
+                          'Autumn',
+                          ['skin', 'skins', 'autumn', 'fall', 'amber', 'leaves', 'seasonal'],
+                        ],
+                        [
                           'terminal',
                           'Terminal',
                           ['skin', 'skins', 'terminal', 'crt', 'scanlines', 'matrix', 'phosphor'],
+                        ],
+                        [
+                          'synthwave',
+                          'Synthwave',
+                          ['skin', 'skins', 'synthwave', 'neon', 'vaporwave', 'retro'],
+                        ],
+                        [
+                          'blueprint',
+                          'Blueprint',
+                          ['skin', 'skins', 'blueprint', 'cad', 'architect', 'grid'],
+                        ],
+                        [
+                          'paper',
+                          'Paper Studio',
+                          ['skin', 'skins', 'paper', 'editorial', 'linen', 'print'],
+                        ],
+                        [
+                          'obsidian',
+                          'Obsidian Gold',
+                          ['skin', 'skins', 'obsidian', 'gold', 'luxury', 'dark'],
+                        ],
+                        [
+                          'oceanic',
+                          'Deep Sea',
+                          ['skin', 'skins', 'oceanic', 'ocean', 'sea', 'bioluminescent'],
+                        ],
+                        [
+                          'arcade',
+                          'CRT Amber',
+                          ['skin', 'skins', 'arcade', 'amber', 'retro', 'pixel'],
                         ],
                       ] as const
                     ).map(([id, name, aliases]) => ({

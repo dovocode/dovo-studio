@@ -107,10 +107,34 @@ function macListeningSockets(text: string) {
 export class ThreadServers {
   private pending?: Promise<Server[]>
   private cached?: { at: number; servers: Server[] }
+  private pidOwners = new Map<number, { taskId: string; source: ThreadServer['source'] }>()
   constructor(
     private runtimeId: string,
     private platform: NodeJS.Platform = process.platform,
   ) {}
+  registerProcess(taskId: string, pid: number | undefined, source: ThreadServer['source']) {
+    if (!pid || !Number.isInteger(pid) || pid <= 0) return () => {}
+    const entry = { taskId, source }
+    this.pidOwners.set(pid, entry)
+    return () => {
+      if (this.pidOwners.get(pid) === entry) this.pidOwners.delete(pid)
+    }
+  }
+  private async linuxAncestorOwner(pid: string) {
+    if (!this.pidOwners.size) return null
+    let cursor = pid
+    for (let depth = 0; depth < 12; depth++) {
+      const owned = this.pidOwners.get(Number(cursor))
+      if (owned) return owned
+      const stat = await optionalRead(`/proc/${cursor}/stat`)
+      const closeParen = stat.lastIndexOf(')')
+      if (closeParen < 0) return null
+      const ppid = stat.slice(closeParen + 2).split(' ')[1]
+      if (!ppid || ppid === '0' || ppid === '1' || ppid === cursor) return null
+      cursor = ppid
+    }
+    return null
+  }
   environment(taskId: string, source: ThreadServer['source']) {
     return { [runtimeKey]: this.runtimeId, [taskKey]: taskId, [sourceKey]: source }
   }
@@ -134,7 +158,9 @@ export class ThreadServers {
           const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
           const started = fields[19]
           if (!started || fields[0] === 'Z') continue
-          const owner = serverOwner(await optionalRead(`/proc/${pid}/environ`), this.runtimeId)
+          const owner =
+            serverOwner(await optionalRead(`/proc/${pid}/environ`), this.runtimeId) ??
+            (await this.linuxAncestorOwner(pid))
           if (!owner) continue
           let descriptors: string[]
           try {

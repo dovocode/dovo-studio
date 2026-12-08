@@ -2,9 +2,12 @@ import type { CSSProperties } from 'react'
 import {
   resolveStudioSkin,
   useAppPreferences,
+  type CustomSkinPattern,
   type CustomStudioSkin,
   type StudioSkinEffects,
 } from '@dovo/studio-core'
+import { SafeSkinSvg, SafeSkinSvgPattern } from './safe-skin-svg'
+import { useSkinPreviewOverride } from './skin-preview-store'
 
 const skinKeys = ['skin', 'skinEffects', 'customSkins'] as const
 
@@ -1024,6 +1027,699 @@ function TerminalOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
   )
 }
 
+function SakuraBranchSvg({ className }: { className: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 180 130"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M2 12C38 18 76 34 114 66M36 22C62 14 90 16 118 26M64 38C76 56 84 78 86 102M102 56C124 52 144 58 164 70"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <circle cx="114" cy="66" r="6" fill="var(--skin-spring-petal)" opacity="0.56" />
+      <circle cx="118" cy="26" r="5" fill="var(--skin-spring-blossom)" opacity="0.48" />
+      <circle cx="86" cy="102" r="4.5" fill="var(--skin-spring-petal)" opacity="0.52" />
+      <circle cx="164" cy="70" r="4.5" fill="var(--skin-spring-violet)" opacity="0.44" />
+      <circle cx="70" cy="24" r="3.5" fill="var(--skin-spring-petal)" opacity="0.58" />
+      <circle cx="136" cy="56" r="3.5" fill="var(--skin-spring-petal)" opacity="0.5" />
+    </svg>
+  )
+}
+
+function SakuraPetalSvg() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+      <path
+        d="M12 2C15.8 5.2 18.2 9.4 17 14.4C16.2 18 13.6 20.5 12 22C10.4 20.5 7.8 18 7 14.4C5.8 9.4 8.2 5.2 12 2Z"
+        fill="currentColor"
+      />
+      <path d="M12 4.5V16" stroke="currentColor" strokeWidth="0.9" opacity="0.45" />
+    </svg>
+  )
+}
+
+function BotanicalHorizonSvg() {
+  return (
+    <svg
+      className="studio-spring-horizon"
+      viewBox="0 0 1440 72"
+      preserveAspectRatio="none"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M0 72V48C210 26 420 64 690 42C960 20 1200 58 1440 40V72H0Z"
+        fill="var(--skin-spring-hill-back)"
+      />
+      <path
+        d="M0 72V58C260 44 520 70 810 54C1080 38 1280 66 1440 52V72H0Z"
+        fill="var(--skin-spring-hill-front)"
+      />
+    </svg>
+  )
+}
+
+function AutumnLeafSvg() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+      <path
+        d="M12 2L14.3 7.6L19.6 6.2L16.6 11.2L21 13.5L15.4 15.6L16 19.4L12 17.2L8 19.4L8.6 15.6L3 13.5L7.4 11.2L4.4 6.2L9.7 7.6L12 2Z"
+        fill="currentColor"
+      />
+      <line
+        x1="12"
+        y1="17"
+        x2="12"
+        y2="22"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity="0.7"
+      />
+    </svg>
+  )
+}
+
+function AutumnHillsSvg() {
+  return (
+    <svg
+      className="studio-autumn-hills"
+      viewBox="0 0 1440 76"
+      preserveAspectRatio="none"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M0 76V46C180 28 360 56 580 34C820 12 1080 54 1440 34V76H0Z"
+        fill="var(--skin-autumn-ridge-back)"
+      />
+      <path
+        d="M0 76V58C240 42 460 72 740 54C1020 36 1240 68 1440 50V76H0Z"
+        fill="var(--skin-autumn-ridge-front)"
+      />
+    </svg>
+  )
+}
+
+function SynthwaveGridSvg() {
+  return (
+    <>
+      <svg
+        className="studio-synth-sun"
+        viewBox="0 0 180 90"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <defs>
+          <linearGradient id="studio-synth-sun-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--skin-synth-cyan, var(--skin-custom-secondary))" />
+            <stop offset="55%" stopColor="var(--skin-synth-pink, var(--skin-custom-accent))" />
+            <stop
+              offset="100%"
+              stopColor="var(--skin-synth-violet, var(--skin-custom-secondary))"
+            />
+          </linearGradient>
+          <mask id="studio-synth-sun-slices">
+            <rect width="180" height="90" fill="#ffffff" />
+            <rect y="52" width="180" height="3" fill="#000000" />
+            <rect y="62" width="180" height="4" fill="#000000" />
+            <rect y="73" width="180" height="5" fill="#000000" />
+            <rect y="83" width="180" height="6" fill="#000000" />
+          </mask>
+        </defs>
+        <circle
+          cx="90"
+          cy="90"
+          r="76"
+          fill="url(#studio-synth-sun-grad)"
+          mask="url(#studio-synth-sun-slices)"
+        />
+      </svg>
+      <svg
+        className="studio-synth-grid"
+        viewBox="0 0 1440 90"
+        preserveAspectRatio="none"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          d="M0 16H1440M0 30H1440M0 48H1440M0 70H1440M720 16V90M620 16L420 90M520 16L180 90M420 16L0 76M820 16L1020 90M920 16L1260 90M1020 16L1440 76"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </>
+  )
+}
+
+function BlueprintFrameSvg() {
+  return (
+    <>
+      <svg
+        className="studio-blueprint-frame"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="none"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          d="M16 64V16H64M1424 64V16H1376M16 836V884H64M1424 836V884H1376"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          vectorEffect="non-scaling-stroke"
+        />
+        <path
+          d="M36 28H52M44 20V36M1388 28H1404M1396 20V36"
+          stroke="currentColor"
+          strokeWidth="1"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <svg
+        className="studio-blueprint-ruler"
+        viewBox="0 0 1440 22"
+        preserveAspectRatio="none"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <line x1="0" y1="20" x2="1440" y2="20" stroke="currentColor" strokeWidth="1.2" />
+        <path
+          d="M60 20V12M120 20V16M180 20V10M240 20V16M300 20V12M360 20V16M420 20V10M480 20V16M540 20V12M600 20V16M660 20V10M720 20V8M780 20V16M840 20V10M900 20V16M960 20V12M1020 20V16M1080 20V10M1140 20V16M1200 20V12M1260 20V16M1320 20V10M1380 20V16"
+          stroke="currentColor"
+          strokeWidth="1"
+        />
+      </svg>
+    </>
+  )
+}
+
+function SpringOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const activePetals =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? winterFlakes.slice(0, 34)
+        : winterFlakes.slice(0, 16)
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="spring"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-spring-mist" />
+      <SakuraBranchSvg className="studio-spring-branch studio-spring-branch-left" />
+      <SakuraBranchSvg className="studio-spring-branch studio-spring-branch-right" />
+      <BotanicalHorizonSvg />
+      {activePetals.length > 0 && (
+        <div className="studio-spring-petals" data-petals={skinEffects}>
+          {activePetals.map((flake, index) => {
+            const style = {
+              '--petal-x': `${flake.x}%`,
+              '--petal-y': `${flake.y}%`,
+              '--petal-size': `${Math.max(9, Math.min(16, flake.size * 2.1))}px`,
+              '--petal-duration': `${flake.duration}s`,
+              '--petal-delay': `${flake.delay}s`,
+              '--petal-drift': `${Math.abs(flake.drift) + 22}px`,
+              '--petal-opacity': String(Math.min(0.72, flake.opacity + 0.14)),
+            } as CSSProperties
+            return (
+              <span key={index} className="studio-spring-petal" style={style}>
+                <SakuraPetalSvg />
+              </span>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AutumnOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const activeLeaves =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? winterFlakes.slice(0, 30)
+        : winterFlakes.slice(0, 14)
+  const tones = ['amber', 'rust', 'gold'] as const
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="autumn"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-autumn-canopy" />
+      <AutumnHillsSvg />
+      {activeLeaves.length > 0 && (
+        <div className="studio-autumn-leaves" data-leaves={skinEffects}>
+          {activeLeaves.map((flake, index) => {
+            const style = {
+              '--leaf-x': `${flake.x}%`,
+              '--leaf-y': `${flake.y}%`,
+              '--leaf-size': `${Math.max(11, Math.min(18, flake.size * 2.4))}px`,
+              '--leaf-duration': `${flake.duration + 1}s`,
+              '--leaf-delay': `${flake.delay}s`,
+              '--leaf-drift': `${Math.abs(flake.drift) + 28}px`,
+              '--leaf-opacity': String(Math.min(0.7, flake.opacity + 0.12)),
+            } as CSSProperties
+            return (
+              <span
+                key={index}
+                data-leaf-tone={tones[index % tones.length]}
+                className="studio-autumn-leaf"
+                style={style}
+              >
+                <AutumnLeafSvg />
+              </span>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SynthwaveOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const activeSparks =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? summerFireflies
+        : summerFireflies.filter((item) => !item.livelyOnly)
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="synthwave"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-synth-horizon-glow" />
+      <SynthwaveGridSvg />
+      {activeSparks.length > 0 && (
+        <div className="studio-synth-sparks" data-sparks={skinEffects}>
+          {activeSparks.map((spark, index) => {
+            const style = {
+              '--spark-x': `${spark.x}%`,
+              '--spark-y': `${spark.y}%`,
+              '--spark-size': `${Math.max(4, spark.size + 1)}px`,
+              '--spark-duration': `${Math.max(6, spark.duration - 3)}s`,
+              '--spark-delay': `${spark.delay}s`,
+              '--spark-opacity': String(spark.opacity),
+            } as CSSProperties
+            return (
+              <span
+                key={index}
+                data-spark-tone={index % 2 === 0 ? 'cyan' : 'pink'}
+                className="studio-synth-spark"
+                style={style}
+              />
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function BlueprintOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const telemetry =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? terminalGlyphs
+        : terminalGlyphs.filter((item) => !item.livelyOnly)
+  const bpSymbols = ['+', '⌖', '┼', '△', '□', '01', '◇']
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="blueprint"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-blueprint-grid" />
+      <BlueprintFrameSvg />
+      {telemetry.length > 0 && (
+        <div className="studio-terminal-rain" data-blueprint-telemetry={skinEffects}>
+          {telemetry.map((item, index) => {
+            const style = {
+              '--glyph-x': `${item.x}%`,
+              '--glyph-y': `${item.y}%`,
+              '--glyph-size': `${item.size}px`,
+              '--glyph-duration': `${item.duration + 3}s`,
+              '--glyph-delay': `${item.delay}s`,
+              '--glyph-opacity': String(item.opacity),
+              color: 'var(--skin-bp-cyan)',
+              textShadow: '0 0 6px rgb(56 189 248 / 0.45)',
+            } as CSSProperties
+            return (
+              <span key={index} className="studio-terminal-glyph" style={style}>
+                {bpSymbols[index % bpSymbols.length]}
+              </span>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PaperOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const activeMotes =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? summerFireflies
+        : summerFireflies.slice(0, 10)
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="paper"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-paper-texture" />
+      <div className="studio-paper-frame" />
+      {activeMotes.length > 0 && (
+        <div className="studio-paper-motes" data-paper-motes={skinEffects}>
+          {activeMotes.map((mote, index) => {
+            const style = {
+              '--mote-x': `${mote.x}%`,
+              '--mote-y': `${mote.y}%`,
+              '--mote-size': `${Math.max(3, mote.size)}px`,
+              '--mote-duration': `${mote.duration + 4}s`,
+              '--mote-delay': `${mote.delay}s`,
+              '--mote-opacity': String(Math.min(0.48, mote.opacity)),
+            } as CSSProperties
+            return <span key={index} className="studio-paper-mote" style={style} />
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ObsidianOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const activeMotes =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? summerFireflies
+        : summerFireflies.slice(0, 12)
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="obsidian"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-obsidian-spotlight" />
+      <div className="studio-obsidian-frame" />
+      {activeMotes.length > 0 && (
+        <div className="studio-obsidian-motes" data-obsidian-motes={skinEffects}>
+          {activeMotes.map((mote, index) => {
+            const style = {
+              '--mote-x': `${mote.x}%`,
+              '--mote-y': `${mote.y}%`,
+              '--mote-size': `${Math.max(2.5, mote.size * 0.9)}px`,
+              '--mote-duration': `${mote.duration + 3}s`,
+              '--mote-delay': `${mote.delay}s`,
+              '--mote-opacity': String(Math.min(0.55, mote.opacity)),
+            } as CSSProperties
+            return <span key={index} className="studio-obsidian-mote" style={style} />
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function OceanicOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const activeBubbles =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? winterFlakes.slice(0, 30)
+        : winterFlakes.slice(0, 14)
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="oceanic"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-oceanic-caustics" />
+      <svg
+        className="studio-oceanic-waves"
+        viewBox="0 0 1440 72"
+        preserveAspectRatio="none"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path
+          d="M0 72V42C240 16 480 58 760 36C1040 14 1240 50 1440 30V72H0Z"
+          fill="var(--skin-ocean-wave-back)"
+        />
+        <path
+          d="M0 72V54C260 38 520 66 840 48C1080 34 1280 58 1440 46V72H0Z"
+          fill="var(--skin-ocean-wave-front)"
+        />
+      </svg>
+      {activeBubbles.length > 0 && (
+        <div className="studio-oceanic-bubbles" data-ocean-bubbles={skinEffects}>
+          {activeBubbles.map((flake, index) => {
+            const style = {
+              '--bubble-x': `${flake.x}%`,
+              '--bubble-size': `${Math.max(5, Math.min(14, flake.size * 1.9))}px`,
+              '--bubble-duration': `${flake.duration + 1}s`,
+              '--bubble-delay': `${flake.delay}s`,
+              '--particle-drift': `${flake.drift}px`,
+              '--bubble-opacity': String(Math.min(0.68, flake.opacity + 0.14)),
+            } as CSSProperties
+            return <span key={index} className="studio-oceanic-bubble" style={style} />
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ArcadeOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
+  const glyphs =
+    skinEffects === 'minimal'
+      ? []
+      : skinEffects === 'lively'
+        ? terminalGlyphs
+        : terminalGlyphs.filter((item) => !item.livelyOnly)
+  const amberChars = ['0', '1', '>', '█', '▒', ':', 'λ']
+  return (
+    <div
+      className="studio-skin-overlay"
+      data-skin-overlay="arcade"
+      data-skin-effects={skinEffects}
+      aria-hidden="true"
+    >
+      <div className="studio-arcade-scanlines" />
+      <div className="studio-terminal-vignette" />
+      {skinEffects !== 'minimal' && <div className="studio-arcade-sweep" />}
+      <TerminalFrameSvg />
+      {glyphs.length > 0 && (
+        <div className="studio-arcade-glyphs" data-arcade-glyphs={skinEffects}>
+          {glyphs.map((item, index) => {
+            const style = {
+              '--glyph-x': `${item.x}%`,
+              '--glyph-y': `${item.y}%`,
+              '--glyph-duration': `${item.duration}s`,
+              '--glyph-delay': `${item.delay}s`,
+              '--glyph-opacity': String(item.opacity),
+            } as CSSProperties
+            return (
+              <span key={index} className="studio-arcade-glyph" style={style}>
+                {amberChars[index % amberChars.length]}
+              </span>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function BuiltinSvgPattern({ pattern, skinId }: { pattern: CustomSkinPattern; skinId: string }) {
+  const scale = pattern.scale ?? 36
+  const opacity = pattern.opacity ?? 0.14
+  const style = { '--skin-pattern-opacity': String(opacity) } as CSSProperties
+  const pid = `skin-pat-${skinId.replace(/[^a-z0-9-]/gi, '')}-${pattern.kind}`
+
+  if (pattern.kind === 'custom-svg' && pattern.svg) {
+    return (
+      <SafeSkinSvgPattern
+        markup={pattern.svg}
+        patternId={pid}
+        scale={scale}
+        className="studio-custom-pattern-svg"
+        style={style}
+      />
+    )
+  }
+
+  if (pattern.kind === 'hex') {
+    const h = Math.round(scale * 0.866)
+    return (
+      <svg className="studio-custom-pattern-svg" style={style} aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id={pid} width={scale} height={h} patternUnits="userSpaceOnUse">
+            <path
+              d={`M${scale * 0.25} 0L${scale * 0.75} 0L${scale} ${h * 0.5}L${scale * 0.75} ${h}L${scale * 0.25} ${h}L0 ${h * 0.5}Z`}
+              fill="none"
+              stroke="var(--skin-custom-accent)"
+              strokeWidth="0.9"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill={`url(#${pid})`} />
+      </svg>
+    )
+  }
+
+  if (pattern.kind === 'waves') {
+    const half = Math.max(10, Math.round(scale / 2))
+    return (
+      <svg className="studio-custom-pattern-svg" style={style} aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id={pid} width={scale} height={half} patternUnits="userSpaceOnUse">
+            <path
+              d={`M0 ${half}A${half} ${half} 0 0 1 ${scale} ${half}M${scale * 0.2} ${half}A${scale * 0.3} ${scale * 0.3} 0 0 1 ${scale * 0.8} ${half}`}
+              fill="none"
+              stroke="var(--skin-custom-accent)"
+              strokeWidth="1"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill={`url(#${pid})`} />
+      </svg>
+    )
+  }
+
+  if (pattern.kind === 'circuit') {
+    const mid = Math.round(scale / 2)
+    return (
+      <svg className="studio-custom-pattern-svg" style={style} aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id={pid} width={scale} height={scale} patternUnits="userSpaceOnUse">
+            <path
+              d={`M0 ${mid}H${Math.round(scale * 0.35)}L${mid} ${Math.round(scale * 0.35)}H${scale}M${mid} 0V${Math.round(scale * 0.35)}`}
+              fill="none"
+              stroke="var(--skin-custom-accent)"
+              strokeWidth="0.9"
+            />
+            <circle
+              cx={mid}
+              cy={Math.round(scale * 0.35)}
+              r="2"
+              fill="var(--skin-custom-secondary)"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill={`url(#${pid})`} />
+      </svg>
+    )
+  }
+
+  if (pattern.kind === 'topography') {
+    return (
+      <svg className="studio-custom-pattern-svg" style={style} aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id={pid} width={scale} height={scale} patternUnits="userSpaceOnUse">
+            <path
+              d={`M0 ${scale * 0.3}Q${scale * 0.25} ${scale * 0.1} ${scale * 0.5} ${scale * 0.3}T${scale} ${scale * 0.3}M0 ${scale * 0.72}Q${scale * 0.3} ${scale * 0.92} ${scale * 0.6} ${scale * 0.72}T${scale} ${scale * 0.72}`}
+              fill="none"
+              stroke="var(--skin-custom-accent)"
+              strokeWidth="0.9"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill={`url(#${pid})`} />
+      </svg>
+    )
+  }
+
+  if (pattern.kind === 'isometric') {
+    const h = Math.round(scale * 1.15)
+    return (
+      <svg className="studio-custom-pattern-svg" style={style} aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id={pid} width={scale} height={h} patternUnits="userSpaceOnUse">
+            <path
+              d={`M${scale * 0.5} 0L${scale} ${h * 0.25}V${h * 0.75}L${scale * 0.5} ${h}L0 ${h * 0.75}V${h * 0.25}Z M${scale * 0.5} ${h * 0.5}L${scale} ${h * 0.25} M${scale * 0.5} ${h * 0.5}L0 ${h * 0.25} M${scale * 0.5} ${h * 0.5}V${h}`}
+              fill="none"
+              stroke="var(--skin-custom-accent)"
+              strokeWidth="0.85"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill={`url(#${pid})`} />
+      </svg>
+    )
+  }
+
+  if (pattern.kind === 'stars') {
+    const mid = Math.round(scale / 2)
+    return (
+      <svg className="studio-custom-pattern-svg" style={style} aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id={pid} width={scale} height={scale} patternUnits="userSpaceOnUse">
+            <circle
+              cx={Math.round(scale * 0.2)}
+              cy={Math.round(scale * 0.25)}
+              r="1.2"
+              fill="var(--skin-custom-particle)"
+            />
+            <circle
+              cx={Math.round(scale * 0.78)}
+              cy={Math.round(scale * 0.65)}
+              r="0.9"
+              fill="var(--skin-custom-accent)"
+            />
+            <path
+              d={`M${mid} ${Math.round(scale * 0.14)}L${mid + 1.5} ${Math.round(scale * 0.2)}L${mid + 4} ${Math.round(scale * 0.22)}L${mid + 1.5} ${Math.round(scale * 0.24)}L${mid} ${Math.round(scale * 0.3)}L${mid - 1.5} ${Math.round(scale * 0.24)}L${mid - 4} ${Math.round(scale * 0.22)}L${mid - 1.5} ${Math.round(scale * 0.2)}Z`}
+              fill="var(--skin-custom-rim)"
+            />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill={`url(#${pid})`} />
+      </svg>
+    )
+  }
+
+  return (
+    <div
+      className={`studio-custom-pattern studio-custom-pattern-${pattern.kind}`}
+      style={
+        {
+          '--skin-pattern-scale': `${scale}px`,
+          '--skin-pattern-opacity': String(opacity),
+        } as CSSProperties
+      }
+    />
+  )
+}
+
 function CustomSkinOverlay({
   skin,
   skinEffects,
@@ -1034,18 +1730,42 @@ function CustomSkinOverlay({
   const particleKind = skin.particles.kind
   const direction =
     skin.particles.direction ??
-    (particleKind === 'fireflies' || particleKind === 'embers'
+    (particleKind === 'fireflies' ||
+    particleKind === 'embers' ||
+    particleKind === 'bubbles' ||
+    particleKind === 'sparks'
       ? 'up'
-      : particleKind === 'stars'
+      : particleKind === 'stars' || particleKind === 'diamonds'
         ? 'float'
-        : 'down')
-  const customGlyphs = skin.particles.glyphs?.length ? skin.particles.glyphs : ['✦', '·', '◈', '✧']
+        : particleKind === 'rings'
+          ? 'swirl'
+          : particleKind === 'petals' || particleKind === 'leaves'
+            ? 'diagonal'
+            : 'down')
+  const customGlyphs = skin.particles.glyphs?.length
+    ? skin.particles.glyphs
+    : particleKind === 'matrix'
+      ? ['0', '1', 'λ', '>', '█', '▒']
+      : ['✦', '·', '◈', '✧']
+  const density = skin.particles.density ?? 1
+  const speed = skin.particles.speed ?? 1
+  const sizeScale = skin.particles.sizeScale ?? 1
+  const opacityScale = skin.particles.opacity ?? 1
+  const particleGlow = skin.particles.glow ?? true
+  const baseCount = skinEffects === 'lively' ? 30 : 16
+  const targetCount = Math.max(0, Math.min(winterFlakes.length, Math.round(baseCount * density)))
   const activeParticles =
-    skinEffects === 'minimal' || particleKind === 'none'
-      ? []
-      : skinEffects === 'lively'
-        ? winterFlakes.slice(0, 32)
-        : winterFlakes.slice(0, 16)
+    skinEffects === 'minimal' || particleKind === 'none' ? [] : winterFlakes.slice(0, targetCount)
+  const svgSlots = skin.svg
+  const surfaces = skin.surfaces
+  const cornerMirror = svgSlots?.cornerMirror ?? true
+  const cornerSize = svgSlots?.cornerSize ?? 116
+  const bottomHeight = svgSlots?.windowBottomHeight ?? 68
+  const watermarkSize = svgSlots?.watermarkSize ?? 220
+  const watermarkOpacity = svgSlots?.watermarkOpacity ?? 0.06
+  const watermarkPosition = svgSlots?.watermarkPosition ?? 'bottom-right'
+  const dividerHeight = svgSlots?.dividerHeight ?? 14
+  const windowFrame = surfaces?.windowFrame ?? 'none'
 
   return (
     <div
@@ -1056,31 +1776,116 @@ function CustomSkinOverlay({
       data-skin-backdrop={skin.backdrop}
       aria-hidden="true"
     >
-      {skin.backdrop === 'aurora' && (
+      <div className="studio-custom-backdrop-layer">
+        {skin.backdrop === 'aurora' && (
+          <>
+            <div className="studio-custom-aurora" />
+            <div className="studio-custom-aurora-ribbon" />
+          </>
+        )}
+        {skin.backdrop === 'sunbeam' && (
+          <>
+            <div className="studio-custom-sunbeam" />
+            <div className="studio-custom-sun-orb" />
+          </>
+        )}
+        {skin.backdrop === 'scanlines' && (
+          <>
+            <div className="studio-custom-scanlines" />
+            <div className="studio-terminal-vignette" />
+            {skinEffects !== 'minimal' && <div className="studio-custom-sweep" />}
+          </>
+        )}
+        {skin.backdrop === 'starfield' && <div className="studio-custom-starfield" />}
+        {skin.backdrop === 'mist' && <div className="studio-custom-mist" />}
+        {skin.backdrop === 'grid' && <div className="studio-custom-grid-backdrop" />}
+        {skin.backdrop === 'sunset' && <div className="studio-custom-sunset" />}
+        {skin.backdrop === 'vignette' && <div className="studio-custom-vignette" />}
+        {skin.backdrop === 'radial-glow' && <div className="studio-custom-radial-glow" />}
+        {skin.backdrop === 'paper-wash' && <div className="studio-custom-paper-wash" />}
+        {skin.backdrop === 'mesh-gradient' && <div className="studio-custom-mesh-gradient" />}
+        {skin.backdrop === 'nebula' && <div className="studio-custom-nebula" />}
+        {skin.backdrop === 'prism' && <div className="studio-custom-prism" />}
+        {skin.backdrop === 'spotlight' && <div className="studio-custom-spotlight" />}
+        {skin.backdrop === 'halftone' && <div className="studio-custom-halftone" />}
+      </div>
+
+      {surfaces?.grain !== undefined && surfaces.grain > 0 && (
+        <div className="studio-custom-grain" />
+      )}
+
+      {skin.pattern && skin.pattern.kind !== 'none' && (
+        <BuiltinSvgPattern pattern={skin.pattern} skinId={skin.id} />
+      )}
+
+      {windowFrame === 'top-bar' && <div className="studio-custom-window-frame-top-bar" />}
+      {windowFrame === 'inset-border' && <div className="studio-custom-window-frame-inset" />}
+      {windowFrame === 'double-frame' && <div className="studio-custom-window-frame-double" />}
+      {windowFrame === 'corner-brackets' && <div className="studio-custom-window-frame-brackets" />}
+
+      {svgSlots?.topBanner && (
+        <SafeSkinSvg
+          markup={svgSlots.topBanner}
+          idPrefix={`${skin.id}-banner`}
+          className="studio-custom-top-banner"
+          preserveAspectRatio="none"
+        />
+      )}
+
+      {svgSlots?.divider && (
+        <SafeSkinSvg
+          markup={svgSlots.divider}
+          idPrefix={`${skin.id}-divider`}
+          className="studio-custom-divider"
+          preserveAspectRatio="none"
+          style={{ '--skin-divider-height': `${dividerHeight}px` } as CSSProperties}
+        />
+      )}
+
+      {svgSlots?.corner && (
         <>
-          <div className="studio-custom-aurora" />
-          <div className="studio-custom-aurora-ribbon" />
+          <SafeSkinSvg
+            markup={svgSlots.corner}
+            idPrefix={`${skin.id}-corner-l`}
+            className="studio-custom-corner studio-custom-corner-left"
+            style={{ '--skin-corner-size': `${cornerSize}px` } as CSSProperties}
+          />
+          {cornerMirror && (
+            <SafeSkinSvg
+              markup={svgSlots.corner}
+              idPrefix={`${skin.id}-corner-r`}
+              className="studio-custom-corner studio-custom-corner-right"
+              style={{ '--skin-corner-size': `${cornerSize}px` } as CSSProperties}
+            />
+          )}
         </>
       )}
-      {skin.backdrop === 'sunbeam' && (
-        <>
-          <div className="studio-custom-sunbeam" />
-          <div className="studio-custom-sun-orb" />
-        </>
+
+      {svgSlots?.watermark && (
+        <div
+          className="studio-custom-watermark"
+          data-position={watermarkPosition}
+          style={
+            {
+              '--skin-watermark-size': `${watermarkSize}px`,
+              '--skin-watermark-opacity': String(watermarkOpacity),
+            } as CSSProperties
+          }
+        >
+          <SafeSkinSvg
+            markup={svgSlots.watermark}
+            idPrefix={`${skin.id}-watermark`}
+            className="size-full"
+          />
+        </div>
       )}
-      {skin.backdrop === 'scanlines' && (
-        <>
-          <div className="studio-custom-scanlines" />
-          <div className="studio-terminal-vignette" />
-          {skinEffects !== 'minimal' && <div className="studio-custom-sweep" />}
-        </>
-      )}
-      {skin.backdrop === 'starfield' && <div className="studio-custom-starfield" />}
-      {skin.backdrop === 'mist' && <div className="studio-custom-mist" />}
 
       {skin.windowBottom === 'snowbank' && <WindowSnowbankSvg />}
       {skin.windowBottom === 'waves' && <SummerWavesSvg />}
       {skin.windowBottom === 'bezel' && <TerminalFrameSvg />}
+      {skin.windowBottom === 'synth-grid' && <SynthwaveGridSvg />}
+      {skin.windowBottom === 'hills' && <AutumnHillsSvg />}
+      {skin.windowBottom === 'botanical' && <BotanicalHorizonSvg />}
       {skin.windowBottom === 'horizon' && (
         <svg
           className="studio-custom-horizon"
@@ -1102,30 +1907,147 @@ function CustomSkinOverlay({
           />
         </svg>
       )}
+      {skin.windowBottom === 'cityscape' && (
+        <svg
+          className="studio-custom-horizon"
+          viewBox="0 0 1440 84"
+          preserveAspectRatio="none"
+          fill="none"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M0 84V58H58V38H98V52H154V24H202V54H272V34H324V60H418V18H466V50H548V38H620V62H728V22H784V52H872V32H928V58H1030V16H1084V46H1174V36H1242V60H1326V30H1384V52H1440V84H0Z"
+            fill="var(--skin-custom-surface-tint)"
+            opacity="0.45"
+          />
+          <path
+            d="M0 58H58V38H98V52H154V24H202V54H272V34H324V60H418V18H466V50H548V38H620V62H728V22H784V52H872V32H928V58H1030V16H1084V46H1174V36H1242V60H1326V30H1384V52H1440"
+            stroke="var(--skin-custom-accent)"
+            strokeWidth="1.3"
+            opacity="0.45"
+          />
+        </svg>
+      )}
+      {skin.windowBottom === 'mountains' && (
+        <svg
+          className="studio-custom-horizon"
+          viewBox="0 0 1440 88"
+          preserveAspectRatio="none"
+          fill="none"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M0 88V58L140 24L270 54L430 16L610 58L790 22L970 56L1140 18L1300 48L1440 32V88H0Z"
+            fill="var(--skin-custom-secondary)"
+            opacity="0.2"
+          />
+          <path
+            d="M0 88V72L190 42L360 70L560 34L740 68L920 38L1110 72L1290 40L1440 62V88H0Z"
+            fill="var(--skin-custom-accent)"
+            opacity="0.22"
+          />
+        </svg>
+      )}
+      {skin.windowBottom === 'dunes' && (
+        <svg
+          className="studio-custom-horizon"
+          viewBox="0 0 1440 80"
+          preserveAspectRatio="none"
+          fill="none"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M0 80V48C220 22 440 66 700 40C960 16 1200 58 1440 38V80H0Z"
+            fill="var(--skin-custom-secondary)"
+            opacity="0.2"
+          />
+          <path
+            d="M0 80V60C260 40 520 74 840 54C1080 38 1280 68 1440 52V80H0Z"
+            fill="var(--skin-custom-accent)"
+            opacity="0.22"
+          />
+        </svg>
+      )}
+      {skin.windowBottom === 'circuit-floor' && (
+        <svg
+          className="studio-custom-horizon"
+          viewBox="0 0 1440 72"
+          preserveAspectRatio="none"
+          fill="none"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="M0 64H240L270 40H480L510 58H820L852 34H1080L1112 56H1440M140 72V50H340M640 72V48H940M1220 72V44H1360"
+            stroke="var(--skin-custom-accent)"
+            strokeWidth="1.2"
+            opacity="0.42"
+          />
+          <circle cx="270" cy="40" r="3" fill="var(--skin-custom-rim)" opacity="0.7" />
+          <circle cx="852" cy="34" r="3" fill="var(--skin-custom-secondary)" opacity="0.7" />
+          <circle cx="1112" cy="56" r="3" fill="var(--skin-custom-accent)" opacity="0.7" />
+        </svg>
+      )}
+      {skin.windowBottom === 'custom-svg' && svgSlots?.windowBottom && (
+        <SafeSkinSvg
+          markup={svgSlots.windowBottom}
+          idPrefix={`${skin.id}-bottom`}
+          className="studio-custom-window-bottom"
+          preserveAspectRatio="none"
+          style={{ '--skin-bottom-height': `${bottomHeight}px` } as CSSProperties}
+        />
+      )}
 
       {activeParticles.length > 0 && (
         <div
           className="studio-custom-particles"
           data-particle-kind={particleKind}
           data-particle-direction={direction}
+          data-particle-glow={String(particleGlow)}
         >
           {activeParticles.map((item, index) => {
+            const baseSize =
+              particleKind === 'svg'
+                ? Math.max(10, item.size * 2)
+                : particleKind === 'petals' || particleKind === 'leaves'
+                  ? Math.max(7, item.size * 1.45)
+                  : particleKind === 'glyphs' || particleKind === 'matrix'
+                    ? 12
+                    : particleKind === 'bubbles' || particleKind === 'rings'
+                      ? Math.max(7, item.size * 1.6)
+                      : particleKind === 'confetti'
+                        ? Math.max(6, item.size * 1.3)
+                        : Math.max(3, item.size)
+            const scaledSize = Math.max(2, Math.round(baseSize * sizeScale * 10) / 10)
+            const duration = Math.max(3, Math.round((item.duration / speed) * 10) / 10)
+            const finalOpacity = Math.min(
+              0.95,
+              Math.max(0.08, (item.opacity + 0.14) * opacityScale),
+            )
             const style = {
               '--particle-x': `${item.x}%`,
               '--particle-y': `${item.y}%`,
-              '--particle-size': `${particleKind === 'petals' ? Math.max(7, item.size * 1.4) : particleKind === 'glyphs' ? 12 : Math.max(3, item.size)}px`,
-              '--particle-duration': `${item.duration}s`,
+              '--particle-size': `${scaledSize}px`,
+              '--particle-duration': `${duration}s`,
               '--particle-delay': `${item.delay}s`,
               '--particle-drift': `${item.drift}px`,
-              '--particle-opacity': String(Math.min(0.75, item.opacity + 0.14)),
+              '--particle-opacity': String(finalOpacity),
             } as CSSProperties
+            const useSvgParticle = particleKind === 'svg' && !!svgSlots?.particle
             return (
               <span
                 key={index}
-                className={`studio-custom-particle studio-custom-particle-${particleKind}`}
+                className={`studio-custom-particle studio-custom-particle-${useSvgParticle ? 'svg' : particleKind}`}
                 style={style}
               >
-                {particleKind === 'glyphs' ? customGlyphs[index % customGlyphs.length] : null}
+                {useSvgParticle ? (
+                  <SafeSkinSvg markup={svgSlots.particle!} idPrefix={`${skin.id}-p-${index}`} />
+                ) : particleKind === 'glyphs' || particleKind === 'matrix' ? (
+                  customGlyphs[index % customGlyphs.length]
+                ) : null}
               </span>
             )
           })}
@@ -1138,12 +2060,24 @@ function CustomSkinOverlay({
 /** Ambient non-interactive visual layer for the active opt-in Studio skin. */
 export function StudioSkinOverlay() {
   const { skin, skinEffects, customSkins } = useAppPreferences(skinKeys)
+  const previewSkin = useSkinPreviewOverride()
+  if (previewSkin) {
+    return <CustomSkinOverlay skin={previewSkin} skinEffects={skinEffects} />
+  }
   const resolved = resolveStudioSkin(skin, customSkins)
   if (resolved.kind === 'custom') {
     return <CustomSkinOverlay skin={resolved.skin} skinEffects={skinEffects} />
   }
   if (resolved.id === 'winter') return <WinterOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'spring') return <SpringOverlay skinEffects={skinEffects} />
   if (resolved.id === 'summer') return <SummerOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'autumn') return <AutumnOverlay skinEffects={skinEffects} />
   if (resolved.id === 'terminal') return <TerminalOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'synthwave') return <SynthwaveOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'blueprint') return <BlueprintOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'paper') return <PaperOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'obsidian') return <ObsidianOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'oceanic') return <OceanicOverlay skinEffects={skinEffects} />
+  if (resolved.id === 'arcade') return <ArcadeOverlay skinEffects={skinEffects} />
   return null
 }
