@@ -266,6 +266,17 @@ export class WorkspaceStore {
       }
     }
   }
+  /** Bump the snapshot revision after an auxiliary SQLite store changes outside `workspace`. */
+  bumpRevision() {
+    this.revision++
+    for (const listener of this.commitListeners) {
+      try {
+        listener(this.workspace, this.workspace)
+      } catch (error) {
+        console.error('Workspace revision listener failed', error)
+      }
+    }
+  }
   private projected?: { revision: number; workspace: WorkspaceSummary }
   private readonly publicTasks = new WeakMap<TaskSummary, WeakRef<Task>>()
   private readonly validatedSummaries = new WeakMap<object, TaskSummary>()

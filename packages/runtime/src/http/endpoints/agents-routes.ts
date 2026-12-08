@@ -859,6 +859,11 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
       }
       if (method === 'POST' && (path === '/api/tasks/message' || path === '/api/tasks/steer')) {
         const input = decode(taskMessageSchema, yield* serviceResult(body(request)))
+        if (!s.sessionLifecycle.canSendStructuredMessage(input.id))
+          throw new HttpError(
+            409,
+            'This thread is currently active in an interactive terminal. Return to chat before sending structured messages.',
+          )
         if (input.resumeStoppedChild !== undefined && !owner)
           throw new HttpError(403, 'Resume a stopped child from a paired client.')
         if (
@@ -1799,6 +1804,12 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                 if (current !== expectedContents)
                   throw new HttpError(409, 'File changed on disk. Reload it before saving.')
                 await replaceFileContents(target, contents)
+                s.lineAttributions.recordEdit({
+                  checkoutId: input.checkoutId ?? input.id,
+                  filePath: name,
+                  nextText: contents,
+                  author: 'human',
+                })
               }),
             ),
           )

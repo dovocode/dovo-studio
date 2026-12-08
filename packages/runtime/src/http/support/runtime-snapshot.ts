@@ -26,6 +26,7 @@ import { desktopAppUpdateInfo, canUpdateDesktop } from '../desktop-updates.js'
 import { canUpdateServer } from '../server-updates.js'
 import { readLastCrash } from '../../storage/last-crash.js'
 import { modelCatalogGenerations } from '../../agents/catalogs/model-cache.js'
+import { reconcileBotItemAutoWaits } from '../../agents/tasks/bot-item-auto-wait.js'
 const projections = new WeakMap<
   Services,
   { source: WeakRef<Workspace>; workspace: WeakRef<Workspace> }
@@ -433,6 +434,23 @@ export function runtimeSnapshot(
       taskSearchScopeSupported: true,
       botsSupported: true,
       botWakeupsSupported: true,
+      attentionInboxSupported: true,
+      botItemsSupported: true,
+      botTemplatesV2Supported: true,
+      botImportSupported: true,
+      botLookAroundSupported: true,
+      botSuggestions: s.botSuggestions.list(),
+      botMentionHandoffSupported: true,
+      botRoomsSupported: true,
+      botRooms: s.botRooms.list(),
+      localConnectorsSupported: true,
+      botExternalTrustSupported: true,
+      botAccessRequests: s.externalTrust.listAccessRequests(),
+      taskCheckpointsSupported: true,
+      botItems: (() => {
+        reconcileBotItemAutoWaits(s.botItems, s.store.get().tasks, s.jobs.list())
+        return s.botItems.list()
+      })(),
       modelRaceSupported: true,
       compactAgentToolsSupported: true,
       compactAgentToolsEnabled: preferences.compactAgentTools,
@@ -459,6 +477,7 @@ export function runtimeSnapshot(
       studioExtensionsRevision: s.studioExtensions.revision,
       botBackupSupported: true,
       trustLedgerSupported: true,
+      projectCreationSupported: true,
       fleetCursorSupported: true,
       revisionProofSupported: true,
       claimEvidenceSupported: true,
@@ -468,6 +487,23 @@ export function runtimeSnapshot(
       browserRegionTilesSupported: true,
       browserResponseForkSupported: true,
       browserThreadSpacesSupported: true,
+      browserDesignModeSupported: true,
+      browserCookieImportSupported: true,
+      diffAttributionSupported: true,
+      batchedReviewAnnotationsSupported: true,
+      richDataViewersSupported: true,
+      repoConfigSupported: true,
+      multiRepoWorkspacesSupported: true,
+      automationPrecheckSupported: true,
+      automationRruleSupported: true,
+      externalSecretsSupported: true,
+      providerAccountsSupported: true,
+      agentHibernationSupported: true,
+      mcpSkillsDiscoverySupported: true,
+      chatTerminalHandoffSupported: true,
+      threadExecutionOwners: s.sessionLifecycle.listActivePtyOwners(),
+      usageRosterSupported: true,
+      workspaceMigrationSupported: true,
       unattendedSpendLimitSupported: true,
       unattendedSpendLimitUsd: preferences.unattendedSpendLimitUsd,
       problemReportsSupported: true,

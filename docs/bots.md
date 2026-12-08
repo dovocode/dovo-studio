@@ -514,6 +514,51 @@ project's MCP servers and skills. You can move it out of the project (to no proj
 move it into a project or turn on worktree execution, setup commands or automatic project selection.
 Older clients that edit individual thread fields cannot remove a Bot's identity.
 
+## Bot Home, Work Items, and Proactive Look Around
+
+Each Bot includes a **Bot Home** view grouped as **Needs you → In progress → Waiting → Planned →
+Closed**:
+
+- **Work Items (`botItemsSupported`):** Durable deliverables with `doneMeans`, linked worker
+  threads/PRs, optimistic version locking, structured owner decision prompts, and one-click
+  reassignment to yourself or another Bot.
+- **Automatic usage-limit waits:** When every active worker for an `In progress` item hits a
+  provider usage limit, Dovo transitions the item to `Waiting` with the provider reset timestamp and
+  resumes it to `In progress` once work continues.
+- **Proactive Look Around (`botLookAroundSupported`):** An opt-in, paused-by-default read-only scan
+  that surfaces actionable **Suggestions** (`Accept` creates a reviewed draft/item, `Dismiss`
+  records a reversible dismissal). Read-only safety is enforced at the runtime command boundary
+  (`enforceLookAroundCommandBoundary`), not by model prompt alone.
+- **27 Report-First Templates & Safe Bot Import (`botTemplatesV2Supported`, `botImportSupported`):**
+  Creating a Bot from a template seeds starter skills, paused routines (`enabled: false`), and a
+  first-chat starter prompt. Local Bot import shows a **Comes over / Converted / Stays behind**
+  preview, hard-refuses `.env`/keys/session databases, imports routines paused, and preserves owner
+  edits on incremental re-import.
+- **Bot Rooms & Active `@Bot` Handoffs (`botRoomsSupported`):** Multi-Bot rooms dispatch `@Bot`
+  mentions to local isolated workers or paired computers over authenticated peer connections and
+  post replies back into the room timeline.
+- **Local-Direct Connectors & External Trust (`externalTrustGateSupported`):** Signed inbound
+  webhooks (`/webhooks/bot/:hookId` with HMAC-SHA256 and replay nonce protection), Slack Socket
+  Mode, Google Direct, and local GitHub/Linear polling run directly on the user's computer with zero
+  mandatory cloud relay. Unknown external senders fail closed into owner-reviewed **Access
+  Requests**, and every approved trigger carries `asked by <name> via <bot>` attribution.
+- **Orca & Conductor Workspace Migration (`workspaceMigrationSupported`):** **Add project → Import
+  from Orca / Conductor** scans local workspaces, links Git checkouts in place, refuses credentials
+  and cloud-relay configs, imports routines paused, and keeps converted `dovo.yaml` scripts
+  untrusted until explicit human review.
+
+## Enforced by Dovo runtime vs. guidance to the model
+
+| Boundary                         | Enforced by Dovo runtime                                                                                    | Guidance to the model                           |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Look Around read-only safety     | Command allow-list & shell-syntax/redirect/pipe refusal on Look Around worker terminals (`403`)             | Instructions summarizing read-only scan goals   |
+| Memory re-add protection         | 14-day fuzzy tombstone check blocking agent/review re-adds of deleted notes unless owner-requested          | Nightly memory upkeep prompt                    |
+| External triggers & webhooks     | HMAC-SHA256 verification, replay nonce rejection (`409`), fail-closed unknown sender Access Requests        | Untrusted-data framing around external payloads |
+| Repository scripts (`dovo.yaml`) | SHA-256 hash trust gate; untrusted setup/archive scripts never execute                                      | Setup instructions when approved                |
+| Chat ↔ Interactive PTY handoff   | Single-writer SQLite lock rejecting structured sends (`409`) while owned by an interactive PTY              | Banner & status display                         |
+| Routine prechecks & budgets      | Local shell exit-code check before model invocation (`unchanged`, 0 tokens), quiet hours, concurrency pools | Concise reporting instructions                  |
+| Secrets & credentials            | Host-only `ExternalSecretResolver` (`op://`, OS Keychain, AWS SM) & secret refusal during import/migration  | Reminders not to copy credentials into notes    |
+
 ## Limits
 
 - Bots exist on one computer. They do not sync or move between computers. Paired clients reach the

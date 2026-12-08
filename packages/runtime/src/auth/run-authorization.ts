@@ -29,6 +29,9 @@ const allowed = new Set([
   '/api/agent/skill-proposal',
   '/api/agent/bot-wakeup',
   '/api/agent/bot-mcp',
+  '/api/agent/bot-item',
+  '/api/agent/bot-suggest',
+  '/api/agent/task-checkpoint',
   '/api/agent/model-race',
   '/api/agent/diff-hunks',
   '/api/agent/second-model-review',
@@ -163,6 +166,17 @@ export function authorizeRunRoute(
     path === '/api/agent/bot-wakeup' &&
     (!grant.memoryScopes.includes('bot') ||
       (grant.readOnly && record(input.command).action !== 'list'))
+  )
+    denied()
+  if (
+    path === '/api/agent/bot-item' &&
+    (!grant.memoryScopes.includes('bot') ||
+      (grant.readOnly && !['list', 'show'].includes(String(record(input.command).action ?? ''))))
+  )
+    denied()
+  if (
+    path === '/api/agent/bot-suggest' &&
+    !(grant.botSuggestEnabled || grant.memoryScopes.includes('bot'))
   )
     denied()
   if (

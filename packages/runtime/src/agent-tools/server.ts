@@ -38,6 +38,12 @@ const server = createTaskToolsMcpServer({
   pullRequestWatchingEnabled: process.env.DOVO_TASK_PR_WATCHING_ENABLED === '1',
   skillsEnabled: process.env.DOVO_TASK_SKILLS_ENABLED === '1',
   compactToolsEnabled: process.env.DOVO_TASK_COMPACT_TOOLS === '1',
+  botSuggestEnabled:
+    process.env.DOVO_TASK_BOT_SUGGEST_ENABLED === '1'
+      ? true
+      : process.env.DOVO_TASK_BOT_SUGGEST_ENABLED === '0'
+        ? false
+        : undefined,
   schemaProfile: process.env.DOVO_TASK_SCHEMA_PROFILE,
 })
 

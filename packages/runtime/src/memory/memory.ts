@@ -22,6 +22,7 @@ import { Schema } from 'effect'
 import type { WorkspaceStore } from '../storage/workspace.js'
 import type { RuntimePreferences } from '../storage/runtime-preferences.js'
 import type { TaskCheckout } from '../scm/tasks/task-checkout.js'
+import type { BotMemoryReaddGuard } from './readd-guard.js'
 import { HttpError } from '../errors.js'
 
 const rowSchema = mutableStruct({
@@ -40,6 +41,7 @@ export class Memory {
     private store: WorkspaceStore,
     private preferences: RuntimePreferences,
     private checkouts: TaskCheckout,
+    private readdGuard?: BotMemoryReaddGuard,
   ) {
     db.exec(`CREATE TABLE IF NOT EXISTS memories (
       scope TEXT NOT NULL, repository_id TEXT NOT NULL, key TEXT NOT NULL,
@@ -183,12 +185,31 @@ export class Memory {
     if (!row) throw new HttpError(404, 'Memory not found')
     return this.decodeRow(row)
   }
-  write(input: MemoryWrite) {
+  write(
+    input: MemoryWrite,
+    options: { actor?: 'owner' | 'agent' | 'review'; ownerRequested?: boolean } = {},
+  ) {
     const repositoryId = this.repository(input)
     if (typeof input.expiresAt === 'string' && !Number.isFinite(Date.parse(input.expiresAt)))
       throw new HttpError(400, 'Enter a valid expiry date.')
+    const actor = options.actor ?? 'owner'
     return this.db.transaction(() => {
       const key = input.key.trim()
+      if (input.scope === 'bot' && this.readdGuard) {
+        if (actor === 'owner') {
+          this.readdGuard.clearMatching(repositoryId, key, input.content)
+        } else {
+          const check = this.readdGuard.checkWrite(
+            repositoryId,
+            key,
+            input.content,
+            Boolean(options.ownerRequested),
+          )
+          if (!check.allowed) {
+            throw new HttpError(409, check.reason)
+          }
+        }
+      }
       const row = this.db
         .prepare(`SELECT ${columns} FROM memories WHERE scope=? AND repository_id=? AND key=?`)
         .get(input.scope, repositoryId, key)
@@ -255,22 +276,35 @@ export class Memory {
   remove(input: MemoryDelete) {
     const repositoryId = this.repository(input)
     return this.db.transaction(() => {
+      const key = input.key.trim()
+      const existing =
+        input.scope === 'bot' && this.readdGuard
+          ? (this.db
+              .prepare(
+                'SELECT content FROM memories WHERE scope=? AND repository_id=? AND key=? AND revision=?',
+              )
+              .pluck()
+              .get(input.scope, repositoryId, key, input.expectedRevision) as string | undefined)
+          : undefined
       const result = this.db
         .prepare('DELETE FROM memories WHERE scope=? AND repository_id=? AND key=? AND revision=?')
-        .run(input.scope, repositoryId, input.key.trim(), input.expectedRevision)
+        .run(input.scope, repositoryId, key, input.expectedRevision)
       if (!result.changes)
         throw new HttpError(409, 'Memory changed or was removed. Refresh before deleting it.')
       for (const table of ['memory_versions', 'memory_retention'])
         this.db
           .prepare(`DELETE FROM ${table} WHERE scope=? AND repository_id=? AND key=?`)
-          .run(input.scope, repositoryId, input.key.trim())
+          .run(input.scope, repositoryId, key)
       if (input.scope === 'bot') {
         this.db
           .prepare('DELETE FROM bot_memory_evidence WHERE bot_id=? AND key=?')
-          .run(repositoryId, input.key.trim())
+          .run(repositoryId, key)
         this.db
           .prepare('INSERT OR IGNORE INTO bot_memory_forgotten VALUES (?,?)')
-          .run(repositoryId, input.key.trim())
+          .run(repositoryId, key)
+        if (existing !== undefined && this.readdGuard) {
+          this.readdGuard.recordTombstone(repositoryId, key, existing)
+        }
       }
       return { ok: true }
     })()
@@ -311,12 +345,13 @@ export class Memory {
   clearBot(botId: string) {
     this.repository({ scope: 'bot', botId }, true)
     for (const raw of this.db
-      .prepare("SELECT key FROM memories WHERE scope='bot' AND repository_id=?")
+      .prepare("SELECT key, content FROM memories WHERE scope='bot' AND repository_id=?")
       .all(botId)) {
-      const note = decode(mutableStruct({ key: Schema.String }), raw)
+      const note = decode(mutableStruct({ key: Schema.String, content: Schema.String }), raw)
       this.db
         .prepare('INSERT OR IGNORE INTO bot_memory_forgotten VALUES (?,?)')
         .run(botId, note.key)
+      this.readdGuard?.recordTombstone(botId, note.key, note.content)
     }
     this.db.prepare("DELETE FROM memories WHERE scope='bot' AND repository_id=?").run(botId)
     this.db.prepare('DELETE FROM bot_memory_evidence WHERE bot_id=?').run(botId)

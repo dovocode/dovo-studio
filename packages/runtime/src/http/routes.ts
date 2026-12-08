@@ -1,7 +1,11 @@
 import {
   botWakeupToolInputSchema,
+  resolveScopedSettings,
+  resolveTaskAgent,
   studioExtensionCommandSchema,
   studioSourcePolicyRequestSchema,
+  taskCheckpointRequestSchema,
+  type UsageRosterEntry,
 } from '@dovo/protocol'
 import { checkCodeAccess } from '../agent-tools/code-access.js'
 import { visionTool } from '../vision/tool.js'
@@ -52,6 +56,22 @@ import {
 import { patchWorkspace } from './endpoints/workspace-patch.js'
 import { threadStartReplay } from './endpoints/thread-start.js'
 import { botsRoute } from './endpoints/bots-routes.js'
+import { botItemsRoute } from './endpoints/bot-items-routes.js'
+import { botSuggestionsRoute } from './endpoints/bot-suggestions-routes.js'
+import {
+  discoverLocalBrowserProfiles,
+  readLocalChromiumCookies,
+} from '../previews/browser-cookie-import.js'
+import { join } from 'node:path'
+import {
+  linkDovoSharedDirectories,
+  loadDovoRepoConfig,
+} from '../scm/repositories/repo-config-store.js'
+import { planAlignedWorktreeRollback } from '@dovo/protocol'
+import { runAutomationPrecheck } from '../jobs/precheck-runner.js'
+import { dispatchBotRoomPost } from '../agents/tasks/bot-room-fanout.js'
+import { processInboundExternalEvent } from '../connectors/local-connector-runners.js'
+import { commitWorkspaceMigration, scanWorkspaceMigration } from '../migration/importers.js'
 import {
   dismissThreadAction,
   reviewThreadAction,
@@ -141,7 +161,7 @@ import {
 import { scmRoute } from './endpoints/scm-routes.js'
 import { projectTransferRoute } from './endpoints/project-transfer-routes.js'
 import type { IncomingMessage } from 'node:http'
-import { Schema, Effect } from 'effect'
+import { Schema, Effect, Exit } from 'effect'
 import {
   peerRelayProviderSchema,
   customTurnSchema,
@@ -275,6 +295,75 @@ export function route(
         )
       }
       const segments = path.split('/').filter(Boolean)
+      if (
+        method === 'POST' &&
+        ((segments[0] === 'webhooks' && segments[1] === 'bot' && segments.length === 3) ||
+          (segments[0] === 'api' &&
+            segments[1] === 'webhooks' &&
+            segments[2] === 'bot' &&
+            segments.length === 4))
+      ) {
+        const hookId = segments.at(-1)!
+        const botId = s.externalTrust.getWebhookBotId(hookId)
+        if (!botId) throw new HttpError(404, 'Signed Bot webhook not found.')
+        const chunks: Buffer[] = []
+        let totalBytes = 0
+        yield* serviceResult(
+          new Promise<void>((resolve, reject) => {
+            request.on('data', (chunk: Buffer) => {
+              totalBytes += chunk.length
+              if (totalBytes > WEBHOOK_BODY_LIMIT) {
+                reject(new HttpError(413, 'Webhook payload too large.'))
+                return
+              }
+              chunks.push(chunk)
+            })
+            request.on('end', () => resolve())
+            request.on('error', reject)
+          }),
+        )
+        const rawBody = Buffer.concat(chunks).toString('utf8')
+        const verified = s.externalTrust.verifySignedWebhookDelivery({
+          botId,
+          hookId,
+          timestampHeader: request.headers['x-dovo-timestamp'] as string | undefined,
+          signatureHeader:
+            (request.headers['x-dovo-signature-256'] as string | undefined) ??
+            (request.headers['x-dovo-signature'] as string | undefined),
+          nonceHeader:
+            (request.headers['x-dovo-delivery-id'] as string | undefined) ??
+            (request.headers['x-dovo-delivery'] as string | undefined),
+          rawBody,
+        })
+        if (!verified.ok) throw new HttpError(verified.status, verified.error)
+        let parsed: Record<string, unknown> = {}
+        try {
+          parsed = rawBody.trim() ? (JSON.parse(rawBody) as Record<string, unknown>) : {}
+        } catch {
+          parsed = { text: rawBody }
+        }
+        const senderId = String(parsed.senderId ?? parsed.sender ?? `webhook:${hookId}`)
+        const senderName = String(parsed.senderName ?? parsed.author ?? 'Signed Webhook')
+        const text =
+          typeof parsed.text === 'string'
+            ? parsed.text
+            : typeof parsed.message === 'string'
+              ? parsed.message
+              : rawBody.slice(0, 8000)
+        const handled = processInboundExternalEvent(s, {
+          botId,
+          connector: 'signed-webhook',
+          senderId,
+          senderName,
+          text,
+          sourceLabel: hookId,
+        })
+        return yield* serviceResult({
+          ok: true,
+          usedSecondaryKey: verified.usedSecondaryKey,
+          ...handled,
+        })
+      }
       if (
         method === 'POST' &&
         segments[0] === 'api' &&
@@ -1104,8 +1193,812 @@ export function route(
           return yield* runtimeOperation(() => dismissThreadAction(s, input))
         throw new HttpError(404, 'Unknown thread action')
       }
+      if (method === 'POST' && path === '/api/tasks/checkpoint') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Thread checkpoint overrides require a paired human client.')
+        const input = decode(
+          taskCheckpointRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+        if (input.clear) {
+          s.store.updateTask(input.taskId, (task) => ({ ...task, statusCheckpoint: undefined }))
+          return { cleared: true }
+        }
+        if (!input.status || !input.summary?.trim()) {
+          throw new HttpError(400, 'Provide both status and summary when setting a checkpoint.')
+        }
+        const checkpoint = {
+          status: input.status,
+          summary: input.summary.trim().slice(0, 280),
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'human' as const,
+        }
+        s.store.updateTask(input.taskId, (task) => ({ ...task, statusCheckpoint: checkpoint }))
+        return { checkpoint }
+      }
       if (method === 'POST' && path.startsWith('/api/bots/'))
         return yield* botsRoute(request, path, agentDeviceAccess)
+      if (method === 'POST' && path.startsWith('/api/bot-items/'))
+        return yield* botItemsRoute(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && path === '/api/review/attribution/record') {
+        const input = (yield* serviceResult(body(request, 2 * 1024 * 1024))) as {
+          checkoutId: string
+          filePath: string
+          nextText: string
+          author: 'ai' | 'human'
+          taskId?: string
+          turnId?: string
+          model?: string
+        }
+        return yield* serviceResult(s.lineAttributions.recordEdit(input))
+      }
+      if (method === 'POST' && path === '/api/review/attribution/get') {
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          checkoutId: string
+          filePath: string
+        }
+        return yield* serviceResult({
+          attribution: s.lineAttributions.get(input.checkoutId, input.filePath) ?? null,
+        })
+      }
+      if (method === 'POST' && path === '/api/review/attribution/summary') {
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as { checkoutId: string }
+        return yield* serviceResult({
+          files: s.lineAttributions.summarizeCheckout(input.checkoutId),
+        })
+      }
+      if (method === 'POST' && path === '/api/browser/cookies/discover') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Browser cookie discovery requires a human client.')
+        return yield* serviceResult({ profiles: discoverLocalBrowserProfiles() })
+      }
+      if (method === 'POST' && path === '/api/browser/cookies/import') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Browser cookie import requires a human client.')
+        const input = yield* serviceResult(body(request, 2 * 1024 * 1024))
+        const parsed = input as {
+          dovoProfileId: string
+          sourceBrowser: string
+          cookieDbPath?: string
+          domains?: string[]
+          cookies?: {
+            name: string
+            value: string
+            domain: string
+            path: string
+            secure: boolean
+            httpOnly: boolean
+            expiresAt?: string
+          }[]
+        }
+        let cookies = parsed.cookies ?? []
+        let encryptedSkipped = 0
+        if (!cookies.length && parsed.cookieDbPath) {
+          const read = readLocalChromiumCookies(parsed.cookieDbPath)
+          cookies = read.cookies
+          encryptedSkipped = read.encryptedSkipped
+        }
+        const result = s.browserCookieImports.importCookies({
+          dovoProfileId: parsed.dovoProfileId,
+          sourceBrowser: parsed.sourceBrowser,
+          domains: parsed.domains,
+          cookies,
+        })
+        return yield* serviceResult({ ...result, encryptedSkipped })
+      }
+      if (method === 'POST' && path === '/api/browser/cookies/batches') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Browser cookie batch listing requires a human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          dovoProfileId: string
+        }
+        return yield* serviceResult({
+          batches: s.browserCookieImports.listBatches(input.dovoProfileId || 'default'),
+        })
+      }
+      if (method === 'POST' && path === '/api/browser/cookies/clear-imported') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Browser cookie removal requires a human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          dovoProfileId: string
+          batchId?: string
+        }
+        return yield* serviceResult(
+          s.browserCookieImports.clearBatch(input.dovoProfileId, input.batchId),
+        )
+      }
+      if (method === 'POST' && path === '/api/migration/scan') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Workspace migration requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          directoryPath: string
+          source?: 'orca' | 'conductor'
+        }
+        return yield* serviceResult({
+          plan: scanWorkspaceMigration(input.directoryPath, input.source),
+        })
+      }
+      if (method === 'POST' && path === '/api/migration/commit') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Workspace migration requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          directoryPath: string
+          source?: 'orca' | 'conductor'
+          repositoryName?: string
+        }
+        return yield* runtimeOperation(() => commitWorkspaceMigration(s, input))
+      }
+      if (method === 'POST' && path.startsWith('/api/provider-accounts/')) {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Provider accounts require a paired human client.')
+        const input = (yield* serviceResult(body(request, 32 * 1024))) as Record<string, unknown>
+        if (path === '/api/provider-accounts/list') {
+          return yield* serviceResult({ accounts: s.providerAccounts.list() })
+        }
+        if (path === '/api/provider-accounts/create') {
+          const account = s.providerAccounts.createIsolatedAccount(
+            input.provider as Parameters<typeof s.providerAccounts.createIsolatedAccount>[0],
+            String(input.label ?? 'Account'),
+            Boolean(input.isSystemDefault),
+          )
+          s.store.bumpRevision()
+          return yield* serviceResult({ account })
+        }
+        if (path === '/api/provider-accounts/activate') {
+          const account = s.providerAccounts.setActiveAccount(String(input.accountId))
+          s.store.bumpRevision()
+          return yield* serviceResult({ account })
+        }
+        throw new HttpError(404, 'Unknown provider accounts endpoint.')
+      }
+      if (method === 'POST' && path.startsWith('/api/hibernation/')) {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Hibernation settings require a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as Record<string, unknown>
+        if (path === '/api/hibernation/status') {
+          return yield* serviceResult({
+            settings: s.sessionLifecycle.getHibernationSettings(),
+            hibernated: s.sessionLifecycle.listHibernated(),
+          })
+        }
+        if (path === '/api/hibernation/settings') {
+          const settings = s.sessionLifecycle.setHibernationSettings({
+            enabled: Boolean(input.enabled),
+            idleMinutes: Number(input.idleMinutes ?? 30),
+          })
+          s.store.bumpRevision()
+          return yield* serviceResult({ settings })
+        }
+        if (path === '/api/hibernation/resume') {
+          const resumed = s.sessionLifecycle.resumeHibernated(String(input.taskId))
+          s.store.bumpRevision()
+          return yield* serviceResult({ resumed: resumed ?? null })
+        }
+        throw new HttpError(404, 'Unknown hibernation endpoint.')
+      }
+      if (method === 'POST' && path === '/api/usage/roster') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Usage roster requires a paired human client.')
+        const workspace = s.store.get()
+        const localHost = hostname()
+        const storedAccounts = s.providerAccounts.list()
+        const planLimits = workspace.planLimits ?? []
+        const providersWithLimits = new Set(planLimits.map((l) => l.provider))
+        const providersWithAgents = new Set(workspace.agents.map((a) => a.provider))
+        const activeByProvider = new Map<string, number>()
+        const backupAgentIds = new Set<string>()
+        for (const t of workspace.tasks) {
+          if (t.archivedAt || t.replica) continue
+          const agent = resolveTaskAgent(t, workspace.agents)
+          if (
+            agent &&
+            (t.status === 'running' || t.status === 'review' || Boolean(t.activeRunId))
+          ) {
+            activeByProvider.set(agent.provider, (activeByProvider.get(agent.provider) ?? 0) + 1)
+          }
+          if (t.bot?.backupAgentId) backupAgentIds.add(t.bot.backupAgentId)
+          for (const backupId of t.bot?.backupAgentIds ?? []) {
+            backupAgentIds.add(backupId)
+          }
+        }
+        const backupProviders = new Set<string>()
+        for (const ag of workspace.agents) {
+          if (backupAgentIds.has(ag.id)) backupProviders.add(ag.provider)
+        }
+        const entries: UsageRosterEntry[] = []
+        const seenProviders = new Set<string>()
+        const buildEntry = (acc: {
+          id: string
+          provider: UsageRosterEntry['provider']
+          label: string
+          active: boolean
+        }): UsageRosterEntry => {
+          seenProviders.add(acc.provider)
+          const matchingLimits = planLimits.filter((l) => l.provider === acc.provider)
+          let usedPercent: number | undefined
+          let evenPacePercent: number | undefined
+          let resetsAt: string | undefined
+          for (const limit of matchingLimits) {
+            if (usedPercent === undefined || limit.usedPercent > usedPercent) {
+              usedPercent = limit.usedPercent
+            }
+            if (limit.resetsAt !== undefined) {
+              const resetMs = limit.resetsAt < 1e12 ? limit.resetsAt * 1000 : limit.resetsAt
+              const resetIso = new Date(resetMs).toISOString()
+              if (!resetsAt || resetIso < resetsAt) resetsAt = resetIso
+              if (limit.durationMins && limit.durationMins > 0) {
+                const windowMs = limit.durationMins * 60_000
+                const elapsed = windowMs - (resetMs - Date.now())
+                if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= windowMs) {
+                  const pace = Math.round((elapsed / windowMs) * 100)
+                  if (evenPacePercent === undefined || pace > evenPacePercent) {
+                    evenPacePercent = pace
+                  }
+                }
+              }
+            }
+          }
+          return {
+            accountId: acc.id,
+            provider: acc.provider,
+            label: acc.label,
+            computers: [localHost],
+            ...(usedPercent !== undefined ? { usedPercent } : {}),
+            ...(evenPacePercent !== undefined ? { evenPacePercent } : {}),
+            ...(resetsAt ? { resetsAt } : {}),
+            activeThreadCount: activeByProvider.get(acc.provider) ?? 0,
+            isActiveAccount: acc.active,
+            isBotBackup: backupProviders.has(acc.provider),
+          }
+        }
+        for (const acc of storedAccounts) entries.push(buildEntry(acc))
+        for (const provider of new Set([...providersWithLimits, ...providersWithAgents])) {
+          if (seenProviders.has(provider)) continue
+          entries.push(
+            buildEntry({
+              id: `default:${provider}`,
+              provider,
+              label: `${provider} (system default)`,
+              active: true,
+            }),
+          )
+        }
+        // Best-effort attach paired computer names for matching providers without blocking offline peers.
+        const peers = studioPeers(s).list()
+        if (peers.length > 0) {
+          yield* runtimeOperation(() =>
+            Promise.allSettled(
+              peers.slice(0, 8).map(async (peer) => {
+                const peerUrl = `${peer.connection.address.replace(/\/$/, '')}/api/provider-accounts/list`
+                const resp = await fetch(peerUrl, {
+                  method: 'POST',
+                  headers: {
+                    'content-type': 'application/json',
+                    authorization: `Bearer ${peer.connection.token}`,
+                  },
+                  body: '{}',
+                  signal: AbortSignal.timeout(1500),
+                })
+                if (!resp.ok) return
+                const data = (await resp.json()) as {
+                  accounts?: { provider?: string }[]
+                }
+                const peerProviders = new Set((data.accounts ?? []).map((a) => a.provider))
+                for (const entry of entries) {
+                  if (peerProviders.has(entry.provider) && !entry.computers.includes(peer.name)) {
+                    entry.computers.push(peer.name)
+                  }
+                }
+              }),
+            ),
+          )
+        }
+        return yield* serviceResult({ entries })
+      }
+      if (method === 'POST' && path === '/api/tasks/handoff-to-terminal') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Terminal handoff requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          taskId: string
+          terminalId?: string
+          providerSessionId?: string
+          providerSupportsResume?: boolean
+          skipSpawn?: boolean
+        }
+        const task = s.store.taskSummary(input.taskId)
+        const resolvedAgent = resolveTaskAgent(task, s.store.get().agents)
+        const provider = resolvedAgent?.provider ?? task.harness?.provider ?? ''
+        const supportsResume =
+          input.providerSupportsResume !== undefined
+            ? Boolean(input.providerSupportsResume)
+            : ['claude', 'codex', 'opencode', 'pi'].includes(provider)
+        const providerSessionId =
+          (input.providerSessionId ?? task.sessionId ?? '').trim() || task.id
+        let terminalId = input.terminalId?.trim() || ''
+        let spawnedTerminalId: string | undefined
+        if (!input.skipSpawn && !terminalId) {
+          const cwd = yield* runtimeOperation(() =>
+            s.checkouts.fileDirectory(task.id).catch(() => process.cwd()),
+          )
+          const activeAcc =
+            resolvedAgent &&
+            s.providerAccounts
+              .list(resolvedAgent.provider)
+              .find((a) => a.active && !a.isSystemDefault)
+          const env = activeAcc ? s.providerAccounts.launchEnvForAccount(activeAcc.id) : {}
+          const cliResume =
+            provider === 'claude'
+              ? {
+                  command: resolvedAgent?.endpoint || 'claude',
+                  args: task.sessionId ? ['--resume', task.sessionId] : [],
+                  env,
+                }
+              : provider === 'codex'
+                ? {
+                    command: resolvedAgent?.endpoint || 'codex',
+                    args: task.sessionId ? ['resume', task.sessionId] : [],
+                    env,
+                  }
+                : provider === 'opencode' || provider === 'pi'
+                  ? {
+                      command: resolvedAgent?.endpoint || provider,
+                      args: task.sessionId ? ['--session', task.sessionId] : [],
+                      env,
+                    }
+                  : undefined
+          const created = cliResume
+            ? (() => {
+                try {
+                  return s.terminals.createCommand(
+                    task.id,
+                    cwd,
+                    cliResume,
+                    `${task.title || 'Thread'} · Interactive CLI`,
+                    undefined,
+                    task.repositoryId,
+                  )
+                } catch {
+                  return s.terminals.create(task.id, cwd, undefined, task.repositoryId)
+                }
+              })()
+            : s.terminals.create(task.id, cwd, undefined, task.repositoryId)
+          terminalId = created.id
+          spawnedTerminalId = created.id
+        }
+        if (!terminalId) terminalId = `pty-${task.id}`
+        try {
+          const owner = s.sessionLifecycle.handoffToTerminal({
+            taskId: input.taskId,
+            threadIdle: task.status !== 'running' && !task.activeRunId,
+            queueEmptyOrPaused: !task.queue?.length || Boolean(task.queuePaused),
+            providerSupportsResume: supportsResume,
+            terminalId,
+            providerSessionId,
+            transcriptWatermark: task.history.messages,
+          })
+          s.activity.add('task', task.id, 'Handed off thread to interactive terminal', {
+            terminalId,
+            providerSessionId,
+          })
+          s.store.bumpRevision()
+          return yield* serviceResult({ owner, terminalId })
+        } catch (cause) {
+          if (spawnedTerminalId) {
+            void s.terminals.close(spawnedTerminalId).catch(() => {})
+          }
+          throw cause
+        }
+      }
+      if (method === 'POST' && path === '/api/tasks/return-from-terminal') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Terminal return requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          taskId: string
+          ptyProcessExited?: boolean
+          watermarkCommitted?: boolean
+        }
+        const currentOwner = s.sessionLifecycle.getOwner(input.taskId)
+        let ptyExited = input.ptyProcessExited
+        if (ptyExited === undefined && currentOwner.kind === 'interactive-pty') {
+          const liveTerm = s.terminals.list().find((t) => t.id === currentOwner.terminalId)
+          if (liveTerm && !liveTerm.exited) {
+            yield* runtimeOperation(() =>
+              s.terminals.close(currentOwner.terminalId).catch(() => {}),
+            )
+          }
+          ptyExited = true
+        }
+        const owner = s.sessionLifecycle.returnFromTerminal({
+          taskId: input.taskId,
+          ptyProcessExited: ptyExited ?? true,
+          watermarkCommitted: input.watermarkCommitted ?? true,
+        })
+        s.activity.add('task', input.taskId, 'Returned thread from interactive terminal')
+        s.store.bumpRevision()
+        return yield* serviceResult({ owner })
+      }
+      if (method === 'POST' && path.startsWith('/api/skills/mcp-discovery/')) {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'MCP skill discovery requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 256 * 1024))) as Record<string, unknown>
+        if (path === '/api/skills/mcp-discovery/list') {
+          return yield* serviceResult({ skills: s.mcpSkillsDiscovery.list() })
+        }
+        if (path === '/api/skills/mcp-discovery/shared') {
+          return yield* serviceResult({ skills: s.mcpSkillsDiscovery.listSharedSkills() })
+        }
+        if (path === '/api/skills/mcp-discovery/refresh') {
+          const explicitServer = typeof input.server === 'string' ? input.server.trim() : ''
+          if (explicitServer && Array.isArray(input.skills)) {
+            const synced = s.mcpSkillsDiscovery.syncServerSkills(
+              explicitServer,
+              input.skills as {
+                name: string
+                description: string
+                version?: string
+                content: string
+              }[],
+            )
+            s.store.bumpRevision()
+            return yield* serviceResult({
+              skills: s.mcpSkillsDiscovery.list(),
+              syncedCount: synced.length,
+              scannedServers: [explicitServer],
+            })
+          }
+          const workspace = s.store.get()
+          const allServers = [
+            ...(resolveScopedSettings(s.defaults.get()).resources?.mcpServers ?? []),
+            ...workspace.agents.flatMap((ag) => ag.resources?.mcpServers ?? []),
+            ...workspace.tasks.flatMap((t) => t.bot?.resources?.mcpServers ?? []),
+          ]
+          const seenServerNames = new Set<string>()
+          const servers = allServers.filter((srv) => {
+            if (srv.enabled === false) return false
+            if (explicitServer && srv.name !== explicitServer) return false
+            if (seenServerNames.has(srv.name)) return false
+            seenServerNames.add(srv.name)
+            return true
+          })
+          const scannedServers: string[] = []
+          const cwd = process.cwd()
+          for (const srv of servers) {
+            try {
+              const found = yield* runtimeOperation(() =>
+                s.mcpApps.discoverSkills(srv, cwd, AbortSignal.timeout(15_000)),
+              )
+              if (found.length > 0) {
+                s.mcpSkillsDiscovery.syncServerSkills(srv.name, found)
+              }
+              scannedServers.push(srv.name)
+            } catch {
+              // Individual server errors must not block discovering skills from healthy servers.
+            }
+          }
+          s.store.bumpRevision()
+          return yield* serviceResult({
+            skills: s.mcpSkillsDiscovery.list(),
+            scannedServers,
+          })
+        }
+        if (path === '/api/skills/mcp-discovery/approve') {
+          const skill = s.mcpSkillsDiscovery.setApproval(
+            String(input.server),
+            String(input.name),
+            Boolean(input.approved),
+            typeof input.sharedAcrossPairedHosts === 'boolean'
+              ? input.sharedAcrossPairedHosts
+              : undefined,
+          )
+          s.store.bumpRevision()
+          return yield* serviceResult({ skill })
+        }
+        throw new HttpError(404, 'Unknown MCP skill discovery endpoint.')
+      }
+      if (method === 'POST' && path === '/api/repo-config/inspect') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Repo config trust requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          repoPath: string
+          repoCanonicalId: string
+        }
+        const loaded = loadDovoRepoConfig(input.repoPath)
+        const trust = loaded.config
+          ? s.repoConfigs.checkRepoTrust(input.repoCanonicalId, loaded.config, loaded.scriptHash)
+          : 'no-scripts'
+        return yield* serviceResult({ ...loaded, trust })
+      }
+      if (method === 'POST' && path === '/api/repo-config/trust') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Trusting repo scripts requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          repoCanonicalId: string
+          scriptHash: string
+          revoke?: boolean
+        }
+        if (input.revoke) s.repoConfigs.revokeRepoTrust(input.repoCanonicalId)
+        else s.repoConfigs.trustRepoScripts(input.repoCanonicalId, input.scriptHash, device.id)
+        s.store.bumpRevision()
+        return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/multi-repo/list') {
+        return yield* serviceResult({ workspaces: s.repoConfigs.listMultiRepoWorkspaces() })
+      }
+      if (method === 'POST' && path === '/api/multi-repo/upsert') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Multi-repo workspaces require a paired human client.')
+        const input = (yield* serviceResult(body(request, 32 * 1024))) as Parameters<
+          typeof s.repoConfigs.upsertMultiRepoWorkspace
+        >[0]
+        const workspace = s.repoConfigs.upsertMultiRepoWorkspace(input)
+        s.store.bumpRevision()
+        return yield* serviceResult({ workspace })
+      }
+      if (method === 'POST' && path === '/api/multi-repo/delete') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Multi-repo workspaces require a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as { id: string }
+        s.repoConfigs.deleteMultiRepoWorkspace(input.id)
+        s.store.bumpRevision()
+        return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/multi-repo/create-worktree') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Multi-repo worktree creation requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          workspaceId: string
+          branchName: string
+        }
+        const ws = s.repoConfigs.listMultiRepoWorkspaces().find((w) => w.id === input.workspaceId)
+        if (!ws) throw new HttpError(404, 'Multi-repo workspace not found.')
+        const safeBranch = input.branchName.trim().replace(/[^a-zA-Z0-9._/-]+/g, '-')
+        if (!safeBranch) throw new HttpError(400, 'Provide a valid branch name.')
+        const repos = s.store.get().repositories
+        const created: { repositoryId: string; repoPath: string; worktreePath: string }[] = []
+        let failedError: string | undefined
+        for (const repoId of ws.memberRepositoryIds) {
+          const repo = repos.find((r) => r.id === repoId && r.kind !== 'scratch')
+          if (!repo) {
+            failedError = `Member repository ${repoId} not found.`
+            break
+          }
+          const wtPath = join(
+            s.preferences.worktreesRoot(),
+            `multi-${ws.id.slice(0, 8)}-${repo.id.slice(0, 8)}-${Date.now()}`,
+          )
+          const addExit = yield* Effect.exit(
+            runtimeOperation(async () => {
+              await s.git.addWorktree(repo.path, wtPath, ['-b', safeBranch, wtPath])
+              const loaded = loadDovoRepoConfig(repo.path)
+              if (loaded?.config) {
+                linkDovoSharedDirectories(
+                  repo.id,
+                  wtPath,
+                  loaded.config,
+                  join(s.preferences.worktreesRoot(), '_shared-caches'),
+                )
+              }
+            }),
+          )
+          if (Exit.isFailure(addExit)) {
+            failedError = String(addExit.cause)
+            break
+          }
+          created.push({ repositoryId: repo.id, repoPath: repo.path, worktreePath: wtPath })
+        }
+        const plan = planAlignedWorktreeRollback(
+          created.map((c) => c.worktreePath),
+          Boolean(failedError),
+        )
+        if (failedError) {
+          for (const wtPath of plan.toRollback) {
+            const entry = created.find((c) => c.worktreePath === wtPath)
+            if (entry) {
+              yield* Effect.exit(
+                runtimeOperation(() =>
+                  s.git.checkoutCommand(entry.repoPath, [
+                    'worktree',
+                    'remove',
+                    '--force',
+                    '--force',
+                    entry.worktreePath,
+                  ]),
+                ),
+              )
+              yield* Effect.exit(
+                runtimeOperation(() =>
+                  s.git.checkoutCommand(entry.repoPath, ['branch', '-D', safeBranch]),
+                ),
+              )
+            }
+          }
+          throw new HttpError(400, `Multi-repo worktree creation rolled back: ${failedError}`)
+        }
+        return yield* serviceResult({ branchName: safeBranch, worktrees: created })
+      }
+      if (method === 'POST' && path === '/api/jobs/precheck/test') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Precheck testing requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          command: string
+          cwd: string
+          timeoutSeconds?: number
+          invertExitCode?: boolean
+        }
+        return yield* serviceResult(runAutomationPrecheck(input))
+      }
+      if (method === 'POST' && path === '/api/secrets/test-reference') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Testing external secrets requires a paired human client.')
+        const input = (yield* serviceResult(body(request, 16 * 1024))) as {
+          reference: Parameters<typeof s.externalSecrets.testReference>[0]
+        }
+        return yield* serviceResult(s.externalSecrets.testReference(input.reference))
+      }
+      if (method === 'POST' && path === '/api/secrets/clear-cache') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Clearing secret cache requires a paired human client.')
+        s.externalSecrets.clearCache()
+        return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path.startsWith('/api/bot-rooms/')) {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Bot Rooms are managed by the paired owner.')
+        const input = (yield* serviceResult(body(request, 256 * 1024))) as Record<string, unknown>
+        if (path === '/api/bot-rooms/list')
+          return yield* serviceResult({ rooms: s.botRooms.list() })
+        if (path === '/api/bot-rooms/create') {
+          const room = s.botRooms.create({
+            title: String(input.title ?? 'Bot Room'),
+            owningRuntimeId: s.runtimeId,
+            members:
+              (input.members as { runtimeId: string; botId: string; displayName: string }[]) ?? [],
+          })
+          s.store.bumpRevision()
+          return yield* serviceResult({ room })
+        }
+        if (path === '/api/bot-rooms/update-members') {
+          const room = s.botRooms.updateMembers(
+            String(input.roomId),
+            typeof input.expectedRevision === 'string' ? input.expectedRevision : undefined,
+            (input.members as { runtimeId: string; botId: string; displayName: string }[]) ?? [],
+          )
+          s.store.bumpRevision()
+          return yield* serviceResult({ room })
+        }
+        if (path === '/api/bot-rooms/messages') {
+          const roomId = String(input.roomId)
+          return yield* serviceResult({
+            messages: s.botRooms.messages(roomId),
+            dispatches: s.botRooms.dispatches(roomId),
+          })
+        }
+        if (path === '/api/bot-rooms/post') {
+          const mutationId =
+            (request.headers['x-dovo-mutation-id'] as string | undefined) ??
+            (typeof input.mutationId === 'string' ? input.mutationId : undefined)
+          const roomId = String(input.roomId)
+          const text = String(input.text ?? '')
+          const existingRoom = s.botRooms.get(roomId)
+          const explicitMentions = Array.isArray(input.mentionedBotIds)
+            ? input.mentionedBotIds.map(String)
+            : []
+          const inferredMentions =
+            explicitMentions.length > 0 || !existingRoom
+              ? explicitMentions
+              : existingRoom.members
+                  .filter((m) => text.toLowerCase().includes(`@${m.displayName.toLowerCase()}`))
+                  .map((m) => m.botId)
+          const res = s.botRooms.postMessage({
+            roomId,
+            isOwnerPost: true,
+            mutationId,
+            authorLabel: typeof input.authorLabel === 'string' ? input.authorLabel : 'You',
+            text,
+            mentionedBotIds: inferredMentions,
+            memberAvailability: (member) => {
+              if (member.runtimeId === s.runtimeId) {
+                const task = s.store
+                  .get()
+                  .tasks.find((t) => t.id === member.botId && t.bot && !t.archivedAt)
+                if (!task) return 'removed'
+                return task.bot?.state === 'paused' ? 'paused' : 'active'
+              }
+              return 'active'
+            },
+          })
+          const room = s.botRooms.get(String(input.roomId))
+          if (room && !res.duplicateMutation && res.dispatches.length > 0) {
+            yield* serviceResult(dispatchBotRoomPost(s, room, res.message, res.dispatches))
+          }
+          s.store.bumpRevision()
+          return yield* serviceResult(res)
+        }
+        if (path === '/api/bot-rooms/stop-member') {
+          const dispatch = s.botRooms.updateDispatchStatus(
+            String(input.roomId),
+            String(input.dispatchId),
+            'stopped',
+            'Stopped by owner',
+          )
+          s.store.bumpRevision()
+          return yield* serviceResult({ dispatch })
+        }
+        if (path === '/api/bot-rooms/archive' || path === '/api/bot-rooms/restore') {
+          const room = s.botRooms.archive(String(input.roomId), path.endsWith('/archive'))
+          s.store.bumpRevision()
+          return yield* serviceResult({ room })
+        }
+        throw new HttpError(404, 'Unknown Bot Room endpoint.')
+      }
+      if (method === 'POST' && path.startsWith('/api/bot-trust/')) {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'External trust policies require a paired human client.')
+        const input = (yield* serviceResult(body(request, 64 * 1024))) as Record<string, unknown>
+        if (path === '/api/bot-trust/policy/get') {
+          return yield* serviceResult({ policy: s.externalTrust.getPolicy(String(input.botId)) })
+        }
+        if (path === '/api/bot-trust/policy/set') {
+          const policy = s.externalTrust.setPolicy(
+            String(input.botId),
+            input.policy as Parameters<typeof s.externalTrust.setPolicy>[1],
+          )
+          s.store.bumpRevision()
+          return yield* serviceResult({ policy })
+        }
+        if (path === '/api/bot-trust/access-requests/decide') {
+          const updated = s.externalTrust.decideAccessRequest(
+            String(input.requestId),
+            input.decision as 'allow-once' | 'allow-sender' | 'deny',
+            (input.executionMode as
+              | 'review-first'
+              | 'auto-readonly'
+              | 'auto-bot-ceiling'
+              | undefined) ?? 'review-first',
+          )
+          s.store.bumpRevision()
+          return yield* serviceResult({ accessRequest: updated })
+        }
+        if (path === '/api/bot-trust/webhooks/create') {
+          const webhook = s.externalTrust.createWebhook(
+            String(input.botId),
+            String(input.label ?? 'Webhook'),
+          )
+          return yield* serviceResult({ webhook })
+        }
+        if (path === '/api/bot-trust/webhooks/rotate') {
+          const webhook = s.externalTrust.rotateWebhookKey(String(input.hookId))
+          return yield* serviceResult({ webhook })
+        }
+        if (path === '/api/bot-trust/connectors/list') {
+          return yield* serviceResult({
+            connectors: s.localConnectors.list(
+              typeof input.botId === 'string' ? input.botId : undefined,
+            ),
+          })
+        }
+        if (path === '/api/bot-trust/connectors/upsert') {
+          const connector = s.localConnectors.upsert(
+            input as Parameters<typeof s.localConnectors.upsert>[0],
+          )
+          s.store.bumpRevision()
+          return yield* serviceResult({ connector })
+        }
+        if (path === '/api/bot-trust/connectors/delete') {
+          s.localConnectors.remove(String(input.id))
+          s.store.bumpRevision()
+          return yield* serviceResult({ ok: true })
+        }
+        if (path === '/api/bot-trust/connectors/connect-slack') {
+          return yield* serviceResult(s.localConnectors.connectSlackSocketMode(s, String(input.id)))
+        }
+        if (path === '/api/bot-trust/connectors/poll-now') {
+          return yield* serviceResult(s.localConnectors.pollConnectorOnce(s, String(input.id)))
+        }
+        throw new HttpError(404, 'Unknown external trust endpoint.')
+      }
+      if (method === 'POST' && path.startsWith('/api/bot-suggestions/'))
+        return yield* botSuggestionsRoute(request, path, agentDeviceAccess, device.id)
       if (method === 'GET' && path === '/api/notifications/status')
         return yield* serviceResult(s.pushNotifications.status(device.id))
       if (method === 'POST' && path === '/api/notifications/register')

@@ -1,0 +1,135 @@
+import { randomUUID } from 'node:crypto'
+import {
+  botPaused,
+  evaluateLookAroundCommand,
+  LOOK_AROUND_REFUSAL_MESSAGE,
+  permissionPolicyCapabilities,
+  SCRATCH_PROJECT_ID,
+  type Task,
+} from '@dovo/protocol'
+import type { Services } from '../../services.js'
+import { HttpError } from '../../errors.js'
+
+/** Enforce Look Around read-only command allowlist at the runtime terminal boundary. */
+export function enforceLookAroundCommandBoundary(
+  s: Pick<Services, 'store'>,
+  taskId: string,
+  command: string,
+): void {
+  const task = s.store.get().tasks.find((t) => t.id === taskId)
+  if (!task) return
+  const isLookAround =
+    task.botJob?.runId?.startsWith('look-around:') || task.title.startsWith('Look around · ')
+  if (!isLookAround) return
+  const check = evaluateLookAroundCommand(command)
+  if (!check.allowed) {
+    throw new HttpError(403, check.refusal || LOOK_AROUND_REFUSAL_MESSAGE)
+  }
+}
+
+/** Run an isolated, strictly read-only proactive Look Around worker for a Bot. */
+export async function runBotLookAround(
+  s: Services,
+  botId: string,
+  options: { manual?: boolean; slotId?: string; startWorker?: boolean } = {},
+): Promise<{ started: boolean; workerTaskId?: string; skippedReason?: string }> {
+  const botTask = s.store.get().tasks.find((t) => t.id === botId)
+  if (!botTask?.bot || botTask.archivedAt || botTask.replica) {
+    throw new HttpError(404, 'Bot not found.')
+  }
+  if (botPaused(botTask)) {
+    return { started: false, skippedReason: 'Bot is paused.' }
+  }
+  const config = botTask.bot.lookAround
+  if (!options.manual && !config?.enabled) {
+    return { started: false, skippedReason: 'Look around is disabled.' }
+  }
+  if (botTask.spendPause) {
+    return { started: false, skippedReason: 'Unattended spend limit reached.' }
+  }
+
+  // Deterministic slot deduplication so restarts never double-fire a Look Around window.
+  const slotKey = options.slotId ? `look-around-slot:${botId}:${options.slotId}` : undefined
+  if (slotKey) {
+    const existing = s.db.prepare('SELECT value FROM documents WHERE id = ?').pluck().get(slotKey)
+    if (existing) {
+      return { started: false, skippedReason: 'Look around slot already ran.' }
+    }
+  }
+
+  const now = new Date().toISOString()
+  const workerId = randomUUID()
+  const runId = `look-around:${options.slotId ?? workerId}`
+  const focus = config?.focus?.trim()
+    ? `Focus area: ${config.focus.trim()}`
+    : 'Review open projects, pull requests, failed checks, and pending deliverables.'
+  const prompt = [
+    `[READ-ONLY LOOK AROUND for Bot "${botTask.title}"]`,
+    focus,
+    'Inspect current status strictly read-only. Never modify files, run write commands, or merge PRs.',
+    'When you find an actionable next step, call `bot_suggest` with a concise title, why, optional link, and proposedAction (`bot_item`, `thread_prepare`, or `response_prepare`).',
+    'If nothing needs attention, reply briefly that everything looks healthy.',
+  ].join('\n\n')
+
+  const baseHarness = botTask.harness
+  const baseCaps = baseHarness ? permissionPolicyCapabilities(baseHarness.provider) : undefined
+  const readOnlyHarness = baseHarness
+    ? {
+        ...baseHarness,
+        permission: 'read-only' as const,
+        approvalPolicy: baseCaps?.approvalPolicies.includes('never')
+          ? ('never' as const)
+          : undefined,
+        sandboxMode: baseCaps?.sandboxModes.includes('read-only')
+          ? ('read-only' as const)
+          : undefined,
+      }
+    : undefined
+
+  const workerTask: Task = {
+    id: workerId,
+    title: `Look around · ${botTask.title}`.slice(0, 120),
+    repositoryId: SCRATCH_PROJECT_ID,
+    agentId: botTask.agentId,
+    ...(readOnlyHarness ? { harness: readOnlyHarness } : {}),
+    status: 'draft',
+    createdAt: now,
+    updatedAt: now,
+    messages: [
+      {
+        id: randomUUID(),
+        role: 'user',
+        text: prompt,
+        createdAt: now,
+      },
+    ],
+    files: [],
+    draft: '',
+    example: false,
+    origin: `look-around:${botId}`,
+    botJob: {
+      botId,
+      runId,
+    },
+  }
+
+  s.store.transaction(() => {
+    s.store.update((w) => ({
+      ...w,
+      tasks: [...w.tasks, workerTask],
+    }))
+    if (slotKey) {
+      s.db
+        .prepare('INSERT OR IGNORE INTO documents (id, value) VALUES (?, ?)')
+        .run(slotKey, JSON.stringify({ workerId, at: now }))
+    }
+    s.activity.add('task', botId, 'Started read-only Look around pass', { workerId, runId })
+  })
+
+  if (options.startWorker !== false) {
+    void s.tasks.start(workerId).catch(() => {
+      // Worker start errors are recorded on the worker thread itself.
+    })
+  }
+  return { started: true, workerTaskId: workerId }
+}

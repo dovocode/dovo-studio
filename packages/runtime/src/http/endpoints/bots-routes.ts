@@ -9,6 +9,10 @@ import {
   botAvatarUploadSchema,
   botContextResetRequestSchema,
   botContextMessages,
+  CURATED_BOT_TEMPLATES,
+  defaultBotLookAroundConfig,
+  emptyBotResources,
+  mergeBotImportUpdate,
   taskIsWorking,
   taskSubagents,
   botLifecycleSchema,
@@ -18,7 +22,9 @@ import {
   botWakeupUpsertSchema,
   decode,
   SCRATCH_PROJECT_ID,
+  uuidSchema,
   type Bot,
+  type BotLookAroundConfig,
   type BotResources,
   type BotResult,
   type Task,
@@ -31,6 +37,11 @@ import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 import { startThreadEffect, threadStartAcknowledgement } from './thread-start.js'
 import { botAvatarPreview } from '../../agents/tasks/bot-avatar.js'
+import { scanLocalBotImport } from '../../agents/tasks/bot-import.js'
+import { runBotLookAround } from '../../agents/tasks/bot-look-around-runner.js'
+import { startActiveBotMentionHandoff } from '../../agents/tasks/bot-room-fanout.js'
+import { Schema } from 'effect'
+import { maxValue, minValue, mutableStruct } from '@dovo/protocol'
 
 const isEmpty = (resources: BotResources) =>
   !resources.mcpServers.length &&
@@ -55,6 +66,7 @@ type BotFields = Pick<Bot, 'role' | 'responsibilities' | 'state'> & {
   backupAgentId?: string | undefined
   backupAgentIds?: string[] | undefined
   autoRunOnMention?: boolean | undefined
+  lookAround?: BotLookAroundConfig | undefined
 }
 
 /** Change one Bot under compare-and-set. A replay whose outcome already holds succeeds. */
@@ -71,6 +83,7 @@ function change(
       backupAgentId: bot.backupAgentId,
       backupAgentIds: bot.backupAgentIds,
       autoRunOnMention: bot.autoRunOnMention,
+      lookAround: bot.lookAround,
       ...next(bot),
     }
     if (
@@ -81,6 +94,7 @@ function change(
       wanted.backupAgentId === bot.backupAgentId &&
       isDeepStrictEqual(wanted.backupAgentIds ?? null, bot.backupAgentIds ?? null) &&
       Boolean(wanted.autoRunOnMention) === Boolean(bot.autoRunOnMention) &&
+      isDeepStrictEqual(wanted.lookAround ?? null, bot.lookAround ?? null) &&
       isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
     )
       return
@@ -355,6 +369,77 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
           createTask: input.createTask,
           bot: { role: input.role, responsibilities: input.responsibilities },
         })
+        if (input.templateId) {
+          const template = CURATED_BOT_TEMPLATES.find((t) => t.id === input.templateId)
+          if (template) {
+            yield* runtimeOperation(() => {
+              const botId = input.createTask.id
+              s.store.transaction(() => {
+                const currentTask = s.store.task(botId)
+                const currentBot = currentTask.bot
+                if (!currentBot) return
+                const starterSkills = template.starterSkills.map((sk) => ({
+                  name: sk.name,
+                  description: sk.description,
+                  content: sk.content,
+                  enabled: true,
+                }))
+                const nextResources: BotResources = currentBot.resources
+                  ? {
+                      ...currentBot.resources,
+                      skills: [
+                        ...currentBot.resources.skills,
+                        ...starterSkills.filter(
+                          (sk) => !currentBot.resources!.skills.some((e) => e.name === sk.name),
+                        ),
+                      ],
+                    }
+                  : { ...emptyBotResources(), skills: starterSkills }
+                const lookAround = template.lookAroundPreset
+                  ? {
+                      ...defaultBotLookAroundConfig('UTC'),
+                      enabled: false,
+                      schedule: template.lookAroundPreset.schedule,
+                      focus: template.lookAroundPreset.focus,
+                    }
+                  : currentBot.lookAround
+                const nowIso = new Date().toISOString()
+                s.store.updateTask(botId, (existing) => ({
+                  ...existing,
+                  draft: existing.draft.trim() ? existing.draft : template.firstChatPrompt,
+                  bot: {
+                    ...currentBot,
+                    resources: isEmpty(nextResources) ? undefined : nextResources,
+                    lookAround,
+                    revision: randomUUID(),
+                    updatedAt: nowIso,
+                  },
+                }))
+              })
+              for (const routine of template.starterRoutines) {
+                const existingWakeups = s.botWakeups.list(botId)
+                if (existingWakeups.some((w) => w.label === routine.name)) continue
+                try {
+                  s.botWakeups.upsert(
+                    botId,
+                    {
+                      label: routine.name,
+                      prompt: routine.objective,
+                      kind: 'recurring',
+                      schedule: routine.schedule,
+                      timezone: 'UTC',
+                      enabled: false,
+                    },
+                    'human',
+                  )
+                } catch {
+                  // Ignore invalid/duplicate starter routine schedule without aborting Bot creation.
+                }
+              }
+              s.activity.add('task', botId, `Applied starter template: ${template.name}`)
+            })
+          }
+        }
         return yield* runtimeOperation(() => result(s, input.createTask.id))
       }
       if (path === '/api/bots/update') {
@@ -399,6 +484,12 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
               input.autoRunOnMention !== undefined
                 ? input.autoRunOnMention || undefined
                 : bot.autoRunOnMention,
+            lookAround:
+              input.lookAround === null
+                ? undefined
+                : input.lookAround !== undefined
+                  ? input.lookAround
+                  : bot.lookAround,
             resources: input.resources
               ? isEmpty(input.resources)
                 ? undefined
@@ -443,6 +534,168 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
           s.botWakeups.trigger(input.id, { wakeupId: input.wakeupId, prompt: input.prompt }),
         )
         return yield* runtimeOperation(() => result(s, input.id))
+      }
+      if (path === '/api/bots/look-around/run') {
+        const input = decode(
+          mutableStruct({ id: maxValue(minValue(Schema.String, 1), 200) }),
+          value,
+        )
+        return yield* serviceResult(runBotLookAround(s, input.id, { manual: true }))
+      }
+      if (path === '/api/bots/mention-handoff') {
+        const input = decode(
+          mutableStruct({
+            botId: maxValue(minValue(Schema.String, 1), 200),
+            prompt: maxValue(minValue(Schema.String, 1), 16000),
+            sourceTaskId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+          }),
+          value,
+        )
+        return yield* runtimeOperation(() => startActiveBotMentionHandoff(s, input))
+      }
+      if (path === '/api/bots/import/scan') {
+        const input = decode(
+          mutableStruct({ directoryPath: maxValue(minValue(Schema.String, 1), 1000) }),
+          value,
+        )
+        return yield* runtimeOperation(() => ({ plan: scanLocalBotImport(input.directoryPath) }))
+      }
+      if (path === '/api/bots/import/commit') {
+        const input = decode(
+          mutableStruct({
+            directoryPath: maxValue(minValue(Schema.String, 1), 1000),
+            existingBotId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+            requestId: Schema.optional(uuidSchema),
+            name: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+          }),
+          value,
+        )
+        const plan = scanLocalBotImport(input.directoryPath)
+        if (input.existingBotId) {
+          return yield* runtimeOperation(() => {
+            const botId = input.existingBotId!
+            const task = s.store.task(botId)
+            const currentBot = task.bot
+            if (!currentBot || task.replica || task.archivedAt)
+              throw new HttpError(404, 'Bot not found.')
+            const baselineKey = `bot-import-baseline:${botId}`
+            const rawBaseline = s.db
+              .prepare('SELECT value FROM documents WHERE id = ?')
+              .pluck()
+              .get(baselineKey) as string | undefined
+            const lastImported = rawBaseline
+              ? (JSON.parse(rawBaseline) as { role: string; responsibilities: string })
+              : undefined
+            const merged = mergeBotImportUpdate(
+              { role: currentBot.role, responsibilities: currentBot.responsibilities },
+              lastImported,
+              { role: plan.suggestedRole, responsibilities: plan.suggestedResponsibilities },
+            )
+            change(s, botId, currentBot.revision, (bot) => ({
+              role: merged.role,
+              responsibilities: merged.responsibilities,
+              state: bot.state,
+              resources: bot.resources,
+              avatar: bot.avatar,
+            }))
+            // Imported routines always arrive paused (`enabled: false`).
+            for (const item of plan.comesOver.filter((entry) => entry.kind === 'routine')) {
+              const existingWakeups = s.botWakeups.list(botId)
+              if (existingWakeups.some((w) => w.label === item.label)) continue
+              try {
+                s.botWakeups.upsert(
+                  botId,
+                  {
+                    label: item.label.slice(0, 100),
+                    prompt: item.detail,
+                    kind: 'recurring',
+                    schedule: '0 9 * * 1-5',
+                    timezone: 'UTC',
+                    enabled: false,
+                  },
+                  'human',
+                )
+              } catch {
+                // Skip if wakeup limit reached.
+              }
+            }
+            s.db
+              .prepare(
+                'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value',
+              )
+              .run(
+                baselineKey,
+                JSON.stringify({
+                  role: plan.suggestedRole,
+                  responsibilities: plan.suggestedResponsibilities,
+                  sourceFingerprint: plan.sourceFingerprint,
+                }),
+              )
+            s.activity.add('task', botId, 'Updated Bot from local import source', {
+              preservedOwnerEdits: merged.preservedOwnerEdits,
+              updatedFields: merged.updatedFields,
+            })
+            return { ...result(s, botId), plan, merged }
+          })
+        }
+        const botId = randomUUID()
+        const now = new Date().toISOString()
+        const requestId = input.requestId ?? randomUUID()
+        yield* startThreadEffect(s, {
+          messageId: requestId,
+          createTask: {
+            id: botId,
+            title: (input.name?.trim() || plan.suggestedName).slice(0, 200),
+            repositoryId: SCRATCH_PROJECT_ID,
+            agentId: '',
+            status: 'draft',
+            createdAt: now,
+            messages: [],
+            files: [],
+            draft: '',
+            example: false,
+          },
+          bot: {
+            role: plan.suggestedRole,
+            responsibilities: plan.suggestedResponsibilities,
+          },
+        })
+        return yield* runtimeOperation(() => {
+          for (const item of plan.comesOver.filter((entry) => entry.kind === 'routine')) {
+            try {
+              s.botWakeups.upsert(
+                botId,
+                {
+                  label: item.label.slice(0, 100),
+                  prompt: item.detail,
+                  kind: 'recurring',
+                  schedule: '0 9 * * 1-5',
+                  timezone: 'UTC',
+                  enabled: false,
+                },
+                'human',
+              )
+            } catch {
+              // Skip if wakeup limit reached.
+            }
+          }
+          s.db
+            .prepare(
+              'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value',
+            )
+            .run(
+              `bot-import-baseline:${botId}`,
+              JSON.stringify({
+                role: plan.suggestedRole,
+                responsibilities: plan.suggestedResponsibilities,
+                sourceFingerprint: plan.sourceFingerprint,
+              }),
+            )
+          s.activity.add('task', botId, `Imported Bot from ${plan.sourceKind} source`, {
+            staysBehindCount: plan.staysBehind.length,
+          })
+          return { ...result(s, botId), plan }
+        })
       }
       throw new HttpError(404, 'Unknown Bot action')
     }),

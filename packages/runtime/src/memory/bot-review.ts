@@ -41,7 +41,8 @@ export class BotMemoryReview {
   private unsubscribe: () => void
   constructor(
     private db: Database.Database,
-    private s: Pick<Services, 'store' | 'memory' | 'titles' | 'tasks' | 'activity'>,
+    private s: Pick<Services, 'store' | 'memory' | 'titles' | 'tasks' | 'activity'> &
+      Partial<Pick<Services, 'memoryReaddGuard'>>,
   ) {
     this.unsubscribe = s.store.onCommitted(() => {
       const run = this.running
@@ -284,13 +285,22 @@ export class BotMemoryReview {
           if (!op.content.trim()) continue
           const nextSize = size - (old?.content.length ?? 0) + op.content.length
           if ((!old && count >= 100) || nextSize > 128000) continue
-          this.s.memory.write({
-            scope: 'bot',
-            botId: id,
-            key: op.key,
-            content: op.content,
-            expectedRevision: old?.revision,
-          })
+          if (
+            !old &&
+            this.s.memoryReaddGuard &&
+            !this.s.memoryReaddGuard.checkWrite(id, op.key, op.content, false).allowed
+          )
+            continue
+          this.s.memory.write(
+            {
+              scope: 'bot',
+              botId: id,
+              key: op.key,
+              content: op.content,
+              expectedRevision: old?.revision,
+            },
+            { actor: 'review', ownerRequested: Boolean(op.sources.length) },
+          )
           this.s.memory.saveEvidence(id, op.key, { learnedAt: now, sources: op.sources })
           size = nextSize
           if (!old) count++

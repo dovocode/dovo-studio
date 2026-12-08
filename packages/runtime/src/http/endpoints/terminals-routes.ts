@@ -1,4 +1,5 @@
 import { prepareThreadTerminal } from '../../sandbox/thread-terminal.js'
+import { enforceLookAroundCommandBoundary } from '../../agents/tasks/bot-look-around-runner.js'
 import { checkCodeAccess } from '../../agent-tools/code-access.js'
 import { effectivePermissionPolicy } from '@dovo/protocol'
 import { isAbsolute, relative } from 'node:path'
@@ -468,6 +469,7 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
         )
         if ((check && !newTerminal) || (waitMs !== undefined && !check))
           throw new HttpError(400, 'A command check uses a new terminal')
+        enforceLookAroundCommandBoundary(s, taskId, command)
         const task = yield* runtimeOperation(() => s.store.taskSummary(taskId))
         const repo = yield* runtimeOperation(() =>
           s.store.get().repositories.find((r) => r.id === task.repositoryId),

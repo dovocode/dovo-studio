@@ -13,6 +13,7 @@ import { commandsSchema, type CommandSettings, type AgentDiscovery } from '@dovo
 import type { Agent } from '@dovo/protocol'
 import type { AcpLaunch, AgentAdapter } from '../execution/types.js'
 import type { SandboxSession } from '../../sandbox/launcher.js'
+import type { ExternalSecretResolver } from '../../storage/external-secret-resolver.js'
 const expandHome = (path: string) =>
   path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
 
@@ -25,7 +26,17 @@ export class AgentRegistry {
     return this.secretReferences.generation
   }
   private adapters = new Map<Agent['provider'], AgentAdapter>()
+  private accountEnvResolver?: (provider: AgentDiscovery['provider']) => Record<string, string>
+  private externalSecretResolver?: ExternalSecretResolver
   readonly host = new ExtensionHost()
+  setAccountEnvResolver(
+    resolver: (provider: AgentDiscovery['provider']) => Record<string, string>,
+  ) {
+    this.accountEnvResolver = resolver
+  }
+  setExternalSecretResolver(resolver: ExternalSecretResolver) {
+    this.externalSecretResolver = resolver
+  }
   constructor(
     private settings: () => CommandSettings = () => decode(commandsSchema, {}),
     private acpLaunch?: (id: string) => AcpLaunch,
@@ -95,9 +106,21 @@ export class AgentRegistry {
   configure<T extends AgentDiscovery>(agent: T): T {
     agent = this.policy?.configure(agent) ?? agent
     if (agent.provider === 'cursor') return { ...agent, endpoint: '' }
+    const isolatedEnv =
+      !agent.configDirectory && this.accountEnvResolver
+        ? this.accountEnvResolver(agent.provider)
+        : {}
+    const mergedAccountEnv: Record<string, string> = {}
+    for (const [k, v] of Object.entries(isolatedEnv)) {
+      if (!(agent.env && k in agent.env)) mergedAccountEnv[k] = v
+    }
+    const hasAccountEnv = Object.keys(mergedAccountEnv).length > 0
     return {
       ...agent,
       ...(agent.configDirectory ? { configDirectory: expandHome(agent.configDirectory) } : {}),
+      ...(hasAccountEnv && !agent.configDirectory
+        ? { env: { ...mergedAccountEnv, ...agent.env } }
+        : {}),
       ...(agent.configDirectory &&
       (agent.provider === 'codex' ||
         agent.provider === 'claude' ||
@@ -219,7 +242,43 @@ export class AgentRegistry {
           : {}),
         run: async (run) => {
           const managed = this.policy?.agent(run.agent) ?? run.agent
-          const agent = await this.secretReferences.resolve(this.configure(managed), run.signal)
+          let agent = await this.secretReferences.resolve(this.configure(managed), run.signal)
+          if (this.externalSecretResolver) {
+            const resolvedEnv = await this.externalSecretResolver.resolveRecordValues(agent.env)
+            const mcpServers = agent.resources?.mcpServers
+            const resolvedServers = mcpServers
+              ? await Promise.all(
+                  mcpServers.map(async (server) => {
+                    const envValues = await this.externalSecretResolver!.resolveRecordValues(
+                      server.envValues,
+                    )
+                    const headerValues = await this.externalSecretResolver!.resolveRecordValues(
+                      server.headerValues,
+                    )
+                    return envValues === server.envValues && headerValues === server.headerValues
+                      ? server
+                      : {
+                          ...server,
+                          ...(envValues ? { envValues } : {}),
+                          ...(headerValues ? { headerValues } : {}),
+                        }
+                  }),
+                )
+              : undefined
+            if (
+              resolvedEnv !== agent.env ||
+              (resolvedServers &&
+                resolvedServers.some((server, idx) => server !== mcpServers?.[idx]))
+            ) {
+              agent = {
+                ...agent,
+                ...(resolvedEnv ? { env: resolvedEnv } : {}),
+                ...(agent.resources && resolvedServers
+                  ? { resources: { ...agent.resources, mcpServers: resolvedServers } }
+                  : {}),
+              }
+            }
+          }
           const acpLaunch = this.launch(agent)
           if (!run.prepareSandbox) return adapter.run({ ...run, agent, acpLaunch })
           const sandbox = await run.prepareSandbox(agent, acpLaunch)

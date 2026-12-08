@@ -619,6 +619,7 @@ export class TaskTurnRunner {
               linkedProjects: linkedProjectsEnabled,
               skillsEnabled: scopedSkillReads && enabledSkills.length > 0,
               compactTools: this.compactAgentToolsEnabled(),
+              botSuggestEnabled: Boolean(task.bot || task.botJob),
             },
             controller.signal,
           )
@@ -648,6 +649,7 @@ export class TaskTurnRunner {
               linkedProjectsEnabled,
               scopedSkillReads && enabledSkills.length > 0,
               this.compactAgentToolsEnabled(),
+              Boolean(task.bot || task.botJob),
             ),
           )
           if (sandboxes)
@@ -680,7 +682,7 @@ export class TaskTurnRunner {
             if (
               !sandboxes &&
               taskToolsToken &&
-              ['claude', 'codex', 'acp', 'opencode'].includes(agent.provider)
+              ['claude', 'codex', 'acp', 'grok', 'opencode'].includes(agent.provider)
             ) {
               const localHost =
                 this.taskTools.host === '0.0.0.0' || this.taskTools.host === '::'

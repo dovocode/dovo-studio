@@ -1,7 +1,8 @@
 import { readRoutineSource, routineSourceContent } from './source-monitor.js'
+import { runAutomationPrecheck } from './precheck-runner.js'
 import { runAudit } from './run-audit.js'
 import { createRoutineChangeTable, forgetRoutineChanges } from './routine-provenance.js'
-import { routineQuietNow } from '@dovo/protocol'
+import { isRruleSchedule, nextScheduleTime, normalizeRrule, routineQuietNow } from '@dovo/protocol'
 import {
   resolveTaskAgent,
   taskResources,
@@ -81,10 +82,14 @@ const storedScheduleSchema = Schema.Struct({
 function equivalentSchedule(previous: string, next: { schedule: string; timezone?: string }) {
   try {
     const old = decode(storedScheduleSchema, JSON.parse(previous))
+    if (old.timezone !== next.timezone) return false
+    const oldRrule = isRruleSchedule(old.schedule)
+    const nextRrule = isRruleSchedule(next.schedule)
+    if (oldRrule !== nextRrule) return false
+    if (oldRrule) return normalizeRrule(old.schedule) === normalizeRrule(next.schedule)
     return (
-      old.timezone === next.timezone &&
       CronExpressionParser.parse(old.schedule).stringify(true) ===
-        CronExpressionParser.parse(next.schedule).stringify(true)
+      CronExpressionParser.parse(next.schedule).stringify(true)
     )
   } catch {
     return false
@@ -1492,6 +1497,87 @@ export class Jobs {
     this.revision++
     return task
   }
+  private reuseWorkerTask(run: StoredRun, node: AutomationNode): TaskSummary | undefined {
+    if (run.flow.policy?.sessionReuse !== 'reuse-until-compact') return undefined
+    if (node.data.resultSchema !== undefined) return undefined
+    const target = node.data.botId ? this.botTarget(node.data.botId) : undefined
+    const candidates = this.store
+      .get()
+      .tasks.filter((item) => {
+        if (item.origin !== run.automationId || item.archivedAt) return false
+        if (!['done', 'review'].includes(item.status) || item.activeRunId) return false
+        if (!item.sessionId) return false
+        if (node.data.botId ? item.botJob?.botId !== node.data.botId : Boolean(item.botJob))
+          return false
+        if (
+          item.contextUsage?.used !== undefined &&
+          item.contextUsage.limit !== undefined &&
+          item.contextUsage.limit > 0 &&
+          item.contextUsage.used >= item.contextUsage.limit * 0.8
+        ) {
+          return false
+        }
+        if (target) {
+          const worker = resolveTaskAgent(item, this.store.get().agents)
+          if (!worker || !permissionPolicyWithinCeiling(target.agent, worker)) return false
+        }
+        return true
+      })
+      .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
+    const chosen = candidates[0]
+    if (!chosen) return undefined
+
+    const inputs = (node.data.inputFrom ?? []).map((id) => {
+      const output = run.outputs?.[id]
+      if (!run.completedNodes.includes(id) || !output)
+        throw new HttpError(
+          409,
+          `The saved result for input step ${id} is unavailable. Review the preceding step.`,
+        )
+      return { id, ...output }
+    })
+    const objective = [
+      taskStepObjective(node.data.objective, run),
+      ...inputs.map((input) =>
+        precedingStepResult(
+          input.id,
+          input.result === undefined ? input.text : JSON.stringify(input.result),
+        ),
+      ),
+    ].join('\n\n')
+
+    let nextRun: StoredRun = run
+    const updated = this.store.transaction(() => {
+      const nowIso = new Date().toISOString()
+      const msgId = botStepMessageId(run.id, node.id, 1)
+      this.store.updateTaskHistory(chosen.id, (current) => ({
+        ...current,
+        status: 'draft',
+        updatedAt: nowIso,
+        ...(target ? { botJob: { botId: target.bot.id, runId: run.id } } : {}),
+        messages: [
+          ...current.messages,
+          {
+            id: msgId,
+            role: 'user',
+            text: objective,
+            createdAt: nowIso,
+            source: automationMessageSource(run),
+          },
+        ],
+      }))
+      nextRun = {
+        ...updateStep(run, node.id, { taskId: chosen.id }),
+        taskIds: run.taskIds.includes(chosen.id) ? run.taskIds : [...run.taskIds, chosen.id],
+        updatedAt: nowIso,
+      }
+      this.write(nextRun)
+      return this.store.taskSummary(chosen.id)
+    })
+    this.runs.set(run.id, nextRun)
+    this.revision++
+    return updated
+  }
   private sourceBaseline(automationId: string) {
     const raw = this.db
       .prepare('SELECT value FROM documents WHERE id=?')
@@ -1504,73 +1590,142 @@ export class Jobs {
       const initial = this.runs.get(id)
       if (initial?.flow.monitor && !initial.sourceChecked) {
         const monitor = initial.flow.monitor
-        const result = yield* Effect.exit(
-          Effect.tryPromise(async () => {
-            if (!monitor.mcp)
-              return readRoutineSource(monitor.url, AbortSignal.timeout(15000), monitor.jsonPointer)
-            const ids = new Set(
-              initial.flow.nodes
-                .filter((node) => node.data.kind === 'task')
-                .map((node) => node.data.botId),
-            )
-            const botId = [...ids][0]
-            if (ids.size !== 1 || !botId || !this.botServices)
-              throw new HttpError(400, 'MCP monitoring needs one Bot target for every task step.')
-            this.botTarget(botId)
-            const cwd = await this.botServices.checkouts.fileDirectory(botId)
-            const bytes = await this.botServices.mcpApps.readMonitoringResource(
-              botId,
-              monitor.mcp.server,
-              monitor.mcp.uri,
-              cwd,
-              AbortSignal.timeout(15000),
-            )
-            this.botTarget(botId)
-            return routineSourceContent(
-              bytes,
-              `mcp:${JSON.stringify([monitor.mcp.server, monitor.mcp.uri])}`,
-              monitor.jsonPointer,
-            )
-          }),
-        )
-        if (this.stopping || this.runs.get(id) !== initial) return
-        if (Exit.isFailure(result)) return yield* Effect.failCause(result.cause)
-        const source = result.value
-        const baseline = this.sourceBaseline(initial.automationId)
-        // An older baseline has no outcome. Use run history while it remains. After it
-        // expires, the baseline is the last known outcome, and only a completed run writes it.
-        const previous = [...this.runs.values()]
-          .filter((r) => r.id !== id && r.automationId === initial.automationId)
-          .sort((a, b) => (a.finishedAt ?? a.createdAt).localeCompare(b.finishedAt ?? b.createdAt))
-          .at(-1)
-        const lastStatus = baseline?.lastStatus ?? previous?.status ?? 'completed'
         const automatic =
           initial.deliveryKey &&
           !initial.deliveryKey.startsWith('manual:') &&
           !initial.deliveryKey.startsWith('manual-mcp-event:')
-        const unchanged =
-          automatic &&
-          lastStatus === 'completed' &&
-          baseline?.url === source.url &&
-          baseline?.jsonPointer === initial.flow.monitor.jsonPointer &&
-          baseline?.hash === source.hash
-        this.save({
-          ...initial,
-          sourceChecked: true,
-          sourceHash: source.hash,
-          sourceJsonPointer: initial.flow.monitor.jsonPointer,
-          previousSourceText:
+        let precheckStdout: string | undefined
+        if (monitor.precheck) {
+          const precheckConfig = monitor.precheck
+          const precheckExit = yield* Effect.exit(
+            Effect.tryPromise(async () => {
+              let cwd = precheckConfig.cwd?.trim() || ''
+              if (!cwd) {
+                const firstTask = initial.flow.nodes.find((node) => node.data.kind === 'task')
+                if (firstTask?.data.botId && this.botServices) {
+                  cwd = await this.botServices.checkouts.fileDirectory(firstTask.data.botId)
+                } else if (firstTask?.data.repositoryId) {
+                  cwd =
+                    this.store
+                      .get()
+                      .repositories.find((repo) => repo.id === firstTask.data.repositoryId)?.path ??
+                    ''
+                }
+              }
+              return runAutomationPrecheck({
+                command: precheckConfig.command,
+                cwd: cwd || process.cwd(),
+                timeoutSeconds: precheckConfig.timeoutSeconds,
+                invertExitCode: precheckConfig.invertExitCode,
+              })
+            }),
+          )
+          if (this.stopping || this.runs.get(id) !== initial) return
+          if (Exit.isFailure(precheckExit)) return yield* Effect.failCause(precheckExit.cause)
+          const outcome = precheckExit.value
+          if (outcome.timedOut) {
+            return yield* Effect.fail(new Error('Automation shell precheck timed out.'))
+          }
+          precheckStdout = outcome.stdout
+          if (!outcome.shouldRunModel && automatic) {
+            this.save({
+              ...initial,
+              sourceChecked: true,
+              sourceUrl: `precheck:${precheckConfig.command.slice(0, 120)}`,
+              sourceText: outcome.stdout,
+              outcome: 'unchanged' as const,
+            })
+            this.finish(id, 'completed')
+            return
+          }
+          if (!monitor.mcp && !monitor.url.trim()) {
+            this.save({
+              ...initial,
+              sourceChecked: true,
+              sourceUrl: `precheck:${precheckConfig.command.slice(0, 120)}`,
+              sourceText: outcome.stdout,
+            })
+          }
+        }
+        const currentAfterPrecheck = this.runs.get(id)
+        if (
+          currentAfterPrecheck &&
+          !currentAfterPrecheck.sourceChecked &&
+          (monitor.mcp || monitor.url.trim())
+        ) {
+          const result = yield* Effect.exit(
+            Effect.tryPromise(async () => {
+              if (!monitor.mcp)
+                return readRoutineSource(
+                  monitor.url,
+                  AbortSignal.timeout(15000),
+                  monitor.jsonPointer,
+                )
+              const ids = new Set(
+                initial.flow.nodes
+                  .filter((node) => node.data.kind === 'task')
+                  .map((node) => node.data.botId),
+              )
+              const botId = [...ids][0]
+              if (ids.size !== 1 || !botId || !this.botServices)
+                throw new HttpError(400, 'MCP monitoring needs one Bot target for every task step.')
+              this.botTarget(botId)
+              const cwd = await this.botServices.checkouts.fileDirectory(botId)
+              const bytes = await this.botServices.mcpApps.readMonitoringResource(
+                botId,
+                monitor.mcp.server,
+                monitor.mcp.uri,
+                cwd,
+                AbortSignal.timeout(15000),
+              )
+              this.botTarget(botId)
+              return routineSourceContent(
+                bytes,
+                `mcp:${JSON.stringify([monitor.mcp.server, monitor.mcp.uri])}`,
+                monitor.jsonPointer,
+              )
+            }),
+          )
+          if (this.stopping || this.runs.get(id) !== currentAfterPrecheck) return
+          if (Exit.isFailure(result)) return yield* Effect.failCause(result.cause)
+          const source = result.value
+          const baseline = this.sourceBaseline(initial.automationId)
+          // An older baseline has no outcome. Use run history while it remains. After it
+          // expires, the baseline is the last known outcome, and only a completed run writes it.
+          const previous = [...this.runs.values()]
+            .filter((r) => r.id !== id && r.automationId === initial.automationId)
+            .sort((a, b) =>
+              (a.finishedAt ?? a.createdAt).localeCompare(b.finishedAt ?? b.createdAt),
+            )
+            .at(-1)
+          const lastStatus = baseline?.lastStatus ?? previous?.status ?? 'completed'
+          const unchanged =
+            automatic &&
+            lastStatus === 'completed' &&
             baseline?.url === source.url &&
-            baseline.jsonPointer === initial.flow.monitor.jsonPointer
-              ? baseline.text
-              : undefined,
-          sourceUrl: source.url,
-          sourceText: source.text,
-          ...(unchanged ? { outcome: 'unchanged' as const } : {}),
-        })
-        if (unchanged) {
-          this.finish(id, 'completed')
-          return
+            baseline?.jsonPointer === initial.flow.monitor.jsonPointer &&
+            baseline?.hash === source.hash
+          const combinedText = precheckStdout
+            ? `[Shell precheck output]\n${precheckStdout}\n\n[Monitored source]\n${source.text}`
+            : source.text
+          this.save({
+            ...currentAfterPrecheck,
+            sourceChecked: true,
+            sourceHash: source.hash,
+            sourceJsonPointer: initial.flow.monitor.jsonPointer,
+            previousSourceText:
+              baseline?.url === source.url &&
+              baseline.jsonPointer === initial.flow.monitor.jsonPointer
+                ? baseline.text
+                : undefined,
+            sourceUrl: source.url,
+            sourceText: combinedText,
+            ...(unchanged ? { outcome: 'unchanged' as const } : {}),
+          })
+          if (unchanged) {
+            this.finish(id, 'completed')
+            return
+          }
         }
       }
       while (!this.stopping) {
@@ -1688,7 +1843,7 @@ export class Jobs {
             if (worker?.status !== 'completed' || worker.id !== existingTask.history.latestTurn?.id)
               existingTask = undefined
           }
-          const task = existingTask || this.createTask(run, node)
+          const task = existingTask || this.reuseWorkerTask(run, node) || this.createTask(run, node)
           if (!node.data.botId && !existingTask && 'messages' in task && this.generateTitle) {
             // Match ordinary threads: title generation is independent of execution.
             // A slow or unavailable utility model must never hold up the automation.
@@ -2243,23 +2398,17 @@ export class Jobs {
             at:
               next && equivalentSchedule(next.signature, trigger.data)
                 ? next.at
-                : CronExpressionParser.parse(trigger.data.schedule, {
-                    tz: trigger.data.timezone,
-                    currentDate: new Date(now),
-                  })
-                    .next()
-                    .getTime(),
+                : nextScheduleTime(trigger.data.schedule, trigger.data.timezone, new Date(now)),
           }
           this.saveNext(flow.id, next)
         }
         if (next.at <= now) {
           const due = next.at
-          const following = CronExpressionParser.parse(trigger.data.schedule, {
-            tz: trigger.data.timezone,
-            currentDate: new Date(now),
-          })
-            .next()
-            .getTime()
+          const following = nextScheduleTime(
+            trigger.data.schedule,
+            trigger.data.timezone,
+            new Date(now),
+          )
           try {
             this.start(flow.id, `schedule:${due}`)
           } catch (error) {
