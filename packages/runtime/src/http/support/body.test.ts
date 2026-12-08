@@ -108,5 +108,7 @@ it('caches marked immutable snapshot values while matching structuredClone byte-
   const second = snapshotTag({ workspace: { tasks: [] }, defaults, revision: 2 })
   expect(reads).toBe(1)
   expect(second).not.toBe(first)
-  expect(snapshotTag({ workspace: { tasks: [] }, defaults: { label: 'stable-defaults' }, revision: 1 })).toBe(first)
+  expect(
+    snapshotTag({ workspace: { tasks: [] }, defaults: { label: 'stable-defaults' }, revision: 1 }),
+  ).toBe(first)
 })

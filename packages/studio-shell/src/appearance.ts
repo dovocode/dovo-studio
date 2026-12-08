@@ -8,6 +8,7 @@ import {
   systemMonoFont,
   statusColors,
   resolveStudioSkin,
+  resolveSkinWindowColors,
   type CustomSkinBodyLineHeight,
   type CustomSkinBodyTracking,
   type CustomSkinFontFace,
@@ -254,14 +255,16 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
   }, [fontFaceKey, fontFaces])
 
   useLayoutEffect(() => {
-    void Promise.resolve(
-      onWindowColors?.({
-        background: effectiveColors.sidebar,
-        symbol: effectiveColors['muted-foreground'],
-      }),
-    ).catch((error: unknown) => console.warn('Could not update window colours', error))
-  }, [effectiveColors, onWindowColors])
-
+    const windowColors = (resolvedSkin.kind === 'builtin'
+      ? resolveSkinWindowColors(skin, mode, highContrast)
+      : undefined) ?? {
+      background: effectiveColors.sidebar,
+      symbol: effectiveColors['muted-foreground'],
+    }
+    void Promise.resolve(onWindowColors?.(windowColors)).catch((error: unknown) =>
+      console.warn('Could not update window colours', error),
+    )
+  }, [effectiveColors, highContrast, mode, onWindowColors, resolvedSkin.kind, skin])
   useLayoutEffect(() => {
     const root = document.documentElement
     const baseAppStack = fontStack(appFontFamily, systemAppFont)

@@ -17,6 +17,7 @@ import {
   Coffee,
   Compass,
   Cpu,
+  Crosshair,
   Crown,
   Eye,
   Feather,
@@ -120,6 +121,18 @@ export function TitleBar({
         {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'synthwave' && (
           <Zap size={14} className="studio-synth-brand-icon" aria-hidden="true" />
         )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'warcraft' && (
+          <Shield size={14} className="studio-warcraft-brand-icon" aria-hidden="true" />
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'call-of-duty' && (
+          <Crosshair size={14} className="studio-cod-brand-icon" aria-hidden="true" />
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'gta-6' && (
+          <Gta6BrandBadge className="studio-gta6-brand-icon" />
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'star-trek-tng' && (
+          <StarfleetDeltaBadge className="studio-startrek-brand-icon" />
+        )}
         {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'blueprint' && (
           <Compass size={14} className="studio-blueprint-brand-icon" aria-hidden="true" />
         )}
@@ -151,6 +164,26 @@ export function TitleBar({
         <span className="studio-titlebar-name">Dovo Studio</span>
         {resolvedSkin.kind === 'custom' && resolvedSkin.skin.surfaces?.brandText && (
           <span className="studio-custom-brand-badge">{resolvedSkin.skin.surfaces.brandText}</span>
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'warcraft' && (
+          <span className="studio-skin-hud-badge studio-warcraft-hud-badge" aria-hidden="true">
+            AZEROTH
+          </span>
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'call-of-duty' && (
+          <span className="studio-skin-hud-badge studio-cod-hud-badge" aria-hidden="true">
+            TAC-OPS
+          </span>
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'gta-6' && (
+          <span className="studio-skin-hud-badge studio-gta6-hud-badge" aria-hidden="true">
+            VICE
+          </span>
+        )}
+        {resolvedSkin.kind === 'builtin' && resolvedSkin.id === 'star-trek-tng' && (
+          <span className="studio-skin-hud-badge studio-startrek-hud-badge" aria-hidden="true">
+            LCARS
+          </span>
         )}
         {showCursor && <span className="studio-terminal-brand-cursor" aria-hidden="true" />}
         {appInfo && appInfo.channel !== 'stable' && (
@@ -211,6 +244,55 @@ export function TitleBar({
   )
 }
 
+function Gta6BrandBadge({ className }: { className: string }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="7.5" r="5" fill="currentColor" opacity="0.28" />
+      <path
+        d="M3.2 8.2h9.6M4.2 10.4h7.6M5.5 12.4h5"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
+      <path d="M8 2.5a5 5 0 0 1 4.7 3.3H3.3A5 5 0 0 1 8 2.5Z" fill="currentColor" opacity="0.92" />
+    </svg>
+  )
+}
+
+function StarfleetDeltaBadge({ className }: { className: string }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <ellipse
+        cx="8"
+        cy="9.2"
+        rx="6.2"
+        ry="3.4"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        opacity="0.55"
+      />
+      <path
+        d="M8 1.5L12.6 13.8C10.8 11.7 9.4 10.9 8 10.9C6.6 10.9 5.2 11.7 3.4 13.8L8 1.5Z"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
+
 export const customSkinBadgeIconMap: Record<CustomSkinBadgeIcon, typeof Sparkles> = {
   sparkles: Sparkles,
   snowflake: Snowflake,
@@ -224,6 +306,7 @@ export const customSkinBadgeIconMap: Record<CustomSkinBadgeIcon, typeof Sparkles
   heart: Heart,
   flower: Flower2,
   compass: Compass,
+  crosshair: Crosshair,
   feather: Feather,
   gem: Gem,
   cloud: Cloud,

@@ -970,14 +970,16 @@ const ChatTurnSection = memo(function ChatTurnSection({
                       restoreNotice={restoreNotice}
                     />
                     {actionTask &&
-                      actionsByMessage.get(message.id)?.map((action) => (
-                        <ThreadActionCard
-                          onTerminal={content.onTerminal}
-                          key={`${actionScope}:${action.id}`}
-                          task={actionTask}
-                          action={action}
-                        />
-                      ))}
+                      actionsByMessage
+                        .get(message.id)
+                        ?.map((action) => (
+                          <ThreadActionCard
+                            onTerminal={content.onTerminal}
+                            key={`${actionScope}:${action.id}`}
+                            task={actionTask}
+                            action={action}
+                          />
+                        ))}
                   </Fragment>
                 )
               })}

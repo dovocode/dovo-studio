@@ -88,7 +88,8 @@ export function summarizeModelRace(
       return {
         id: task.id,
         title: task.title,
-        label: task.raceLabel?.trim() || task.harness?.model || task.harness?.provider || task.title,
+        label:
+          task.raceLabel?.trim() || task.harness?.model || task.harness?.provider || task.title,
         status: task.status,
         provider: task.harness?.provider ?? '',
         model: task.harness?.model ?? '',

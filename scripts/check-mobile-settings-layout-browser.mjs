@@ -109,6 +109,7 @@ const mocks = {
   'expo-router': `export const usePreventRemove=()=>{};export const router={push:path=>window.navigate(path),dismissTo:path=>window.navigate(path),replace:path=>window.navigate(path),canGoBack:()=>window.routeHistory.length>1,back:()=>window.goBack()};export const useLocalSearchParams=()=>({section:window.section,runtimeId:window.requestedRuntimeId,setting:window.requestedSetting});`,
   expo: `export const requireOptionalNativeModule=()=>({getSupportedLocales:async()=>({locales:['en-US','de-DE','el-GR']})});`,
   'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,
+  'expo-audio': `export const createAudioPlayer=()=>({play(){},remove(){}});`,
   'expo-clipboard': `export const setStringAsync=async(value)=>{window.copiedDiagnostics=value};`,
   '../tasks/creation/task-launcher-controls': `export const TaskLauncherPicker=()=>null;`,
   'expo-speech': `export const getAvailableVoicesAsync=async()=>[{identifier:'siri',name:'Siri',language:'en-US',quality:'Enhanced'}];`,

@@ -224,6 +224,7 @@ export {
 export * from './themes'
 export * from './skins'
 export * from './skin-svg'
+export * from './skin-audio'
 
 export { LauncherWorkspaceProvider } from './workspace/launcher-provider'
 

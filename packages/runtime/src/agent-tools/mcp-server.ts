@@ -2145,7 +2145,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                   ok: false,
                   key: spec.key,
                   name: spec.name,
-                  error: entry.reason instanceof Error ? entry.reason.message : String(entry.reason),
+                  error:
+                    entry.reason instanceof Error ? entry.reason.message : String(entry.reason),
                 }
           })
           return text({

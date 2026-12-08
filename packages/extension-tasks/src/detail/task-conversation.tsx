@@ -25,7 +25,12 @@ import { ComposerActivity } from '../chat/composer/composer-activity'
 import { TaskQuestions } from '../chat/thread/task-questions'
 import { TaskSecureInputs } from '../chat/thread/task-secure-inputs'
 import { RunControls } from '../chat/actions/run-controls'
-import { useAppPreferences, responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
+import {
+  useAppPreferences,
+  responses,
+  type Task,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { ChatThread } from '../chat/thread/chat-thread'
 import { Composer } from '../chat/composer/composer'
@@ -154,7 +159,9 @@ export function TaskConversation({
     (store: WorkspaceContextValue) => ({
       pendingMessages: store.pendingMessages,
       connection: store.connection,
-      project: store.workspace.repositories.find((repository) => repository.id === task.repositoryId),
+      project: store.workspace.repositories.find(
+        (repository) => repository.id === task.repositoryId,
+      ),
       hasBlockingInput:
         (store.snapshot?.questions ?? []).some((item) => item.taskId === task.id) ||
         (store.snapshot?.secureInputs ?? []).some((item) => item.taskId === task.id) ||

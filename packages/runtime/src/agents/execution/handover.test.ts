@@ -221,6 +221,18 @@ it.each([
   ['Prompt exceeds the maximum context length', true],
   ["Thread 'full-session' does not exist", true],
   ['Session not found: full-session', true],
+  [
+    '⚠ agent executor error: generating and executing: Error 0, Message: antigravity executor: invalid Gemini function call history: request.contents[147]: functionCall appears before 2 pending functionResponse part(s), Status: , Details: []',
+    true,
+  ],
+  [
+    'messages.14: `tool_use` ids were found without `tool_result` blocks immediately after: toolu_01',
+    true,
+  ],
+  [
+    "An assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'.",
+    true,
+  ],
 ] as const)(
   'replaces the provider session only for an explicit recovery error: %s',
   async (message, recover) => {

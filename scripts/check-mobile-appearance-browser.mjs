@@ -13,6 +13,7 @@ const mocks = {
   'react-native-gesture-handler': passiveNativeGestures,
   'react-native-reanimated': `import {View} from 'react-native';const transition={duration:()=>transition,easing:()=>transition,reduceMotion:()=>transition};export const Easing={bezier:()=>undefined},LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View};`,
   'expo-crypto': `let id=0;export const randomUUID=()=>'00000000-0000-4000-8000-'+String(++id).padStart(12,'0');`,
+  'expo-audio': `export const createAudioPlayer=()=>({play(){},remove(){}});`,
   '../runtime/connection/context': `export const useRuntime=()=>({overviews:[]});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   'expo-document-picker': `export const getDocumentAsync=async()=>window.themeFile?{canceled:false,assets:[{uri:'theme.jsonc',name:'native.jsonc'}]}:{canceled:true};`,
   'expo-file-system': `export class File{get size(){return window.themeFile.length}async text(){return window.themeFile}}`,
@@ -390,7 +391,7 @@ try {
   )
   await load()
   assert.equal(await page.evaluate(() => window.currentTheme.skin), 'winter')
-  for (const [label, expectedId] of [
+  for (const [label, id] of [
     ['Sakura', 'spring'],
     ['Synthwave', 'synthwave'],
     ['Blueprint', 'blueprint'],
@@ -398,14 +399,33 @@ try {
     ['Obsidian Gold', 'obsidian'],
     ['Deep Sea', 'oceanic'],
     ['CRT Amber', 'arcade'],
+    ['Warcraft', 'warcraft'],
+    ['Call of Duty', 'call-of-duty'],
+    ['GTA 6', 'gta-6'],
+    ['Star Trek TNG', 'star-trek-tng'],
   ]) {
     await page.getByRole('radio', { name: label, exact: true }).click()
-    await page.waitForFunction((id) => window.currentTheme.skin === id, expectedId)
+    await page.waitForFunction((skinId) => window.currentTheme.skin === skinId, id)
+    await page.waitForFunction(
+      (skinId) => JSON.parse(localStorage.getItem('dovo.mobile-preferences.v1')).skin === skinId,
+      id,
+    )
   }
   await page.getByRole('radio', { name: 'None', exact: true }).click()
   await page.waitForFunction(() => window.currentTheme.skin === 'none')
   await page.waitForFunction(
     () => JSON.parse(localStorage.getItem('dovo.mobile-preferences.v1')).skin === 'none',
+  )
+  const mobileSkinAudio = page.getByRole('switch', { name: 'Sound effects', exact: true })
+  assert.equal(await mobileSkinAudio.isChecked(), false)
+  await mobileSkinAudio.click()
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem('dovo.mobile-preferences.v1')).skinAudio === true,
+  )
+  await page.getByRole('button', { name: 'Preview sound', exact: true }).click()
+  await mobileSkinAudio.click()
+  await page.waitForFunction(
+    () => JSON.parse(localStorage.getItem('dovo.mobile-preferences.v1')).skinAudio === false,
   )
   assert.equal(await page.getByLabel('Message').inputValue(), 'Draft survives theme changes')
   assert.deepEqual(errors, [])

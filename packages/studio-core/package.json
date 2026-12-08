@@ -10,6 +10,7 @@
     "./themes": "./src/themes.ts",
     "./skins": "./src/skins.ts",
     "./skin-svg": "./src/skin-svg.ts",
+    "./skin-audio": "./src/skin-audio.ts",
     "./preferences": "./src/preferences.ts",
     "./code-themes": "./src/code-themes.ts",
     "./clock": "./src/clock.ts",

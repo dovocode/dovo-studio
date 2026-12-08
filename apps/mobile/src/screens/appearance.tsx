@@ -6,6 +6,7 @@ import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react-native'
 import { Pressable, View } from 'react-native'
 import { studioThemeIds, studioThemes, type StudioThemeColors } from '@dovo/studio-core/themes'
 import {
+  customSkinEffectsCopy,
   customSkinPreview,
   isStudioSkinEffects,
   removeCustomStudioSkin,
@@ -15,6 +16,12 @@ import {
   type StudioSkinId,
   type StudioSkinPreview,
 } from '@dovo/studio-core/skins'
+import {
+  resolveSkinSoundPack,
+  skinAudioCredits,
+  skinSoundPackLabel,
+} from '@dovo/studio-core/skin-audio'
+import { playMobileSkinSound } from '../ui/skin-audio'
 import {
   useMobilePreferences,
   updateMobilePreferences,
@@ -32,12 +39,14 @@ import { WorkspaceRowLayoutSettings } from '../workspace/row-layout-settings'
 export default function AppearanceScreen() {
   const uiText = useInterfaceText()
 
-  const { colors, styles, typography } = useTheme()
+  const { colors, styles, typography, mode } = useTheme()
   const {
     theme,
     themePalette,
     skin,
     skinEffects,
+    skinAudio,
+    skinAudioVolume,
     customSkins,
     uiFontFamily,
     uiTextSize,
@@ -384,6 +393,7 @@ export default function AppearanceScreen() {
             {studioSkinIds.map((id) => {
               const option = studioSkins[id]
               const selected = skin === id
+              const stageColors = option.preview[mode]
               return (
                 <Pressable
                   key={id}
@@ -393,105 +403,29 @@ export default function AppearanceScreen() {
                   accessibilityHint={option.description}
                   accessibilityState={{ checked: selected }}
                   aria-checked={selected}
-                  onPress={() => updateMobilePreferences({ skin: id })}
+                  onPress={() => {
+                    updateMobilePreferences({ skin: id })
+                    if (skinAudio && skinAudioVolume > 0) {
+                      void playMobileSkinSound('activate', {
+                        pack: resolveSkinSoundPack(id, customSkins),
+                        volume: skinAudioVolume,
+                      })
+                    }
+                  }}
                   style={({ pressed }) => ({
                     width: '48%',
                     flexGrow: 1,
-                    minWidth: 132,
+                    minWidth: 140,
                     borderRadius: 16,
-                    padding: 12,
-                    gap: 10,
+                    overflow: 'hidden',
                     backgroundColor: selected ? colors.selection : colors.background,
                     borderWidth: selected ? 1.5 : 1,
-                    borderColor: selected ? colors.accent : colors.border,
+                    borderColor: selected ? stageColors.accent : colors.border,
                     opacity: pressed ? 0.78 : 1,
                   })}
                 >
-                  <View
-                    accessible={false}
-                    style={{
-                      flexDirection: 'row',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      gap: 12,
-                      paddingVertical: 6,
-                    }}
-                  >
-                    <SkinOrb id={id} colors={option.preview.light} />
-                    <SkinOrb id={id} colors={option.preview.dark} />
-                  </View>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 6,
-                    }}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
-                    >
-                      {option.name}
-                    </Text>
-                    {selected && <Icon name="check" size={14} color={colors.accent} />}
-                  </View>
-                  <Text numberOfLines={2} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
-                    {option.description}
-                  </Text>
-                </Pressable>
-              )
-            })}
-            {customSkins.map((custom) => {
-              const selected = skin === custom.id
-              const preview = customSkinPreview(custom)
-              return (
-                <View
-                  key={custom.id}
-                  style={{
-                    width: '48%',
-                    flexGrow: 1,
-                    minWidth: 132,
-                    borderRadius: 16,
-                    padding: 12,
-                    gap: 8,
-                    backgroundColor: selected ? colors.selection : colors.background,
-                    borderWidth: selected ? 1.5 : 1,
-                    borderColor: selected ? colors.accent : colors.border,
-                  }}
-                >
-                  <Pressable
-                    testID={'Studio skin ' + custom.name}
-                    accessibilityRole="radio"
-                    accessibilityLabel={custom.name}
-                    accessibilityHint={custom.description}
-                    accessibilityState={{ checked: selected }}
-                    aria-checked={selected}
-                    onPress={() => updateMobilePreferences({ skin: custom.id })}
-                    style={({ pressed }) => ({
-                      gap: 10,
-                      opacity: pressed ? 0.78 : 1,
-                    })}
-                  >
-                    <View
-                      accessible={false}
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        gap: 12,
-                        paddingVertical: 6,
-                      }}
-                    >
-                      <SkinOrb
-                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
-                        colors={preview.light}
-                      />
-                      <SkinOrb
-                        id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
-                        colors={preview.dark}
-                      />
-                    </View>
+                  <SkinCardBanner id={id} colors={stageColors} />
+                  <View style={{ padding: 10, gap: 6 }}>
                     <View
                       style={{
                         flexDirection: 'row',
@@ -504,16 +438,104 @@ export default function AppearanceScreen() {
                         numberOfLines={1}
                         style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
                       >
-                        {custom.name}
+                        {option.name}
                       </Text>
-                      {selected && <Icon name="check" size={14} color={colors.accent} />}
+                      {selected ? (
+                        <Icon name="check" size={14} color={stageColors.accent} />
+                      ) : (
+                        <View accessible={false} style={{ flexDirection: 'row', gap: 3 }}>
+                          {[stageColors.accent, stageColors.aurora, stageColors.frost].map(
+                            (swatch, idx) => (
+                              <View
+                                key={idx}
+                                style={{
+                                  width: 6,
+                                  height: 6,
+                                  borderRadius: 3,
+                                  backgroundColor: swatch,
+                                }}
+                              />
+                            ),
+                          )}
+                        </View>
+                      )}
                     </View>
                     <Text
                       numberOfLines={2}
                       style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
                     >
-                      {custom.description}
+                      {option.description}
                     </Text>
+                  </View>
+                </Pressable>
+              )
+            })}
+            {customSkins.map((custom) => {
+              const selected = skin === custom.id
+              const preview = customSkinPreview(custom)
+              const stageColors = preview[mode]
+              return (
+                <View
+                  key={custom.id}
+                  style={{
+                    width: '48%',
+                    flexGrow: 1,
+                    minWidth: 140,
+                    borderRadius: 16,
+                    overflow: 'hidden',
+                    backgroundColor: selected ? colors.selection : colors.background,
+                    borderWidth: selected ? 1.5 : 1,
+                    borderColor: selected ? stageColors.accent : colors.border,
+                  }}
+                >
+                  <Pressable
+                    testID={'Studio skin ' + custom.name}
+                    accessibilityRole="radio"
+                    accessibilityLabel={custom.name}
+                    accessibilityHint={custom.description}
+                    accessibilityState={{ checked: selected }}
+                    aria-checked={selected}
+                    onPress={() => {
+                      updateMobilePreferences({ skin: custom.id })
+                      if (skinAudio && skinAudioVolume > 0) {
+                        void playMobileSkinSound('activate', {
+                          pack: resolveSkinSoundPack(custom.id, customSkins),
+                          volume: skinAudioVolume,
+                        })
+                      }
+                    }}
+                    style={({ pressed }) => ({
+                      opacity: pressed ? 0.78 : 1,
+                    })}
+                  >
+                    <SkinCardBanner
+                      id={custom.chromeStyle === 'sharp' ? 'terminal' : 'winter'}
+                      colors={stageColors}
+                    />
+                    <View style={{ padding: 10, paddingBottom: 4, gap: 6 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.text, { fontSize: 14, fontWeight: '600', flex: 1 }]}
+                        >
+                          {custom.name}
+                        </Text>
+                        {selected && <Icon name="check" size={14} color={stageColors.accent} />}
+                      </View>
+                      <Text
+                        numberOfLines={2}
+                        style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
+                      >
+                        {custom.description}
+                      </Text>
+                    </View>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
@@ -524,7 +546,7 @@ export default function AppearanceScreen() {
                         ...(skin === custom.id ? { skin: 'none' } : {}),
                       })
                     }
-                    style={{ alignSelf: 'flex-end', paddingVertical: 2 }}
+                    style={{ alignSelf: 'flex-end', paddingHorizontal: 10, paddingVertical: 6 }}
                   >
                     <Text style={[styles.muted, { fontSize: 12, color: colors.error }]}>
                       {uiText('Remove')}
@@ -534,173 +556,97 @@ export default function AppearanceScreen() {
               )
             })}
           </View>
-          {skin === 'winter' && (
-            <Choice
-              label={uiText('Snowfall')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Frost only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Flurry') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'spring' && (
-            <Choice
-              label={uiText('Blossom breeze')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Blossom only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Petal drift') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'summer' && (
-            <Choice
-              label={uiText('Sun & fireflies')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Sunlit only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Fireflies') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'autumn' && (
-            <Choice
-              label={uiText('Falling leaves')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Hearth only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Autumn gust') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'terminal' && (
-            <Choice
-              label={uiText('CRT effects')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Clean CRT') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Matrix rain') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'synthwave' && (
-            <Choice
-              label={uiText('Neon pulse')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Grid only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Overdrive') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'blueprint' && (
-            <Choice
-              label={uiText('Drafting lines')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Sheet only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Telemetry') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'paper' && (
-            <Choice
-              label={uiText('Paper dust')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Paper only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Gold leaf') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'obsidian' && (
-            <Choice
-              label={uiText('Gilded motes')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Trim only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Gilded shimmer') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'oceanic' && (
-            <Choice
-              label={uiText('Ocean drift')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Glass only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Bioluminescence') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {skin === 'arcade' && (
-            <Choice
-              label={uiText('Phosphor glow')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Bezel only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Phosphor rain') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
-          )}
-          {resolveStudioSkin(skin, customSkins).kind === 'custom' && (
-            <Choice
-              label={uiText('Skin effects')}
-              value={skinEffects}
-              items={[
-                { id: 'minimal', name: uiText('Chrome only') },
-                { id: 'gentle', name: uiText('Gentle') },
-                { id: 'lively', name: uiText('Lively') },
-              ]}
-              onChange={(value) => {
-                if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
-              }}
-            />
+          {(() => {
+            const resolved = resolveStudioSkin(skin, customSkins)
+            const activeEffects =
+              resolved.kind === 'custom'
+                ? customSkinEffectsCopy(resolved.skin)
+                : resolved.skin.effects
+            if (!activeEffects) return null
+            return (
+              <Choice
+                label={uiText(activeEffects.label)}
+                value={skinEffects}
+                items={[
+                  { id: 'minimal', name: uiText(activeEffects.options.minimal) },
+                  { id: 'gentle', name: uiText(activeEffects.options.gentle) },
+                  { id: 'lively', name: uiText(activeEffects.options.lively) },
+                ]}
+                onChange={(value) => {
+                  if (isStudioSkinEffects(value)) updateMobilePreferences({ skinEffects: value })
+                }}
+              />
+            )
+          })()}
+          <SettingsSwitchRow
+            label={uiText('Sound effects')}
+            value={skinAudio}
+            onValueChange={(nextEnabled) => {
+              updateMobilePreferences({ skinAudio: nextEnabled })
+              if (nextEnabled) {
+                void playMobileSkinSound('activate', {
+                  pack: resolveSkinSoundPack(skin, customSkins),
+                  volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                })
+              }
+            }}
+          />
+          {skinAudio && (
+            <>
+              <Choice
+                label={uiText('Sound volume')}
+                value={String(Math.round(skinAudioVolume * 100))}
+                items={[
+                  { id: '25', name: '25%' },
+                  { id: '50', name: '50%' },
+                  { id: '75', name: '75%' },
+                  { id: '100', name: '100%' },
+                ]}
+                onChange={(value) => {
+                  const pct = Number(value)
+                  if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+                    const nextVolume = pct / 100
+                    updateMobilePreferences({ skinAudioVolume: nextVolume })
+                    if (nextVolume > 0) {
+                      void playMobileSkinSound('click', {
+                        pack: resolveSkinSoundPack(skin, customSkins),
+                        volume: nextVolume,
+                      })
+                    }
+                  }
+                }}
+              />
+              <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 6 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Preview sound')}
+                  onPress={() =>
+                    void playMobileSkinSound('done', {
+                      pack: resolveSkinSoundPack(skin, customSkins),
+                      volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                    })
+                  }
+                  style={({ pressed }) => ({
+                    alignSelf: 'flex-start',
+                    minHeight: 36,
+                    paddingHorizontal: 12,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.background,
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.72 : 1,
+                  })}
+                >
+                  <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
+                    {`${uiText('Preview sound')} · ${skinSoundPackLabel(resolveSkinSoundPack(skin, customSkins))}`}
+                  </Text>
+                </Pressable>
+                <Text style={[styles.muted, { fontSize: 11, lineHeight: 15 }]}>
+                  {`${skinAudioCredits.title} · ${skinAudioCredits.license}`}
+                </Text>
+              </View>
+            </>
           )}
         </SettingsGroup>
         <SettingsGroup
@@ -969,148 +915,190 @@ function PaletteOrb({ colors }: { colors: StudioThemeColors }) {
   )
 }
 
-function SkinOrb({ id, colors }: { id: StudioSkinId; colors: StudioSkinPreview }) {
-  const isSharp = id === 'terminal' || id === 'blueprint' || id === 'synthwave' || id === 'arcade'
-  const isParticleOrb =
-    id === 'winter' ||
-    id === 'spring' ||
-    id === 'autumn' ||
-    id === 'paper' ||
-    id === 'obsidian' ||
-    id === 'oceanic'
-  const isSunOrb = id === 'summer' || id === 'synthwave'
+function SkinCardBanner({ id, colors }: { id: StudioSkinId; colors: StudioSkinPreview }) {
+  const isSharp =
+    id === 'terminal' ||
+    id === 'call-of-duty' ||
+    id === 'blueprint' ||
+    id === 'synthwave' ||
+    id === 'arcade'
+  const isLcars = id === 'star-trek-tng'
+  const isGta6 = id === 'gta-6' || id === 'synthwave'
+  const isWarcraft = id === 'warcraft'
   return (
     <View
       accessible={false}
       style={{
-        width: 34,
-        height: 34,
-        borderRadius: isSharp ? 6 : 17,
+        height: 68,
         backgroundColor: colors.skyBottom,
-        borderWidth: 2,
-        borderColor: colors.accent,
-        alignItems: 'center',
-        justifyContent: 'center',
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
         overflow: 'hidden',
       }}
     >
+      {/* Top atmospheric sky wash */}
       <View
         style={{
           position: 'absolute',
           top: 0,
           left: 0,
           right: 0,
-          height: 16,
+          height: 36,
           backgroundColor: colors.skyTop,
         }}
       />
-      {isParticleOrb ? (
-        <>
-          <View
-            style={{
-              position: 'absolute',
-              top: 6,
-              left: 8,
-              width: 5,
-              height: 5,
-              borderRadius: 2.5,
-              backgroundColor: colors.flake,
-              opacity: 0.9,
-            }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              top: 14,
-              right: 7,
-              width: 6,
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: colors.frost,
-              opacity: 0.85,
-            }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 6,
-              left: 12,
-              width: 4,
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: colors.flake,
-              opacity: 0.8,
-            }}
-          />
-        </>
-      ) : isSunOrb ? (
-        <>
-          <View
-            style={{
-              position: 'absolute',
-              top: 5,
-              right: 6,
-              width: 10,
-              height: 10,
-              borderRadius: 5,
-              backgroundColor: colors.frost,
-              opacity: 0.95,
-            }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 0,
-              left: 0,
-              right: 0,
-              height: 9,
-              backgroundColor: colors.ridge,
-              opacity: 0.78,
-            }}
-          />
-        </>
-      ) : isSharp ? (
-        <>
-          <View
-            style={{
-              position: 'absolute',
-              top: 8,
-              left: 6,
-              width: 14,
-              height: 2,
-              backgroundColor: colors.accent,
-            }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              top: 14,
-              left: 6,
-              width: 10,
-              height: 2,
-              backgroundColor: colors.frost,
-              opacity: 0.8,
-            }}
-          />
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 6,
-              right: 6,
-              width: 5,
-              height: 7,
-              backgroundColor: colors.accent,
-            }}
-          />
-        </>
-      ) : (
+      {/* Mini header strip */}
+      <View
+        style={{
+          height: 14,
+          backgroundColor: colors.surface,
+          borderBottomWidth: isLcars || isGta6 ? 2 : 1,
+          borderBottomColor: isGta6 ? colors.aurora : isLcars ? colors.accent : colors.border,
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: 8,
+          gap: 4,
+        }}
+      >
         <View
           style={{
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            backgroundColor: colors.border,
-            opacity: 0.65,
+            width: 24,
+            height: 3,
+            borderRadius: isSharp ? 0 : 2,
+            backgroundColor: colors.accent,
+          }}
+        />
+        {isLcars && (
+          <View
+            style={{
+              width: 14,
+              height: 3,
+              borderRadius: 2,
+              backgroundColor: colors.aurora,
+            }}
+          />
+        )}
+      </View>
+      {/* Mini workspace row */}
+      <View style={{ flex: 1, flexDirection: 'row', gap: 6, padding: 6 }}>
+        {isLcars ? (
+          <View style={{ width: 12, gap: 2 }}>
+            <View
+              style={{
+                flex: 1.8,
+                borderTopLeftRadius: 6,
+                borderBottomRightRadius: 2,
+                backgroundColor: colors.accent,
+              }}
+            />
+            <View style={{ flex: 1, backgroundColor: colors.frost }} />
+            <View
+              style={{
+                flex: 1.4,
+                borderBottomLeftRadius: 6,
+                backgroundColor: colors.aurora,
+              }}
+            />
+          </View>
+        ) : (
+          <View
+            style={{
+              width: 16,
+              borderRadius: isSharp ? 0 : 4,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              padding: 2,
+              gap: 2,
+            }}
+          >
+            <View
+              style={{
+                height: 4,
+                backgroundColor: colors.accent,
+                opacity: 0.75,
+                borderRadius: isSharp ? 0 : 2,
+              }}
+            />
+            <View
+              style={{
+                height: 2,
+                width: '75%',
+                backgroundColor: colors.frost,
+                opacity: 0.45,
+              }}
+            />
+          </View>
+        )}
+        <View style={{ flex: 1, justifyContent: 'space-between', gap: 4 }}>
+          <View
+            style={{
+              height: 15,
+              borderRadius: isLcars ? 7 : isSharp ? 0 : 4,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderLeftWidth: isLcars ? 4 : 2.5,
+              borderLeftColor: isLcars ? colors.aurora : isGta6 ? colors.frost : colors.accent,
+              justifyContent: 'center',
+              paddingHorizontal: 5,
+            }}
+          >
+            <View
+              style={{
+                height: 2.5,
+                width: '72%',
+                borderRadius: isSharp ? 0 : 2,
+                backgroundColor: colors.frost,
+                opacity: 0.8,
+              }}
+            />
+          </View>
+          <View
+            style={{
+              height: 16,
+              borderRadius: isLcars ? 8 : isSharp ? 0 : 5,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderTopWidth: id === 'none' ? 1 : 2,
+              borderTopColor: id === 'none' ? colors.border : colors.accent,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 5,
+            }}
+          >
+            <View
+              style={{
+                height: 2,
+                width: '48%',
+                backgroundColor: colors.frost,
+                opacity: 0.4,
+              }}
+            />
+            <View
+              style={{
+                width: 14,
+                height: 7,
+                borderRadius: isSharp || isWarcraft ? 2 : 4,
+                backgroundColor: isWarcraft ? '#9b1c1c' : colors.accent,
+              }}
+            />
+          </View>
+        </View>
+      </View>
+      {isGta6 && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 16,
+            right: 8,
+            width: 16,
+            height: 16,
+            borderRadius: 8,
+            backgroundColor: colors.ridge,
+            opacity: 0.72,
           }}
         />
       )}

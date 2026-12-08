@@ -142,6 +142,7 @@ export const appSettingsExtension = defineStudioExtension(
         'Gradients',
         'Skin',
         'Snowfall',
+        'Sound effects',
         'Create skin with an agent',
         'Color scheme',
         'App font',
@@ -158,7 +159,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 0.2,
       settingsSection: 'app',
       keywords:
-        'theme dark light system mode color glow intensity gradient skin skins custom agent create design import json winter snow snowfall flurry aurora frost summer sun sunset fireflies coastal terminal crt scanlines phosphor matrix seasonal text size font zoom motion animation reduce accessibility colorblind color blindness contrast blue orange workspace row sidebar metadata layout website tab terminal thread customize',
+        'theme dark light system mode color glow intensity gradient skin skins sound audio sfx volume chimes effects custom agent create design import json winter snow snowfall flurry aurora frost summer sun sunset fireflies coastal terminal crt scanlines phosphor matrix warcraft wow azeroth arcane forge call of duty cod tactical hud radar gta 6 vice city miami neon star trek tng lcars enterprise scifi gaming seasonal text size font zoom motion animation reduce accessibility colorblind color blindness contrast blue orange workspace row sidebar metadata layout website tab terminal thread customize',
       load: () => import('./app-settings/appearance'),
     },
     {

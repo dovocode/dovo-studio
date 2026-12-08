@@ -30,6 +30,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { Schema } from 'effect'
 import { fontFamilySchema, terminalFontSizeSchema } from './fonts'
 import { studioThemeIds, studioThemes } from './themes'
+import { defaultStudioSkinAudio, defaultStudioSkinAudioVolume } from './skin-audio'
 import {
   customStudioSkinsSchema,
   defaultStudioSkin,
@@ -105,6 +106,11 @@ const schema = mutableStruct({
   themePalette: Schema.Literals([...studioThemeIds]),
   skin: studioSkinPreferenceSchema,
   skinEffects: Schema.Literals([...studioSkinEffects]),
+  skinAudio: Schema.Boolean,
+  skinAudioVolume: Schema.Number.pipe(
+    Schema.check(Schema.isFinite()),
+    Schema.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  ),
   customSkins: customStudioSkinsSchema,
   themeGlow: Schema.Number.pipe(
     Schema.check(Schema.isFinite()),
@@ -257,6 +263,8 @@ export const defaultAppPreferences: AppPreferences = {
   themePalette: 'dovo',
   skin: defaultStudioSkin,
   skinEffects: defaultStudioSkinEffects,
+  skinAudio: defaultStudioSkinAudio,
+  skinAudioVolume: defaultStudioSkinAudioVolume,
   customSkins: [],
   themeGlow: 0,
   themeGradients: false,

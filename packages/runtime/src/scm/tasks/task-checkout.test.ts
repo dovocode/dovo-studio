@@ -8,6 +8,7 @@ import type { AgentRun } from '../../agents/execution/types'
 import { responses } from '@dovo/protocol'
 import { TaskCheckout } from './task-checkout'
 import { PendingCheckouts } from './pending-checkouts'
+import { SshMultiplexer } from '../git/ssh-multiplex'
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -789,6 +790,8 @@ it('never uses the checked-out branch as its own base', async () => {
   cleanups.push(() => runtime.close())
   const s = runtime.services
   const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
   await git('branch', '-M', 'main')
   await git('checkout', '--quiet', '-b', 'task')
   await writeFile(join(f.directory, 'task.txt'), 'task\n')
@@ -953,4 +956,355 @@ it('uses local refs after a failed fetch without making a second remote default-
   expect(calls.mock.calls.some(([, args]) => args[0] === 'remote' && args[1] === 'set-head')).toBe(
     false,
   )
+})
+
+it('fetches only the known default branch on origin and falls back if origin renames it', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'targeted-fetch-owner-token-at-least-32-characters',
+    port: 0,
+  })
+  cleanups.push(runtime.close)
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
+  await git('branch', '-M', 'main')
+
+  const origin = join(f.directory, '..', `${f.directory.split('/').pop()}-targeted-origin.git`)
+  cleanups.push(() => rm(origin, { recursive: true, force: true }))
+  await git('clone', '--quiet', '--bare', f.directory, origin)
+  const bare = (...args: string[]) =>
+    s.git.command(f.directory, ['--git-dir', origin, ...args]).then((out) => out.trim())
+  await bare('config', 'user.name', 'Dovo Test')
+  await bare('config', 'user.email', 'test@example.invalid')
+  await bare('branch', 'other-branch', 'main')
+  await git('remote', 'add', 'origin', origin)
+
+  const createAndResolve = async () => {
+    const task = s.tasks.create({
+      title: 'Targeted fetch',
+      repositoryId: 'repo',
+      agentId: 'agent',
+      objective: 'Work',
+      execution: 'worktree',
+    })
+    const cwd = await s.checkouts.directory(task.id)
+    cleanups.push(() => rm(cwd, { recursive: true, force: true }))
+    return (await s.git.command(cwd, ['rev-parse', 'HEAD'])).trim()
+  }
+
+  // First checkout discovers refs/remotes/origin/HEAD -> refs/remotes/origin/main.
+  await createAndResolve()
+  expect(await git('symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/main')
+  const initialOther = await git('rev-parse', 'refs/remotes/origin/other-branch')
+
+  // Both main and an unrelated branch advance on origin.
+  const nextMain = await bare('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'Advance main')
+  await bare('update-ref', 'refs/heads/main', nextMain)
+  const nextOther = await bare(
+    'commit-tree',
+    'other-branch^{tree}',
+    '-p',
+    'other-branch',
+    '-m',
+    'Advance unrelated branch',
+  )
+  await bare('update-ref', 'refs/heads/other-branch', nextOther)
+
+  const calls = vi.spyOn(s.git, 'checkoutCommand')
+  expect(await createAndResolve()).toBe(nextMain)
+  const targetedFetches = calls.mock.calls.filter(([, args]) => args[0] === 'fetch')
+  expect(targetedFetches).toHaveLength(1)
+  expect(targetedFetches[0]![1]).toEqual([
+    'fetch',
+    '--quiet',
+    '--no-tags',
+    'origin',
+    '+refs/heads/main:refs/remotes/origin/main',
+  ])
+  // Unrelated remote branches were not fetched on the critical path.
+  expect(await git('rev-parse', 'refs/remotes/origin/other-branch')).toBe(initialOther)
+
+  // Now origin renames its default branch from main -> trunk.
+  const trunkCommit = await bare('commit-tree', `${nextMain}^{tree}`, '-p', nextMain, '-m', 'Trunk')
+  await bare('update-ref', 'refs/heads/trunk', trunkCommit)
+  await bare('symbolic-ref', 'HEAD', 'refs/heads/trunk')
+  await bare('update-ref', '-d', 'refs/heads/main')
+
+  calls.mockClear()
+  expect(await createAndResolve()).toBe(trunkCommit)
+  const renameFetches = calls.mock.calls.filter(([, args]) => args[0] === 'fetch')
+  expect(renameFetches).toHaveLength(2)
+  expect(renameFetches[0]![1]).toContain('+refs/heads/main:refs/remotes/origin/main')
+  expect(renameFetches[1]![1]).toEqual(['fetch', '--quiet', '--no-tags', '--prune', 'origin'])
+  expect(await git('symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/trunk')
+
+  // Subsequent checkout targets the newly learned default branch directly.
+  calls.mockClear()
+  expect(await createAndResolve()).toBe(trunkCommit)
+  const afterRenameFetches = calls.mock.calls.filter(([, args]) => args[0] === 'fetch')
+  expect(afterRenameFetches).toHaveLength(1)
+  expect(afterRenameFetches[0]![1]).toEqual([
+    'fetch',
+    '--quiet',
+    '--no-tags',
+    'origin',
+    '+refs/heads/trunk:refs/remotes/origin/trunk',
+  ])
+})
+
+it('skips repeat network origin fetches within freshness TTL, refetches on expiry or invalidation, and never caches failures', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'ttl-fetch-owner-token-at-least-32-characters',
+    port: 0,
+  })
+  cleanups.push(runtime.close)
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
+  await git('branch', '-M', 'main')
+  const head = await git('rev-parse', 'HEAD')
+  await git('remote', 'add', 'origin', 'git@github.com:example/dovo-studio.git')
+  await git('update-ref', 'refs/remotes/origin/main', head)
+  await git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+
+  let now = 1_000_000
+  const checkouts = new TaskCheckout(
+    s.store,
+    s.git,
+    () => 'dovo/',
+    undefined,
+    () => join(f.directory, 'ttl-worktrees'),
+    () => false,
+    undefined,
+    {
+      originFetchFreshnessMs: 20_000,
+      now: () => now,
+      sshMultiplex: new SshMultiplexer({ platform: 'linux' }),
+    },
+  )
+  cleanups.push(() => checkouts.dispose())
+  cleanups.push(() => rm(join(f.directory, 'ttl-worktrees'), { recursive: true, force: true }))
+
+  let failNextFetch = true
+  const seenFetchEnvs: Array<NodeJS.ProcessEnv | undefined> = []
+  const origCheckout = s.git.checkoutCommand.bind(s.git)
+  const calls = vi
+    .spyOn(s.git, 'checkoutCommand')
+    .mockImplementation(async (cwd, args, signal, env, timeoutMs) => {
+      if (args[0] === 'fetch') {
+        seenFetchEnvs.push(env)
+        if (failNextFetch) throw new Error('Origin is offline')
+        return ''
+      }
+      return origCheckout(cwd, args, signal, env, timeoutMs)
+    })
+
+  const runCheckout = async () => {
+    const task = s.tasks.create({
+      title: 'TTL task',
+      repositoryId: 'repo',
+      agentId: 'agent',
+      objective: 'Work',
+      execution: 'worktree',
+    })
+    const cwd = await checkouts.directory(task.id)
+    cleanups.push(() => rm(cwd, { recursive: true, force: true }))
+    return cwd
+  }
+
+  // 1. Offline fetch fails gracefully and must NOT poison freshness cache.
+  await runCheckout()
+  expect(calls.mock.calls.filter(([, args]) => args[0] === 'fetch')).toHaveLength(1)
+
+  // 2. Immediate retry succeeds (still same timestamp) and configures POSIX SSH multiplexing.
+  failNextFetch = false
+  await runCheckout()
+  expect(calls.mock.calls.filter(([, args]) => args[0] === 'fetch')).toHaveLength(2)
+  expect(seenFetchEnvs[1]?.GIT_SSH_COMMAND).toContain('ControlMaster=auto')
+  expect(seenFetchEnvs[1]?.GIT_SSH_COMMAND).toContain('ControlPath=')
+
+  // 3. Within the 20s freshness TTL -> 0 network fetches.
+  now += 10_000
+  await runCheckout()
+  expect(calls.mock.calls.filter(([, args]) => args[0] === 'fetch')).toHaveLength(2)
+
+  // 4. Explicit invalidation (e.g. after push or PR merge) forces the next checkout to fetch.
+  await checkouts.invalidateOriginFreshness(f.directory)
+  await runCheckout()
+  expect(calls.mock.calls.filter(([, args]) => args[0] === 'fetch')).toHaveLength(3)
+
+  // 5. Advancing past the 20s TTL expires freshness and triggers a new fetch.
+  now += 25_000
+  await runCheckout()
+  expect(calls.mock.calls.filter(([, args]) => args[0] === 'fetch')).toHaveLength(4)
+})
+
+it('pre-fetches origin during draft warm so worktree creation hits O(1) standby claim at origin HEAD', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const ownerToken = 'draft-warm-origin-owner-token-at-least-32-characters'
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken,
+    port: 0,
+  })
+  cleanups.push(runtime.close)
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  s.preferences.save({ worktreesRoot: join(f.directory, 'warm-worktrees') })
+  cleanups.push(() => rm(join(f.directory, 'warm-worktrees'), { recursive: true, force: true }))
+
+  const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
+  await git('branch', '-M', 'main')
+  const origin = join(f.directory, '..', `${f.directory.split('/').pop()}-warm-origin.git`)
+  cleanups.push(() => rm(origin, { recursive: true, force: true }))
+  await git('clone', '--quiet', '--bare', f.directory, origin)
+  const bare = (...args: string[]) =>
+    s.git.command(f.directory, ['--git-dir', origin, ...args]).then((out) => out.trim())
+  await bare('config', 'user.name', 'Dovo Test')
+  await bare('config', 'user.email', 'test@example.invalid')
+  const remoteCommit = await bare(
+    'commit-tree',
+    'main^{tree}',
+    '-p',
+    'main',
+    '-m',
+    'Newer commit on origin',
+  )
+  await bare('update-ref', 'refs/heads/main', remoteCommit)
+  await git('remote', 'add', 'origin', origin)
+
+  const common = (await git('rev-parse', '--path-format=absolute', '--git-common-dir')).trim()
+  const draftId = 'draft-warm-task-1'
+  const draftTask = {
+    id: draftId,
+    title: 'New thread',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    execution: 'worktree' as const,
+    worktreeFromOrigin: true,
+    status: 'draft' as const,
+    createdAt: new Date().toISOString(),
+    messages: [],
+    files: [],
+    draft: 'Help me optimize fetch',
+    example: false,
+  }
+  const patchResponse = await fetch(`http://127.0.0.1:${runtime.port}/api/workspace`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      collection: 'tasks',
+      id: draftId,
+      create: draftTask,
+      changes: {},
+    }),
+  })
+  expect(patchResponse.status).toBe(200)
+
+  // Background pre-warm fetches origin and creates the standby worktree at origin's newest commit.
+  await vi.waitFor(() => expect(s.checkouts.standby.has(common)).toBe(true), { timeout: 10000 })
+
+  const calls = vi.spyOn(s.git, 'checkoutCommand')
+  // Transition draft to sent (simulating Send) and resolve its worktree.
+  const fullDraft = s.store.task(draftId)
+  s.store.update((w) => ({
+    ...w,
+    tasks: w.tasks.map((item) =>
+      item.id === draftId
+        ? {
+            ...fullDraft,
+            messages: [{ id: 'msg-1', role: 'user', text: 'Help me optimize fetch' }],
+          }
+        : item,
+    ),
+  }))
+  const cwd = await s.checkouts.directory(draftId)
+  cleanups.push(() => rm(cwd, { recursive: true, force: true }))
+  expect((await s.git.command(cwd, ['rev-parse', 'HEAD'])).trim()).toBe(remoteCommit)
+  // Standby was warmed at the exact fetched origin commit -> O(1) branch + symbolic-ref attach (no full checkout).
+  expect(
+    calls.mock.calls.some(([, args]) => args[0] === 'branch' && args[1] === '--no-track'),
+  ).toBe(true)
+  expect(calls.mock.calls.some(([, args]) => args[0] === 'checkout')).toBe(false)
+})
+
+it('joins an in-flight draft pre-fetch when a worktree checkout starts before pre-fetch completes', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'join-prefetch-owner-token-at-least-32-characters',
+    port: 0,
+  })
+  cleanups.push(runtime.close)
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  await s.git.command(f.directory, ['remote', 'add', 'origin', f.directory])
+
+  let fetchStarted!: () => void
+  let releaseFetch!: () => void
+  const started = new Promise<void>((resolve) => {
+    fetchStarted = resolve
+  })
+  const waiting = new Promise<void>((resolve) => {
+    releaseFetch = resolve
+  })
+  cleanups.push(async () => releaseFetch())
+  const origCheckout = s.git.checkoutCommand.bind(s.git)
+  const calls = vi
+    .spyOn(s.git, 'checkoutCommand')
+    .mockImplementation(async (cwd, args, ...rest) => {
+      if (args[0] === 'fetch') {
+        fetchStarted()
+        await waiting
+      }
+      return origCheckout(cwd, args, ...rest)
+    })
+
+  // Creating an empty draft kicks off background origin pre-fetch.
+  const draft = s.tasks.create({
+    title: 'Draft join test',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+    execution: 'worktree',
+  })
+  await started
+
+  // User hits Send while background pre-fetch is still in flight -> joins the same fetch.
+  const fullDraft = s.store.task(draft.id)
+  s.store.update((w) => ({
+    ...w,
+    tasks: w.tasks.map((item) =>
+      item.id === draft.id
+        ? {
+            ...fullDraft,
+            messages: [{ id: 'msg-1', role: 'user', text: 'Go' }],
+          }
+        : item,
+    ),
+  }))
+  const common = await realpath(join(f.directory, '.git'))
+  const coordination = vi.spyOn(PendingCheckouts.prototype, 'run')
+  const resolving = s.checkouts.directory(draft.id)
+  await vi.waitFor(() =>
+    expect(coordination.mock.calls.filter(([key]) => key === common)).toHaveLength(1),
+  )
+  releaseFetch()
+  const cwd = await resolving
+  cleanups.push(() => rm(cwd, { recursive: true, force: true }))
+  expect(calls.mock.calls.filter(([, args]) => args[0] === 'fetch')).toHaveLength(1)
 })

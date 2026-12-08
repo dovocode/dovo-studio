@@ -30,8 +30,7 @@ export function useNativeSkills(
         next = undefined
       }
     }
-    const isHidden = () =>
-      typeof document !== 'undefined' && document.visibilityState === 'hidden'
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
     const refresh = async () => {
       if (controller.signal.aborted || inFlight || isHidden()) return
       clearScheduled()

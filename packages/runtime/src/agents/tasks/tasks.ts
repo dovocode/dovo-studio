@@ -5319,7 +5319,10 @@ export class Tasks {
       !task.pullRequest &&
       !task.worktreeIncludeChanges
     ) {
-      this.checkouts.maybeWarmStandby(task.repositoryId)
+      this.checkouts.maybeWarmStandby(task.repositoryId, {
+        fromOrigin:
+          task.messages.length === 0 && !task.worktreeBaseBranch && !!task.worktreeFromOrigin,
+      })
     }
     const warmAgent = resolveTaskAgent(task, this.store.get().agents)
     if (warmAgent && !task.containerSandbox) {

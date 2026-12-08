@@ -178,7 +178,13 @@ export function TaskAgents({
         }
       }),
     )
-  }, [snapshot?.workspace.tasks, snapshot?.workspace.repositories, snapshot?.runtimeId, profile, connected])
+  }, [
+    snapshot?.workspace.tasks,
+    snapshot?.workspace.repositories,
+    snapshot?.runtimeId,
+    profile,
+    connected,
+  ])
   const thread = tree.nodes.get(JSON.stringify([profile?.id ?? null, task.id]))
   const agents = indexed(task)
   const listed = new Set(

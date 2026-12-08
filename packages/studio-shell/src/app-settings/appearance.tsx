@@ -37,6 +37,7 @@ import {
   Compass,
   Copy,
   Cpu,
+  Crosshair,
   Crown,
   Download,
   Feather,
@@ -44,18 +45,32 @@ import {
   Leaf,
   MessageCircleQuestion,
   Minus,
+  Moon,
   Pencil,
+  Play,
   Plus,
+  RotateCcw,
+  Shield,
   SlidersHorizontal,
   Snowflake,
   Sparkles,
+  Square,
   Sun,
   Terminal,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import {
+  playSkinSound,
+  resolveSkinSoundPack,
+  skinAudioCredits,
+  skinSoundPackLabel,
+  type SkinSoundEvent,
+} from '@dovo/studio-core/skin-audio'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button, Disclosure, Input } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
@@ -77,9 +92,11 @@ export default function AppearanceSettings() {
     threadDensity,
     theme,
     themePalette,
-    skin = 'none',
-    skinEffects = 'gentle',
-    customSkins = [],
+    skin,
+    skinEffects,
+    skinAudio,
+    skinAudioVolume,
+    customSkins,
     themeGlow,
     themeGradients,
     textSize,
@@ -95,18 +112,66 @@ export default function AppearanceSettings() {
   const terminalSizeId = useId()
   const [terminalSizeInput, setTerminalSizeInput] = useState<string | null>(null)
   const [skinIdea, setSkinIdea] = useState('')
+  const [skinFilter, setSkinFilter] = useState<
+    'all' | 'seasonal' | 'gaming' | 'scifi' | 'stylistic' | 'custom'
+  >('all')
+  const [skinPreviewMode, setSkinPreviewMode] = useState<'dark' | 'light' | null>(null)
+  const systemDark =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  const effectiveSkinPreviewMode: 'dark' | 'light' =
+    skinPreviewMode ??
+    (theme === 'light' ? 'light' : theme === 'dark' ? 'dark' : systemDark ? 'dark' : 'light')
   const [importOpen, setImportOpen] = useState(false)
   const [skinJsonInput, setSkinJsonInput] = useState('')
   const [skinImportError, setSkinImportError] = useState('')
   const [copiedSkinId, setCopiedSkinId] = useState<string | null>(null)
-  const [skinCategoryFilter, setSkinCategoryFilter] = useState<
-    'all' | 'seasonal' | 'stylistic' | 'custom'
-  >('all')
   const [studioDraft, setStudioDraft] = useState<{
     skin: CustomStudioSkin
     isEditing: boolean
   } | null>(null)
   const skinJsonFileRef = useRef<HTMLInputElement | null>(null)
+  const [auditionCue, setAuditionCue] = useState<SkinSoundEvent | null>(null)
+  const suiteTimersRef = useRef<number[]>([])
+
+  function stopAudioSuite() {
+    for (const timer of suiteTimersRef.current) window.clearTimeout(timer)
+    suiteTimersRef.current = []
+    setAuditionCue(null)
+  }
+
+  useEffect(() => stopAudioSuite, [skin])
+
+  function toggleAudioSuite() {
+    if (auditionCue !== null) {
+      stopAudioSuite()
+      return
+    }
+    const sequence: readonly (readonly [SkinSoundEvent, number])[] = [
+      ['activate', 0],
+      ['click', 720],
+      ['send', 1120],
+      ['done', 1840],
+      ['input', 2680],
+      ['error', 3420],
+    ]
+    const volume = skinAudioVolume > 0 ? skinAudioVolume : 0.5
+    const pack = activeSoundPack
+    for (const [cue, delayMs] of sequence) {
+      const id = window.setTimeout(() => {
+        setAuditionCue(cue)
+        playSkinSound(cue, { pack, volume, minIntervalMs: 0 })
+      }, delayMs)
+      suiteTimersRef.current.push(id)
+    }
+    suiteTimersRef.current.push(
+      window.setTimeout(() => {
+        suiteTimersRef.current = []
+        setAuditionCue(null)
+      }, 4150),
+    )
+  }
   const invalidTerminalSize =
     terminalSizeInput !== null &&
     (!/^\d+$/.test(terminalSizeInput) ||
@@ -118,10 +183,16 @@ export default function AppearanceSettings() {
   }
   const selectedPalette = studioThemes[themePalette]
   const resolvedSkin = resolveStudioSkin(skin, customSkins)
+  const activeSoundPack = resolveSkinSoundPack(skin, customSkins)
   const activeSkinEffects =
     resolvedSkin.kind === 'custom'
       ? customSkinEffectsCopy(resolvedSkin.skin)
       : resolvedSkin.skin.effects
+
+  function selectSkin(nextSkin: typeof skin) {
+    stopAudioSuite()
+    updateAppPreferences({ skin: nextSkin })
+  }
 
   function launchSkinAgent(ideaOverride?: string) {
     const prompt = buildAgentSkinPrompt(ideaOverride ?? skinIdea)
@@ -435,270 +506,477 @@ export default function AppearanceSettings() {
       </SettingsGroup>
       <SettingsGroup
         title="Skin"
-        description="Seasonal, stylistic, and deeply customizable skins with custom fonts, surface geometry, patterns, and SVGs. Off by default."
+        description="Full-app themes with bespoke chrome, atmosphere, motion, optional CC0 sound packs, and deep custom skins with fonts, surfaces, and SVGs. Off by default."
       >
-        <fieldset className="min-w-0 py-3" data-setting-label="Skin">
-          <legend className="sr-only">Skin</legend>
+        {resolvedSkin.id !== 'none' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--studio-selected-fill)] px-4 py-3">
+            <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card shadow-xs">
+                {resolvedSkin.kind === 'custom' ? (
+                  resolvedSkin.skin.svg?.brandIcon ? (
+                    <SafeSkinSvg
+                      markup={resolvedSkin.skin.svg.brandIcon}
+                      idPrefix={`active-${resolvedSkin.skin.id}`}
+                      className="size-4"
+                    />
+                  ) : (
+                    <CustomSkinIcon
+                      icon={resolvedSkin.skin.badgeIcon}
+                      color={resolvedSkin.skin.dark.accent}
+                      className="size-4"
+                    />
+                  )
+                ) : (
+                  <BuiltinSkinBadgeIcon id={resolvedSkin.id} />
+                )}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                  <span>{resolvedSkin.skin.name}</span>
+                  <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                    Active
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                  {resolvedSkin.skin.description}
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-[11px]"
+                data-skin-audio-audition="true"
+                aria-label={`Audition active ${resolvedSkin.skin.name} sound`}
+                onClick={() =>
+                  playSkinSound('activate', {
+                    pack: activeSoundPack,
+                    volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                    minIntervalMs: 0,
+                  })
+                }
+              >
+                <Volume2 className="mr-1 size-3" aria-hidden="true" />
+                Sound
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={() => updateAppPreferences({ skin: 'none' })}
+              >
+                <RotateCcw className="mr-1 size-3" aria-hidden="true" />
+                Reset
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div
-            className="mb-2.5 flex flex-wrap items-center gap-1.5"
+            data-skin-segmented="true"
+            className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
             role="group"
-            aria-label="Filter skins by category"
+            aria-label="Filter skins"
           >
             {(
               [
-                ['all', `All (${studioSkinIds.length + customSkins.length})`],
-                ['seasonal', 'Seasonal'],
-                ['stylistic', 'Stylistic'],
-                ['custom', `Custom (${customSkins.length})`],
+                ['all', 'All', studioSkinIds.length + customSkins.length],
+                [
+                  'seasonal',
+                  'Seasonal',
+                  studioSkinIds.filter((id) => studioSkins[id].category === 'seasonal').length,
+                ],
+                [
+                  'gaming',
+                  'Gaming',
+                  studioSkinIds.filter((id) => studioSkins[id].category === 'gaming').length,
+                ],
+                [
+                  'scifi',
+                  'Sci-Fi',
+                  studioSkinIds.filter((id) => studioSkins[id].category === 'scifi').length,
+                ],
+                [
+                  'stylistic',
+                  'Stylistic',
+                  studioSkinIds.filter((id) => studioSkins[id].category === 'stylistic').length,
+                ],
+                ...(customSkins.length > 0
+                  ? ([['custom', 'Custom', customSkins.length]] as const)
+                  : []),
               ] as const
-            ).map(([cat, label]) => (
-              <button
-                key={cat}
-                type="button"
-                aria-pressed={skinCategoryFilter === cat}
-                onClick={() => setSkinCategoryFilter(cat)}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                  skinCategoryFilter === cat
-                    ? 'border-primary bg-primary/15 text-foreground'
-                    : 'border-border/70 text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([filterId, label, count]) => {
+              const active = skinFilter === filterId
+              return (
+                <button
+                  key={filterId}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSkinFilter(filterId)}
+                  className={`inline-flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'bg-primary/15 text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  }`}
+                >
+                  <span>{label}</span>
+                  <span
+                    className={`rounded-full px-1 text-[9.5px] tabular-nums ${
+                      active ? 'bg-primary/20 text-foreground' : 'bg-muted/80 text-muted-foreground'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
           </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div
+            data-skin-segmented="true"
+            className="inline-flex items-center gap-0.5 rounded-lg border border-border/60 bg-background/60 p-0.5"
+            role="group"
+            aria-label="Skin preview mode"
+          >
+            {(
+              [
+                ['dark', 'Dark', Moon],
+                ['light', 'Light', Sun],
+              ] as const
+            ).map(([modeId, label, ModeIcon]) => {
+              const active = effectiveSkinPreviewMode === modeId
+              return (
+                <button
+                  key={modeId}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSkinPreviewMode(modeId)}
+                  className={`inline-flex items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? 'bg-primary/15 text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  }`}
+                >
+                  <ModeIcon className="size-3" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <fieldset className="min-w-0 px-4 py-3.5" data-setting-label="Skin">
+          <legend className="sr-only">Skin</legend>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,236px),1fr))] gap-3.5">
             {studioSkinIds
               .filter((id) => {
-                if (skinCategoryFilter === 'all') return true
-                if (skinCategoryFilter === 'custom') return false
-                return studioSkins[id].category === skinCategoryFilter || id === 'none'
+                if (skinFilter === 'all') return true
+                if (skinFilter === 'custom') return false
+                return studioSkins[id].category === skinFilter || id === 'none'
               })
               .map((id) => {
                 const option = studioSkins[id]
                 const selected = skin === id
+                const categoryLabel = skinCategoryLabel(option.category)
+                const stageColors = option.preview[effectiveSkinPreviewMode]
+                const cardAccent = stageColors.accent
                 return (
                   <div
                     key={id}
-                    className={`relative min-w-0 rounded-lg border p-3 focus-within:ring-2 focus-within:ring-ring ${selected ? 'border-primary outline-1 outline-offset-1 outline-primary/60 bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-border/60 bg-background/60 hover:border-muted-foreground/60 hover:bg-muted/50'}`}
+                    className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
+                      selected
+                        ? 'bg-[var(--studio-selected-fill)] shadow-sm'
+                        : 'border-border/70 bg-background/50 hover:-translate-y-0.5 hover:border-muted-foreground/60 hover:shadow-sm'
+                    }`}
+                    style={
+                      selected
+                        ? {
+                            borderColor: cardAccent,
+                            boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 24px -16px ${cardAccent}`,
+                          }
+                        : undefined
+                    }
                   >
-                    <label className="block cursor-pointer">
+                    <label className="flex flex-1 cursor-pointer flex-col">
                       <input
                         type="radio"
                         name="studio-skin"
                         value={id}
                         aria-label={option.name}
                         checked={selected}
-                        onChange={() => updateAppPreferences({ skin: id })}
+                        onChange={() => selectSkin(id)}
                         className="sr-only"
                       />
-                      <span
-                        className="mb-2.5 flex overflow-hidden rounded-md border"
-                        aria-hidden="true"
-                      >
-                        <SkinPreview id={id} colors={option.preview.dark} />
-                        <SkinPreview id={id} colors={option.preview.light} />
-                      </span>
-                      <span className="flex items-center justify-between gap-2 text-xs font-medium">
-                        <span className="inline-flex items-center gap-1.5">
-                          {id === 'winter' && (
-                            <Snowflake className="size-3.5 text-sky-400" aria-hidden="true" />
-                          )}
-                          {id === 'spring' && (
-                            <Flower2 className="size-3.5 text-pink-400" aria-hidden="true" />
-                          )}
-                          {id === 'summer' && (
-                            <Sun className="size-3.5 text-amber-400" aria-hidden="true" />
-                          )}
-                          {id === 'autumn' && (
-                            <Leaf className="size-3.5 text-orange-400" aria-hidden="true" />
-                          )}
-                          {id === 'terminal' && (
-                            <Terminal className="size-3.5 text-emerald-400" aria-hidden="true" />
-                          )}
-                          {id === 'synthwave' && (
-                            <Zap className="size-3.5 text-rose-400" aria-hidden="true" />
-                          )}
-                          {id === 'blueprint' && (
-                            <Compass className="size-3.5 text-blue-400" aria-hidden="true" />
-                          )}
-                          {id === 'paper' && (
-                            <Feather className="size-3.5 text-amber-600" aria-hidden="true" />
-                          )}
-                          {id === 'obsidian' && (
-                            <Crown className="size-3.5 text-amber-400" aria-hidden="true" />
-                          )}
-                          {id === 'oceanic' && (
-                            <Anchor className="size-3.5 text-cyan-400" aria-hidden="true" />
-                          )}
-                          {id === 'arcade' && (
-                            <Cpu className="size-3.5 text-amber-500" aria-hidden="true" />
-                          )}
-                          {option.name}
-                        </span>
-                        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                      <span className="relative block border-b border-border/50" aria-hidden="true">
+                        <SkinStagePreview
+                          id={id}
+                          colors={stageColors}
+                          mode={effectiveSkinPreviewMode}
+                        />
+                        <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
                           {selected ? (
-                            <>
-                              <span className="text-[10px] font-normal">Selected</span>
-                              <Check className="size-3.5" aria-hidden="true" />
-                            </>
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm"
+                              style={{
+                                backgroundColor: cardAccent,
+                                color:
+                                  id === 'gta-6' ||
+                                  (effectiveSkinPreviewMode === 'light' && id !== 'none')
+                                    ? '#ffffff'
+                                    : '#08100c',
+                              }}
+                            >
+                              <Check className="size-2.5" aria-hidden="true" />
+                              Active
+                            </span>
                           ) : (
-                            option.category !== 'default' && (
-                              <span className="rounded border border-border/80 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground capitalize">
-                                {option.category}
+                            categoryLabel && (
+                              <span className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                                {categoryLabel}
                               </span>
                             )
                           )}
                         </span>
                       </span>
-                      <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
-                        {option.description}
+                      <span className="flex flex-1 flex-col p-3">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-card">
+                              <BuiltinSkinBadgeIcon id={id} />
+                            </span>
+                            <span
+                              className={`truncate text-xs font-semibold ${skinTitleClass(id)}`}
+                            >
+                              {option.name}
+                            </span>
+                          </span>
+                          <span
+                            className={`flex shrink-0 items-center gap-1 ${id !== 'none' ? 'pr-7' : ''}`}
+                            aria-hidden="true"
+                          >
+                            {[
+                              stageColors.skyTop,
+                              stageColors.accent,
+                              stageColors.aurora,
+                              stageColors.frost,
+                            ].map((swatch, idx) => (
+                              <span
+                                key={idx}
+                                className="size-2 rounded-full border border-black/25"
+                                style={{ backgroundColor: swatch }}
+                              />
+                            ))}
+                          </span>
+                        </span>
+                        <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                          {option.description}
+                        </span>
                       </span>
                     </label>
                     {id !== 'none' && (
-                      <div className="mt-2 flex items-center justify-end border-t border-border/40 pt-1.5">
-                        <Button
+                      <>
+                        <button
                           type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                          aria-label={`Customize ${option.name}`}
-                          onClick={() => {
-                            setImportOpen(false)
-                            setStudioDraft({
-                              skin: createCustomSkinFromBuiltin(id),
-                              isEditing: false,
+                          data-skin-audio-audition="true"
+                          aria-label={`Audition ${option.name} sound`}
+                          title={`Play ${option.name} audio preview`}
+                          onClick={() =>
+                            playSkinSound('activate', {
+                              pack: resolveSkinSoundPack(id, customSkins),
+                              volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                              minIntervalMs: 0,
                             })
-                          }}
+                          }
+                          className="absolute top-[125px] right-2.5 z-20 flex size-6 items-center justify-center rounded-md border border-border/60 bg-card/90 text-muted-foreground transition-colors hover:border-primary/60 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                         >
-                          <SlidersHorizontal className="mr-1 size-3" aria-hidden="true" />
-                          Customize
-                        </Button>
-                      </div>
+                          <Volume2 className="size-3" aria-hidden="true" />
+                        </button>
+                        <div className="flex items-center justify-end border-t border-border/40 px-2.5 py-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                            aria-label={`Customize ${option.name}`}
+                            onClick={() => {
+                              setImportOpen(false)
+                              setStudioDraft({
+                                skin: createCustomSkinFromBuiltin(id),
+                                isEditing: false,
+                              })
+                            }}
+                          >
+                            <SlidersHorizontal className="mr-1 size-3" aria-hidden="true" />
+                            Customize
+                          </Button>
+                        </div>
+                      </>
                     )}
                   </div>
                 )
               })}
-            {(skinCategoryFilter === 'all' || skinCategoryFilter === 'custom') &&
+            {(skinFilter === 'all' || skinFilter === 'custom') &&
               customSkins.map((custom) => {
                 const selected = resolvedSkin.kind === 'custom' && resolvedSkin.id === custom.id
                 const preview = customSkinPreview(custom)
+                const stageColors = preview[effectiveSkinPreviewMode]
+                const cardAccent = custom[effectiveSkinPreviewMode].accent
                 return (
                   <div
                     key={custom.id}
-                    className={`relative min-w-0 rounded-lg border p-3 focus-within:ring-2 focus-within:ring-ring ${selected ? 'border-primary outline-1 outline-offset-1 outline-primary/60 bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-border/60 bg-background/60 hover:border-muted-foreground/60 hover:bg-muted/50'}`}
+                    className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
+                      selected
+                        ? 'bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] shadow-md'
+                        : 'border-border/70 bg-background/65 hover:-translate-y-0.5 hover:border-muted-foreground/70 hover:shadow-md'
+                    }`}
+                    style={
+                      selected
+                        ? {
+                            borderColor: cardAccent,
+                            boxShadow: `0 0 0 1px ${cardAccent}, 0 10px 26px -14px ${cardAccent}`,
+                          }
+                        : undefined
+                    }
                   >
-                    <label className="block cursor-pointer">
+                    <label className="flex flex-1 cursor-pointer flex-col">
                       <input
                         type="radio"
                         name="studio-skin"
                         value={custom.id}
                         aria-label={custom.name}
                         checked={selected}
-                        onChange={() => updateAppPreferences({ skin: custom.id })}
+                        onChange={() => selectSkin(custom.id)}
                         className="sr-only"
                       />
-                      <span
-                        className="mb-2.5 flex overflow-hidden rounded-md border"
-                        aria-hidden="true"
-                      >
-                        <SkinPreview
+                      <span className="relative block border-b border-border/60" aria-hidden="true">
+                        <SkinStagePreview
                           id={custom.chromeStyle === 'sharp' ? 'terminal' : 'custom'}
-                          colors={preview.dark}
+                          colors={stageColors}
+                          mode={effectiveSkinPreviewMode}
                           custom={custom}
                         />
-                        <SkinPreview
-                          id={custom.chromeStyle === 'sharp' ? 'terminal' : 'custom'}
-                          colors={preview.light}
-                          custom={custom}
-                        />
-                      </span>
-                      <span className="flex items-center justify-between gap-2 text-xs font-medium">
-                        <span
-                          className="inline-flex min-w-0 items-center gap-1.5 truncate"
-                          style={
-                            {
-                              '--skin-custom-accent': custom.dark.accent,
-                              '--skin-custom-secondary': custom.dark.secondary,
-                              '--skin-custom-rim': custom.dark.rim,
-                              '--skin-custom-particle': custom.dark.particle,
-                              '--skin-custom-border': custom.dark.border,
-                            } as React.CSSProperties
-                          }
-                        >
-                          {custom.svg?.brandIcon ? (
-                            <SafeSkinSvg
-                              markup={custom.svg.brandIcon}
-                              idPrefix={`card-${custom.id}`}
-                              className="size-3.5 shrink-0"
-                            />
-                          ) : (
-                            <CustomSkinIcon
-                              icon={custom.badgeIcon}
-                              color={custom.dark.accent}
-                              className="size-3.5 shrink-0"
-                            />
-                          )}
-                          <span className="truncate">{custom.name}</span>
-                        </span>
-                        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+                        <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
                           {selected ? (
-                            <>
-                              <span className="text-[10px] font-normal">Selected</span>
-                              <Check className="size-3.5" aria-hidden="true" />
-                            </>
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+                              style={{ backgroundColor: cardAccent }}
+                            >
+                              <Check className="size-2.5" aria-hidden="true" />
+                              Active
+                            </span>
                           ) : (
-                            <span className="rounded border border-border/80 px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                              {custom.createdBy === 'agent'
-                                ? 'Agent'
-                                : custom.createdBy === 'studio'
-                                  ? 'Studio'
-                                  : 'Custom'}
+                            <span className="rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                              {custom.createdBy === 'agent' ? 'Agent' : 'Custom'}
                             </span>
                           )}
                         </span>
                       </span>
-                      <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
-                        {custom.description}
-                      </span>
-                      {(custom.fonts?.app ||
-                        custom.fonts?.heading ||
-                        custom.fonts?.fontFaces?.length ||
-                        custom.svg ||
-                        custom.dark.background ||
-                        custom.light.background ||
-                        custom.surfaces?.windowFrame ||
-                        custom.surfaces?.buttonStyle) && (
-                        <span className="mt-1.5 flex flex-wrap gap-1">
-                          {(custom.fonts?.app ||
-                            custom.fonts?.heading ||
-                            custom.fonts?.fontFaces?.length) && (
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              Custom font
+                      <span className="flex flex-1 flex-col p-3 pb-2">
+                        <span className="flex items-center justify-between gap-2">
+                          <span
+                            className="inline-flex min-w-0 items-center gap-2"
+                            style={
+                              {
+                                '--skin-custom-accent': custom.dark.accent,
+                                '--skin-custom-secondary': custom.dark.secondary,
+                                '--skin-custom-rim': custom.dark.rim,
+                                '--skin-custom-particle': custom.dark.particle,
+                                '--skin-custom-border': custom.dark.border,
+                              } as React.CSSProperties
+                            }
+                          >
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card/90">
+                              {custom.svg?.brandIcon ? (
+                                <SafeSkinSvg
+                                  markup={custom.svg.brandIcon}
+                                  idPrefix={`card-${custom.id}`}
+                                  className="size-3.5 shrink-0"
+                                />
+                              ) : (
+                                <CustomSkinIcon
+                                  icon={custom.badgeIcon}
+                                  color={custom.dark.accent}
+                                  className="size-3.5"
+                                />
+                              )}
                             </span>
-                          )}
-                          {custom.svg && (
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              Custom SVG
-                            </span>
-                          )}
-                          {(custom.dark.background || custom.light.background) && (
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              Full palette
-                            </span>
-                          )}
-                          {(custom.surfaces?.buttonStyle &&
-                            custom.surfaces.buttonStyle !== 'default') ||
-                          (custom.surfaces?.windowFrame &&
-                            custom.surfaces.windowFrame !== 'none') ? (
-                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              Custom chrome
-                            </span>
-                          ) : null}
+                            <span className="truncate text-xs font-semibold">{custom.name}</span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1" aria-hidden="true">
+                            {[
+                              stageColors.skyTop,
+                              stageColors.accent,
+                              stageColors.aurora,
+                              stageColors.frost,
+                            ].map((swatch, idx) => (
+                              <span
+                                key={idx}
+                                className="size-2 rounded-full border border-black/25"
+                                style={{ backgroundColor: swatch }}
+                              />
+                            ))}
+                          </span>
                         </span>
-                      )}
+                        <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                          {custom.description}
+                        </span>
+                        {(custom.fonts?.app ||
+                          custom.fonts?.heading ||
+                          custom.fonts?.fontFaces?.length ||
+                          custom.svg ||
+                          custom.dark.background ||
+                          custom.light.background ||
+                          custom.surfaces?.windowFrame ||
+                          custom.surfaces?.buttonStyle) && (
+                          <span className="mt-1.5 flex flex-wrap gap-1">
+                            {(custom.fonts?.app ||
+                              custom.fonts?.heading ||
+                              custom.fonts?.fontFaces?.length) && (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                Custom font
+                              </span>
+                            )}
+                            {custom.svg && (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                Custom SVG
+                              </span>
+                            )}
+                            {(custom.dark.background || custom.light.background) && (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                Full palette
+                              </span>
+                            )}
+                            {(custom.surfaces?.buttonStyle &&
+                              custom.surfaces.buttonStyle !== 'default') ||
+                            (custom.surfaces?.windowFrame &&
+                              custom.surfaces.windowFrame !== 'none') ? (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                Custom chrome
+                              </span>
+                            ) : null}
+                          </span>
+                        )}
+                      </span>
                     </label>
-                    <div className="mt-2 flex flex-wrap items-center justify-end gap-1 border-t border-border/40 pt-2">
+                    <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border/40 px-2.5 py-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        data-skin-audio-audition="true"
+                        aria-label={`Audition ${custom.name} sound`}
+                        onClick={() =>
+                          playSkinSound('activate', {
+                            pack: resolveSkinSoundPack(custom.id, customSkins),
+                            volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                            minIntervalMs: 0,
+                          })
+                        }
+                      >
+                        <Volume2 className="size-3" aria-hidden="true" />
+                      </Button>
                       <Button
                         type="button"
                         size="sm"
@@ -788,10 +1066,152 @@ export default function AppearanceSettings() {
             />
           </SettingRow>
         )}
-        <div
-          className="border-t border-border/60 py-3"
-          data-setting-label="Create skin with an agent"
+        <SettingRow
+          label="Sound effects"
+          description={`Themed interaction, send, and completion sounds (${skinSoundPackLabel(activeSoundPack)}). Quiet by default.`}
         >
+          <Toggle
+            label="Sound effects"
+            checked={skinAudio}
+            onChange={(nextEnabled) => {
+              updateAppPreferences({ skinAudio: nextEnabled })
+              if (nextEnabled) {
+                playSkinSound('activate', {
+                  pack: activeSoundPack,
+                  volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                })
+              }
+            }}
+          />
+        </SettingRow>
+        {skinAudio && (
+          <>
+            <SettingRow
+              label="Sound volume"
+              description="Master level for skin sound effects on this device."
+            >
+              <div className="flex w-full items-center gap-3">
+                {skinAudioVolume === 0 ? (
+                  <VolumeX className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                )}
+                <input
+                  type="range"
+                  aria-label="Sound effects volume"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={skinAudioVolume}
+                  aria-valuetext={
+                    skinAudioVolume === 0 ? 'Muted' : `${Math.round(skinAudioVolume * 100)} percent`
+                  }
+                  onChange={(event) =>
+                    updateAppPreferences({ skinAudioVolume: event.currentTarget.valueAsNumber })
+                  }
+                  onPointerUp={() => {
+                    if (skinAudioVolume > 0) {
+                      playSkinSound('click', {
+                        pack: activeSoundPack,
+                        volume: skinAudioVolume,
+                        minIntervalMs: 0,
+                      })
+                    }
+                  }}
+                  onKeyUp={(event) => {
+                    if (
+                      skinAudioVolume > 0 &&
+                      (event.key === 'ArrowLeft' ||
+                        event.key === 'ArrowRight' ||
+                        event.key === 'ArrowUp' ||
+                        event.key === 'ArrowDown')
+                    ) {
+                      playSkinSound('click', {
+                        pack: activeSoundPack,
+                        volume: skinAudioVolume,
+                        minIntervalMs: 0,
+                      })
+                    }
+                  }}
+                  className="h-5 min-w-0 flex-1 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                />
+                <output
+                  className="w-11 shrink-0 text-right text-xs tabular-nums"
+                  aria-hidden="true"
+                >
+                  {skinAudioVolume === 0 ? 'Muted' : `${Math.round(skinAudioVolume * 100)}%`}
+                </output>
+              </div>
+            </SettingRow>
+            <div
+              className="px-4 py-3"
+              data-skin-audio-preview="true"
+              data-setting-label="Preview skin sounds"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Preview {skinSoundPackLabel(activeSoundPack)}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={auditionCue ? 'default' : 'secondary'}
+                    className="h-6 px-2 text-[11px]"
+                    aria-label={auditionCue ? 'Stop sound suite' : 'Play full sound suite'}
+                    onClick={toggleAudioSuite}
+                  >
+                    {auditionCue ? (
+                      <>
+                        <Square className="mr-1 size-2.5 fill-current" aria-hidden="true" />
+                        Stop
+                      </>
+                    ) : (
+                      <>
+                        <Play className="mr-1 size-2.5 fill-current" aria-hidden="true" />
+                        Play suite
+                      </>
+                    )}
+                  </Button>
+                  {(
+                    [
+                      ['activate', 'Activate'],
+                      ['click', 'Click'],
+                      ['send', 'Send'],
+                      ['done', 'Done'],
+                      ['input', 'Alert'],
+                      ['error', 'Error'],
+                    ] as const satisfies readonly (readonly [SkinSoundEvent, string])[]
+                  ).map(([cue, label]) => (
+                    <Button
+                      key={cue}
+                      type="button"
+                      size="sm"
+                      variant={auditionCue === cue ? 'default' : 'outline'}
+                      className="h-6 px-2 text-[11px]"
+                      aria-label={`Preview ${label} sound`}
+                      onClick={() => {
+                        stopAudioSuite()
+                        playSkinSound(cue, {
+                          pack: activeSoundPack,
+                          volume: skinAudioVolume > 0 ? skinAudioVolume : 0.5,
+                          minIntervalMs: 0,
+                        })
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                Audio credits: {skinAudioCredits.title} · {skinAudioCredits.license}.{' '}
+                {skinAudioCredits.summary}
+              </p>
+            </div>
+          </>
+        )}
+        <div className="px-4 py-3.5" data-setting-label="Create skin with an agent">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 text-sm font-medium">
@@ -823,7 +1243,7 @@ export default function AppearanceSettings() {
           <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
             <Input
               aria-label="Describe a custom skin"
-              placeholder="e.g. Sakura petals at twilight, Synthwave neon rain, Architectural blueprint…"
+              placeholder="e.g. Sakura petals at twilight, Cyberpunk Tokyo rain, Architectural blueprint…"
               value={skinIdea}
               maxLength={200}
               onChange={(event) => setSkinIdea(event.target.value)}
@@ -858,13 +1278,14 @@ export default function AppearanceSettings() {
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {[
               'Sakura twilight with custom petal SVGs',
-              'Synthwave neon grid',
+              'Cyberpunk Tokyo',
               'Architectural blueprint',
               'Japanese paper atelier with serif font',
             ].map((preset) => (
               <button
                 key={preset}
                 type="button"
+                data-skin-chip="true"
                 onClick={() => setSkinIdea(preset)}
                 className="rounded-full border border-border/70 bg-background/70 px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
               >
@@ -1242,6 +1663,89 @@ function PalettePreview({ colors }: { colors: StudioThemeColors }) {
   )
 }
 
+function skinCategoryLabel(category: (typeof studioSkins)[BuiltinStudioSkinId]['category']) {
+  if (category === 'seasonal') return 'Seasonal'
+  if (category === 'gaming') return 'Gaming'
+  if (category === 'scifi') return 'Sci-Fi'
+  if (category === 'stylistic') return 'Stylistic'
+  return null
+}
+
+function skinTitleClass(id: BuiltinStudioSkinId) {
+  if (id === 'terminal' || id === 'blueprint' || id === 'arcade') return 'font-mono tracking-tight'
+  if (id === 'warcraft' || id === 'paper' || id === 'obsidian') return 'font-serif tracking-wide'
+  if (id === 'call-of-duty') return 'font-mono uppercase tracking-wider text-[11px]'
+  if (id === 'gta-6' || id === 'synthwave') return 'italic font-bold tracking-tight'
+  if (id === 'star-trek-tng') return 'uppercase tracking-widest text-[11px]'
+  return ''
+}
+
+function BuiltinSkinBadgeIcon({ id }: { id: BuiltinStudioSkinId }) {
+  if (id === 'none') return <Minus className="size-3.5 text-muted-foreground" aria-hidden="true" />
+  if (id === 'winter') return <Snowflake className="size-3.5 text-sky-400" aria-hidden="true" />
+  if (id === 'spring') return <Flower2 className="size-3.5 text-pink-400" aria-hidden="true" />
+  if (id === 'summer') return <Sun className="size-3.5 text-amber-400" aria-hidden="true" />
+  if (id === 'autumn') return <Leaf className="size-3.5 text-orange-400" aria-hidden="true" />
+  if (id === 'terminal')
+    return <Terminal className="size-3.5 text-emerald-400" aria-hidden="true" />
+  if (id === 'synthwave') return <Zap className="size-3.5 text-rose-400" aria-hidden="true" />
+  if (id === 'blueprint') return <Compass className="size-3.5 text-blue-400" aria-hidden="true" />
+  if (id === 'paper') return <Feather className="size-3.5 text-amber-600" aria-hidden="true" />
+  if (id === 'obsidian') return <Crown className="size-3.5 text-amber-400" aria-hidden="true" />
+  if (id === 'oceanic') return <Anchor className="size-3.5 text-cyan-400" aria-hidden="true" />
+  if (id === 'arcade') return <Cpu className="size-3.5 text-amber-500" aria-hidden="true" />
+  if (id === 'warcraft') return <Shield className="size-3.5 text-amber-500" aria-hidden="true" />
+  if (id === 'call-of-duty')
+    return <Crosshair className="size-3.5 text-amber-400" aria-hidden="true" />
+  if (id === 'gta-6') {
+    return (
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        fill="none"
+        className="size-3.5 text-pink-500"
+        aria-hidden="true"
+      >
+        <path d="M8 2.5a5 5 0 0 1 4.7 3.3H3.3A5 5 0 0 1 8 2.5Z" fill="currentColor" />
+        <path
+          d="M3.2 8.2h9.6M4.2 10.4h7.6M5.5 12.4h5"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+        />
+      </svg>
+    )
+  }
+  if (id === 'star-trek-tng') {
+    return (
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        fill="none"
+        className="size-3.5 text-amber-400"
+        aria-hidden="true"
+      >
+        <ellipse
+          cx="8"
+          cy="9.2"
+          rx="6.2"
+          ry="3.4"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          opacity="0.55"
+        />
+        <path
+          d="M8 1.5L12.6 13.8C10.8 11.7 9.4 10.9 8 10.9C6.6 10.9 5.2 11.7 3.4 13.8L8 1.5Z"
+          fill="currentColor"
+        />
+      </svg>
+    )
+  }
+  return null
+}
+
 function CustomSkinIcon({
   icon,
   color,
@@ -1255,23 +1759,31 @@ function CustomSkinIcon({
   return <Icon className={className} style={color ? { color } : undefined} aria-hidden="true" />
 }
 
-function SkinPreview({
+function SkinStagePreview({
   id,
   colors,
+  mode,
   custom,
 }: {
   id: BuiltinStudioSkinId | 'custom'
   colors: StudioSkinPreview
+  mode: 'dark' | 'light'
   custom?: CustomStudioSkin
 }) {
   const isSharp =
     id === 'terminal' ||
+    id === 'call-of-duty' ||
     id === 'blueprint' ||
     id === 'synthwave' ||
     id === 'arcade' ||
     custom?.chromeStyle === 'sharp' ||
     custom?.chromeStyle === 'retro' ||
     custom?.surfaces?.radius === 'sharp'
+  const isLcars = id === 'star-trek-tng'
+  const isWarcraft = id === 'warcraft'
+  const isCod = id === 'call-of-duty'
+  const isGta6 = id === 'gta-6'
+  const isTerminal = id === 'terminal'
   const showAurora =
     id === 'winter' ||
     id === 'spring' ||
@@ -1291,7 +1803,7 @@ function SkinPreview({
     custom?.backdrop === 'sunbeam' ||
     custom?.backdrop === 'sunset' ||
     custom?.backdrop === 'prism'
-  const showScanlines = id === 'terminal' || id === 'arcade' || custom?.backdrop === 'scanlines'
+  const showScanlines = isTerminal || id === 'arcade' || custom?.backdrop === 'scanlines'
   const showGrid =
     id === 'blueprint' ||
     id === 'synthwave' ||
@@ -1299,13 +1811,16 @@ function SkinPreview({
     custom?.pattern?.kind === 'grid' ||
     custom?.pattern?.kind === 'blueprint' ||
     custom?.pattern?.kind === 'isometric'
+  const dark = mode === 'dark'
+
   return (
     <span
-      className="relative flex h-14 w-1/2 gap-1.5 overflow-hidden p-1.5"
+      className="relative flex h-[112px] w-full flex-col overflow-hidden"
       style={{
-        background: `linear-gradient(180deg, ${colors.skyTop} 0%, ${colors.skyMid} 52%, ${colors.skyBottom} 100%)`,
+        background: `linear-gradient(180deg, ${colors.skyTop} 0%, ${colors.skyMid} 54%, ${colors.skyBottom} 100%)`,
       }}
     >
+      {/* Atmospheric layers */}
       {showGrid && (
         <span
           className="pointer-events-none absolute inset-0 opacity-35"
@@ -1324,81 +1839,359 @@ function SkinPreview({
       {showAurora && (
         <>
           <span
-            className="pointer-events-none absolute -top-2 -left-2 h-7 w-full rounded-full opacity-45 blur-md"
+            className="pointer-events-none absolute -top-4 -left-4 h-14 w-full rounded-full opacity-60"
             style={{
-              background: `linear-gradient(95deg, ${colors.aurora}, ${colors.accent}, transparent)`,
+              background: `radial-gradient(ellipse at 32% 40%, ${colors.aurora}, ${colors.accent} 46%, transparent 74%)`,
             }}
           />
-          <svg
-            viewBox="0 0 120 28"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-5 w-full"
-            aria-hidden="true"
-          >
-            <path
-              d="M0 28V20L18 11L34 19L54 7L76 18L98 10L120 19V28H0Z"
-              fill={colors.ridge}
-              opacity="0.85"
-            />
-          </svg>
+          <span
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-3"
+            style={{
+              background: `linear-gradient(to top, ${colors.ridge}, transparent)`,
+              borderBottom: `1.5px solid ${colors.frost}`,
+            }}
+          />
         </>
       )}
       {showSun && (
         <>
           <span
-            className="pointer-events-none absolute -top-3 -right-2 size-10 rounded-full opacity-75 blur-[3px]"
+            className="pointer-events-none absolute -top-4 right-2 size-16 rounded-full opacity-85"
             style={{
-              background: `radial-gradient(circle, ${colors.frost} 0%, ${colors.aurora} 48%, transparent 72%)`,
+              background: `radial-gradient(circle, ${colors.frost} 0%, ${colors.aurora} 46%, transparent 72%)`,
             }}
           />
-          <svg
-            viewBox="0 0 120 28"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-4 w-full"
-            aria-hidden="true"
-          >
-            <path
-              d="M0 28V16C18 10 38 20 58 16C78 12 98 20 120 14V28H0Z"
-              fill={colors.ridge}
-              opacity="0.72"
-            />
-          </svg>
+          <span
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-3"
+            style={{
+              background: `linear-gradient(to top, ${colors.ridge}, transparent)`,
+              borderBottom: `1.5px solid ${colors.accent}`,
+            }}
+          />
         </>
       )}
       {showScanlines && (
         <span
-          className="pointer-events-none absolute inset-0 opacity-45"
+          className="pointer-events-none absolute inset-0 opacity-60"
           style={{
             backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent 2px, ${colors.ridge} 2px, ${colors.ridge} 3px)`,
           }}
         />
       )}
+      {isWarcraft && (
+        <>
+          <span
+            className="pointer-events-none absolute inset-1 rounded-[3px]"
+            style={{ border: `1px solid ${colors.accent}`, opacity: 0.42 }}
+          />
+          <span
+            className="pointer-events-none absolute top-0 left-0 h-10 w-full opacity-40"
+            style={{
+              background: `radial-gradient(ellipse at 25% 0%, ${colors.aurora}, transparent 72%)`,
+            }}
+          />
+        </>
+      )}
+      {isCod && (
+        <>
+          <span
+            className="pointer-events-none absolute inset-0 opacity-32"
+            style={{
+              backgroundImage: `linear-gradient(to right, ${colors.ridge} 1px, transparent 1px), linear-gradient(to bottom, ${colors.ridge} 1px, transparent 1px)`,
+              backgroundSize: '12px 12px',
+            }}
+          />
+          <span
+            className="pointer-events-none absolute top-1.5 left-1.5 size-2.5 border-t border-l"
+            style={{ borderColor: colors.accent }}
+          />
+          <span
+            className="pointer-events-none absolute right-2 bottom-2 size-7 rounded-full border opacity-35"
+            style={{
+              borderColor: colors.aurora,
+              background: `conic-gradient(from 0deg, transparent 250deg, ${colors.aurora} 360deg)`,
+            }}
+          />
+          <span
+            className="pointer-events-none absolute right-1.5 bottom-1.5 size-2.5 border-r border-b"
+            style={{ borderColor: colors.aurora }}
+          />
+        </>
+      )}
+      {isGta6 && (
+        <>
+          <span
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6 opacity-35"
+            style={{
+              backgroundImage: `linear-gradient(to right, ${colors.frost} 1px, transparent 1px), linear-gradient(to bottom, ${colors.aurora} 1px, transparent 1px)`,
+              backgroundSize: '12px 6px',
+              WebkitMaskImage: 'linear-gradient(to top, #000 0%, transparent 100%)',
+              maskImage: 'linear-gradient(to top, #000 0%, transparent 100%)',
+            }}
+          />
+          <span
+            className="pointer-events-none absolute top-3.5 right-3 size-12 rounded-full opacity-90"
+            style={{
+              background: `linear-gradient(180deg, #fde047 0%, ${colors.ridge} 46%, ${colors.aurora} 100%)`,
+              WebkitMaskImage:
+                'repeating-linear-gradient(to bottom, #000 0px, #000 3px, transparent 3px, transparent 4.5px)',
+              maskImage:
+                'repeating-linear-gradient(to bottom, #000 0px, #000 3px, transparent 3px, transparent 4.5px)',
+            }}
+          />
+          <span
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px]"
+            style={{
+              background: `linear-gradient(90deg, ${colors.frost}, ${colors.aurora}, ${colors.ridge})`,
+            }}
+          />
+        </>
+      )}
+
+      {/* Miniature Studio Titlebar */}
       <span
-        className={`relative z-10 w-3.5 ${isSharp ? 'rounded-[2px]' : 'rounded-sm'}`}
+        className="relative z-10 flex h-4.5 shrink-0 items-center justify-between px-2"
         style={{
-          background: colors.surface,
-          border: `1px ${id === 'blueprint' ? 'dashed' : 'solid'} ${colors.border}`,
-          boxShadow: id !== 'none' ? `inset 0 1px 0 ${colors.frost}` : undefined,
+          background: isLcars ? colors.skyTop : dark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.5)',
+          borderBottom: isLcars
+            ? `2px solid ${colors.accent}`
+            : isGta6
+              ? `1.5px solid ${colors.aurora}`
+              : `1px solid ${colors.border}`,
         }}
-      />
-      <span className="relative z-10 flex flex-1 flex-col justify-center gap-1">
-        <span
-          className={`h-1 w-3/4 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
-          style={{ background: colors.accent, opacity: 0.92 }}
-        />
-        <span
-          className={`h-1 w-1/2 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
-          style={{ background: colors.frost, opacity: 0.85 }}
-        />
-        <span
-          className={`mt-0.5 h-3 w-full ${isSharp ? 'rounded-[2px]' : 'rounded-sm'}`}
-          style={{
-            background: colors.surface,
-            border: `1px ${id === 'blueprint' ? 'dashed' : 'solid'} ${colors.border}`,
-            boxShadow: id !== 'none' ? `inset 0 1px 0 ${colors.frost}` : undefined,
-          }}
-        />
+      >
+        <span className="flex items-center gap-1">
+          <span
+            className={`size-1.5 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+            style={{ backgroundColor: colors.accent }}
+          />
+          <span
+            className="text-[7px] leading-none font-bold tracking-wider"
+            style={{
+              color: isTerminal || isLcars || isCod || isWarcraft ? colors.accent : colors.frost,
+              fontFamily:
+                isTerminal || isCod || id === 'blueprint' || id === 'arcade'
+                  ? 'var(--code-font-family, monospace)'
+                  : isWarcraft || id === 'paper' || id === 'obsidian'
+                    ? 'Georgia, serif'
+                    : undefined,
+              fontStyle: isGta6 || id === 'synthwave' ? 'italic' : undefined,
+            }}
+          >
+            {isTerminal
+              ? '>_ DOVO'
+              : isWarcraft
+                ? 'AZEROTH'
+                : isCod
+                  ? 'HUD // OPS'
+                  : isGta6
+                    ? 'VICE'
+                    : isLcars
+                      ? 'LCARS 47634'
+                      : id === 'arcade'
+                        ? 'CRT-84'
+                        : id === 'blueprint'
+                          ? 'CAD // 01'
+                          : 'DOVO'}
+          </span>
+        </span>
       </span>
+
+      {/* Miniature Studio Workspace */}
+      <span className="relative z-10 flex min-h-0 flex-1 gap-2 p-2">
+        {isLcars ? (
+          <>
+            {/* Authentic LCARS color-blocked elbow rail */}
+            <span className="flex w-5 shrink-0 flex-col gap-0.5">
+              <span
+                className="h-5 w-full rounded-tl-lg rounded-br-xs"
+                style={{ background: colors.accent }}
+              />
+              <span className="h-3 w-full rounded-xs" style={{ background: colors.frost }} />
+              <span className="flex-1 w-full rounded-bl-lg" style={{ background: colors.aurora }} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
+              {/* Tiny flying Federation starship silhouette in stage */}
+              <svg
+                viewBox="0 0 64 18"
+                className="pointer-events-none absolute top-2 right-4 h-3.5 w-12 opacity-80"
+                fill="none"
+                aria-hidden="true"
+              >
+                <ellipse cx="44" cy="9" rx="11" ry="4.5" fill={colors.frost} />
+                <rect x="20" y="7.5" width="16" height="3" rx="1.5" fill={colors.frost} />
+                <rect x="8" y="3" width="18" height="2" rx="1" fill={colors.flake} />
+                <rect x="8" y="13" width="18" height="2" rx="1" fill={colors.flake} />
+                <path d="M22 8L18 4.5M22 10L18 13.5" stroke={colors.frost} strokeWidth="1.4" />
+                <line
+                  x1="0"
+                  y1="4"
+                  x2="8"
+                  y2="4"
+                  stroke={colors.accent}
+                  strokeWidth="1.2"
+                  opacity="0.7"
+                />
+                <line
+                  x1="0"
+                  y1="14"
+                  x2="8"
+                  y2="14"
+                  stroke={colors.accent}
+                  strokeWidth="1.2"
+                  opacity="0.7"
+                />
+              </svg>
+              <span
+                className="flex flex-col gap-1 rounded-r-md rounded-l-[2px] px-2 py-1"
+                style={{
+                  background: colors.surface,
+                  border: `1px solid ${colors.border}`,
+                  borderLeft: `3px solid ${colors.aurora}`,
+                }}
+              >
+                <span
+                  className="h-1 w-2/3 rounded-full"
+                  style={{ background: colors.frost, opacity: 0.9 }}
+                />
+                <span
+                  className="h-1 w-1/2 rounded-full"
+                  style={{ background: colors.flake, opacity: 0.7 }}
+                />
+              </span>
+              <span
+                className="relative flex h-5 items-center justify-between overflow-hidden rounded-md px-2"
+                style={{
+                  background: colors.surface,
+                  border: `1px solid ${colors.accent}`,
+                }}
+              >
+                <span
+                  className="absolute inset-x-1 top-0 h-[1.5px] rounded-full"
+                  style={{
+                    background: `linear-gradient(90deg, ${colors.accent} 45%, ${colors.aurora} 75%, ${colors.flake} 100%)`,
+                  }}
+                />
+                <span
+                  className="h-1 w-1/2 rounded-full"
+                  style={{ background: colors.frost, opacity: 0.45 }}
+                />
+                <span
+                  className="rounded-full px-1.5 py-[1px] text-[6px] font-bold tracking-wider text-black"
+                  style={{ background: colors.accent }}
+                >
+                  SEND
+                </span>
+              </span>
+            </span>
+          </>
+        ) : (
+          <>
+            {/* Miniature Sidebar */}
+            <span
+              className={`flex w-9 shrink-0 flex-col gap-1 p-1 ${isSharp ? 'rounded-[1px]' : 'rounded-md'}`}
+              style={{
+                background: colors.surface,
+                border: `1px solid ${colors.border}`,
+              }}
+            >
+              <span
+                className={`h-1.5 w-full ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                style={{ background: colors.accent }}
+              />
+              <span
+                className={`h-1 w-4/5 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                style={{ background: colors.frost, opacity: 0.45 }}
+              />
+              <span
+                className={`h-1 w-3/5 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                style={{ background: colors.frost, opacity: 0.3 }}
+              />
+            </span>
+            {/* Miniature Main Chat + Composer */}
+            <span className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
+              <span
+                className={`flex flex-col gap-0.5 px-1.5 py-1 ${isSharp ? 'rounded-none' : 'rounded-md'}`}
+                style={{
+                  background: colors.surface,
+                  border: `1px solid ${colors.border}`,
+                  borderLeft: `2.5px solid ${isGta6 ? colors.frost : colors.accent}`,
+                }}
+              >
+                {isTerminal && (
+                  <span
+                    className="font-mono text-[6px] leading-none font-bold"
+                    style={{ color: colors.accent }}
+                  >
+                    user@dovo:~$
+                  </span>
+                )}
+                {isWarcraft && (
+                  <span
+                    className="text-[5.5px] leading-none font-bold tracking-wider"
+                    style={{ color: colors.accent, fontFamily: 'Georgia, serif' }}
+                  >
+                    ✦ DISPATCH
+                  </span>
+                )}
+                {isCod && (
+                  <span
+                    className="font-mono text-[5.5px] leading-none font-bold tracking-wider"
+                    style={{ color: colors.accent }}
+                  >
+                    // COMMS
+                  </span>
+                )}
+                <span
+                  className={`h-1 w-4/5 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                  style={{ background: colors.frost, opacity: 0.85 }}
+                />
+                <span
+                  className={`h-1 w-1/2 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                  style={{ background: colors.accent, opacity: 0.55 }}
+                />
+              </span>
+              <span
+                className={`relative flex h-5 items-center justify-between overflow-hidden px-1.5 ${isSharp ? 'rounded-[1px]' : 'rounded-md'}`}
+                style={{
+                  background: colors.surface,
+                  border: `1px solid ${colors.border}`,
+                }}
+              >
+                {id !== 'none' && (
+                  <span
+                    className="absolute inset-x-0 top-0 h-[1.5px]"
+                    style={{
+                      background: isWarcraft
+                        ? `linear-gradient(90deg, ${colors.accent}, ${colors.aurora}, ${colors.accent})`
+                        : isGta6
+                          ? `linear-gradient(90deg, ${colors.aurora}, ${colors.ridge}, ${colors.frost})`
+                          : colors.accent,
+                    }}
+                  />
+                )}
+                <span
+                  className={`h-1 w-1/2 ${isSharp ? 'rounded-none' : 'rounded-full'}`}
+                  style={{ background: colors.frost, opacity: 0.35 }}
+                />
+                <span
+                  className={`h-2.5 w-4 ${isSharp ? 'rounded-[1px]' : 'rounded-full'}`}
+                  style={{
+                    background: isWarcraft
+                      ? '#9b1c1c'
+                      : isGta6
+                        ? `linear-gradient(90deg, ${colors.aurora}, ${colors.ridge})`
+                        : colors.accent,
+                    border: isWarcraft ? `1px solid ${colors.accent}` : undefined,
+                  }}
+                />
+              </span>
+            </span>
+          </>
+        )}
+      </span>
+
+      {/* Ambient sparkle accents */}
       {(id === 'winter' ||
         id === 'spring' ||
         id === 'autumn' ||
@@ -1408,50 +2201,40 @@ function SkinPreview({
         (custom && custom.particles.kind !== 'none')) && (
         <>
           <span
-            className="pointer-events-none absolute top-1.5 left-5 z-20 size-1 rounded-full"
+            className="pointer-events-none absolute top-6 left-14 z-20 size-1 rounded-full"
             style={{ background: colors.flake, opacity: 0.9 }}
           />
           <span
-            className="pointer-events-none absolute top-3.5 right-3.5 z-20 size-1.5 rounded-full"
-            style={{ background: colors.flake, opacity: 0.78 }}
+            className="pointer-events-none absolute top-9 right-8 z-20 size-1.5 rounded-full"
+            style={{ background: colors.flake, opacity: 0.8 }}
           />
           <span
-            className="pointer-events-none absolute bottom-2.5 left-10 z-20 size-1 rounded-full"
-            style={{ background: colors.flake, opacity: 0.7 }}
-          />
-          <span
-            className="pointer-events-none absolute top-2 right-8 z-20 size-0.5 rounded-full"
-            style={{ background: colors.frost, opacity: 0.85 }}
+            className="pointer-events-none absolute bottom-5 left-20 z-20 size-1 rounded-full"
+            style={{ background: colors.flake, opacity: 0.72 }}
           />
         </>
       )}
       {id === 'summer' && (
         <>
           <span
-            className="pointer-events-none absolute top-2 right-2.5 z-20 size-2 rounded-full"
-            style={{ background: colors.frost, boxShadow: `0 0 6px ${colors.aurora}` }}
+            className="pointer-events-none absolute bottom-6 left-12 z-20 size-1.5 rounded-full"
+            style={{ background: colors.flake, boxShadow: `0 0 6px ${colors.aurora}` }}
           />
           <span
-            className="pointer-events-none absolute bottom-3 left-6 z-20 size-1 rounded-full"
-            style={{ background: colors.flake, opacity: 0.9 }}
-          />
-          <span
-            className="pointer-events-none absolute top-4 left-12 z-20 size-1 rounded-full"
-            style={{ background: colors.flake, opacity: 0.75 }}
+            className="pointer-events-none absolute top-8 right-12 z-20 size-1 rounded-full"
+            style={{ background: colors.flake, opacity: 0.85 }}
           />
         </>
       )}
-      {(id === 'terminal' || id === 'arcade') && (
+      {(isWarcraft || id === 'arcade') && (
         <>
           <span
-            className="pointer-events-none absolute top-1 right-1.5 z-20 font-mono text-[8px] leading-none font-bold"
-            style={{ color: colors.accent }}
-          >
-            &gt;_
-          </span>
+            className="pointer-events-none absolute bottom-4 right-10 z-20 size-1.5 rounded-full"
+            style={{ background: colors.flake, boxShadow: `0 0 6px ${colors.accent}` }}
+          />
           <span
-            className="pointer-events-none absolute bottom-1 right-2 z-20 h-0.5 w-3"
-            style={{ background: colors.accent, opacity: 0.8 }}
+            className="pointer-events-none absolute top-8 left-12 z-20 size-1 rounded-full"
+            style={{ background: colors.aurora, boxShadow: `0 0 5px ${colors.aurora}` }}
           />
         </>
       )}

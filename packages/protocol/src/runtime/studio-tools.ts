@@ -237,6 +237,13 @@ export const studioUICommandSchema = Schema.Union([
     sessionId: id,
     skin: Schema.optional(skinId),
     effects: Schema.optional(skinEffects),
+    audio: Schema.optional(Schema.Boolean),
+    audioVolume: Schema.optional(
+      Schema.Number.pipe(
+        Schema.check(Schema.isFinite()),
+        Schema.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+      ),
+    ),
   }),
   mutableStruct({
     action: Schema.Literal('skin-save'),

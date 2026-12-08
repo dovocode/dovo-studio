@@ -82,6 +82,7 @@ import { useConfirmSettingsNavigation, WorkspaceDraftScope } from '@dovo/studio-
 import { appSettingsExtension } from './app-extension'
 import { useAppearance, type WindowColors } from './appearance'
 import { StudioSkinOverlay } from './skin-overlay'
+import { useSkinAudioRuntime } from './skin-audio-runtime'
 import { useTaskNotifications, type NotificationTarget } from './task-notifications'
 import { TaskNotificationNotice } from './task-notice'
 import { createExtensionCatalog } from './extension-catalog'
@@ -318,10 +319,12 @@ function WorkbenchContent({
     unifiedWorkspaceHideNormalModes,
     browserProfiles,
     skin = 'none',
+    skinAudio = false,
     customSkins = [],
   } = useAppPreferences()
   const workspaceModes = { unifiedWorkspaceEnabled, unifiedWorkspaceHideNormalModes }
   useAppearance(windowColors)
+  useSkinAudioRuntime()
   const [update, setUpdate] = useState<DesktopUpdateState>({ status: 'idle' })
   useEffect(() => {
     if (!updates) return
@@ -1696,7 +1699,9 @@ function WorkbenchContent({
                       aliases: ['race', 'best of n', 'compare models', 'parallel', 'worktree'],
                       run: () => {
                         navigateSection('tasks')
-                        queueMicrotask(() => window.dispatchEvent(new Event('dovo:open-model-race')))
+                        queueMicrotask(() =>
+                          window.dispatchEvent(new Event('dovo:open-model-race')),
+                        )
                       },
                     },
                     {
@@ -1716,7 +1721,7 @@ function WorkbenchContent({
                         [
                           'winter',
                           'Winter',
-                          ['skin', 'skins', 'winter', 'snow', 'frost', 'seasonal'],
+                          ['skin', 'skins', 'winter', 'snow', 'frost', 'aurora', 'seasonal'],
                         ],
                         [
                           'summer',
@@ -1768,6 +1773,66 @@ function WorkbenchContent({
                           'CRT Amber',
                           ['skin', 'skins', 'arcade', 'amber', 'retro', 'pixel'],
                         ],
+                        [
+                          'warcraft',
+                          'Warcraft',
+                          [
+                            'skin',
+                            'skins',
+                            'warcraft',
+                            'wow',
+                            'azeroth',
+                            'arcane',
+                            'forge',
+                            'gold',
+                            'gaming',
+                          ],
+                        ],
+                        [
+                          'call-of-duty',
+                          'Call of Duty',
+                          [
+                            'skin',
+                            'skins',
+                            'call of duty',
+                            'cod',
+                            'tactical',
+                            'hud',
+                            'radar',
+                            'military',
+                            'gaming',
+                          ],
+                        ],
+                        [
+                          'gta-6',
+                          'GTA 6',
+                          [
+                            'skin',
+                            'skins',
+                            'gta',
+                            'gta 6',
+                            'vice city',
+                            'leonida',
+                            'miami',
+                            'neon',
+                            'gaming',
+                          ],
+                        ],
+                        [
+                          'star-trek-tng',
+                          'Star Trek TNG',
+                          [
+                            'skin',
+                            'skins',
+                            'star trek',
+                            'tng',
+                            'lcars',
+                            'enterprise',
+                            'picard',
+                            'federation',
+                            'scifi',
+                          ],
+                        ],
                       ] as const
                     ).map(([id, name, aliases]) => ({
                       id: `dovo.skin.${id}`,
@@ -1790,6 +1855,15 @@ function WorkbenchContent({
                       run: () =>
                         updateAppPreferences({ skin: skin === custom.id ? 'none' : custom.id }),
                     })),
+                    {
+                      id: 'dovo.skin.audio-toggle',
+                      title: skinAudio
+                        ? uiText('Disable skin sound effects')
+                        : uiText('Enable skin sound effects'),
+                      category: uiText('Appearance'),
+                      aliases: ['skin', 'skins', 'audio', 'sound', 'sfx', 'mute', 'effects'],
+                      run: () => updateAppPreferences({ skinAudio: !skinAudio }),
+                    },
                     {
                       id: 'dovo.skin.create-with-agent',
                       title: uiText('Create custom skin with an agent'),

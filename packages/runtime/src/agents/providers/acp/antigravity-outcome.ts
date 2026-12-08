@@ -19,6 +19,7 @@ import {
   providerFailureKind,
   providerQuotaResetAt,
 } from '../../execution/provider-failure.js'
+import { isCorruptedProviderHistory } from '../../execution/handover.js'
 
 const PLANNER_RESPONSE_STEP_TYPE = 15
 const ERROR_STEP_TYPE = 17
@@ -274,12 +275,22 @@ function hasPendingBrainWork(
   return false
 }
 
+function extractCorruptedHistoryDetail(message: string): string {
+  const match =
+    /(?:antigravity executor:\s*)?(?:invalid\s+gemini\s+function\s+call\s+history|functionCall\s+appears\s+before\s+\d+\s+pending\s+functionResponse)[^\p{Cc}]{0,300}/iu.exec(
+      message,
+    )
+  return match?.[0]?.trim() || 'Antigravity reported an invalid Gemini function call history.'
+}
+
 function classifyStepError(payload: Buffer): Error {
   const message = payload.subarray(0, MAX_ERROR_PAYLOAD_BYTES).toString('utf8')
   const kind = providerFailureKind(message)
   const detail = /\bauth_not_found\b/i.test(message)
     ? 'Antigravity reported 503 auth_not_found.'
-    : 'Antigravity recorded a provider error for this turn.'
+    : isCorruptedProviderHistory(message)
+      ? extractCorruptedHistoryDetail(message)
+      : 'Antigravity recorded a provider error for this turn.'
   const error = new Error(detail)
   return kind === 'unknown'
     ? error

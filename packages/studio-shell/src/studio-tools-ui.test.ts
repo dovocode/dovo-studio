@@ -95,9 +95,13 @@ it('lets an agent read, save, activate, switch, and delete custom skins via stud
     sessionId: 'ui-1',
     skin: 'winter',
     effects: 'gentle',
-  }) as { skin: string; effects: string }
+    audio: true,
+    audioVolume: 0.75,
+  }) as { skin: string; effects: string; audio: boolean; audioVolume: number }
   expect(switched.skin).toBe('winter')
   expect(switched.effects).toBe('gentle')
+  expect(switched.audio).toBe(true)
+  expect(switched.audioVolume).toBe(0.75)
 
   const reactivated = executeStudioUI(fakeDocument, {
     action: 'skin-set',

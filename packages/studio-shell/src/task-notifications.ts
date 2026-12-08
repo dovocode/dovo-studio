@@ -18,6 +18,7 @@ import {
   useAppPreferences,
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
+import { playSkinSound, resolveSkinSoundPack } from '@dovo/studio-core/skin-audio'
 import { useSelectedWorkspaceExact } from './workspace-selector'
 export {
   taskNotificationEvents,
@@ -118,6 +119,17 @@ export function useTaskNotifications(
     const focused = !document.hidden && document.hasFocus()
     const events = before ? taskNotificationEvents(before, current) : []
     const appPreferences = readAppPreferences()
+    if (events.length && appPreferences.skinAudio && (appPreferences.skinAudioVolume ?? 0.5) > 0) {
+      const cue = events.some((event) => event.kind === 'input')
+        ? 'input'
+        : events.some((event) => event.kind === 'failed' || event.kind === 'checks-failed')
+          ? 'error'
+          : 'done'
+      playSkinSound(cue, {
+        pack: resolveSkinSoundPack(appPreferences.skin ?? 'none', appPreferences.customSkins ?? []),
+        volume: appPreferences.skinAudioVolume ?? 0.5,
+      })
+    }
     setNotices((pending) => {
       if (!appPreferences.inAppNotifications) return pending.length ? [] : pending
       const next = enqueueTaskNotices(pending, focused ? events : [], activeTarget, current)
