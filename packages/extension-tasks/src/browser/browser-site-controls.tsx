@@ -22,7 +22,8 @@ import {
   Keyboard,
   PanelsTopLeft,
 } from 'lucide-react'
-import { useStudioHost } from '@dovo/studio-core'
+import { Schema } from 'effect'
+import { useStudioHost, useWorkspace } from '@dovo/studio-core'
 import {
   Button,
   IconButton,
@@ -309,9 +310,122 @@ export function BrowserSiteControls({
               {error}
             </p>
           )}
+          <BrowserCookieImportSection origin={origin} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  )
+}
+
+function BrowserCookieImportSection({ origin }: { origin?: string }) {
+  const { snapshot, connected, request } = useWorkspace()
+  const [profiles, setProfiles] = useState<
+    Array<{ id: string; browser: string; profileName: string; cookieDbPath: string }>
+  >([])
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!snapshot?.browserCookieImportSupported) return null
+  const hostDomain = origin ? new URL(origin).hostname : undefined
+  return (
+    <section aria-label="Import browser cookies" className="space-y-2 border-t pt-2 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium">Import cookies</span>
+        <div className="flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected || busy}
+            onClick={async () => {
+              setBusy(true)
+              setStatus('')
+              try {
+                const res = (await request(
+                  '/api/browser/cookies/discover',
+                  {},
+                  Schema.Unknown,
+                )) as {
+                  profiles?: Array<{
+                    id: string
+                    browser: string
+                    profileName: string
+                    cookieDbPath: string
+                  }>
+                }
+                const found = res.profiles ?? []
+                setProfiles(found)
+                if (!found.length) setStatus('No local Chromium browser profiles found.')
+              } catch (cause) {
+                setStatus(cause instanceof Error ? cause.message : String(cause))
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Scan browsers
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!connected || busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                const res = (await request(
+                  '/api/browser/cookies/clear-imported',
+                  { dovoProfileId: 'default' },
+                  Schema.Unknown,
+                )) as { removedCount?: number }
+                setStatus(`Cleared ${res.removedCount ?? 0} imported cookies.`)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Clear
+          </Button>
+        </div>
+      </div>
+      {profiles.map((p) => (
+        <div
+          key={p.id}
+          className="flex items-center justify-between gap-2 rounded border px-2 py-1"
+        >
+          <span className="truncate">
+            {p.browser} · {p.profileName}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connected || busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                const res = (await request(
+                  '/api/browser/cookies/import',
+                  {
+                    dovoProfileId: 'default',
+                    sourceBrowser: p.browser,
+                    cookieDbPath: p.cookieDbPath,
+                    ...(hostDomain ? { domains: [hostDomain] } : {}),
+                  },
+                  Schema.Unknown,
+                )) as { importedCount?: number; encryptedSkipped?: number }
+                setStatus(
+                  `Imported ${res.importedCount ?? 0} cookies${res.encryptedSkipped ? ` (${res.encryptedSkipped} OS-encrypted skipped)` : ''}.`,
+                )
+              } catch (cause) {
+                setStatus(cause instanceof Error ? cause.message : String(cause))
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Import
+          </Button>
+        </div>
+      ))}
+      {!!status && <p className="text-muted-foreground">{status}</p>}
+    </section>
   )
 }
 

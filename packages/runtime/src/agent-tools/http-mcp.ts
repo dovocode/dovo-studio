@@ -77,10 +77,25 @@ export async function handleAgentToolsMcpRequest(
     throw new HttpError(401, 'A valid active agent run token is required')
   }
 
+  if (request.method !== 'POST') {
+    response.writeHead(405, {
+      Allow: 'POST',
+      'Content-Type': 'application/json',
+    })
+    response.end(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Method not allowed.' },
+        id: null,
+      }),
+    )
+    return
+  }
+
   const host = request.headers.host
   if (!host) throw new HttpError(400, 'Missing Host header for in-process MCP request')
   const address = `http://${host}`
-  const parsedBody = request.method === 'POST' ? await body(request, 2 * 1024 * 1024) : undefined
+  const parsedBody = await body(request, 2 * 1024 * 1024)
   const parentRunId = grant.bindingId ?? grant.runId
   const state = sessionStateFor(`${grant.taskId}:${parentRunId}`)
 
@@ -100,14 +115,44 @@ export async function handleAgentToolsMcpRequest(
     pullRequestWatchingEnabled: grant.pullRequestWatching,
     skillsEnabled: grant.skillsEnabled ?? (grant.skills?.length ?? 0) > 0,
     compactToolsEnabled: grant.compactTools ?? false,
+    botSuggestEnabled: grant.botSuggestEnabled ?? grant.memoryScopes.includes('bot'),
     terminals: state.terminals,
     codeResults: state.codeResults,
   })
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+  // Many ACP and native HTTP MCP clients send `Accept: application/json`, `*/*`, or omit `Accept`.
+  // Normalize before delegating to the SDK transport so stateless POST calls never fail with 406,
+  // and return direct JSON unless the client explicitly asks for SSE only.
+  const originalAccept = request.headers.accept
+  const acceptLower = (originalAccept ?? '').toLowerCase()
+  const wantsSseOnly =
+    acceptLower.includes('text/event-stream') &&
+    !acceptLower.includes('application/json') &&
+    !acceptLower.includes('*/*')
+  if (!acceptLower.includes('application/json') || !acceptLower.includes('text/event-stream')) {
+    request.headers.accept = 'application/json, text/event-stream'
+  }
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: !wantsSseOnly,
+  })
+  const abortTransport = () => {
+    void transport.close().catch(() => undefined)
+  }
+  const onResponseClose = () => {
+    if (!response.writableEnded) abortTransport()
+  }
+  grant.signal.addEventListener('abort', abortTransport, { once: true })
+  request.once('aborted', abortTransport)
+  response.once('close', onResponseClose)
   try {
     await server.connect(transport)
     await transport.handleRequest(request, response, parsedBody)
   } finally {
+    grant.signal.removeEventListener('abort', abortTransport)
+    request.off('aborted', abortTransport)
+    response.off('close', onResponseClose)
+    if (originalAccept === undefined) delete request.headers.accept
+    else request.headers.accept = originalAccept
     await transport.close().catch(() => undefined)
     await server.close().catch(() => undefined)
   }

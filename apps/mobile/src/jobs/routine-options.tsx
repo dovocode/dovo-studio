@@ -64,6 +64,11 @@ export function RoutineOptions({
             snapshot?.automationConcurrencySupported,
         )
         .filter((key) => !['mcpServer', 'mcpUri'].includes(key) || mcpMonitoringSupported)
+        .filter(
+          (key) =>
+            !['precheckCommand', 'precheckInvert', 'sessionReuse'].includes(key) ||
+            snapshot?.automationPrecheckSupported,
+        )
         .map((key) =>
           key === 'startupRetry' ? (
             <SettingsChoice
@@ -76,6 +81,35 @@ export function RoutineOptions({
               ]}
               disabled={disabled || !snapshot?.automationStartupRetrySupported}
               onChange={(value) => setFields((f) => ({ ...f, startupRetry: value }))}
+            />
+          ) : key === 'sessionReuse' ? (
+            <SettingsChoice
+              key={key}
+              label={uiText('Worker session reuse')}
+              value={fields[key]}
+              items={[
+                { id: 'fresh', name: uiText('Fresh worker every run') },
+                { id: 'reuse-until-compact', name: uiText('Reuse worker until compaction') },
+              ]}
+              disabled={disabled}
+              onChange={(value) =>
+                setFields((f) => ({
+                  ...f,
+                  sessionReuse: value === 'reuse-until-compact' ? 'reuse-until-compact' : 'fresh',
+                }))
+              }
+            />
+          ) : key === 'precheckInvert' ? (
+            <SettingsChoice
+              key={key}
+              label={uiText('Invert precheck exit code')}
+              value={fields[key]}
+              items={[
+                { id: 'no', name: uiText('No (exit 0 runs model)') },
+                { id: 'yes', name: uiText('Yes (non-zero runs model)') },
+              ]}
+              disabled={disabled}
+              onChange={(value) => setFields((f) => ({ ...f, precheckInvert: value }))}
             />
           ) : (
             <Field

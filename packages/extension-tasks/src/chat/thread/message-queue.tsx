@@ -592,7 +592,11 @@ export function MessageQueue({
                       <IconButton
                         label={`More actions for queued message ${index + 1}`}
                         className="size-6"
-                        disabled={busy || !!message.steering}
+                        disabled={
+                          busy ||
+                          !!message.steering ||
+                          (pendingIds.has(message.id) && !watchMessage(message))
+                        }
                       >
                         <Ellipsis size={12} />
                       </IconButton>

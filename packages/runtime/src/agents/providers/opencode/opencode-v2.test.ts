@@ -472,3 +472,120 @@ it('confirms a timed-out OpenCode stop only after the provider reports that sess
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+it('allows this task owned dovo_task MCP server in read-only mode while keeping external MCP servers denied', async () => {
+  let stream: ServerResponse | undefined
+  let createdPermissions: Array<{ action: string; resource: string; effect: string }> = []
+  const registered: string[] = []
+  let ready!: () => void
+  const connected = new Promise<void>((resolve) => {
+    ready = resolve
+  })
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? '/', 'http://localhost').pathname
+    if (path === '/api/event') {
+      stream = response
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      response.flushHeaders()
+      response.write(`data: ${JSON.stringify({ type: 'server.connected' })}\n\n`)
+      ready()
+      return
+    }
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', async () => {
+      const body = chunks.length
+        ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>)
+        : {}
+      response.setHeader('Content-Type', 'application/json')
+      if (path === '/api/info') return response.end(JSON.stringify({ version: '2.0.19' }))
+      if (path.startsWith('/api/experimental/mcp/')) {
+        const name = decodeURIComponent(path.split('/').at(-1) ?? '')
+        if (request.method !== 'DELETE' && name && !registered.includes(name)) registered.push(name)
+        return response.writeHead(204).end()
+      }
+      if (path === '/api/mcp') {
+        return response.end(
+          JSON.stringify({
+            data: registered.map((name) => ({ name, status: { status: 'connected' } })),
+          }),
+        )
+      }
+      if (path === '/api/session/active') return response.end(JSON.stringify({ data: {} }))
+      if (path === '/api/session' && request.method === 'POST') {
+        createdPermissions = (body.permissions as typeof createdPermissions) ?? []
+        return response.end(JSON.stringify({ data: { id: 'ro-session' } }))
+      }
+      if (path === '/api/session/ro-session' && request.method === 'DELETE') {
+        return response.writeHead(204).end()
+      }
+      if (path === '/api/session/ro-session/prompt') {
+        await connected
+        response.end(JSON.stringify({ id: 'inbox', sessionID: 'ro-session' }))
+        const emit = (type: string, data: unknown) =>
+          stream?.write(
+            `data: ${JSON.stringify({ id: type, created: Date.now(), type, data })}\n\n`,
+          )
+        emit('session.execution.started', { sessionID: 'ro-session' })
+        emit('session.execution.succeeded', { sessionID: 'ro-session' })
+        return
+      }
+      response.end('{}')
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Missing address')
+  try {
+    await opencodeAdapter.run({
+      taskId: 'task-ro-1',
+      ephemeral: true,
+      agent: {
+        id: 'agent',
+        name: 'Read-only OpenCode',
+        provider: 'opencode',
+        endpoint: `http://127.0.0.1:${address.port}`,
+        model: 'dovo/test',
+        permission: 'read-only',
+        instructions: '',
+        resources: {
+          skills: [],
+          mcpServers: [
+            decode(mcpServerSchema, {
+              name: 'dovo_task',
+              enabled: true,
+              transport: 'http',
+              url: 'http://127.0.0.1:1/mcp',
+              headerValues: { 'X-Dovo-Task-Id': 'task-ro-1', Authorization: 'Bearer token' },
+            }),
+            decode(mcpServerSchema, {
+              name: 'github',
+              enabled: true,
+              transport: 'http',
+              url: 'http://127.0.0.1:2/mcp',
+            }),
+          ],
+        },
+      },
+      cwd: '/tmp',
+      prompt: 'Check status',
+      signal: AbortSignal.timeout(5000),
+      onSession: () => {},
+      onText: () => {},
+      onActivity: () => {},
+      approve: async () => 'deny',
+      ask: async () => null,
+    })
+    const ownedRule = createdPermissions.find((p) => p.action.endsWith('_dovo_task_*'))
+    const externalRule = createdPermissions.find((p) => p.action.endsWith('_github_*'))
+    const wildcardDeny = createdPermissions.find((p) => p.action === 'dovo_*')
+    expect(wildcardDeny?.effect).toBe('deny')
+    expect(ownedRule?.effect).toBe('allow')
+    expect(externalRule?.effect).toBe('deny')
+  } finally {
+    stream?.end()
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})

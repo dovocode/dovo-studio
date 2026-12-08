@@ -226,6 +226,23 @@ it.runIf(process.env.DOVO_LIVE_BOT_EVAL === '1')(
         recovered.messages.some((m) => m.role === 'assistant' && m.text.includes('BACKUP-READY')),
       ).toBe(true)
       evidence.push('backup provider recovery')
+
+      // Live parity check: Look Around read-only boundary + Bot Item decision tracking + untrusted framing
+      const lookAroundRes = await f.request('/api/bots/look-around/run', { id })
+      expect(lookAroundRes.status).toBe(200)
+      const lookAroundBody = (await lookAroundRes.json()) as {
+        started: boolean
+        workerTaskId?: string
+      }
+      expect(lookAroundBody.started).toBe(true)
+      expect(lookAroundBody.workerTaskId).toBeTruthy()
+      const blockedCmd = await f.request('/api/terminals/run', {
+        taskId: lookAroundBody.workerTaskId,
+        command: 'git push origin main',
+      })
+      expect(blockedCmd.status).toBe(403)
+      evidence.push('look around read-only runtime boundary')
+
       expect(budget.signal.aborted).toBe(false)
     } finally {
       console.log(

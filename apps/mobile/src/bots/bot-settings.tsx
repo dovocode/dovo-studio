@@ -15,6 +15,7 @@ import {
   botResultSchema,
   botTemplateText,
   botLifecyclePresentation,
+  defaultBotLookAroundConfig,
   responses,
   botRoutines,
   botWorkInbox,
@@ -25,6 +26,7 @@ import {
   taskResources,
   type Task,
 } from '@dovo/protocol'
+import { Schema } from 'effect'
 import { useRuntime } from '../runtime/connection/provider'
 import { computerDraftKey, detailDraftKey } from '../runtime/state/detail-drafts'
 import { HarnessSettings } from '../tasks/detail/harness-settings'
@@ -377,6 +379,45 @@ function BotSettingsEditor({
               }}
             />
             {!!templateStatus && <Text accessibilityLiveRegion="polite">{templateStatus}</Text>}
+            {snapshot?.botLookAroundSupported && (
+              <>
+                <Action
+                  secondary
+                  label={
+                    bot.lookAround?.enabled ? uiText('Look around: On') : uiText('Look around: Off')
+                  }
+                  disabled={!connected || busy}
+                  onPress={() =>
+                    void act(async () => {
+                      const base = bot.lookAround ?? defaultBotLookAroundConfig('UTC')
+                      await runClientEffect(
+                        callEffect(
+                          '/api/bots/update',
+                          {
+                            id: task.id,
+                            expectedRevision: currentRevision.current ?? bot.revision,
+                            lookAround: { ...base, enabled: !base.enabled },
+                          },
+                          botResultSchema,
+                        ),
+                      )
+                    })
+                  }
+                />
+                <Action
+                  secondary
+                  label={uiText('Run Look around now')}
+                  disabled={!connected || busy || bot.state === 'paused'}
+                  onPress={() =>
+                    void act(async () => {
+                      await runClientEffect(
+                        callEffect('/api/bots/look-around/run', { id: task.id }, Schema.Unknown),
+                      )
+                    })
+                  }
+                />
+              </>
+            )}
             <Action
               destructive
               label={uiText('Delete Bot…')}

@@ -35,7 +35,9 @@ export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
 
 import React from 'react';
 export * as ContextMenu from '@radix-ui/react-context-menu';
+export * as Popover from '@radix-ui/react-popover';
 export const Button = ({variant,size,children,...props}) => React.createElement('button',props,children);
+export const IconButton = ({label,children,...props}) => React.createElement('button',{'aria-label':label,...props},children);
 export const Input = props => React.createElement('input',props);
 export const ChoicePicker = ({onValueChange,children,...props})=>React.createElement('select',{...props,onChange:event=>onValueChange(event.target.value)},children);`,
   '@dovo/extension-scm/project-transfer': 'export const ProjectTransferDialog=()=>null;',

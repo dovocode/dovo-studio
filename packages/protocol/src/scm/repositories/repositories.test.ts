@@ -1,6 +1,11 @@
 import { decode, decodeResult } from '../../shared/schema.js'
 import { expect, it } from 'vite-plus/test'
-import { addRepositorySchema, githubRepositorySchema } from './repositories.js'
+import {
+  addRepositorySchema,
+  githubRepositorySchema,
+  projectFolderSlug,
+  safeFolderNameSchema,
+} from './repositories.js'
 it.each(['owner/repo', ' https://github.com/owner/repo.git ', 'https://github.com/owner/repo/'])(
   'normalizes a GitHub repository: %s',
   (value) => {
@@ -67,4 +72,55 @@ it('validates the selected source, trims names and preserves exact folder paths'
       path: '/tmp\0bad',
     }).success,
   ).toBe(false)
+})
+
+it('validates unified new project creation, safe folder names, and GitHub creation options', () => {
+  expect(projectFolderSlug(' My Cool App!! ')).toBe('my-cool-app')
+  expect(projectFolderSlug('Café API')).toBe('cafe-api')
+  expect(projectFolderSlug('   ')).toBe('project')
+
+  expect(
+    decode(addRepositorySchema, {
+      source: 'new',
+      name: '  Demo App ',
+      directory: '/tmp/code',
+      folderName: 'demo-app',
+      initGit: true,
+      createReadme: true,
+      initialCommit: true,
+      github: {
+        name: ' acme/demo-app ',
+        visibility: 'private',
+        description: '  Demo service  ',
+        push: true,
+      },
+    }),
+  ).toEqual({
+    source: 'new',
+    name: 'Demo App',
+    directory: '/tmp/code',
+    folderName: 'demo-app',
+    initGit: true,
+    createReadme: true,
+    initialCommit: true,
+    github: {
+      name: 'acme/demo-app',
+      visibility: 'private',
+      description: 'Demo service',
+      push: true,
+    },
+  })
+
+  for (const badFolder of ['', '.', '..', 'a/b', 'a\\b', '-flag', 'bad\0name']) {
+    expect(decodeResult(safeFolderNameSchema, badFolder).success).toBe(false)
+  }
+  for (const badGithub of ['', '--public', '../evil', 'owner/..', 'a/b/c']) {
+    expect(
+      decodeResult(addRepositorySchema, {
+        source: 'new',
+        name: 'Demo',
+        github: { name: badGithub, visibility: 'private' },
+      }).success,
+    ).toBe(false)
+  }
 })

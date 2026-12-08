@@ -105,7 +105,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     },
     {
       path: '../shell/navigation',
-      importer: mobile + 'bots/',
+      importer: mobile,
       contents: 'export const useNavigation=()=>({navigate:(...args)=>window.navigation=args});',
     },
     {
@@ -115,7 +115,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     },
     {
       path: '../ui/controls/icon',
-      importer: mobile + 'bots/',
+      importer: mobile,
       contents: 'export const Icon=()=>null;',
     },
     {
@@ -145,7 +145,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     { path: 'expo-router', contents: 'export const router={navigate:href=>window.route=href};' },
     {
       path: '../runtime/connection/provider',
-      importer: mobile + 'bots/',
+      importer: mobile,
       contents:
         "import {useSyncExternalStore} from 'react';export const RuntimeScope=({children})=>children;export const useRuntime=()=>{useSyncExternalStore(window.subscribe,()=>window.version);return window.runtime};",
     },
@@ -157,7 +157,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     },
     {
       path: '../ui/layout/sheet',
-      importer: mobile + 'bots/',
+      importer: mobile,
       contents:
         'export const useSheetNavigation=()=>callback=>callback();export const Sheet=({title,children,footer,onClose})=><section role="dialog" aria-label={title}>{children}{footer}<button onClick={onClose}>Close sheet</button></section>;',
     },
@@ -173,7 +173,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     },
     {
       path: '../ui/theme',
-      importer: mobile + 'bots/',
+      importer: mobile,
       contents: 'export const useTheme=()=>({styles:{},colors:{}});',
     },
     { path: './icon', importer: mobile + 'ui/controls/', contents: 'export const Icon=()=>null;' },
@@ -733,7 +733,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     },
     {
       path: '../runtime/connection/provider',
-      importer: mobile + 'bots/',
+      importer: mobile,
       contents: `
 import {createContext,useContext,useSyncExternalStore} from 'react';import {Effect} from 'effect';
 const Scoped=createContext(null);
@@ -751,7 +751,7 @@ export function RuntimeScope({runtimeId,children}){useSyncExternalStore(window.s
     },
     {
       path: '../shell/navigation',
-      importer: mobile + 'bots/',
+      importer: mobile,
       contents:
         'export const useNavigation=()=>({navigate:(...args)=>{window.navigations=[...(window.navigations??[]),args]}});',
     },

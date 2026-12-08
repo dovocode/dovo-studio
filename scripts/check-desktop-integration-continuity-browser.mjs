@@ -29,7 +29,7 @@ export function WorkspaceProvider({children}) {
 export const WorkspaceRuntimeScope=({runtimeId,children})=>{const global=useWorkspace();const connected=window.sources.some(s=>s.runtimeId===runtimeId&&s.connected);return <Store.Provider value={{...global,activeRuntimeId:runtimeId,workspace:window.spaces[runtimeId],connected}}><section data-owner={runtimeId}>{children}</section></Store.Provider>};
 export const formatDateTime=v=>v;
 `
-const ui = `export {EmptyState} from '${root}packages/studio-ui/src/components/empty-state.tsx';export {StudioConfirmationProvider} from '${root}packages/studio-ui/src/confirmation-provider.tsx';
+const ui = `export {EmptyState} from '${root}packages/studio-ui/src/components/empty-state.tsx';export {StudioConfirmationProvider} from '${root}packages/studio-ui/src/confirmation-provider.tsx';export const StudioToastProvider=({children})=>children;
 export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${root}packages/studio-ui/src/components/ui/select.tsx';
 export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';
 export * from '${root}packages/studio-ui/src/sidebar-header.tsx';

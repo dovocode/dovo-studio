@@ -64,6 +64,7 @@ export * from '${root}packages/studio-ui/src/choice-picker.tsx';
           contents: `
 import {useSyncExternalStore} from 'react';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
+export {ToastContext,useToast} from '${root}packages/studio-core/src/toast.tsx';
 export * from '@dovo/protocol';export {useRemoteBrowserProfiles} from '${root}packages/studio-core/src/browser-profiles.ts';
 export {useSettingsDraft,useConfirmSettingsNavigation} from '${root}packages/studio-core/src/settings-target.tsx';export const providers=[];export const useResolvedTheme=()=> 'dark';
 let preferences={browserAutoSettleMinutes:0,browserCloseSettledMinutes:0,browserViewport:'fill',browserProfiles:[{id:'default',name:'Local Default'}]};const listeners=new Set();

@@ -1,6 +1,11 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
-import { websiteCustomizationProposal, type BrowserWebsiteCustomization } from '@dovo/protocol'
+import {
+  websiteCustomizationProposal,
+  type BrowserAnnotationItem,
+  type BrowserWebsiteCustomization,
+} from '@dovo/protocol'
+import { MobileDesignAnnotationTray } from './design-annotation-tray'
 import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
 import { TaskDetail } from '../tasks/detail/task-detail'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
@@ -139,6 +144,7 @@ function Thread({
   const uiText = useInterfaceText()
 
   const runtime = useRuntime()
+  const [trayItems, setTrayItems] = useState<BrowserAnnotationItem[]>([])
   const task = runtime.snapshot?.workspace.tasks.find((task) => task.id === id)
   if (!task)
     return (
@@ -150,14 +156,26 @@ function Thread({
     )
   const proposal = origin && websiteCustomizationProposal(task.messages, origin)
   return (
-    <TaskDetail
-      task={task}
-      onBack={onClose}
-      parentNavigation={
-        proposal ? (
-          <Action label={uiText('Review website changes')} onPress={() => onProposal(proposal)} />
-        ) : undefined
-      }
-    />
+    <>
+      {runtime.snapshot?.browserDesignModeSupported && trayItems.length > 0 && (
+        <MobileDesignAnnotationTray
+          items={trayItems}
+          onUpdateNote={(itemId, note) =>
+            setTrayItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, note } : it)))
+          }
+          onRemoveItem={(itemId) => setTrayItems((prev) => prev.filter((it) => it.id !== itemId))}
+          onSendBatch={() => setTrayItems([])}
+        />
+      )}
+      <TaskDetail
+        task={task}
+        onBack={onClose}
+        parentNavigation={
+          proposal ? (
+            <Action label={uiText('Review website changes')} onPress={() => onProposal(proposal)} />
+          ) : undefined
+        }
+      />
+    </>
   )
 }

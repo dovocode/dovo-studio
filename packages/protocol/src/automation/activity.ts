@@ -212,7 +212,9 @@ function isTerminalWrapperEnvelope(envelope: Record<string, unknown>, summary: s
   return names.some(
     (name) =>
       typeof name === 'string' &&
-      /^(?:mcp__dovo_task__|mcp_dovo_task_|dovo_task(?:__|[./:_]))?terminal_run$/i.test(name),
+      /^(?:default_api:)?(?:mcp__dovo_task__|mcp_dovo_task_|mcp[:/]\s*dovo_task\s*[:/]\s*|@?dovo_task(?:___|__|_|(?:\s*[./:·-]\s*)))?terminal_run(?:\s*\(\s*(?:mcp|dovo_task(?:\s+mcp\s+server)?)\s*\))?$/i.test(
+        name.trim(),
+      ),
   )
 }
 

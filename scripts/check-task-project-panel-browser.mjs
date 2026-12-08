@@ -1023,10 +1023,9 @@ try {
       await page.screenshot({ path: `/tmp/dovo-thread-menu-${mobile ? 'compact' : 'desktop'}.png` })
     await page.getByRole('menuitem', { name: 'Advanced', exact: true }).focus()
     await page.keyboard.press('ArrowRight')
-    await page.getByRole('menuitem', { name: /Auto-archive after settled/ }).focus()
-    await page.keyboard.press('ArrowRight')
-    await page.getByRole('menuitem', { name: 'Custom period…', exact: true }).focus()
+    await page.getByRole('menuitem', { name: 'Auto-settle & archive…', exact: true }).focus()
     await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Custom…', exact: true }).click()
     if (stylesheet)
       await page.screenshot({
         path: `/tmp/dovo-auto-archive-${mobile ? 'compact' : 'desktop'}.png`,
@@ -1039,15 +1038,19 @@ try {
     await page.getByRole('button', { name: 'Thread actions', exact: true }).first().click()
     await page.getByRole('menuitem', { name: 'Advanced', exact: true }).focus()
     await page.keyboard.press('ArrowRight')
-    await page.getByRole('menuitem', { name: /Auto-settle behavior/ }).focus()
-    await page.keyboard.press('ArrowRight')
-    await page.getByRole('menuitem', { name: 'Never auto-settle', exact: true }).focus()
+    await page.getByRole('menuitem', { name: 'Auto-settle & archive…', exact: true }).focus()
     await page.keyboard.press('Enter')
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Never', exact: true })
+      .first()
+      .click()
     await page.waitForFunction(() =>
       window.calls.some(
         (call) => call.input.changes?.settleBehavior?.after?.settleMerged === false,
       ),
     )
+    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Thread actions', exact: true }).first().click()
     await page.getByRole('menuitem', { name: 'New thread', exact: true }).focus()
     await page.keyboard.press('ArrowRight')

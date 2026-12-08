@@ -21,6 +21,7 @@ import { subagentSchema } from './conversation/workflow/subagents.js'
 import { agentSecretReferencesSchema } from './tasks/secret-references.js'
 import { botSchema } from './tasks/bots.js'
 import { spendPauseSchema } from './tasks/spend-limit.js'
+import { taskStatusCheckpointSchema } from './tasks/task-checkpoints.js'
 import { maxThreadActions, threadActionSchema } from './tasks/thread-actions.js'
 import { agentTodosSchema } from './conversation/workflow/agent-interactions.js'
 import { jiraBindingSchema, jiraSourceSchema, jiraIssueLinkSchema } from './scm/forges/jira.js'
@@ -1174,6 +1175,8 @@ export const taskSchema = mutableStruct({
   ),
   /** Runtime-owned: new unattended work waits because the spend limit was reached. */
   spendPause: Schema.optional(spendPauseSchema),
+  /** Lightweight agent- or human-updated milestone status shown in sidebar rows. */
+  statusCheckpoint: Schema.optional(taskStatusCheckpointSchema),
   snoozedUntil: Schema.optional(Schema.NullOr(isoDateTime(Schema.String))),
   agentOverrides: Schema.optional(taskModelSchema),
   harness: Schema.optional(Schema.NullOr(taskHarnessSchema)),

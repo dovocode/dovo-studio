@@ -19,6 +19,7 @@ import {
   type Workspace,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
+import type { RuntimeFailure } from '../../errors.js'
 import { serviceResult } from './effect.js'
 import { snapshotWorkspace, pagedSummaryTask } from './snapshot-overview.js'
 import { discoverProjectIcon } from '../../scm/repositories/project-icon.js'
@@ -26,20 +27,10 @@ import { desktopAppUpdateInfo, canUpdateDesktop } from '../desktop-updates.js'
 import { canUpdateServer } from '../server-updates.js'
 import { readLastCrash } from '../../storage/last-crash.js'
 import { modelCatalogGenerations } from '../../agents/catalogs/model-cache.js'
+import { reconcileBotItemAutoWaits } from '../../agents/tasks/bot-item-auto-wait.js'
 const projections = new WeakMap<
   Services,
   { source: WeakRef<Workspace>; workspace: WeakRef<Workspace> }
->()
-const enrichedRepositoriesCache = new WeakMap<
-  Services,
-  {
-    sourceRepos: Workspace['repositories']
-    defaultsVersion: number
-    scratchId: string | undefined
-    forgesSignature: string
-    cachedAt: number
-    repositories: Workspace['repositories']
-  }
 >()
 function sameRepository(
   a: Workspace['repositories'][number],
@@ -184,7 +175,10 @@ export function runtimeSnapshot(
   pagedHistory = false,
   settledLimit?: number,
   checkpointMetadata = false,
-) {
+): Effect.Effect<
+  RuntimeSnapshot & { catalogGenerations: NonNullable<RuntimeSnapshot['catalogGenerations']> },
+  RuntimeFailure
+> {
   return Effect.gen(function* () {
     const defaults = s.defaults.get()
     const scoped = defaults.scopedSettings
@@ -236,9 +230,6 @@ export function runtimeSnapshot(
     const forgesList = storedWorkspace.repositories.some((repository) => repository.forge)
       ? s.forges.list()
       : []
-    const forgesSignature = forgesList
-      .map((connection) => `${connection.id}:${connection.baseUrl}:${connection.revision}`)
-      .join('|')
     const forgeConnections = new Map(
       forgesList.map((connection) => [connection.id, connection] as const),
     )
@@ -247,142 +238,116 @@ export function runtimeSnapshot(
       scratch && !storedWorkspace.repositories.some((repo) => repo.id === scratch.id)
         ? { ...storedWorkspace, repositories: [...storedWorkspace.repositories, scratch] }
         : storedWorkspace
-    const defaultsVersion = s.defaults.version()
-    const cachedEnriched = enrichedRepositoriesCache.get(s)
-    const canReuseEnriched =
-      cachedEnriched &&
-      cachedEnriched.sourceRepos === storedWorkspace.repositories &&
-      cachedEnriched.defaultsVersion === defaultsVersion &&
-      cachedEnriched.scratchId === scratch?.id &&
-      cachedEnriched.forgesSignature === forgesSignature &&
-      Date.now() - cachedEnriched.cachedAt < 2000
-    let allIdentitiesSettled = true
-    const repositories = canReuseEnriched
-      ? cachedEnriched.repositories
-      : yield* Effect.forEach(
-          workspace.repositories,
-          (storedRepository) =>
-            Effect.gen(function* () {
-              const binding = storedRepository.forge
-              const connection = binding && forgeConnections.get(binding.connectionId)
-              const repo = {
-                ...storedRepository,
-                presentationIdentity:
-                  storedRepository.presentationIdentity ?? storedRepository.gitIdentity,
-                pullIdentity:
-                  connection && binding
-                    ? forgePullIdentity(connection, binding.repository)
-                    : undefined,
+    const repositories = yield* Effect.forEach(
+      workspace.repositories,
+      (storedRepository) =>
+        Effect.gen(function* () {
+          const binding = storedRepository.forge
+          const connection = binding && forgeConnections.get(binding.connectionId)
+          const repo = {
+            ...storedRepository,
+            presentationIdentity:
+              storedRepository.presentationIdentity ?? storedRepository.gitIdentity,
+            pullIdentity:
+              connection && binding ? forgePullIdentity(connection, binding.repository) : undefined,
+          }
+          if (repo.kind === 'scratch')
+            return { ...repo, gitIdentity: undefined, gitIdentityError: undefined }
+          const discoveredIcon = yield* serviceResult(discoverProjectIcon(repo.path))
+          // Never block the snapshot on spawning git: use the last known identity and
+          // refresh it in the background. Unknown identity is not an error, it is pending.
+          if (repo.kind === 'folder')
+            return {
+              ...repo,
+              discoveredIcon,
+              gitIdentity: undefined,
+              gitIdentityError: undefined,
+            }
+          const cached = s.git.cachedRepositoryIdentity(repo.path)
+          if (!cached)
+            return {
+              ...repo,
+              discoveredIcon,
+              gitIdentity: undefined,
+              gitIdentityError: undefined,
+            }
+          return yield* serviceResult(cached).pipe(
+            Effect.map((gitIdentity) => {
+              // Migrate legacy overrides only after resolving the remote, never across a retarget.
+              const canonicalPrevious =
+                repo.presentationIdentity &&
+                s.git.canonicalRepositoryIdentity(repo.presentationIdentity)
+              const retargeted = !!canonicalPrevious && canonicalPrevious !== gitIdentity
+              const confirmed = {
+                ...repo,
+                gitIdentity,
+                presentationIdentity: gitIdentity,
+                iconOverride: retargeted ? undefined : repo.iconOverride,
+                gitIdentityError: undefined,
               }
-              if (repo.kind === 'scratch')
-                return { ...repo, gitIdentity: undefined, gitIdentityError: undefined }
-              const discoveredIcon = yield* serviceResult(discoverProjectIcon(repo.path))
-              // Never block the snapshot on spawning git: use the last known identity and
-              // refresh it in the background. Unknown identity is not an error, it is pending.
-              if (repo.kind === 'folder')
-                return {
-                  ...repo,
-                  discoveredIcon,
-                  gitIdentity: undefined,
-                  gitIdentityError: undefined,
-                }
-              const cached = s.git.cachedRepositoryIdentity(repo.path)
-              if (!cached) {
-                allIdentitiesSettled = false
-                return {
-                  ...repo,
-                  discoveredIcon,
-                  gitIdentity: undefined,
-                  gitIdentityError: undefined,
-                }
-              }
-              return yield* serviceResult(cached).pipe(
-                Effect.map((gitIdentity) => {
-                  // Migrate legacy overrides only after resolving the remote, never across a retarget.
-                  const canonicalPrevious =
-                    repo.presentationIdentity &&
-                    s.git.canonicalRepositoryIdentity(repo.presentationIdentity)
-                  const retargeted = !!canonicalPrevious && canonicalPrevious !== gitIdentity
-                  const confirmed = {
-                    ...repo,
-                    gitIdentity,
-                    presentationIdentity: gitIdentity,
-                    iconOverride: retargeted ? undefined : repo.iconOverride,
-                    gitIdentityError: undefined,
-                  }
-                  const projectDefaults = s.defaults.get()
-                  const migrated = migrateProjectIcons(projectDefaults, [confirmed], {
-                    updatedAt: Date.now(),
-                    changeId: randomUUID(),
-                  })
-                  if (migrated) s.defaults.save(migrated, false)
-                  const sharedIcon =
-                    gitIdentity &&
-                    (migrated ?? projectDefaults).scopedSettings?.shared.find(
-                      (entry) => entry.key === `project:${gitIdentity}`,
-                    )?.value.projectIcon !== undefined
-                  const iconOverride = retargeted || sharedIcon ? undefined : repo.iconOverride
-                  if (
-                    repo.gitIdentity !== gitIdentity ||
-                    repo.presentationIdentity !== gitIdentity ||
-                    repo.iconOverride !== iconOverride
-                  )
-                    s.store.update((workspace) => ({
-                      ...workspace,
-                      repositories: workspace.repositories.map((item) =>
-                        item.id === repo.id
-                          ? {
-                              ...item,
-                              gitIdentity,
-                              presentationIdentity: gitIdentity,
-                              iconOverride,
-                            }
-                          : item,
-                      ),
-                    }))
-                  return {
-                    ...confirmed,
-                    discoveredIcon,
-                    iconOverride,
-                  }
-                }),
-                Effect.catch(() =>
-                  Effect.sync(() => {
-                    if (repo.gitIdentity)
-                      s.store.update((workspace) => ({
-                        ...workspace,
-                        repositories: workspace.repositories.map((item) =>
-                          item.id === repo.id
-                            ? {
-                                ...item,
-                                gitIdentity: undefined,
-                                presentationIdentity: repo.presentationIdentity,
-                              }
-                            : item,
-                        ),
-                      }))
-                    return {
-                      ...repo,
-                      discoveredIcon,
-                      gitIdentity: undefined,
-                      gitIdentityError: 'Checkout unavailable: could not inspect its Git remote',
-                    }
-                  }),
-                ),
+              const projectDefaults = s.defaults.get()
+              const migrated = migrateProjectIcons(projectDefaults, [confirmed], {
+                updatedAt: Date.now(),
+                changeId: randomUUID(),
+              })
+              if (migrated) s.defaults.save(migrated, false)
+              const sharedIcon =
+                gitIdentity &&
+                (migrated ?? projectDefaults).scopedSettings?.shared.find(
+                  (entry) => entry.key === `project:${gitIdentity}`,
+                )?.value.projectIcon !== undefined
+              const iconOverride = retargeted || sharedIcon ? undefined : repo.iconOverride
+              if (
+                repo.gitIdentity !== gitIdentity ||
+                repo.presentationIdentity !== gitIdentity ||
+                repo.iconOverride !== iconOverride
               )
+                s.store.update((workspace) => ({
+                  ...workspace,
+                  repositories: workspace.repositories.map((item) =>
+                    item.id === repo.id
+                      ? {
+                          ...item,
+                          gitIdentity,
+                          presentationIdentity: gitIdentity,
+                          iconOverride,
+                        }
+                      : item,
+                  ),
+                }))
+              return {
+                ...confirmed,
+                discoveredIcon,
+                iconOverride,
+              }
             }),
-          { concurrency: 4 },
-        )
-    if (!canReuseEnriched && allIdentitiesSettled) {
-      enrichedRepositoriesCache.set(s, {
-        sourceRepos: storedWorkspace.repositories,
-        defaultsVersion: s.defaults.version(),
-        scratchId: scratch?.id,
-        forgesSignature,
-        cachedAt: Date.now(),
-        repositories,
-      })
-    }
+            Effect.catch(() =>
+              Effect.sync(() => {
+                if (repo.gitIdentity)
+                  s.store.update((workspace) => ({
+                    ...workspace,
+                    repositories: workspace.repositories.map((item) =>
+                      item.id === repo.id
+                        ? {
+                            ...item,
+                            gitIdentity: undefined,
+                            presentationIdentity: repo.presentationIdentity,
+                          }
+                        : item,
+                    ),
+                  }))
+                return {
+                  ...repo,
+                  discoveredIcon,
+                  gitIdentity: undefined,
+                  gitIdentityError: 'Checkout unavailable: could not inspect its Git remote',
+                }
+              }),
+            ),
+          )
+        }),
+      { concurrency: 4 },
+    )
     const currentDefaults = s.defaults.get()
     const organizations = studioOrganizations(currentDefaults, repositories)
     const enrichedWorkspace = projectWorkspace(
@@ -400,7 +365,15 @@ export function runtimeSnapshot(
           : projected
       }),
     )
-    return yield* serviceResult({
+    const botSuggestions = s.botSuggestions.list()
+    const botRooms = s.botRooms.list()
+    const botAccessRequests = s.externalTrust.listAccessRequests()
+    reconcileBotItemAutoWaits(s.botItems, s.store.get().tasks, s.jobs.list())
+    const botItems = s.botItems.list()
+    const threadExecutionOwners = s.sessionLifecycle.listActivePtyOwners()
+    const snapshot: RuntimeSnapshot & {
+      catalogGenerations: NonNullable<RuntimeSnapshot['catalogGenerations']>
+    } = {
       ...(taskIds ? { detailTaskIds: [...taskIds] } : {}),
       protocolVersion: RUNTIME_PROTOCOL_VERSION,
       runtimeInstanceId: s.instanceId,
@@ -473,6 +446,20 @@ export function runtimeSnapshot(
       taskSearchScopeSupported: true,
       botsSupported: true,
       botWakeupsSupported: true,
+      attentionInboxSupported: true,
+      botItemsSupported: true,
+      botTemplatesV2Supported: true,
+      botImportSupported: true,
+      botLookAroundSupported: true,
+      ...(botSuggestions.length ? { botSuggestions } : {}),
+      botMentionHandoffSupported: true,
+      botRoomsSupported: true,
+      ...(botRooms.length ? { botRooms } : {}),
+      localConnectorsSupported: true,
+      botExternalTrustSupported: true,
+      ...(botAccessRequests.length ? { botAccessRequests } : {}),
+      taskCheckpointsSupported: true,
+      ...(botItems.length ? { botItems } : {}),
       modelRaceSupported: true,
       compactAgentToolsSupported: true,
       compactAgentToolsEnabled: preferences.compactAgentTools,
@@ -499,6 +486,7 @@ export function runtimeSnapshot(
       studioExtensionsRevision: s.studioExtensions.revision,
       botBackupSupported: true,
       trustLedgerSupported: true,
+      projectCreationSupported: true,
       fleetCursorSupported: true,
       revisionProofSupported: true,
       claimEvidenceSupported: true,
@@ -508,6 +496,23 @@ export function runtimeSnapshot(
       browserRegionTilesSupported: true,
       browserResponseForkSupported: true,
       browserThreadSpacesSupported: true,
+      browserDesignModeSupported: true,
+      browserCookieImportSupported: true,
+      diffAttributionSupported: true,
+      batchedReviewAnnotationsSupported: true,
+      richDataViewersSupported: true,
+      repoConfigSupported: true,
+      multiRepoWorkspacesSupported: true,
+      automationPrecheckSupported: true,
+      automationRruleSupported: true,
+      externalSecretsSupported: true,
+      providerAccountsSupported: true,
+      agentHibernationSupported: true,
+      mcpSkillsDiscoverySupported: true,
+      chatTerminalHandoffSupported: true,
+      ...(Object.keys(threadExecutionOwners).length ? { threadExecutionOwners } : {}),
+      usageRosterSupported: true,
+      workspaceMigrationSupported: true,
       unattendedSpendLimitSupported: true,
       unattendedSpendLimitUsd: preferences.unattendedSpendLimitUsd,
       problemReportsSupported: true,
@@ -630,6 +635,7 @@ export function runtimeSnapshot(
       pendingPeerUpgrades: device.owner ? s.peers.upgrades.pending() : [],
       pendingDevices: device.owner ? s.pairing.pending() : [],
       owner: device.owner,
-    } satisfies RuntimeSnapshot)
+    }
+    return yield* serviceResult(snapshot)
   })
 }

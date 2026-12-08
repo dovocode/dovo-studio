@@ -98,6 +98,7 @@ it.each([false, true])(
           rationale: 'Prevents regressions in CI.',
         },
         visual_diff: { beforePath: 'before.png', afterPath: 'after.png' },
+        task_checkpoint: { action: 'set', status: 'in-progress', summary: 'Working on ACP parity' },
       }
       for (const [name, input] of Object.entries(strictCalls)) {
         const tool = tools.find((tool) => tool.name === name)
@@ -252,7 +253,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 73 : 44)
+      expect(tools).toHaveLength(full ? 74 : 45)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -483,6 +484,7 @@ it.each([false, true])(
         'propose_project_rule',
         'env_doctor',
         'visual_diff',
+        'task_checkpoint',
       ] as const
       const workflowToolSchemas = workflowToolNames.map((name) => {
         const tool = tools.find((item) => item.name === name)
@@ -578,7 +580,7 @@ it.each([false, true])(
   },
 )
 
-it('advertises strict schemas for bot_wakeup and bot_mcp when bot memory scope is active', async () => {
+it('advertises strict schemas for bot_wakeup, bot_mcp, bot_item, and bot_suggest when bot memory scope is active', async () => {
   const config = taskToolsServer(
     'bot-schema-check',
     1,
@@ -605,13 +607,23 @@ it('advertises strict schemas for bot_wakeup and bot_mcp when bot memory scope i
     const schemas = new AjvJsonSchemaValidator()
     const wakeup = tools.find((tool) => tool.name === 'bot_wakeup')
     const botMcp = tools.find((tool) => tool.name === 'bot_mcp')
+    const botItem = tools.find((tool) => tool.name === 'bot_item')
+    const botSuggest = tools.find((tool) => tool.name === 'bot_suggest')
     expect(wakeup).toBeDefined()
     expect(botMcp).toBeDefined()
+    expect(botItem).toBeDefined()
+    expect(botSuggest).toBeDefined()
     expect(Object.keys(wakeup?.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(['action', 'label', 'prompt', 'kind', 'delayMinutes', 'schedule']),
     )
     expect(Object.keys(botMcp?.inputSchema.properties ?? {})).toEqual(
       expect.arrayContaining(['action', 'name', 'enabled', 'server']),
+    )
+    expect(Object.keys(botItem?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['action', 'title', 'status', 'doneMeans', 'expectedRevision']),
+    )
+    expect(Object.keys(botSuggest?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['title', 'why', 'link', 'proposedAction']),
     )
     const validateWakeup = schemas.getValidator(wakeup!.inputSchema)
     expect(validateWakeup({ action: 'list' }).valid).toBe(true)
@@ -621,9 +633,58 @@ it('advertises strict schemas for bot_wakeup and bot_mcp when bot memory scope i
     expect(validateMcp({ action: 'list' }).valid).toBe(true)
     expect(validateMcp({}).valid).toBe(false)
     expect(validateMcp({ action: 'list', extra: true }).valid).toBe(false)
+    const validateItem = schemas.getValidator(botItem!.inputSchema)
+    expect(validateItem({ action: 'list' }).valid).toBe(true)
+    expect(validateItem({}).valid).toBe(false)
+    expect(validateItem({ action: 'list', extra: true }).valid).toBe(false)
+    const validateSuggest = schemas.getValidator(botSuggest!.inputSchema)
+    expect(validateSuggest({ title: 'Fix CI', why: 'Main branch failed' }).valid).toBe(true)
+    expect(validateSuggest({}).valid).toBe(false)
+    expect(validateSuggest({ title: 'Fix CI', why: 'Main failed', extra: true }).valid).toBe(false)
   } finally {
     await client.close()
     await transport.close()
+  }
+
+  // Isolated Look Around workers enable bot_suggest without exposing Bot coordinator write tools.
+  const lookAroundConfig = taskToolsServer(
+    'look-around-schema-check',
+    1,
+    'not-a-live-credential',
+    '127.0.0.1',
+    true,
+    false,
+    'run',
+    false,
+    false,
+    [],
+    false,
+    undefined,
+    undefined,
+    undefined,
+    true,
+    false,
+    true,
+    true,
+  )
+  const lookAroundClient = new Client({ name: 'look-around-schema', version: '1' })
+  const lookAroundTransport = new StdioClientTransport({
+    command: lookAroundConfig.command,
+    args: lookAroundConfig.args,
+    env: lookAroundConfig.envValues,
+    stderr: 'ignore',
+  })
+  try {
+    await lookAroundClient.connect(lookAroundTransport)
+    const { tools } = await lookAroundClient.listTools()
+    const names = tools.map((tool) => tool.name)
+    expect(names).toContain('bot_suggest')
+    expect(names).not.toContain('bot_item')
+    expect(names).not.toContain('bot_wakeup')
+    expect(names).not.toContain('bot_mcp')
+  } finally {
+    await lookAroundClient.close()
+    await lookAroundTransport.close()
   }
 })
 

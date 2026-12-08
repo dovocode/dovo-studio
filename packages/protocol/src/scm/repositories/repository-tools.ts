@@ -1,19 +1,31 @@
 import { Schema } from 'effect'
-import { mutableStruct, mutableArray, minValue, maxValue } from '../../shared/schema.js'
+import { mutableStruct, mutableArray, minValue, maxValue, refine } from '../../shared/schema.js'
 export const repositoryFolderSchema = mutableStruct({ path: minValue(Schema.String, 1) })
 export const repositoryGitStatusSchema = mutableStruct({
   initialized: Schema.Boolean,
   remotes: mutableArray(Schema.String),
 })
-export const createGithubRepositorySchema = mutableStruct({
-  ...repositoryFolderSchema.fields,
-  name: maxValue(
+export const githubRepositoryNameSchema = refine(
+  maxValue(
     Schema.String.pipe(
+      Schema.decodeTo(Schema.Trim),
       Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)?$/)),
     ),
     200,
   ),
+  (value) => !value.split('/').some((part) => part === '.' || part === '..'),
+  'Enter a valid repository name or owner/name',
+)
+export const githubRepositoryDescriptionSchema = maxValue(
+  Schema.String.pipe(Schema.decodeTo(Schema.Trim)),
+  350,
+)
+export const createGithubRepositorySchema = mutableStruct({
+  ...repositoryFolderSchema.fields,
+  name: githubRepositoryNameSchema,
   visibility: Schema.Literals(['private', 'public']),
+  description: Schema.optional(githubRepositoryDescriptionSchema),
+  push: Schema.optional(Schema.Boolean),
 })
 export const jetbrainsOpenTargets = [
   ['webstorm', 'WebStorm'],

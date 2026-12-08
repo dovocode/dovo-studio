@@ -77,7 +77,6 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
   if (
     (task.bot && botPaused(task)) ||
     task.pendingHarness ||
-    !backupIds.length ||
     !current ||
     task.replica ||
     task.machineHandoff ||
@@ -158,7 +157,52 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
     break
   }
 
-  if (!chosen) return
+  if (!chosen) {
+    // Secondary path: same-provider isolated account hot-swap failover before acceptance.
+    const providerAccounts = s.providerAccounts.list(current.provider)
+    const activeAccount = providerAccounts.find((a) => a.active) ?? providerAccounts[0]
+    if (!activeAccount) return
+    const exhausted = new Set<string>([activeAccount.id])
+    for (const acc of providerAccounts) {
+      const accEnv = s.providerAccounts.launchEnvForAccount(acc.id)
+      const accFp = hashJson({ inputIds: chainInputIds, accountId: acc.id, accEnv })
+      if (attempted.has(accFp)) exhausted.add(acc.id)
+    }
+    const nextAccount = s.providerAccounts.failoverAccount(activeAccount.id, exhausted)
+    if (!nextAccount) return
+    const nextEnv = s.providerAccounts.launchEnvForAccount(nextAccount.id)
+    const nextFp = hashJson({ inputIds: chainInputIds, accountId: nextAccount.id, accEnv: nextEnv })
+    attempted.add(nextFp)
+    s.db
+      .prepare('INSERT OR REPLACE INTO documents (id,value) VALUES (?,?)')
+      .run(attemptKey, JSON.stringify({ inputHash, attempted: [...attempted] }))
+    s.providerAccounts.setActiveAccount(nextAccount.id)
+    const nextHarness = decode(taskHarnessSchema, {
+      ...current,
+      configDirectory: nextAccount.isolatedHomeDir,
+      env: { ...(current.env ?? {}), ...nextEnv },
+    })
+    const accountReqId = randomUUID()
+    try {
+      await continueHarness(s, { id, requestId: accountReqId, stop: false, harness: nextHarness })
+      s.activity.add(
+        'task',
+        id,
+        `Automatic account failover: ${current.provider} (${activeAccount.label} → ${nextAccount.label}). Access settings were retained.`,
+        { turnId },
+      )
+      await s.tasks.start(id)
+    } catch (error) {
+      s.activity.add(
+        'task',
+        id,
+        `Automatic account failover could not start: ${errorMessage(error)}`,
+        { turnId },
+      )
+      throw error
+    }
+    return
+  }
   const { backup, harness, fingerprint, targetFingerprint, step } = chosen
   const revision = task.bot?.revision
   attempted.add(fingerprint)

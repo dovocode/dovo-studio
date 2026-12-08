@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -199,4 +200,219 @@ it('keeps streaming snapshotTag deterministic while reusing unchanged message pr
   expect(tag1).not.toBe(tag2)
   // Determinism: cloned array with identical content produces the exact same tag.
   expect(tag2).toBe(tag2FromClone)
+})
+
+it('normalizes Accept headers, returns 405 on GET/DELETE, and runs ask_question, a2ui, code mode, task_checkpoint, and Bot tools over HTTP MCP', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'http-mcp-acp-tools-owner-token-32-chars',
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  s.store.update(() => ({
+    ...f.workspace,
+    agents: f.workspace.agents.map((agent) => ({
+      ...agent,
+      provider: 'acp',
+      permission: 'full-access',
+      resources: { ...agent.resources, mcpServers: [], skills: [] },
+    })),
+  }))
+
+  const runs: AgentRun[] = []
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  cleanups.push(async () => finish())
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      runs.push(run)
+      run.onSession('http-mcp-bot-session')
+      await gate
+      run.onText('Done')
+    },
+  })
+
+  const now = new Date().toISOString()
+  const scratch = await s.scratch.ensure()
+  const bot = s.tasks.create({
+    title: 'ACP Ops Bot',
+    repositoryId: scratch.id,
+    agentId: 'agent',
+    objective: 'Manage deliverables and interactive cards',
+  })
+  s.store.updateTask(bot.id, (current) => ({
+    ...current,
+    bot: {
+      role: 'Operations assistant',
+      responsibilities: 'Track items and ask when needed',
+      state: 'active',
+      revision: randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    },
+  }))
+  const execution = await s.tasks.start(bot.id)
+  await waitForRuntime(() => expect(runs).toHaveLength(1))
+
+  const dovoServer = runs[0].agent.resources?.mcpServers.find(
+    (server) => server.name === 'dovo_task',
+  )
+  expect(dovoServer?.url).toBe(`http://127.0.0.1:${runtime.port}/api/agent-tools/mcp`)
+  const headers = dovoServer!.headerValues!
+
+  // Non-POST methods return 405 with Allow: POST instead of hanging an SSE stream.
+  for (const method of ['GET', 'DELETE'] as const) {
+    const res = await fetch(dovoServer!.url!, { method, headers })
+    expect(res.status).toBe(405)
+    expect(res.headers.get('allow')).toBe('POST')
+  }
+
+  // POST succeeds with JSON-only, wildcard, or omitted Accept headers, and supports SSE-only too.
+  for (const accept of ['application/json', '*/*', undefined] as const) {
+    const reqHeaders: Record<string, string> = {
+      ...headers,
+      'Content-Type': 'application/json',
+      ...(accept ? { Accept: accept } : {}),
+    }
+    const res = await fetch(dovoServer!.url!, {
+      method: 'POST',
+      headers: reqHeaders,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('application/json')
+    const json = (await res.json()) as { result: { tools: Array<{ name: string }> } }
+    const names = json.result.tools.map((tool) => tool.name)
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'ask_question',
+        'a2ui',
+        'todos',
+        'code',
+        'task_checkpoint',
+        'bot_item',
+        'bot_suggest',
+        'bot_wakeup',
+      ]),
+    )
+  }
+
+  const sseRes = await fetch(dovoServer!.url!, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+  })
+  expect(sseRes.status).toBe(200)
+  expect(sseRes.headers.get('content-type')).toContain('text/event-stream')
+  expect(await sseRes.text()).toContain('data: ')
+
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    const res = await fetch(dovoServer!.url!, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: Math.floor(Math.random() * 100000),
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { result: Awaited<ReturnType<Client['callTool']>> }
+    return textResult(json.result)
+  }
+
+  const asked = await rpc('ask_question', {
+    key: 'deploy-target',
+    title: 'Deploy target',
+    questions: [
+      {
+        id: 'env',
+        header: 'Environment',
+        question: 'Which environment should receive this build?',
+        options: [
+          { value: 'staging', label: 'Staging' },
+          { value: 'prod', label: 'Production' },
+        ],
+      },
+    ],
+  })
+  expect(asked.isError).toBe(false)
+  expect(JSON.parse(asked.text)).toMatchObject({ status: 'pending' })
+
+  const published = await rpc('a2ui', {
+    action: 'publish',
+    key: 'release-check',
+    title: 'Release Check',
+    expectedRevision: 0,
+    messages: [
+      {
+        version: '1.0',
+        createSurface: {
+          surfaceId: 'release',
+          catalogId: 'https://dovo.dev/a2ui/catalog/v1',
+          components: [
+            { id: 'root', component: 'Column', children: ['heading'] },
+            { id: 'heading', component: 'Text', variant: 'heading', text: 'Ready to ship' },
+          ],
+        },
+      },
+    ],
+  })
+  expect(published.isError).toBe(false)
+  expect(JSON.parse(published.text)).toMatchObject({ revision: 1 })
+
+  const codeResult = await rpc('code', {
+    code: [
+      'const catalog = data(await tools.dovo.a2ui({ action: "read", key: "release-check" }))',
+      'const search = await tools.search({ source: "dovo", query: "task_checkpoint" })',
+      'return { revision: catalog.revision, foundCheckpoint: search.tools.some((t) => t.name === "task_checkpoint") }',
+    ].join('\n'),
+  })
+  expect(codeResult.isError).toBe(false)
+  expect(JSON.parse(codeResult.text).result).toEqual({ revision: 1, foundCheckpoint: true })
+
+  const checkpoint = await rpc('task_checkpoint', {
+    action: 'set',
+    status: 'in-progress',
+    summary: 'Running HTTP MCP checks',
+  })
+  expect(checkpoint.isError).toBe(false)
+  expect(s.store.task(bot.id).statusCheckpoint).toMatchObject({
+    status: 'in-progress',
+    summary: 'Running HTTP MCP checks',
+  })
+
+  const addedItem = await rpc('bot_item', {
+    action: 'add',
+    title: 'Verify ACP HTTP MCP',
+    doneMeans: 'All tools return 200',
+  })
+  expect(addedItem.isError).toBe(false)
+  const itemId = (JSON.parse(addedItem.text) as { item: { id: string } }).item.id
+  expect(itemId).toBeTruthy()
+
+  const listedItems = await rpc('bot_item', { action: 'list' })
+  expect(listedItems.isError).toBe(false)
+  expect((JSON.parse(listedItems.text) as { items: Array<{ id: string }> }).items).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: itemId })]),
+  )
+
+  const suggestion = await rpc('bot_suggest', {
+    title: 'Add ACP HTTP MCP tests',
+    why: 'Keep ACP parity locked in',
+  })
+  expect(suggestion.isError).toBe(false)
+
+  const wakeups = await rpc('bot_wakeup', { action: 'list' })
+  expect(wakeups.isError).toBe(false)
+
+  finish()
+  await execution.done
 })

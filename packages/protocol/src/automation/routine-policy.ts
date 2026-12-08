@@ -22,6 +22,8 @@ export const routinePolicySchema = refine(
         timezone: maxValue(minValue(Schema.String, 1), 100),
       }),
     ),
+    /** Opt-in worker session reuse between runs until compaction or manual reset. */
+    sessionReuse: Schema.optional(Schema.Literals(['fresh', 'reuse-until-compact'])),
   }),
   (policy) => policy.concurrencyPool === undefined || policy.concurrencyLimit !== undefined,
   'A shared pool needs a concurrent run limit.',
@@ -39,6 +41,20 @@ export const routineMonitorSchema = mutableStruct({
   ),
   /** RFC 6901 pointer. Absent compares the complete response bytes. */
   jsonPointer: Schema.optional(routineJsonPointerSchema),
+  /** Optional local shell precheck command: exit 0 invokes model; non-zero skips with 0 tokens. */
+  precheck: Schema.optional(
+    mutableStruct({
+      command: maxValue(minValue(Schema.String, 1), 2000),
+      cwd: Schema.optional(maxValue(Schema.String, 1000)),
+      timeoutSeconds: Schema.optional(
+        Schema.Int.pipe(
+          Schema.check(Schema.isGreaterThanOrEqualTo(1)),
+          Schema.check(Schema.isLessThanOrEqualTo(60)),
+        ),
+      ),
+      invertExitCode: Schema.optional(Schema.Boolean),
+    }),
+  ),
 })
 export type RoutinePolicy = typeof routinePolicySchema.Type
 /** Equal start and end means no quiet interval. Local wall time supports overnight ranges and DST. */
@@ -68,6 +84,7 @@ export function routineOptionFields(flow: {
 }) {
   return {
     startupRetry: flow.policy?.startupRetry ? 'yes' : 'no',
+    sessionReuse: flow.policy?.sessionReuse ?? 'fresh',
     concurrencyLimit: flow.policy?.concurrencyLimit?.toString() ?? '',
     concurrencyPool: flow.policy?.concurrencyPool ?? '',
     matter: flow.policy?.matter ?? '',
@@ -78,6 +95,8 @@ export function routineOptionFields(flow: {
     jsonPointer: flow.monitor?.jsonPointer ?? '',
     mcpServer: flow.monitor?.mcp?.server ?? '',
     mcpUri: flow.monitor?.mcp?.uri ?? '',
+    precheckCommand: flow.monitor?.precheck?.command ?? '',
+    precheckInvert: flow.monitor?.precheck?.invertExitCode ? 'yes' : 'no',
     start: flow.policy?.quietHours?.start ?? '',
     end: flow.policy?.quietHours?.end ?? '',
     timezone:
@@ -89,8 +108,15 @@ export function routineOptionFields(flow: {
 export function parseRoutineOptions(fields: ReturnType<typeof routineOptionFields>) {
   if (!['yes', 'no'].includes(fields.startupRetry))
     throw new Error('Choose yes or no for provider startup retry.')
+  if (fields.sessionReuse && !['fresh', 'reuse-until-compact'].includes(fields.sessionReuse))
+    throw new Error('Choose fresh or reuse-until-compact for worker session reuse.')
+  if (fields.precheckInvert && !['yes', 'no'].includes(fields.precheckInvert))
+    throw new Error('Choose yes or no for inverting the precheck exit code.')
   const policy = Schema.decodeUnknownSync(routinePolicySchema)({
     startupRetry: fields.startupRetry === 'yes',
+    ...(fields.sessionReuse === 'reuse-until-compact'
+      ? { sessionReuse: 'reuse-until-compact' as const }
+      : {}),
     concurrencyLimit: fields.concurrencyLimit.trim() ? Number(fields.concurrencyLimit) : undefined,
     concurrencyPool: fields.concurrencyPool.trim() || undefined,
     matter: fields.matter.trim() || undefined,
@@ -109,20 +135,29 @@ export function parseRoutineOptions(fields: ReturnType<typeof routineOptionField
     fields.mcpServer.trim() || fields.mcpUri.trim()
       ? { server: fields.mcpServer.trim(), uri: fields.mcpUri.trim() }
       : undefined
+  const precheckCommand = (fields.precheckCommand ?? '').trim()
+  const precheck = precheckCommand
+    ? {
+        command: precheckCommand,
+        ...(fields.precheckInvert === 'yes' ? { invertExitCode: true } : {}),
+      }
+    : undefined
   if (fields.jsonPointer && !fields.url.trim() && !mcp)
     throw new Error('A JSON pointer needs a source URL.')
   const monitor =
-    fields.url.trim() || mcp
+    fields.url.trim() || mcp || precheck
       ? Schema.decodeUnknownSync(routineMonitorSchema)({
           url: fields.url.trim() ? routineMonitorUrl(fields.url.trim()).href : '',
           mcp,
           jsonPointer: fields.jsonPointer || undefined,
+          ...(precheck ? { precheck } : {}),
         })
       : undefined
   return { policy, monitor }
 }
 export const routineOptionLabels = {
   startupRetry: 'Retry provider startup',
+  sessionReuse: 'Worker session reuse',
   concurrencyLimit: 'Concurrent runs',
   concurrencyPool: 'Shared run pool (optional)',
   matter: 'Finding group (optional, shared across routines for this Bot)',
@@ -130,6 +165,8 @@ export const routineOptionLabels = {
   jsonPointer: 'JSON pointer (optional, e.g. /release/version)',
   mcpServer: 'Monitor MCP server (resource reads only)',
   mcpUri: 'Monitor MCP resource URI',
+  precheckCommand: 'Shell precheck command (exit 0 runs model)',
+  precheckInvert: 'Invert precheck exit code',
   minutes: 'Time limit (minutes)',
   tokens: 'Token limit',
   costUsd: 'Estimated cost limit (USD)',

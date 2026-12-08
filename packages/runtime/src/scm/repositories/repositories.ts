@@ -5,13 +5,14 @@ import {
   addRepositorySchema,
   initializeScopedSettings,
   mergeSharedSettings,
+  projectFolderSlug,
   settingsAtScope,
   sharedProjectEntry,
   type Repository,
 } from '@dovo/protocol'
 import { repositoryPath } from './paths.js'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, realpath } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Services } from '../../services.js'
@@ -28,16 +29,126 @@ export function addRepositoryEffect(s: Services, value: unknown) {
             const parent = await realpath(root)
             if (await s.git.isRepository(parent))
               throw new HttpError(409, 'The Dovo projects folder must be outside a Git repository')
-            const slug =
-              input.name
-                .normalize('NFKD')
-                .replace(/[\u0300-\u036f]/g, '')
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, '-')
-                .replace(/^-|-$/g, '')
-                .slice(0, 60) || 'project'
+            const slug = projectFolderSlug(input.name)
             const path = await mkdtemp(join(parent, `${slug}-`))
             return { path, branch: '', kind: 'folder' as const }
+          })
+        if (input.source === 'new')
+          return yield* runtimeOperation(async () => {
+            let parent: string
+            if (input.directory) {
+              parent = await repositoryPath(input.directory).catch((error: unknown) => {
+                throw new HttpError(
+                  400,
+                  `Choose an existing parent folder on the runtime host. ${errorMessage(error)}`,
+                )
+              })
+            } else {
+              const root = join(process.env.DOVO_DATA_ROOT ?? join(homedir(), '.dovo'), 'projects')
+              await mkdir(root, { recursive: true })
+              parent = await realpath(root)
+              if (await s.git.isRepository(parent))
+                throw new HttpError(
+                  409,
+                  'The Dovo projects folder must be outside a Git repository',
+                )
+            }
+            // Validate GitHub CLI auth before creating a local directory on disk.
+            if (input.github) {
+              await s.git.assertGithubAuth(parent).catch((error: unknown) => {
+                throw new HttpError(
+                  400,
+                  `Check GitHub CLI authentication on the runtime host (gh auth login --hostname github.com) before creating a GitHub repository. ${errorMessage(error)}`,
+                )
+              })
+            }
+            const folderName = input.folderName || projectFolderSlug(input.name)
+            const destination = join(parent, folderName)
+            try {
+              await mkdir(destination)
+            } catch (error) {
+              if (error instanceof Error && 'code' in error && error.code === 'EEXIST')
+                throw new HttpError(
+                  409,
+                  `Folder already exists: ${destination}. Choose a different name or add it using Local path.`,
+                )
+              throw error
+            }
+            const realDestination = await realpath(destination)
+            const shouldInitGit = Boolean(input.initGit || input.github)
+            const shouldCreateReadme = Boolean(input.createReadme)
+            const shouldInitialCommit = Boolean(
+              shouldInitGit && (input.initialCommit || input.github?.push),
+            )
+            if (shouldInitGit) {
+              await s.git.command(realDestination, ['init', '-b', 'main'])
+            }
+            if (shouldCreateReadme) {
+              const lines = [`# ${input.name}`]
+              if (input.github?.description?.trim()) lines.push('', input.github.description.trim())
+              await writeFile(join(realDestination, 'README.md'), `${lines.join('\n')}\n`, {
+                flag: 'wx',
+              })
+            }
+            if (shouldInitialCommit) {
+              try {
+                const gitConfigValue = async (key: string) =>
+                  (
+                    await s.git.command(realDestination, ['config', '--get', key]).catch(() => '')
+                  ).trim()
+                const [authorName, authorEmail] = await Promise.all([
+                  gitConfigValue('user.name'),
+                  gitConfigValue('user.email'),
+                ])
+                const identityArgs = [
+                  ...(authorName ? [] : ['-c', 'user.name=Dovo']),
+                  ...(authorEmail ? [] : ['-c', 'user.email=studio@dovo.local']),
+                ]
+                if (shouldCreateReadme) {
+                  await s.git.command(realDestination, ['add', 'README.md'])
+                  await s.git.command(realDestination, [
+                    ...identityArgs,
+                    'commit',
+                    '-m',
+                    'Initial commit',
+                  ])
+                } else {
+                  await s.git.command(realDestination, [
+                    ...identityArgs,
+                    'commit',
+                    '--allow-empty',
+                    '-m',
+                    'Initial commit',
+                  ])
+                }
+              } catch (error) {
+                throw new HttpError(
+                  400,
+                  `Created folder at ${realDestination}, but the initial Git commit failed (check git user.name and user.email on the runtime host). ${errorMessage(error)}`,
+                )
+              }
+            }
+            if (input.github) {
+              try {
+                return await s.git.createGithub(
+                  realDestination,
+                  input.github.name,
+                  input.github.visibility,
+                  {
+                    description: input.github.description,
+                    push: Boolean(input.github.push && shouldInitialCommit),
+                  },
+                )
+              } catch (error) {
+                throw new HttpError(
+                  error instanceof HttpError ? error.status : 400,
+                  `Created local folder at ${realDestination}, but GitHub repository creation failed: ${errorMessage(error)}`,
+                )
+              }
+            }
+            if (!shouldInitGit)
+              return { path: realDestination, branch: '', kind: 'folder' as const }
+            return s.git.inspect(realDestination)
           })
         if (input.source === 'forge') {
           const parent = yield* runtimeOperation(() => repositoryPath(input.directory)).pipe(

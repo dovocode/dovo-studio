@@ -126,6 +126,10 @@ export function deleteThreadRecords(s: Services, ids: ReadonlySet<string>) {
     s.projectTransfers.discardStagedThread(taskId)
     s.db.prepare('DELETE FROM activity WHERE scope = ?').run(taskId)
     s.memory.removeBot(taskId)
+    s.memoryReaddGuard.deleteByBot(taskId)
+    s.botItems.deleteByBot(taskId)
+    s.botSuggestions.deleteByBot(taskId)
+    s.externalTrust.deleteByBot(taskId)
     forgetThreadActions(s, taskId)
   }
   s.store.update((workspace) => ({

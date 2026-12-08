@@ -15,6 +15,8 @@ import { MoonshotStore } from './storage/moonshots.js'
 import { RevisionCheckStore } from './storage/revision-checks.js'
 import { DatabaseSpaceRecovery } from './storage/database-space.js'
 import { applyBotBackup } from './agents/tasks/bot-backup.js'
+import { reconcileBotItemAutoWaits } from './agents/tasks/bot-item-auto-wait.js'
+import { tickScheduledBotLookArounds } from './agents/tasks/bot-look-around-runner.js'
 import { maybeAutoVerifyTask } from './scm/reviews/auto-verify.js'
 import { applyPendingHarness } from './agents/tasks/pending-harness.js'
 import { UnattendedSpend } from './agents/tasks/spend-limit.js'
@@ -96,6 +98,20 @@ import { SecureInputs } from './agent-tools/secure-input.js'
 import { Tasks } from './agents/tasks/tasks.js'
 import { Jobs } from './jobs/jobs.js'
 import { BotWakeups } from './jobs/bot-wakeups.js'
+import { BotItemStore } from './storage/bot-items.js'
+import { BotSuggestionStore } from './storage/bot-suggestions.js'
+import { BrowserCookieImportStore } from './previews/browser-cookie-import.js'
+import { LineAttributionStore } from './scm/reviews/line-attribution.js'
+import { BotRoomStore } from './storage/bot-rooms.js'
+import { ExternalTrustAndConnectorStore } from './connectors/external-connectors.js'
+import { LocalConnectorManager } from './connectors/local-connector-runners.js'
+import { completeBotRoomDispatchOnTurnEnd } from './agents/tasks/bot-room-fanout.js'
+import { RepoConfigAndWorkspaceStore } from './scm/repositories/repo-config-store.js'
+import { ExternalSecretResolver } from './storage/external-secret-resolver.js'
+import { BotMemoryReaddGuard } from './memory/readd-guard.js'
+import { ProviderAccountStore } from './agents/configuration/provider-accounts.js'
+import { McpSkillsDiscoveryStore } from './agents/catalogs/mcp-skills-discovery.js'
+import { SessionLifecycleStore } from './terminal/chat-handoff.js'
 import { SocketTickets } from './http/support/socket-tickets.js'
 import { SimulatorPreviews } from './previews/simulators.js'
 import { RemoteBrowsers } from './previews/browser.js'
@@ -327,6 +343,7 @@ export function createServices(
     store,
     git,
   )
+  const repoConfigs = new RepoConfigAndWorkspaceStore(db)
   const checkouts = new TaskCheckout(
     store,
     git,
@@ -334,9 +351,21 @@ export function createServices(
     scratch,
     () => preferences.worktreesRoot(),
     () => preferences.get().enableStandbyWorktrees,
+    repoConfigs,
   )
+  const memoryReaddGuard = new BotMemoryReaddGuard(db)
+  const providerAccounts = new ProviderAccountStore(
+    db,
+    db.name === ':memory:'
+      ? join(tmpdir(), 'dovo-provider-accounts')
+      : join(dirname(resolve(db.name)), 'provider-accounts'),
+  )
+  agents.setAccountEnvResolver((provider) => {
+    const active = providerAccounts.list(provider).find((a) => a.active)
+    return active && !active.isSystemDefault ? providerAccounts.launchEnvForAccount(active.id) : {}
+  })
   const fileReviews = new FileReviews({ store, git, checkouts, pullCache, reviewMarks })
-  const memory = new Memory(db, store, preferences, checkouts)
+  const memory = new Memory(db, store, preferences, checkouts, memoryReaddGuard)
   const titles = new TitleGeneration(db, store, agents, checkouts, policy)
   const modelSelection = new ModelSelection(db, store, agents, titles, () =>
     acpInstallations.list(),
@@ -411,6 +440,17 @@ export function createServices(
     Math.max(2, preferences.get().maxConcurrentWorkers || automaticWorkerLimit())
   const botMemoryReview = new BotMemoryReview(db, { store, memory, titles, tasks, activity })
   const botWakeups = new BotWakeups({ store, tasks, activity })
+  const botItems = new BotItemStore(db)
+  const botSuggestions = new BotSuggestionStore(db)
+  const browserCookieImports = new BrowserCookieImportStore(db)
+  const lineAttributions = new LineAttributionStore(db)
+  const botRooms = new BotRoomStore(db)
+  const externalTrust = new ExternalTrustAndConnectorStore(db)
+  const localConnectors = new LocalConnectorManager(db)
+  const externalSecrets = new ExternalSecretResolver()
+  agents.setExternalSecretResolver(externalSecrets)
+  const mcpSkillsDiscovery = new McpSkillsDiscoveryStore(db)
+  const sessionLifecycle = new SessionLifecycleStore(db)
   const botAvatars = new BotAvatars({
     store,
     agents,
@@ -664,13 +704,56 @@ export function createServices(
       console.error('Could not remove private Pi transcripts of deleted threads', error)
     })
   })
-  tasks.onTurnFailed = (id, turnId) => applyBotBackup(services, id, turnId)
-  tasks.onTurnCompleted = (id, turnId) => maybeAutoVerifyTask(services, id, turnId)
+  const runAutoWaitReconcile = () => {
+    const out = reconcileBotItemAutoWaits(botItems, store.get().tasks, jobs.list())
+    if (out.updatedCount > 0) store.bumpRevision()
+  }
+  tasks.onTurnFailed = async (id, turnId) => {
+    try {
+      await applyBotBackup(services, id, turnId)
+    } finally {
+      completeBotRoomDispatchOnTurnEnd(services, id)
+      runAutoWaitReconcile()
+    }
+  }
+  tasks.onTurnCompleted = async (id, turnId) => {
+    try {
+      const completedTask = store.task(id)
+      const model = completedTask.harness?.model
+      for (const f of completedTask.files) {
+        if (typeof f.after === 'string' && !f.after.includes('\0') && f.after.length <= 512_000) {
+          lineAttributions.recordEdit({
+            checkoutId: id,
+            filePath: f.path,
+            nextText: f.after,
+            author: 'ai',
+            taskId: id,
+            turnId,
+            model,
+          })
+        }
+      }
+      await maybeAutoVerifyTask(services, id, turnId)
+    } finally {
+      completeBotRoomDispatchOnTurnEnd(services, id)
+      runAutoWaitReconcile()
+    }
+  }
   tasks.spendLimit = new UnattendedSpend(db, store, () => preferences.get().unattendedSpendLimitUsd)
   tasks.spendLimit.prune()
   tasks.spendLimit.limitUsd()
   const pendingChanges = new Map<string, Promise<void>>()
   tasks.onBeforeStart = (id) => {
+    if (!sessionLifecycle.canSendStructuredMessage(id)) {
+      throw new HttpError(
+        409,
+        'This thread is currently active in an interactive terminal. Return to chat before sending structured messages.',
+      )
+    }
+    // Transparently wake any hibernated session before the turn starts.
+    if (sessionLifecycle.resumeHibernated(id)) {
+      activity.add('task', id, 'Resumed hibernated session')
+    }
     const existing = pendingChanges.get(id)
     if (existing) return existing
     const work = applyPendingHarness(services, id).finally(() => pendingChanges.delete(id))
@@ -771,6 +854,19 @@ export function createServices(
     botAvatars,
     botMemoryReview,
     botWakeups,
+    botItems,
+    botSuggestions,
+    browserCookieImports,
+    lineAttributions,
+    botRooms,
+    externalTrust,
+    localConnectors,
+    repoConfigs,
+    externalSecrets,
+    memoryReaddGuard,
+    providerAccounts,
+    mcpSkillsDiscovery,
+    sessionLifecycle,
     activity,
     commands,
     pulls,
@@ -831,6 +927,60 @@ export function createServices(
   mcpActionReceipts.reconcilePendingOnStartup()
   // Before any thread can run, apply the latest move decisions, including after a backup restore.
   reconcileTransferOwnership(db, store)
+  // Periodic background reconciliation for Bot Item auto-waits, scheduled Look Around, enabled local connectors & idle session hibernation.
+  const lifecycleTimer = setInterval(() => {
+    try {
+      runAutoWaitReconcile()
+      void tickScheduledBotLookArounds(services).catch(() => {})
+      localConnectors.tickEnabledConnectors(services)
+      const hibSettings = sessionLifecycle.getHibernationSettings()
+      if (hibSettings.enabled) {
+        const now = Date.now()
+        const workspace = store.get()
+        const allTasks = workspace.tasks
+        const openApprovals = approvals.list()
+        const openQuestions = questions.list()
+        const openTerminals = terminals.list()
+        const hibernatedIds = new Set(sessionLifecycle.listHibernated().map((h) => h.taskId))
+        for (const t of allTasks) {
+          if (t.archivedAt || t.replica || !t.sessionId || hibernatedIds.has(t.id)) continue
+          const lastActivityMs = Date.parse(t.updatedAt ?? t.createdAt)
+          const idleMs = Number.isFinite(lastActivityMs) ? Math.max(0, now - lastActivityMs) : 0
+          const hasPending =
+            openApprovals.some((a) => a.taskId === t.id) ||
+            openQuestions.some((q) => q.taskId === t.id)
+          const hasChildren =
+            allTasks.some(
+              (c) =>
+                !c.archivedAt &&
+                (c.delegation?.parentTaskId === t.id || c.botJob?.botId === t.id) &&
+                (c.status === 'running' || Boolean(c.activeRunId)),
+            ) || openTerminals.some((term) => term.taskId === t.id)
+          const provider = t.harness?.provider ?? ''
+          const supportsResume = ['claude', 'codex', 'opencode', 'pi'].includes(provider)
+          sessionLifecycle.tryHibernate(t.id, t.sessionId, {
+            turnDone: t.status === 'done' && !t.activeRunId && !t.queue?.length,
+            hasPendingHumanInput: hasPending,
+            hasActiveChildrenOrTerminals: hasChildren,
+            hasActiveViewer: false,
+            providerSupportsResume: supportsResume,
+            idleMs,
+          })
+        }
+      }
+    } catch {
+      // Non-fatal periodic maintenance; database may have closed during teardown.
+    }
+  }, 15_000)
+  lifecycleTimer.unref()
+  services.acpController.signal.addEventListener(
+    'abort',
+    () => {
+      clearInterval(lifecycleTimer)
+      localConnectors.stopAll()
+    },
+    { once: true },
+  )
   services.peers.internet.registerRemoteMcp(
     (claim, authorize) => remoteMcpTool(services, claim, authorize),
     () => enabledStudioTools(preferences.get()).automations,
@@ -887,6 +1037,19 @@ export interface Services {
   titles: TitleGeneration
   botMemoryReview: BotMemoryReview
   botWakeups: BotWakeups
+  botItems: BotItemStore
+  botSuggestions: BotSuggestionStore
+  browserCookieImports: BrowserCookieImportStore
+  lineAttributions: LineAttributionStore
+  botRooms: BotRoomStore
+  externalTrust: ExternalTrustAndConnectorStore
+  localConnectors: LocalConnectorManager
+  repoConfigs: RepoConfigAndWorkspaceStore
+  externalSecrets: ExternalSecretResolver
+  memoryReaddGuard: BotMemoryReaddGuard
+  providerAccounts: ProviderAccountStore
+  mcpSkillsDiscovery: McpSkillsDiscoveryStore
+  sessionLifecycle: SessionLifecycleStore
   botAvatars: BotAvatars
   activity: Activity
   taskReviews: TaskReviews

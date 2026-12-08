@@ -106,6 +106,7 @@ const postReadPaths = new Set([
   '/api/scm/repositories/forge/read',
   '/api/scm/repositories/forge/inspect',
   '/api/scm/repositories/github/read',
+  '/api/scm/repositories/github/owners',
   '/api/scm/repositories/git-status',
   '/api/scm/directories/read',
   '/api/scm/open-targets',

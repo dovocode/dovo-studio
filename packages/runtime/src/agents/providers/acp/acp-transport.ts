@@ -34,38 +34,67 @@ export function openAcpTransport<T extends Lifecycle>(
     child.stderr.on('data', onStderr)
   } else child.stderr.resume()
   let inputClosed = false
-  const active = connect(
-    ndJsonStream(
-      new WritableStream<Uint8Array>({
-        write: (chunk) =>
-          new Promise<void>((resolve, reject) => {
-            child.stdin.write(chunk, (error) => (error ? reject(error) : resolve()))
-          }),
-      }),
-      new ReadableStream<Uint8Array>({
-        start: (controller) => {
-          child.stdout.on('data', (chunk: Buffer) => {
-            // Buffer is already a Uint8Array; copying each stdout chunk doubles transient
-            // allocation for large ACP messages before the SDK's framing buffer sees it.
-            if (!inputClosed) controller.enqueue(chunk)
-          })
-          child.stdout.on('end', () => {
-            if (!inputClosed) controller.close()
-            inputClosed = true
-          })
-          child.stdout.on('error', (error) => {
-            if (!inputClosed) controller.error(error)
-            inputClosed = true
-          })
-        },
-        cancel: () => {
+  const rawStream = ndJsonStream(
+    new WritableStream<Uint8Array>({
+      write: (chunk) =>
+        new Promise<void>((resolve, reject) => {
+          child.stdin.write(chunk, (error) => (error ? reject(error) : resolve()))
+        }),
+    }),
+    new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        child.stdout.on('data', (chunk: Buffer) => {
+          // Buffer is already a Uint8Array; copying each stdout chunk doubles transient
+          // allocation for large ACP messages before the SDK's framing buffer sees it.
+          if (!inputClosed) controller.enqueue(chunk)
+        })
+        child.stdout.on('end', () => {
+          if (!inputClosed) controller.close()
           inputClosed = true
-          child.stdout.destroy()
+        })
+        child.stdout.on('error', (error) => {
+          if (!inputClosed) controller.error(error)
+          inputClosed = true
+        })
+      },
+      cancel: () => {
+        inputClosed = true
+        child.stdout.destroy()
+      },
+    }),
+    { maxMessageBytes: ACP_MAX_MESSAGE_BYTES },
+  )
+  // MCP-forwarded form elicitations may omit `mode` (defaulting to "form"). Normalize before the
+  // ACP SDK's strict `zCreateElicitationRequest` discriminator rejects them with -32602.
+  const stream: Stream = {
+    ...rawStream,
+    readable: rawStream.readable.pipeThrough(
+      new TransformStream({
+        transform(message, controller) {
+          if (
+            message &&
+            typeof message === 'object' &&
+            'method' in message &&
+            message.method === 'elicitation/create' &&
+            'params' in message &&
+            message.params &&
+            typeof message.params === 'object' &&
+            !Array.isArray(message.params) &&
+            !('mode' in message.params) &&
+            'requestedSchema' in message.params
+          ) {
+            controller.enqueue({
+              ...message,
+              params: { ...message.params, mode: 'form' },
+            })
+            return
+          }
+          controller.enqueue(message)
         },
       }),
-      { maxMessageBytes: ACP_MAX_MESSAGE_BYTES },
     ),
-  )
+  }
+  const active = connect(stream)
   let rejectExit: (error: Error) => void = () => {}
   const exited = new Promise<never>((_, reject) => {
     rejectExit = reject

@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { isExternalSecretUri } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
 
 const prefix = 'dovo-stored-secret:'
@@ -43,7 +44,9 @@ export class McpSecrets {
     return value
   }
   private project(value: unknown, sensitive = false): unknown {
-    if (sensitive && typeof value === 'string') return this.reference(value)
+    if (sensitive && typeof value === 'string') {
+      return isExternalSecretUri(value) ? value : this.reference(value)
+    }
     if (Array.isArray(value)) {
       const next = value.map((entry) =>
         sensitive ? this.project(entry, true) : this.public(entry),
@@ -66,7 +69,9 @@ export class McpSecrets {
     return value
   }
   private collect(value: unknown, sensitive = false): Map<string, string> {
-    if (sensitive && typeof value === 'string') return new Map([[this.reference(value), value]])
+    if (sensitive && typeof value === 'string') {
+      return isExternalSecretUri(value) ? new Map() : new Map([[this.reference(value), value]])
+    }
     if (!value || typeof value !== 'object') return new Map()
     this.privateObjects.add(value)
     const cached = sensitive ? undefined : this.secretCache.get(value)

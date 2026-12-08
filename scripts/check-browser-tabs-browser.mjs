@@ -69,6 +69,7 @@ import {resolveSettingsTarget} from '@dovo/protocol';
 export * from '@dovo/protocol';
 export {useSecretReferenceCheck} from '${root}packages/studio-core/src/use-secret-reference-check';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
+export {ToastContext,useToast} from '${root}packages/studio-core/src/toast.tsx';
 export {updateTask,createTask} from '${root}packages/studio-core/src/workspace/actions.ts';
 export {studioSyntaxTheme} from '${root}packages/studio-core/src/themes.ts';
 export {DiscoveryCache} from '${root}packages/client-runtime/src/index.ts';

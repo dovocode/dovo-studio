@@ -548,7 +548,10 @@ function TaskListRowView({
     ? uiText('Running subagents, {value0}', { value0: runningSubagents })
     : undefined
   const RowStatusIcon = StatusIcon ?? CircleDashed
-  const statusLabel = row.online ? inputLabel || state || uiText('Ready') : uiText('Offline')
+  const checkpointPrefix = task.statusCheckpoint ? `${task.statusCheckpoint.status} · ` : ''
+  const statusLabel = row.online
+    ? `${checkpointPrefix}${inputLabel || state || uiText('Ready')}`
+    : uiText('Offline')
   const layoutValues: WorkspaceRowValues | undefined = layout && {
     icon: settled ? undefined : { content: leadingBadge },
     title: { text: task.title, icon: task.pinned && <Pin size={12} color={colors.muted} /> },

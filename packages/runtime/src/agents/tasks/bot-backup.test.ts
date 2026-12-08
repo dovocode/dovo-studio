@@ -273,6 +273,7 @@ it('steps through an ordered backupAgentIds failover chain and stops without loo
     expect(t.activeRunId).toBeUndefined()
     expect(t.status).toBe('failed')
     expect(t.queuePaused).toBe(true)
+    expect(t.turns).toHaveLength(5)
   })
   // Already on opencode, tries backup-1 (claude), then stops (opencode already failed).
   expect(f.inputs.map((i) => i.agent.provider)).toEqual(['opencode', 'claude'])

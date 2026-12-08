@@ -102,6 +102,7 @@ export const opencodeV2Adapter = {
     const lease = client(run.agent.endpoint, run.agent.env, true)
     const api = lease.value
     const registered: string[] = []
+    const ownedDovoTaskServers = new Set<string>()
     let ephemeralSessionId: string | undefined
     const location = { directory: run.cwd }
     try {
@@ -118,6 +119,14 @@ export const opencodeV2Adapter = {
         if (!server.enabled) continue
         const name = `${namespace}_${server.name}`
         registered.push(name)
+        if (
+          server.name === 'dovo_task' &&
+          run.taskId &&
+          (server.envValues?.DOVO_TASK_ID === run.taskId ||
+            server.headerValues?.['X-Dovo-Task-Id'] === run.taskId)
+        ) {
+          ownedDovoTaskServers.add(name)
+        }
         await api.mcp.add(
           {
             server: name,
@@ -179,7 +188,9 @@ export const opencodeV2Adapter = {
           resource: '*',
           effect:
             run.agent.permission === 'read-only'
-              ? 'deny'
+              ? ownedDovoTaskServers.has(name)
+                ? 'allow'
+                : 'deny'
               : toolPolicyDisposition(run, 'other') === 'allow'
                 ? 'allow'
                 : 'ask',

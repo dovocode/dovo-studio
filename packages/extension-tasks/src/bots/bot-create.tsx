@@ -44,6 +44,7 @@ import {
   permissionPolicyUIIssue,
 } from '@dovo/studio-ui'
 import { botCreateHosts, botPairing, type BotCreateHost } from './bot-create-host'
+import { BotTemplateGalleryAndImport } from './bot-template-gallery'
 
 type AgentDraft = { harness: TaskHarness }
 type Pending = {
@@ -59,6 +60,7 @@ type Draft = {
   role: string
   responsibilities: string
   firstTask: string
+  templateId?: string
   pairing?: number
   pending?: Pending
 }
@@ -258,6 +260,9 @@ export function BotCreateForm({
                       },
                       role: draft.role.trim(),
                       responsibilities: draft.responsibilities,
+                      ...(draft.templateId && host.snapshot?.botTemplatesV2Supported
+                        ? { templateId: draft.templateId }
+                        : {}),
                     }),
                   }
                   change({ pending: request })
@@ -330,6 +335,30 @@ export function BotCreateForm({
             <legend className="sr-only">Bot purpose</legend>
             <details className="space-y-2 text-sm">
               <summary className="cursor-pointer">{uiText('Use a Bot template')}</summary>
+              <BotTemplateGalleryAndImport
+                onSelectTemplate={(selectedTemplate) => {
+                  change({
+                    name: session.draft.name.trim() ? session.draft.name : selectedTemplate.name,
+                    role: session.draft.role.trim() ? session.draft.role : selectedTemplate.role,
+                    responsibilities: session.draft.responsibilities.trim()
+                      ? session.draft.responsibilities
+                      : selectedTemplate.responsibilities,
+                    firstTask: session.draft.firstTask.trim()
+                      ? session.draft.firstTask
+                      : selectedTemplate.firstChatPrompt,
+                    templateId: selectedTemplate.id,
+                  })
+                }}
+                onSelectImportPlan={(plan) => {
+                  change({
+                    name: session.draft.name.trim() ? session.draft.name : plan.suggestedName,
+                    role: session.draft.role.trim() ? session.draft.role : plan.suggestedRole,
+                    responsibilities: session.draft.responsibilities.trim()
+                      ? session.draft.responsibilities
+                      : plan.suggestedResponsibilities,
+                  })
+                }}
+              />
               <Textarea
                 aria-label={uiText('Bot template')}
                 rows={3}

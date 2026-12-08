@@ -21,6 +21,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import {
   McpError,
   ErrorCode,
+  ResultSchema,
   CallToolResultSchema,
   CallToolRequestSchema,
   ListToolsResultSchema,
@@ -31,6 +32,10 @@ import {
   type Tool,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js'
+import {
+  discoverMcpServerSkills,
+  type DiscoveredMcpSkillPayload,
+} from '../agents/catalogs/mcp-skills-discovery.js'
 import {
   decode,
   mcpServerSchema,
@@ -846,6 +851,63 @@ export class McpApps {
       return Buffer.from(text)
     } finally {
       this.release(session)
+    }
+  }
+  /** Discover skills advertised by an MCP server via the MCP Skills Discovery Protocol (2026-07-28). */
+  async discoverSkills(
+    server: McpServer,
+    cwd: string,
+    signal: AbortSignal,
+  ): Promise<DiscoveredMcpSkillPayload[]> {
+    const client = new Client(
+      { name: 'dovo-studio-skills', version: '1.0.0' },
+      { capabilities: {} },
+    )
+    let transport: Transport =
+      server.transport === 'stdio'
+        ? new DiagnosticStdioTransport({
+            command: server.command,
+            args: server.args,
+            env: {
+              ...Object.fromEntries(
+                Object.entries(processEnvironment()).filter(
+                  (entry): entry is [string, string] => typeof entry[1] === 'string',
+                ),
+              ),
+              ...mcpServerEnvironment(server),
+            },
+            cwd,
+          })
+        : new StreamableHTTPClientTransport(new URL(server.url), {
+            ...mcpHttpOptions(mcpHeaders(server)),
+            authProvider: this.oauth.provider(server),
+          })
+    const timeout = AbortSignal.any([this.controller.signal, signal, AbortSignal.timeout(15_000)])
+    try {
+      try {
+        await client.connect(transport, { signal: timeout })
+      } catch (error) {
+        await transport.close().catch(() => {})
+        if (
+          server.transport !== 'http' ||
+          !(error instanceof StreamableHTTPError) ||
+          ![404, 405, 406].includes(error.code ?? 0)
+        )
+          throw error
+        transport = new SSEClientTransport(new URL(server.url), {
+          ...mcpHttpOptions(mcpHeaders(server)),
+          authProvider: this.oauth.provider(server),
+        })
+        await client.connect(transport, { signal: timeout })
+      }
+      return await discoverMcpServerSkills((method, params) =>
+        client.request({ method, params: params ?? {} }, ResultSchema, {
+          signal: timeout,
+          timeout: 10_000,
+        }),
+      )
+    } finally {
+      await client.close().catch(() => {})
     }
   }
   /** The returned session stays leased; callers must release it. */

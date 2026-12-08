@@ -591,7 +591,7 @@ it('wakes live sync on a committed thread change instead of waiting for its peri
 })
 it('pushes small deltas and replays updates after reconnect without a second baseline', async () => {
   const { runtime, open } = await setup()
-  const first = await open()
+  const first = await open(token, 2)
   expect(first.resumeHeartbeat).toBe(true)
   first.socket.send(JSON.stringify({ type: 'resume' }))
   const baseline = await first.wait('snapshot')
@@ -612,7 +612,7 @@ it('pushes small deltas and replays updates after reconnect without a second bas
   )
   first.socket.close()
   await once(first.socket, 'close')
-  const second = await open()
+  const second = await open(token, 2)
   second.socket.send(
     JSON.stringify({ type: 'resume', epoch: baseline.epoch, sequence: baseline.sequence }),
   )

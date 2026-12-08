@@ -1,10 +1,25 @@
 import { routineMonitorUrl } from './routine-policy.js'
 import { githubPipelineAttempt } from './pipeline-wait.js'
+import { isRruleSchedule, nextRruleOccurrence } from './rrule.js'
 import { mcpEventArguments, mcpEventBotId } from './triggers.js'
 import { CronDate, CronExpressionParser } from 'cron-parser'
 import { resolveTaskAgent } from '../workspace.js'
 import { supportsAccess } from '../auth/access.js'
 import type { Automation, Task, Workspace } from '../workspace.js'
+
+/** Resolve the next scheduled timestamp (ms) for either a cron expression or an RFC 5545 RRULE. */
+export function nextScheduleTime(
+  schedule: string,
+  timezone: string,
+  currentDate = new Date(),
+): number {
+  if (!schedule.trim() || !timezone.trim()) throw new Error('Missing schedule')
+  new Intl.DateTimeFormat('en', { timeZone: timezone })
+  if (isRruleSchedule(schedule)) {
+    return Date.parse(nextRruleOccurrence(schedule, currentDate, timezone))
+  }
+  return CronExpressionParser.parse(schedule, { tz: timezone, currentDate }).next().getTime()
+}
 
 /** Only completed ancestors may supply inputs, including across review gates. */
 export function automationInputSources(flow: Pick<Automation, 'nodes' | 'edges'>, nodeId: string) {
@@ -72,8 +87,10 @@ export function automationIssues(
   const errors: string[] = []
   if (flow.monitor) {
     try {
+      const hasUrl = Boolean(flow.monitor.url.trim())
+      const hasPrecheck = Boolean(flow.monitor.precheck?.command.trim())
       if (flow.monitor.mcp) {
-        if (flow.monitor.url) throw new Error('Choose one monitoring source.')
+        if (hasUrl) throw new Error('Choose one monitoring source.')
         const targets = new Set(
           flow.nodes.filter((node) => node.data.kind === 'task').map((node) => node.data.botId),
         )
@@ -81,10 +98,17 @@ export function automationIssues(
           throw new Error('MCP monitoring needs one Bot target.')
         if (!flow.monitor.mcp.server.trim() || !flow.monitor.mcp.uri.trim())
           throw new Error('Choose an MCP server and resource URI.')
-      } else routineMonitorUrl(flow.monitor.url)
+      } else if (hasUrl) {
+        routineMonitorUrl(flow.monitor.url)
+      } else if (!hasPrecheck) {
+        throw new Error('Choose a monitoring source or shell precheck command.')
+      }
+      if (flow.monitor.precheck && !flow.monitor.precheck.command.trim()) {
+        throw new Error('Enter a shell precheck command.')
+      }
     } catch {
       errors.push(
-        'Choose an HTTP or HTTPS source without credentials, or an MCP resource for one Bot target.',
+        'Choose an HTTP or HTTPS source without credentials, an MCP resource for one Bot target, or a shell precheck command.',
       )
     }
   }
@@ -192,9 +216,7 @@ export function automationIssues(
     }
     if (data.kind === 'trigger' && data.trigger === 'schedule') {
       try {
-        if (!data.schedule.trim() || !data.timezone.trim()) throw new Error('Missing schedule')
-        new Intl.DateTimeFormat('en', { timeZone: data.timezone })
-        CronExpressionParser.parse(data.schedule, { tz: data.timezone }).next()
+        nextScheduleTime(data.schedule, data.timezone)
       } catch {
         errors.push('Enter a valid cron expression and time zone.')
       }

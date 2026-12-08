@@ -57,7 +57,7 @@ import {
 import { acpClientTools } from './acp-client-tools.js'
 import { updateSubagents } from '../../execution/subagents.js'
 import { IdleProviders, releaseIdleProvider } from '../../execution/warm-processes.js'
-import { watchAntigravityOutcome } from './antigravity-outcome.js'
+import { watchAntigravityTurn } from './antigravity-outcome.js'
 import { readAntigravityTranscript } from './antigravity-transcript.js'
 import { antigravityProfile } from './antigravity-profile.js'
 import { antigravityPluginSkills } from './antigravity-skills.js'
@@ -79,6 +79,7 @@ type WarmAcp = {
   goalAvailable: boolean
   commandsReceived: boolean
   lastCostUsd?: number
+  processStartedAtMs: number
   native: {
     agents: Subagent[]
     children: Map<string, SubagentUpdate>
@@ -123,6 +124,47 @@ function rawOutputExitCode(rawOutput: unknown): number | undefined {
   return undefined
 }
 
+const BACKGROUND_TASK_ID = /Tool is running as a background task with task id:\s*([^\s"'`\n]+)/i
+
+function isDaemonToolInput(rawInput: unknown): boolean {
+  return Boolean(
+    rawInput &&
+    typeof rawInput === 'object' &&
+    (rawInput as Record<string, unknown>).IsDaemon === true,
+  )
+}
+
+function isNonDaemonScheduleTool(title: string | undefined, rawInput: unknown): boolean {
+  if (isDaemonToolInput(rawInput)) return false
+  if (title && title.trim().toLowerCase() === 'schedule') return true
+  if (rawInput && typeof rawInput === 'object') {
+    const input = rawInput as Record<string, unknown>
+    if (input.DurationSeconds !== undefined || input.CronExpression !== undefined) return true
+  }
+  return false
+}
+
+function extractToolText(rawOutput: unknown, content: unknown): string {
+  const parts: string[] = []
+  if (typeof rawOutput === 'string') parts.push(rawOutput)
+  else if (rawOutput && typeof rawOutput === 'object') {
+    const record = rawOutput as Record<string, unknown>
+    for (const key of ['output', 'stdout', 'text', 'content', 'message']) {
+      if (typeof record[key] === 'string') parts.push(record[key])
+    }
+  }
+  if (Array.isArray(content)) {
+    for (const item of content) {
+      if (!item || typeof item !== 'object') continue
+      const block = item as { content?: { type?: unknown; text?: unknown }; text?: unknown }
+      if (typeof block.text === 'string') parts.push(block.text)
+      else if (block.content?.type === 'text' && typeof block.content.text === 'string')
+        parts.push(block.content.text)
+    }
+  }
+  return parts.join('\n')
+}
+
 function acpSpareKey(launch: AcpLaunch, capabilities: ClientCapabilities) {
   const normalizedEnv = Object.entries(launch.env ?? {})
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
@@ -130,9 +172,15 @@ function acpSpareKey(launch: AcpLaunch, capabilities: ClientCapabilities) {
   return JSON.stringify([launch.command, launch.args, normalizedEnv, capabilities])
 }
 
-export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean) }): AgentAdapter {
+export function createAcpAdapter(options?: {
+  prewarm?: boolean | (() => boolean)
+  antigravitySteerSettleMs?: number
+  antigravityIdleSettleMs?: number
+}): AgentAdapter {
   const isPrewarmEnabled = () =>
     typeof options?.prewarm === 'function' ? options.prewarm() : (options?.prewarm ?? false)
+  const antigravitySteerSettleMs = options?.antigravitySteerSettleMs ?? 1500
+  const antigravityIdleSettleMs = options?.antigravityIdleSettleMs ?? 5000
   const v2 = createAcpV2Adapter()
   const spares = new AcpPrewarmer()
   const idle = new IdleProviders<WarmAcp>(
@@ -258,11 +306,83 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
       const completedCompactions = new Set<string>()
       let compactionCompletedThisTurn = false
       let updatedConfig: SessionConfigOption[] | undefined
-      let checkOutcome: ReturnType<typeof watchAntigravityOutcome>
-      let failPrompt: ((error: Error) => void) | undefined
+      const processStartedAtMs = reusable?.processStartedAtMs ?? Date.now()
+      let turnWatcher: ReturnType<typeof watchAntigravityTurn>
+      let settlePrompt:
+        | ((outcome: { result: PromptResponse; withoutReceipt: boolean }) => void)
+        | undefined
+      let failPrompt: ((error: unknown) => void) | undefined
       let failedBeforeReceipt = false
+      let completedWithoutReceipt = false
       let sawUsage = false
+      let sawReplyUsage = false
+      let sawAssistantText = false
       let diagnosticTail = ''
+      let openInteractions = 0
+      const openForegroundTools = new Set<string>()
+      const daemonToolIds = new Set<string>()
+      const backgroundTaskIds = new Set<string>()
+      let hasActiveSchedule = false
+      let promptSequence = 0
+      let steeredCount = 0
+      let settleTimer: ReturnType<typeof setTimeout> | undefined
+      let settleRetries = 0
+      const clearSettleTimer = () => {
+        if (!settleTimer) return
+        clearTimeout(settleTimer)
+        settleTimer = undefined
+      }
+      const scheduleAntigravitySettle = (delayMs?: number) => {
+        clearSettleTimer()
+        if (!antigravity || !prompting || cancelling || !settlePrompt) return
+        if (
+          !sawReplyUsage ||
+          openInteractions > 0 ||
+          openForegroundTools.size > 0 ||
+          hasActiveSchedule ||
+          nativeAgents.some(nativeAgentWorking)
+        )
+          return
+        if (!turnWatcher && (steeredCount === 0 || !sawAssistantText)) return
+        const waitMs =
+          delayMs ??
+          (steeredCount > 0 && turnWatcher ? antigravitySteerSettleMs : antigravityIdleSettleMs)
+        settleTimer = setTimeout(() => {
+          settleTimer = undefined
+          if (
+            cancelling ||
+            !prompting ||
+            !settlePrompt ||
+            !sawReplyUsage ||
+            openInteractions > 0 ||
+            openForegroundTools.size > 0 ||
+            hasActiveSchedule ||
+            nativeAgents.some(nativeAgentWorking)
+          )
+            return
+          if (turnWatcher) {
+            const outcome = turnWatcher.inspect({ backgroundTaskIds })
+            if (outcome.kind === 'error') {
+              failedBeforeReceipt = true
+              failPrompt?.(outcome.error)
+              return
+            }
+            if (outcome.kind === 'completed') {
+              settlePrompt({ result: { stopReason: 'end_turn' }, withoutReceipt: true })
+              return
+            }
+            if (steeredCount > 0 && settleRetries < 3) {
+              settleRetries += 1
+              scheduleAntigravitySettle(Math.min(antigravitySteerSettleMs, 1000))
+            }
+            return
+          }
+          if (steeredCount > 0 && sawAssistantText) {
+            settlePrompt({ result: { stopReason: 'end_turn' }, withoutReceipt: true })
+          }
+        }, waitMs)
+        settleTimer.unref()
+      }
       const children = reusable?.native.children ?? new Map<string, SubagentUpdate>()
       const lifetime = reusable?.native.lifetime ?? new AbortController()
       const native = reusable?.native
@@ -323,77 +443,91 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
                 ? run
                 : undefined
           if (lifetime.signal.aborted || !owner) return { action: 'cancel' }
-          run.onEvent?.('elicitation/create', params)
-          const form = decodeResult(
-            mutableStruct({
-              mode: Schema.Literal('form'),
-              message: Schema.String,
-              requestedSchema: Schema.Unknown,
-            }),
-            params,
-          )
-          if (!form.success) {
-            run.onActivity('This ACP input request is not a supported form')
-            return {
-              action: 'cancel',
+          openInteractions += 1
+          clearSettleTimer()
+          try {
+            if (prompting) run.onPromptAccepted?.()
+            run.onEvent?.('elicitation/create', params)
+            const form = decodeResult(
+              mutableStruct({
+                mode: Schema.optional(Schema.Literal('form')),
+                message: Schema.String,
+                requestedSchema: Schema.Unknown,
+              }),
+              params,
+            )
+            if (!form.success) {
+              run.onActivity('This ACP input request is not a supported form')
+              return {
+                action: 'cancel',
+              }
             }
+            const content = await formQuestions(
+              form.data.message,
+              form.data.requestedSchema,
+              owner,
+              AbortSignal.any([lifetime.signal, owner.signal]),
+            )
+            return content
+              ? {
+                  action: 'accept',
+                  content,
+                }
+              : {
+                  action: 'decline',
+                }
+          } finally {
+            openInteractions -= 1
           }
-          const content = await formQuestions(
-            form.data.message,
-            form.data.requestedSchema,
-            owner,
-            lifetime.signal,
-          )
-          return content
-            ? {
-                action: 'accept',
-                content,
-              }
-            : {
-                action: 'decline',
-              }
         },
         requestPermission: async (params) => {
           const owner = requestRun(params.sessionId)
           if (cancelling || lifetime.signal.aborted || !owner)
             return { outcome: { outcome: 'cancelled' } }
-          if (prompting) run.onPromptAccepted?.()
-          run.onEvent?.('permission', params)
-          const toolCall = mergeAcpToolCall(
-            permissionTools.get(toolKey(params.sessionId, params.toolCall.toolCallId)),
-            params.toolCall,
-          )
-          const disposition = await acpPermissionDisposition(
-            owner,
-            ['read', 'search', 'think'].includes(toolCall.kind ?? '')
-              ? 'read'
-              : toolCall.kind === 'edit'
-                ? 'edit'
-                : 'other',
-            permissionProvider,
-            toolCall,
-          )
-          const allow =
-            disposition === 'allow' ||
-            (disposition === 'ask' &&
-              (await owner.approve(
-                toolCall.title ?? 'ACP tool request',
-                JSON.stringify(toolCall, null, 2),
-                toolCall.kind === 'fetch' ? 'web' : undefined,
-              )) !== 'deny')
-          if (cancelling || run.signal.aborted) return { outcome: { outcome: 'cancelled' } }
-          const option = params.options.find(
-            (option) => option.kind === (allow ? 'allow_once' : 'reject_once'),
-          )
-          return {
-            outcome: option
-              ? {
-                  outcome: 'selected',
-                  optionId: option.optionId,
-                }
-              : {
-                  outcome: 'cancelled',
-                },
+          openInteractions += 1
+          clearSettleTimer()
+          try {
+            if (prompting) run.onPromptAccepted?.()
+            run.onEvent?.('permission', params)
+            const toolCall = mergeAcpToolCall(
+              permissionTools.get(toolKey(params.sessionId, params.toolCall.toolCallId)),
+              params.toolCall,
+            )
+            const disposition = await acpPermissionDisposition(
+              owner,
+              ['read', 'search', 'think'].includes(toolCall.kind ?? '')
+                ? 'read'
+                : toolCall.kind === 'edit'
+                  ? 'edit'
+                  : 'other',
+              permissionProvider,
+              toolCall,
+            )
+            const allow =
+              disposition === 'allow' ||
+              (disposition === 'ask' &&
+                (await owner.approve(
+                  toolCall.title ?? 'ACP tool request',
+                  JSON.stringify(toolCall, null, 2),
+                  toolCall.kind === 'fetch' ? 'web' : undefined,
+                )) !== 'deny')
+            if (cancelling || run.signal.aborted) return { outcome: { outcome: 'cancelled' } }
+            const option = allow
+              ? params.options.find((option) => option.kind === 'allow_once')
+              : (params.options.find((option) => option.kind === 'reject_once') ??
+                params.options.find((option) => option.kind === 'reject_always'))
+            return {
+              outcome: option
+                ? {
+                    outcome: 'selected',
+                    optionId: option.optionId,
+                  }
+                : {
+                    outcome: 'cancelled',
+                  },
+            }
+          } finally {
+            openInteractions -= 1
           }
         },
         sessionUpdate: (params) => {
@@ -488,6 +622,36 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
           )
             run.onPromptAccepted?.()
           if (params.update.sessionUpdate === 'tool_call') run.onTextBoundary?.()
+          if (
+            antigravity &&
+            (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update')
+          ) {
+            if (isDaemonToolInput(update.rawInput)) {
+              daemonToolIds.add(update.toolCallId)
+              openForegroundTools.delete(update.toolCallId)
+            }
+            if (isNonDaemonScheduleTool(update.title ?? undefined, update.rawInput))
+              hasActiveSchedule = true
+            if (
+              update.rawInput &&
+              typeof update.rawInput === 'object' &&
+              (update.rawInput as Record<string, unknown>).Action === 'kill' &&
+              typeof (update.rawInput as Record<string, unknown>).TaskId === 'string'
+            ) {
+              backgroundTaskIds.delete(
+                (update.rawInput as Record<string, unknown>).TaskId as string,
+              )
+            }
+            if (!daemonToolIds.has(update.toolCallId)) {
+              const outputText = extractToolText(update.rawOutput, update.content)
+              const bgMatch = BACKGROUND_TASK_ID.exec(outputText)
+              if (bgMatch?.[1]) backgroundTaskIds.add(bgMatch[1])
+            }
+            if (update.status === 'completed' || update.status === 'failed')
+              openForegroundTools.delete(update.toolCallId)
+            else if (!daemonToolIds.has(update.toolCallId))
+              openForegroundTools.add(update.toolCallId)
+          }
           // agy reports run_command as completed even when the shell exits non-zero.
           const exitCode =
             antigravity &&
@@ -500,18 +664,41 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
               ? { ...params, update: { ...update, status: 'failed' as const } }
               : params
           run.onEvent?.(params.update.sessionUpdate, emitted)
-          if (checkOutcome && failPrompt) {
-            if (update.sessionUpdate === 'usage_update') sawUsage = true
+          if (update.sessionUpdate === 'usage_update') {
+            sawUsage = true
+            sawReplyUsage = true
+            settleRetries = 0
+            scheduleAntigravitySettle()
+          } else if (
+            [
+              'agent_message_chunk',
+              'agent_thought_chunk',
+              'tool_call',
+              'tool_call_update',
+              'compaction_update',
+              'subagent_update',
+            ].includes(update.sessionUpdate)
+          ) {
+            sawReplyUsage = false
+            settleRetries = 0
+            clearSettleTimer()
+            if (
+              update.sessionUpdate === 'agent_message_chunk' &&
+              update.content.type === 'text' &&
+              update.content.text.length > 0
+            )
+              sawAssistantText = true
+          }
+          if (turnWatcher && failPrompt) {
             if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text')
               diagnosticTail = (diagnosticTail + update.content.text.slice(-512)).slice(-512)
             if (sawUsage && /\b(?:auth_not_found|UNAUTHENTICATED)\b/i.test(diagnosticTail)) {
               // Usage and output can arrive in either order. Only a current terminal error in
               // the provider log can end a prompt that never returned its ACP receipt.
-              const failure = checkOutcome()
+              const failure = turnWatcher.error()
               if (failure && providerFailureKind(failure) === 'authentication') {
                 failedBeforeReceipt = true
                 failPrompt(failure)
-                failPrompt = undefined
               }
             }
           }
@@ -587,6 +774,7 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
       let cleanupError: unknown
       const abort = () => {
         cancelling = true
+        clearSettleTimer()
         if (sessionId) {
           setTimeout(() => {
             void connection.close()
@@ -749,6 +937,7 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
                   goalAvailable,
                   commandsReceived,
                   lastCostUsd,
+                  processStartedAtMs,
                   native: state,
                 })
                 if (run.taskId) idle.delete(run.taskId)
@@ -902,7 +1091,53 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
           )
         prompting = true
         state.prompting = true
-        const pendingPrompts: Array<Promise<PromptResponse>> = []
+        const promptOutcome = new Promise<{ result: PromptResponse; withoutReceipt: boolean }>(
+          (resolve, reject) => {
+            let done = false
+            settlePrompt = (outcome) => {
+              if (done) return
+              done = true
+              clearSettleTimer()
+              settlePrompt = undefined
+              failPrompt = undefined
+              resolve(outcome)
+            }
+            failPrompt = (error) => {
+              if (done) return
+              done = true
+              clearSettleTimer()
+              settlePrompt = undefined
+              failPrompt = undefined
+              reject(error)
+            }
+          },
+        )
+        const dispatchPrompt = (request: PromptRequest, isSteer: boolean) => {
+          const sequence = ++promptSequence
+          if (isSteer) {
+            steeredCount += 1
+            hasActiveSchedule = false
+            turnWatcher?.advanceBaseline()
+          }
+          sawReplyUsage = false
+          sawAssistantText = false
+          settleRetries = 0
+          clearSettleTimer()
+          const pending = rpc.request(methods.agent.session.prompt, request)
+          void pending.then(
+            (response) => {
+              run.onTextBoundary?.()
+              if (response.usage)
+                run.onEvent?.('dovo/acp/usage', { sessionId: id, usage: response.usage })
+              if (sequence !== promptSequence) return
+              settlePrompt?.({ result: response, withoutReceipt: false })
+            },
+            (error) => {
+              if (sequence !== promptSequence) return
+              failPrompt?.(error)
+            },
+          )
+        }
         if (launch.authentication === 'grok' && !run.compact && !run.goal)
           run.onSteer?.(
             grokSteering(
@@ -923,6 +1158,10 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
             run.signal.throwIfAborted()
             if (!prompting || connection.signal.aborted)
               throw new Error('This Antigravity turn has ended')
+            if (openInteractions > 0)
+              throw new Error(
+                'Answer the pending permission or question before steering this Antigravity turn',
+              )
             const steerPrompt: PromptRequest = {
               sessionId: id,
               prompt: [
@@ -936,9 +1175,7 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
                 { type: 'text', text: input.prompt },
               ],
             }
-            const next = rpc.request(methods.agent.session.prompt, steerPrompt)
-            next.catch(() => {})
-            pendingPrompts.push(next)
+            dispatchPrompt(steerPrompt, true)
           })
         const prompt: PromptRequest = {
           sessionId: id,
@@ -962,27 +1199,15 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
             },
           ],
         }
-        if (antigravity) checkOutcome = watchAntigravityOutcome(launch, id)
-        const nativeFailure = checkOutcome
-          ? [
-              new Promise<never>((_, reject) => {
-                failPrompt = reject
-              }),
-            ]
-          : []
+        if (antigravity) turnWatcher = watchAntigravityTurn(launch, id, { processStartedAtMs })
         run.onStartup?.('sending-prompt')
-        let activePrompt = rpc.request(methods.agent.session.prompt, prompt)
-        let result: PromptResponse
-        while (true) {
-          result = await Promise.race([activePrompt, exited, ...nativeFailure])
-          run.onTextBoundary?.()
-          if (result.usage) run.onEvent?.('dovo/acp/usage', { sessionId: id, usage: result.usage })
-          const next = pendingPrompts.shift()
-          if (!next) break
-          activePrompt = next
-        }
+        dispatchPrompt(prompt, false)
+        const settled = await Promise.race([promptOutcome, exited])
+        const { result } = settled
+        completedWithoutReceipt = settled.withoutReceipt
+        if (completedWithoutReceipt) run.onTextBoundary?.()
         if (result.stopReason !== 'cancelled') {
-          const failure = checkOutcome?.()
+          const failure = turnWatcher?.error()
           if (failure) throw failure
         }
         if (result.stopReason !== 'cancelled') run.onPromptAccepted?.()
@@ -992,7 +1217,7 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
           run.onEvent?.('dovo/compaction/completed', { sessionId: id })
         run.onNativeTurnEnd?.()
         succeeded = true
-        if (run.taskId && run.tools !== 'none' && !run.signal.aborted) {
+        if (!completedWithoutReceipt && run.taskId && run.tools !== 'none' && !run.signal.aborted) {
           idle.set(run.taskId, {
             connection,
             client,
@@ -1005,19 +1230,23 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
             goalAvailable,
             commandsReceived,
             lastCostUsd,
+            processStartedAtMs,
             native: state,
           })
           await idle.prune(releaseIdleProvider())
         }
       } finally {
+        clearSettleTimer()
         prompting = false
+        settlePrompt = undefined
         failPrompt = undefined
-        checkOutcome = undefined
+        turnWatcher = undefined
         state.prompting = false
         run.onSteer?.(undefined)
         if (sessionId) await tools.stopSession(sessionId)
         run.signal.removeEventListener('abort', abort)
         if (
+          !completedWithoutReceipt &&
           (!succeeded || !run.taskId || run.tools === 'none' || run.signal.aborted) &&
           sessionId &&
           !run.signal.aborted &&
@@ -1055,7 +1284,13 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
             console.error('Could not delete ephemeral ACP session:', error)
           }
         }
-        if (!succeeded || !run.taskId || run.tools === 'none' || run.signal.aborted) {
+        if (
+          completedWithoutReceipt ||
+          !succeeded ||
+          !run.taskId ||
+          run.tools === 'none' ||
+          run.signal.aborted
+        ) {
           lifetime.abort()
           await connection.close()
           await tools.close()

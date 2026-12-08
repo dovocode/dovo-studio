@@ -15,7 +15,10 @@ import {
 } from '@dovo/protocol'
 import { useFileReview } from '../../scm/review/use-file-review'
 import { MobileOrganizeReview } from '../../scm/review/organize-review'
+import { Schema } from 'effect'
 import { MobileFileReview } from '../../scm/review/file-review'
+import { MobileReviewAnnotationTray } from '../../scm/review-annotation-tray'
+import type { LineAttributionSpan, ReviewAnnotation } from '@dovo/protocol'
 import { useConversationSelector } from '../conversation/state/provider'
 import { SavedFilePreview } from '../files/saved-file-preview'
 import { checkpointFiles, checkpointRestoreNotice, filePreviewLabel } from '@dovo/protocol'
@@ -67,6 +70,9 @@ export function TaskReview({
     { busy, error, act } = useAction()
   const tools = useRef<SheetHandle>(null)
   const [checkpoint, setCheckpoint] = useApplicationState(initialCheckpoint)
+  const [batchedAnnotations, setBatchedAnnotations] = useState<ReviewAnnotation[]>([])
+  const [showAiAttribution, setShowAiAttribution] = useState(false)
+  const [attributionSpans, setAttributionSpans] = useState<LineAttributionSpan[]>([])
   const [checkoutId, setCheckoutId] = useState(initialCheckoutId)
   const [commit, setCommit] = useState<{ sha: string; subject: string } | null>(null)
   const commitKey = JSON.stringify([
@@ -738,6 +744,42 @@ export function TaskReview({
               paddingBottom: 2,
             }}
           >
+            {snapshot?.batchedReviewAnnotationsSupported &&
+              (batchedAnnotations.length > 0 || showAiAttribution) && (
+                <MobileReviewAnnotationTray
+                  annotations={batchedAnnotations}
+                  showAiAttribution={showAiAttribution}
+                  attributionSpans={attributionSpans}
+                  onToggleAiAttribution={
+                    snapshot.diffAttributionSupported
+                      ? (next) => {
+                          setShowAiAttribution(next)
+                          if (next && connected && file) {
+                            void call(
+                              '/api/review/attribution/get',
+                              { checkoutId: task.id, filePath: file.path },
+                              Schema.Unknown,
+                            )
+                              .then((res) => {
+                                const spans =
+                                  (
+                                    res as {
+                                      attribution?: { spans?: LineAttributionSpan[] }
+                                    }
+                                  )?.attribution?.spans ?? []
+                                setAttributionSpans(spans)
+                              })
+                              .catch(() => {})
+                          }
+                        }
+                      : undefined
+                  }
+                  onRemove={(id) =>
+                    setBatchedAnnotations((prev) => prev.filter((item) => item.id !== id))
+                  }
+                  onSendBatch={() => setBatchedAnnotations([])}
+                />
+              )}
             <MobileFileReview
               files={files.map((file) => {
                 const amounts = stats.get(file.path)

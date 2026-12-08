@@ -1,8 +1,7 @@
-import { CronExpressionParser } from 'cron-parser'
 import { Schema } from 'effect'
 import { decodeResult, mutableArray, mutableStruct } from '../shared/schema.js'
 import { automationSchema, nodeDataSchema, type Automation } from '../workspace.js'
-import { automationOnceTime } from './automations.js'
+import { automationOnceTime, nextScheduleTime } from './automations.js'
 import { defaultGithubTrigger } from './triggers.js'
 import {
   automationDryRunInputSchema,
@@ -71,12 +70,7 @@ export function automationDryRunDefaults(
       input.scheduledFor = new Date(
         data.trigger === 'once'
           ? automationOnceTime(data.runAt, data.timezone)
-          : CronExpressionParser.parse(data.schedule, {
-              tz: data.timezone,
-              currentDate: new Date(now),
-            })
-              .next()
-              .getTime(),
+          : nextScheduleTime(data.schedule, data.timezone, new Date(now)),
       ).toISOString()
     } catch {
       // Validation reports the invalid time. Leave the sample time for the person to enter.

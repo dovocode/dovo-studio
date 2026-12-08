@@ -28,7 +28,7 @@ export const useTheme=()=>({colors:{text:'#24292f',muted:'#57606a',border:'#d0d7
 async function bundle(isMobile) {
   const mocks = {
     '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-    '@dovo/studio-core': `export {directoryPageSchema} from '@dovo/protocol';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
+    '@dovo/studio-core': `export {createdDirectorySchema,directoryPageSchema} from '@dovo/protocol';export const useWorkspace=()=>window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
     '@dovo/studio-ui': `export {Button} from '${ui}components/ui/button';export {Input} from '${ui}components/ui/input';export {cn} from '${ui}lib/utils';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
     'react-native': native,
     '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,

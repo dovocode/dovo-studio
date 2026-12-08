@@ -16,6 +16,11 @@ import { listBranches } from '../git/branches.js'
 import { fetchPullHead } from '../pulls/pull-head.js'
 import { createPullBranchWorktree, pullSourceBranch } from '../pulls/pull-branch.js'
 import { isPurePackageInstallCommand, lockfilesMatch } from '../git/cow-clone.js'
+import {
+  linkDovoSharedDirectories,
+  resolveTrustedDovoSetup,
+  type RepoConfigAndWorkspaceStore,
+} from '../repositories/repo-config-store.js'
 import { StandbyWorktreePool } from './standby-worktrees.js'
 import { mkdir, stat, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -47,6 +52,7 @@ export class TaskCheckout {
     private scratch?: ScratchWorkspaces,
     private worktrees: () => string = worktreesRoot,
     private standbyEnabled: () => boolean = () => false,
+    private repoConfigs?: RepoConfigAndWorkspaceStore,
   ) {
     this.linked = new LinkedCheckouts(store, git, worktrees)
     this.standby = new StandbyWorktreePool(git, worktrees)
@@ -738,7 +744,26 @@ export class TaskCheckout {
       signal?.throwIfAborted()
       this.store.updateTask(id, (current) => ({ ...current, worktreeSubmodulesComplete: true }))
     }
-    const setupCommand = task.setupCommand
+    const repo = this.store.get().repositories.find((r) => r.id === task.repositoryId)
+    const dovoRepo =
+      this.repoConfigs && task.execution === 'worktree' && repo
+        ? resolveTrustedDovoSetup(this.repoConfigs, repo.id, repo.path)
+        : undefined
+    if (dovoRepo?.config && repo && task.execution === 'worktree') {
+      try {
+        linkDovoSharedDirectories(
+          repo.id,
+          cwd,
+          dovoRepo.config,
+          join(this.worktrees(), '_shared-caches'),
+        )
+      } catch {
+        // Non-fatal: symlink permissions vary across filesystems; worktree still proceeds cleanly.
+      }
+    }
+    const setupCommand = task.setupCommand?.trim()
+      ? task.setupCommand
+      : dovoRepo?.trustedSetupCommand
     if (setupCommand?.trim() && !task.worktreeSetupComplete) {
       const cowCaches = this.git.takeClonedWorktreeCaches(cwd)
       const skipRedundantInstall =

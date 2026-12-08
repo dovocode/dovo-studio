@@ -9,6 +9,7 @@ import {
   botResultSchema,
   botTemplateText,
   botLifecyclePresentation,
+  defaultBotLookAroundConfig,
   nextBotDraftRevision,
   responses,
   workspacePatchResultSchema,
@@ -18,6 +19,7 @@ import {
   type BotResources,
   type Task,
 } from '@dovo/protocol'
+import { Schema } from 'effect'
 import { useConfirmation, useWorkspace } from '@dovo/studio-core'
 import {
   Button,
@@ -508,6 +510,64 @@ export function BotSettings({
             controls. Browser sessions follow the runtime’s browser settings.
           </p>
         </section>
+        {store.snapshot?.botLookAroundSupported && (
+          <section className="grid gap-2 border-t pt-4">
+            <h2 className="font-semibold">{uiText('Look around (read-only)')}</h2>
+            <p className="text-xs text-muted-foreground">
+              {uiText(
+                'Proactively inspects open work strictly read-only and surfaces deduplicated Suggestions in Bot Home.',
+              )}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant={hostBot.lookAround?.enabled ? 'default' : 'outline'}
+                size="sm"
+                disabled={disabled}
+                onClick={() =>
+                  void run(async () => {
+                    const base = hostBot.lookAround ?? defaultBotLookAroundConfig('UTC')
+                    const res = await client.request(
+                      '/api/bots/update',
+                      {
+                        id: task.id,
+                        expectedRevision: hostBot.revision,
+                        lookAround: { ...base, enabled: !base.enabled },
+                      },
+                      botResultSchema,
+                    )
+                    setAck({ before: task.bot?.revision ?? hostBot.revision, bot: res.bot })
+                    setNotice(
+                      res.bot.lookAround?.enabled
+                        ? 'Look around enabled.'
+                        : 'Look around disabled.',
+                    )
+                  })
+                }
+              >
+                {hostBot.lookAround?.enabled
+                  ? uiText('Look around: On')
+                  : uiText('Look around: Off')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={disabled || hostBot.state === 'paused'}
+                onClick={() =>
+                  void run(async () => {
+                    await client.request(
+                      '/api/bots/look-around/run',
+                      { id: task.id },
+                      Schema.Unknown,
+                    )
+                    setNotice('Started read-only Look around pass.')
+                  })
+                }
+              >
+                {uiText('Run Look around now')}
+              </Button>
+            </div>
+          </section>
+        )}
         <section className="grid gap-2 border-t pt-4">
           <h2 className="font-semibold">Delete Bot</h2>
           <p className="text-xs text-muted-foreground">

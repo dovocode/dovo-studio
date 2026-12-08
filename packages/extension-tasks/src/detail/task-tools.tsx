@@ -162,14 +162,6 @@ export function TaskTools({
           ? prev
           : { key: artifactKey, present: cached.present },
       )
-      // Avoid hammering /api/artifacts/list on quick switches back to idle zero-artifact threads.
-      if (
-        !cached.present &&
-        task.status !== 'running' &&
-        Date.now() - cached.checkedAt < ARTIFACT_CACHE_TTL_MS
-      ) {
-        return
-      }
     }
     let active = true
     // Read the saved library, including artifacts outside the loaded conversation page.

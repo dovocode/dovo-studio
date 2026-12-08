@@ -2,6 +2,32 @@ import { mutableStruct } from '../../shared/schema.js'
 import { maxValue, minValue, refine } from '../../shared/schema.js'
 import { Schema, SchemaGetter, SchemaIssue, Effect } from 'effect'
 import { forgeBindingSchema } from '../forges/forges.js'
+import {
+  githubRepositoryDescriptionSchema,
+  githubRepositoryNameSchema,
+} from './repository-tools.js'
+
+/** Derive a safe filesystem folder and GitHub repository slug from a display project name. */
+export function projectFolderSlug(value: string): string {
+  return (
+    value
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60) || 'project'
+  )
+}
+
+export const safeFolderNameSchema = refine(
+  maxValue(
+    minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1, 'Enter a folder name'),
+    120,
+  ),
+  (value) => value !== '.' && value !== '..' && !value.startsWith('-') && !/[/\\\0]/.test(value),
+  'Enter a single folder name without slashes',
+)
 
 // Only repository roots on github.com are accepted, never credentials, refs or arbitrary remotes.
 export const githubRepositorySchema = maxValue(
@@ -45,10 +71,26 @@ const path = refine(
   (value) => !value.includes('\0'),
   'Invalid path',
 )
+export const newProjectGithubSchema = mutableStruct({
+  name: githubRepositoryNameSchema,
+  visibility: Schema.Literals(['private', 'public']),
+  description: Schema.optional(githubRepositoryDescriptionSchema),
+  push: Schema.optional(Schema.Boolean),
+})
 export const addRepositorySchema = Schema.Union([
   mutableStruct({
     source: Schema.Literal('dovo'),
     name,
+  }),
+  mutableStruct({
+    source: Schema.Literal('new'),
+    name,
+    directory: Schema.optional(path),
+    folderName: Schema.optional(safeFolderNameSchema),
+    initGit: Schema.optional(Schema.Boolean),
+    createReadme: Schema.optional(Schema.Boolean),
+    initialCommit: Schema.optional(Schema.Boolean),
+    github: Schema.optional(newProjectGithubSchema),
   }),
   mutableStruct({
     source: Schema.Literal('local'),

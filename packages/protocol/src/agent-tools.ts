@@ -52,6 +52,9 @@ export { workflowCommandSchema } from './tasks/workflow-tools.js'
 
 export { botSkillProposalInputSchema, botSkillSourcesInputSchema } from './tasks/bot-skills.js'
 export { botWakeupToolInputSchema } from './tasks/bot-wakeups-schema.js'
+export { botItemToolInputSchema } from './tasks/bot-item-requests.js'
+export { taskCheckpointToolInputSchema } from './tasks/task-checkpoints.js'
+export { botSuggestToolInputSchema } from './tasks/bot-look-around.js'
 export { botMcpServerInputSchema, botMcpToolInputSchema } from './tasks/bot-mcp-schema.js'
 export {
   modelRaceToolInputSchema,

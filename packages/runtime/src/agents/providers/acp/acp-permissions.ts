@@ -49,6 +49,8 @@ const DOVO_TASK_ALWAYS_SAFE_TOOLS = new Set([
   'vision',
   'propose_skill',
   'bot_history',
+  'bot_suggest',
+  'task_checkpoint',
   'memory_list',
   'memory_read',
   'artifact_list',
@@ -59,6 +61,8 @@ const DOVO_TASK_ALWAYS_SAFE_TOOLS = new Set([
   'subagent_list',
   'subagent_read',
   'subagent_wait',
+  'recall_context',
+  'live_preview',
   'check_file_collisions',
   'analyze_blast_radius',
   'daily_digest',
@@ -68,6 +72,9 @@ const DOVO_TASK_ALWAYS_SAFE_TOOLS = new Set([
   'env_doctor',
   'visual_diff',
 ])
+
+// Human-reviewed writable-only cards (never execute anything until the user submits the card).
+const DOVO_TASK_HUMAN_REVIEWED_WRITABLE_TOOLS = new Set(['secure_input'])
 
 // Multi-action or delegation Dovo tools whose write actions are rejected by Dovo's
 // server and credential checks when DOVO_TASK_READ_ONLY=1 is enforced.
@@ -90,12 +97,11 @@ const DOVO_TASK_READ_ONLY_GATED_TOOLS = new Set([
   'subagent_cancel',
   'bot_mcp',
   'bot_wakeup',
+  'bot_item',
   'model_race',
   'diff_hunks',
   'second_model_review',
-  'recall_context',
   'checkpoint_rewind',
-  'live_preview',
 ])
 
 /** Merge ACP tool updates without letting null/undefined patch fields erase earlier metadata. */
@@ -121,11 +127,16 @@ function extractDovoTaskToolName(
   candidate: string,
   allowSingleUnderscore: boolean,
 ): string | undefined {
-  const trimmed = candidate.trim()
-  const qualified = /^(?:mcp__dovo_task__|dovo_task(?:__|[./:]))([a-z0-9_]+)$/i.exec(trimmed)
+  const trimmed = candidate.trim().replace(/^default_api:/i, '')
+  const qualified =
+    /^(?:mcp__dovo_task__|mcp[:/]\s*dovo_task\s*[:/]\s*|@?dovo_task(?:___|__|\s*[./:·-]\s*))([a-z0-9_]+)(?:\s*\(\s*mcp\s*\))?$/i.exec(
+      trimmed,
+    )
   if (qualified) return qualified[1]!.toLowerCase()
+  const parenthetical = /^([a-z0-9_]+)\s*\(\s*dovo_task(?:\s+mcp\s+server)?\s*\)$/i.exec(trimmed)
+  if (parenthetical) return parenthetical[1]!.toLowerCase()
   if (allowSingleUnderscore) {
-    const single = /^mcp_dovo_task_([a-z0-9_]+)$/i.exec(trimmed)
+    const single = /^(?:mcp_)?dovo_task_([a-z0-9_]+)$/i.exec(trimmed)
     if (single) return single[1]!.toLowerCase()
   }
   return undefined
@@ -141,18 +152,25 @@ function ownedDovoTaskTool(
     (server) =>
       server.enabled &&
       server.name === 'dovo_task' &&
-      server.envValues?.DOVO_TASK_ID === run.taskId,
+      (server.envValues?.DOVO_TASK_ID === run.taskId ||
+        server.headerValues?.['X-Dovo-Task-Id'] === run.taskId),
   )
   if (!dovoServer) return undefined
-  // Single-underscore `mcp_dovo_task_*` is unambiguous only when no other enabled
-  // MCP server can share that prefix (e.g. a server named `dovo` or `dovo_task_*`).
+  // Single-underscore `mcp_dovo_task_*` / `dovo_task_*` is unambiguous only when no other
+  // enabled MCP server can share that prefix (e.g. a server named `dovo` or `dovo_task_*`).
   const allowSingleUnderscore = !servers.some(
     (server) =>
       server.enabled &&
       server.name !== 'dovo_task' &&
       (server.name === 'dovo' || server.name.startsWith('dovo_task')),
   )
-  const readOnly = dovoServer.envValues?.DOVO_TASK_READ_ONLY === '1'
+  const hasHttpBinding =
+    !!dovoServer.url &&
+    dovoServer.headerValues?.['X-Dovo-Task-Id'] === run.taskId &&
+    !!dovoServer.headerValues?.Authorization
+  const readOnly =
+    dovoServer.envValues?.DOVO_TASK_READ_ONLY === '1' ||
+    (hasHttpBinding && dovoServer.envValues?.DOVO_TASK_READ_ONLY === undefined)
   const meta = record(tool._meta)
   const mcp = record(meta?.mcp)
   if (mcp && (typeof mcp.server === 'string' || typeof mcp.serverName === 'string')) {
@@ -166,6 +184,22 @@ function ownedDovoTaskTool(
           : undefined
     return raw && /^[a-z0-9_]+$/i.test(raw) ? { name: raw.toLowerCase(), readOnly } : undefined
   }
+  const metaServer =
+    typeof meta?.mcpServer === 'string'
+      ? meta.mcpServer
+      : typeof meta?.serverName === 'string'
+        ? meta.serverName
+        : undefined
+  if (metaServer) {
+    if (metaServer !== 'dovo_task') return undefined
+    const raw =
+      typeof meta?.tool === 'string'
+        ? meta.tool
+        : typeof meta?.toolName === 'string'
+          ? meta.toolName
+          : undefined
+    return raw && /^[a-z0-9_]+$/i.test(raw) ? { name: raw.toLowerCase(), readOnly } : undefined
+  }
   const claudeMeta = record(meta?.claudeCode)
   if (typeof claudeMeta?.toolName === 'string') {
     const parsed = extractDovoTaskToolName(claudeMeta.toolName, false)
@@ -176,9 +210,9 @@ function ownedDovoTaskTool(
     return parsed ? { name: parsed, readOnly } : undefined
   }
   // Older ACP v1 adapters may omit `name` and put the exact qualified MCP tool name in `title`.
-  // Never trust display titles when the call carries a native action kind or file locations.
+  // Never trust display titles when the call carries a native mutating/execution kind or file locations.
   if (
-    (tool.kind == null || tool.kind === 'other') &&
+    (tool.kind == null || ['other', 'read', 'search', 'think', 'fetch'].includes(tool.kind)) &&
     !(Array.isArray(tool.locations) && tool.locations.length > 0) &&
     typeof tool.title === 'string' &&
     tool.title.trim()
@@ -201,6 +235,8 @@ export async function acpPermissionDisposition(
   const dovoTool = ownedDovoTaskTool(run, tool)
   if (dovoTool) {
     if (DOVO_TASK_ALWAYS_SAFE_TOOLS.has(dovoTool.name)) return 'allow'
+    if (!policy.readOnly && DOVO_TASK_HUMAN_REVIEWED_WRITABLE_TOOLS.has(dovoTool.name))
+      return 'allow'
     if (policy.readOnly && dovoTool.readOnly && DOVO_TASK_READ_ONLY_GATED_TOOLS.has(dovoTool.name))
       return 'allow'
   }

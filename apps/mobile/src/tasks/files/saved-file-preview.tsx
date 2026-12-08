@@ -9,6 +9,8 @@ import {
   filePreviewLabel,
   filePreviewSchema,
   fileSizeLabel,
+  parseDelimitedTable,
+  parseJupyterNotebook,
   readSavedCheckpointPreview,
   savedCheckpointPreviewKey,
   type FilePreview,
@@ -16,6 +18,7 @@ import {
 } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Text } from '../../ui/content/text'
+import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 import { CodeBlock } from '../../ui/content/code-block'
 import { fileLanguage } from '../../ui/content/syntax-highlighter'
@@ -47,9 +50,10 @@ export function SavedFilePreview({
 
   const { styles } = useTheme()
 
-  const { read, connection, connected, readCache } = useRuntime()
+  const { read, connection, connected, readCache, snapshot } = useRuntime()
   const [fullKey, setFullKey] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [richView, setRichView] = useState(false)
   const ownerKey = JSON.stringify([
     connection?.address,
     connection?.token,
@@ -196,18 +200,82 @@ export function SavedFilePreview({
       },
     )
   }, [preview?.patch, checkpointKey, diff])
+  const lowerPath = file.path.toLowerCase()
+  const isDelimited = lowerPath.endsWith('.csv') || lowerPath.endsWith('.tsv')
+  const isNotebook = lowerPath.endsWith('.ipynb')
+  const canRichView =
+    snapshot?.richDataViewersSupported === true && Boolean(diff && (isDelimited || isNotebook))
+
   const displayDiff = current?.preview && diff && patch && patch.length <= 512 * 1024
-  if (displayDiff)
+  if (displayDiff) {
+    if (canRichView && richView) {
+      return (
+        <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
+          <Action secondary label={uiText('Show diff view')} onPress={() => setRichView(false)} />
+          {isNotebook
+            ? (parseJupyterNotebook(diff.after)?.cells ?? []).map((cell, idx) => (
+                <View key={idx} style={[styles.card, { gap: 4 }]}>
+                  <Text style={styles.muted}>
+                    {`${cell.cellType}${cell.executionCount !== undefined ? ` [${cell.executionCount}]` : ''}`}
+                  </Text>
+                  <Text>{cell.source}</Text>
+                  {cell.outputs.map((out, oi) =>
+                    out.kind === 'image-png' ? (
+                      <Image
+                        key={oi}
+                        source={{ uri: `data:image/png;base64,${out.base64}` }}
+                        style={{ height: 180, width: '100%', resizeMode: 'contain' }}
+                      />
+                    ) : (
+                      <Text key={oi} style={styles.muted}>
+                        {out.kind === 'error'
+                          ? `${out.ename}: ${out.evalue}`
+                          : 'text' in out
+                            ? out.text
+                            : ''}
+                      </Text>
+                    ),
+                  )}
+                </View>
+              ))
+            : (() => {
+                const parsed = parseDelimitedTable(diff.after)
+                return (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontWeight: '600' }}>{parsed.headers.join(' | ')}</Text>
+                    {parsed.rows.slice(0, 100).map((row, ri) => (
+                      <Text key={ri} style={styles.muted}>
+                        {row.join(' | ')}
+                      </Text>
+                    ))}
+                  </View>
+                )
+              })()}
+        </ScrollView>
+      )
+    }
     return (
-      <DiffView
-        path={diff.path}
-        before={diff.before}
-        after={diff.after}
-        patch={patch}
-        wrapLines={wrapLines}
-        focusedLine={focusedLine}
-      />
+      <View style={{ flex: 1 }}>
+        {canRichView && (
+          <View style={{ paddingHorizontal: 12, paddingTop: 6 }}>
+            <Action
+              secondary
+              label={isNotebook ? uiText('Open notebook view') : uiText('Open table view')}
+              onPress={() => setRichView(true)}
+            />
+          </View>
+        )}
+        <DiffView
+          path={diff.path}
+          before={diff.before}
+          after={diff.after}
+          patch={patch}
+          wrapLines={wrapLines}
+          focusedLine={focusedLine}
+        />
+      </View>
     )
+  }
   if (checkpointKey && !preview) {
     return (
       <View style={styles.content}>

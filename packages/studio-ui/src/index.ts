@@ -129,3 +129,5 @@ export * from './secret-reference-fields'
 export { BotAvatar } from './bot-avatar'
 
 export { SecretReferenceCheck } from './secret-reference-check'
+
+export { ExternalSecretReferenceEditor } from './external-secret-picker'

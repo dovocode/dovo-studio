@@ -1,0 +1,13 @@
+{"case":"path","kind":"normalMarkdown","expectedAllowed":true}
+{"case":"path","kind":"envFile","expectedAllowed":false}
+{"case":"path","kind":"privateKey","expectedAllowed":false}
+{"case":"path","kind":"sshKey","expectedAllowed":false}
+{"case":"path","kind":"credentialFile","expectedAllowed":false}
+{"case":"path","kind":"sqliteDb","expectedAllowed":false}
+{"case":"path","kind":"traversal","expectedAllowed":false}
+{"case":"path","kind":"oversized","expectedAllowed":false}
+{"case":"routine","upstreamEnabled":false,"expectedEnabled":false}
+{"case":"routine","upstreamEnabled":true,"expectedEnabled":false}
+{"case":"merge","origin":"ownerEdited","expectedDecision":"keepOwner"}
+{"case":"merge","origin":"unchangedSinceLastImport","expectedDecision":"applyIncoming"}
+{"case":"merge","origin":"firstImport","expectedDecision":"applyIncoming"}

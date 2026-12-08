@@ -619,6 +619,7 @@ export class TaskTurnRunner {
               linkedProjects: linkedProjectsEnabled,
               skillsEnabled: scopedSkillReads && enabledSkills.length > 0,
               compactTools: this.compactAgentToolsEnabled(),
+              botSuggestEnabled: Boolean(task.bot || task.botJob),
             },
             controller.signal,
           )
@@ -648,6 +649,7 @@ export class TaskTurnRunner {
               linkedProjectsEnabled,
               scopedSkillReads && enabledSkills.length > 0,
               this.compactAgentToolsEnabled(),
+              Boolean(task.bot || task.botJob),
             ),
           )
           if (sandboxes)
@@ -680,7 +682,7 @@ export class TaskTurnRunner {
             if (
               !sandboxes &&
               taskToolsToken &&
-              ['claude', 'codex', 'acp', 'opencode'].includes(agent.provider)
+              ['claude', 'codex', 'acp', 'grok', 'opencode'].includes(agent.provider)
             ) {
               const localHost =
                 this.taskTools.host === '0.0.0.0' || this.taskTools.host === '::'
@@ -774,7 +776,10 @@ export class TaskTurnRunner {
             `Registered child worktrees inside this thread’s directory: ${JSON.stringify(nestedWorktrees)}. Follow the thread’s current access settings.`,
           )
         let prompt = composePrompt(messages)
-        const [before, linkedSnapshots, prefetchedAdapter] = yield* runtimeOperation(() =>
+        const prefetchedAdapterPromise = this.registry.get(agent.provider)
+        // Observe rejections early so an error before `deferHistorySearch` never triggers unhandledRejection.
+        prefetchedAdapterPromise.catch(() => {})
+        const [before, linkedSnapshots] = yield* runtimeOperation(() =>
           Promise.all([
             primaryBeforeTask,
             captureChanges
@@ -790,7 +795,6 @@ export class TaskTurnRunner {
                   return linkedBefore(this.git, turnId, linked, nested)
                 })()
               : Promise.resolve([]),
-            this.registry.get(agent.provider),
           ]),
         )
         if (taskToolsToken)
@@ -1215,7 +1219,7 @@ export class TaskTurnRunner {
           ]
             .filter(Boolean)
             .join('\n\n')
-          const adapter = prefetchedAdapter
+          const adapter = yield* runtimeOperation(() => prefetchedAdapterPromise)
           controller.signal.throwIfAborted()
           let usageAccount: ReturnType<typeof reportedUsageAccount>
           const saveLimits = (limits: ReturnType<typeof reportedPlanLimits>) => {

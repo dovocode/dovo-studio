@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { builtInAgentPresets, type Agent } from '@dovo/protocol'
 import { AgentRegistry } from '../../configuration/registry.js'
 import { antigravityAppDataDirs } from './antigravity-profile.js'
-import { watchAntigravityOutcome } from './antigravity-outcome.js'
+import { watchAntigravityOutcome, watchAntigravityTurn } from './antigravity-outcome.js'
+import { createAcpAdapter } from './acp.js'
 import { readAntigravityTranscript } from './antigravity-transcript.js'
 import { antigravityPluginSkills } from './antigravity-skills.js'
 
@@ -569,3 +570,451 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     }
   },
 )
+
+it.skipIf(process.platform === 'win32')(
+  'settles a steered agy acp turn when session/prompt never responds after usage_update and resumes cleanly on the next turn',
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dovo-agy-stuck-steer-'))
+    const home = join(directory, 'home')
+    const cliDir = join(home, '.gemini', 'antigravity-cli')
+    const sessionId = 'agy-stuck-steer'
+    const dbPath = join(cliDir, 'conversations', `${sessionId}.db`)
+    const logsDir = join(cliDir, 'brain', sessionId, '.system_generated', 'logs')
+    const messagesDir = join(cliDir, 'brain', sessionId, '.system_generated', 'messages')
+    const executable = join(directory, 'agy')
+    const record = join(directory, 'calls.json')
+    await mkdir(join(cliDir, 'conversations'), { recursive: true })
+    await mkdir(logsDir, { recursive: true })
+    await mkdir(messagesDir, { recursive: true })
+    const initDb = new Database(dbPath)
+    initDb.exec(
+      'CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)',
+    )
+    initDb.close()
+    await writeFile(record, '[]')
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+const fs = require('node:fs');
+const readline = require('node:readline');
+const recordPath = process.env.DOVO_AGY_FIXTURE_RECORD;
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+let firstPromptId = null;
+let resumed = false;
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const input = JSON.parse(line);
+  const items = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+  items.push({ pid: process.pid, method: input.method, params: input.params });
+  fs.writeFileSync(recordPath, JSON.stringify(items));
+  if (input.method === 'initialize') {
+    send({
+      id: input.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'Antigravity ACP Server', version: '1.5.24' },
+        agentCapabilities: { sessionCapabilities: { resume: {}, close: {} } },
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/new') {
+    send({
+      id: input.id,
+      result: {
+        sessionId: ${JSON.stringify(sessionId)},
+        configOptions: [
+          {
+            id: 'mode',
+            name: 'Mode',
+            category: 'mode',
+            type: 'select',
+            currentValue: 'default',
+            options: [{ value: 'default', name: 'Default' }],
+          },
+        ],
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/resume') {
+    resumed = true;
+    send({
+      id: input.id,
+      result: {
+        configOptions: [
+          {
+            id: 'mode',
+            name: 'Mode',
+            category: 'mode',
+            type: 'select',
+            currentValue: 'default',
+            options: [{ value: 'default', name: 'Default' }],
+          },
+        ],
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/set_config_option') {
+    send({ id: input.id, result: { configOptions: [] } });
+    return;
+  }
+  if (input.method === 'session/prompt') {
+    if (resumed) {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: ${JSON.stringify(sessionId)},
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Next turn reply' } },
+        },
+      });
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: ${JSON.stringify(sessionId)},
+          update: { sessionUpdate: 'usage_update', size: 128000, used: 1200 },
+        },
+      });
+      send({ id: input.id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+    if (firstPromptId === null) {
+      firstPromptId = input.id;
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: ${JSON.stringify(sessionId)},
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'First reply' } },
+        },
+      });
+      return;
+    }
+    // Match live agy 1.5.24: resolve the superseded prompt, stream the steered answer + usage_update,
+    // and intentionally never send a JSON-RPC response for the steered session/prompt.
+    send({ id: firstPromptId, result: { stopReason: 'end_turn' } });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: ${JSON.stringify(sessionId)},
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Steered final answer' } },
+      },
+    });
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: ${JSON.stringify(sessionId)},
+        update: { sessionUpdate: 'usage_update', size: 128000, used: 2400 },
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/close') send({ id: input.id, result: {} });
+});
+`,
+      'utf8',
+    )
+    await chmod(executable, 0o755)
+    const adapter = createAcpAdapter({ antigravitySteerSettleMs: 60, antigravityIdleSettleMs: 120 })
+    const preset = builtInAgentPresets().find((agent) => agent.id === 'dovo:antigravity')!
+    const launch = {
+      command: executable,
+      args: ['acp'],
+      env: {
+        HOME: home,
+        GEMINI_HOME: '',
+        PATH: directory + delimiter + (process.env.PATH ?? ''),
+        DOVO_AGY_FIXTURE_RECORD: record,
+      },
+    }
+    let registeredSteer: ((input: { id: string; prompt: string }) => Promise<void>) | undefined
+    let ready!: () => void
+    const steerReady = new Promise<void>((resolve) => {
+      ready = resolve
+    })
+    const chunks: string[] = []
+    let turnEnds = 0
+    try {
+      const running = adapter.run({
+        taskId: 'task-stuck-steer',
+        agent: { ...preset, permission: 'full-access', env: launch.env },
+        acpLaunch: launch,
+        cwd: directory,
+        prompt: 'Start task',
+        signal: AbortSignal.timeout(4000),
+        onSession: () => {},
+        onText: (text) => chunks.push(text),
+        onActivity: () => {},
+        onNativeTurnEnd: () => {
+          turnEnds += 1
+        },
+        onSteer: (steer) => {
+          registeredSteer = steer
+          if (steer) ready()
+        },
+        approve: async () => 'deny',
+        ask: async () => null,
+      })
+      await steerReady
+      // Pre-steer PLANNER_RESPONSE written before steer must NOT trigger early settlement.
+      const preDb = new Database(dbPath)
+      preDb.prepare('INSERT INTO steps VALUES (1, 15, 3, ?)').run(Buffer.alloc(0))
+      preDb.close()
+      await writeFile(
+        join(logsDir, 'transcript.jsonl'),
+        `${JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'First reply' })}\n`,
+      )
+      await registeredSteer!({ id: 'steer-1', prompt: 'Finish cleanly' })
+      // Write the steered turn's final PLANNER_RESPONSE (step_type=15, status=3, no tool_calls).
+      const postDb = new Database(dbPath)
+      postDb.prepare('INSERT INTO steps VALUES (2, 15, 3, ?)').run(Buffer.alloc(0))
+      postDb.close()
+      await writeFile(
+        join(logsDir, 'transcript.jsonl'),
+        `${JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'First reply' })}\n${JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Steered final answer' })}\n`,
+      )
+      await running
+      expect(chunks.join('|')).toBe('First reply|Steered final answer')
+      expect(turnEnds).toBe(1)
+
+      // The next turn must spawn a fresh agy process and cleanly session/resume instead of reusing the wedged RPC pipe.
+      const nextChunks: string[] = []
+      await adapter.run({
+        taskId: 'task-stuck-steer',
+        sessionId,
+        agent: { ...preset, permission: 'full-access', env: launch.env },
+        acpLaunch: launch,
+        cwd: directory,
+        prompt: 'Follow up after settled steer',
+        signal: AbortSignal.timeout(4000),
+        onSession: () => {},
+        onText: (text) => nextChunks.push(text),
+        onActivity: () => {},
+        approve: async () => 'deny',
+        ask: async () => null,
+      })
+      expect(nextChunks.join('')).toBe('Next turn reply')
+      const recorded = JSON.parse(await readFile(record, 'utf8')) as Array<{
+        pid: number
+        method?: string
+      }>
+      expect(recorded.some((entry) => entry.method === 'session/cancel')).toBe(false)
+      expect(recorded.some((entry) => entry.method === 'session/close')).toBe(false)
+      const resumeEntry = recorded.find((entry) => entry.method === 'session/resume')
+      const newEntry = recorded.find((entry) => entry.method === 'session/new')
+      expect(resumeEntry).toBeDefined()
+      expect(resumeEntry?.pid).not.toBe(newEntry?.pid)
+    } finally {
+      await adapter.dispose?.()
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+)
+
+it.skipIf(process.platform === 'win32')(
+  'ignores cancelled or unanswered superseded prompts when the latest steered prompt ends normally and blocks steering during pending permissions',
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dovo-agy-superseded-'))
+    const executable = join(directory, 'agy')
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+const readline = require('node:readline');
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+let firstPromptId = null;
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  const input = JSON.parse(line);
+  if (input.method === 'initialize') {
+    send({
+      id: input.id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'Antigravity ACP Server', version: '1.5.24' },
+        agentCapabilities: { sessionCapabilities: { close: {} } },
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/new') {
+    send({
+      id: input.id,
+      result: {
+        sessionId: 'agy-superseded',
+        configOptions: [
+          {
+            id: 'mode',
+            name: 'Mode',
+            category: 'mode',
+            type: 'select',
+            currentValue: 'default',
+            options: [{ value: 'default', name: 'Default' }],
+          },
+        ],
+      },
+    });
+    return;
+  }
+  if (input.method === 'session/set_config_option') {
+    send({ id: input.id, result: { configOptions: [] } });
+    return;
+  }
+  if (input.method === 'session/prompt') {
+    if (firstPromptId === null) {
+      firstPromptId = input.id;
+      send({
+        id: 'perm-1',
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'agy-superseded',
+          toolCall: { toolCallId: 'tool-1', kind: 'execute', title: 'Run check' },
+          options: [
+            { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+          ],
+        },
+      });
+      return;
+    }
+    // Resolve the steered prompt FIRST, and resolve the superseded prompt with cancelled AFTER.
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'agy-superseded',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Steer succeeded' } },
+      },
+    });
+    send({ id: firstPromptId, result: { stopReason: 'cancelled' } });
+    send({ id: input.id, result: { stopReason: 'end_turn' } });
+    return;
+  }
+  if (input.method === 'session/close') send({ id: input.id, result: {} });
+});
+`,
+      'utf8',
+    )
+    await chmod(executable, 0o755)
+    const adapter = createAcpAdapter({ antigravitySteerSettleMs: 60, antigravityIdleSettleMs: 120 })
+    const preset = builtInAgentPresets().find((agent) => agent.id === 'dovo:antigravity')!
+    let registeredSteer: ((input: { id: string; prompt: string }) => Promise<void>) | undefined
+    let releasePermission!: (decision: 'approve') => void
+    let permissionOpened!: () => void
+    const permissionReady = new Promise<void>((resolve) => {
+      permissionOpened = resolve
+    })
+    const chunks: string[] = []
+    try {
+      const running = adapter.run({
+        agent: { ...preset, permission: 'ask' },
+        acpLaunch: { command: executable, args: ['acp'], env: {} },
+        cwd: directory,
+        prompt: 'Start task',
+        signal: AbortSignal.timeout(4000),
+        onSession: () => {},
+        onText: (text) => chunks.push(text),
+        onActivity: () => {},
+        onSteer: (steer) => {
+          registeredSteer = steer
+        },
+        approve: () =>
+          new Promise<'approve'>((resolve) => {
+            releasePermission = resolve
+            permissionOpened()
+          }),
+        ask: async () => null,
+      })
+      await permissionReady
+      await expect(registeredSteer!({ id: 'blocked', prompt: 'Too early' })).rejects.toThrow(
+        'Answer the pending permission or question',
+      )
+      releasePermission('approve')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await registeredSteer!({ id: 'steer-ok', prompt: 'Proceed' })
+      await running
+      expect(chunks.join('')).toBe('Steer succeeded')
+    } finally {
+      await adapter.dispose?.()
+      await rm(directory, { recursive: true, force: true })
+    }
+  },
+)
+
+it('watchAntigravityTurn does not report completion while tool calls, unread inbox messages, or background tasks remain pending', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dovo-agy-turn-guard-'))
+  const home = join(directory, 'home')
+  const cliDir = join(home, '.gemini', 'antigravity-cli')
+  const sessionId = 'sess-guard'
+  const dbPath = join(cliDir, 'conversations', `${sessionId}.db`)
+  const logsDir = join(cliDir, 'brain', sessionId, '.system_generated', 'logs')
+  const messagesDir = join(cliDir, 'brain', sessionId, '.system_generated', 'messages')
+  try {
+    await mkdir(join(cliDir, 'conversations'), { recursive: true })
+    await mkdir(logsDir, { recursive: true })
+    await mkdir(messagesDir, { recursive: true })
+    const db = new Database(dbPath)
+    db.exec(
+      'CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)',
+    )
+    db.close()
+    const launch = { command: 'agy', args: ['acp'], env: { HOME: home, GEMINI_HOME: '' } }
+    const watcher = watchAntigravityTurn(launch, sessionId)
+    expect(watcher).toBeDefined()
+    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+
+    // 1. Protobuf PLANNER_RESPONSE with field 20 (planner_response) -> field 7 (tool_calls) must stay pending.
+    // Field 7 wire 2 len 2 ('{}') => [0x3a, 0x02, 0x7b, 0x7d]; Field 20 wire 2 len 4 => [0xa2, 0x01, 0x04, ...]
+    const plannerWithTools = Buffer.from([0xa2, 0x01, 0x04, 0x3a, 0x02, 0x7b, 0x7d])
+    const db1 = new Database(dbPath)
+    db1.prepare('INSERT INTO steps VALUES (1, 15, 3, ?)').run(plannerWithTools)
+    db1.close()
+    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+
+    // 2. Final tool-free PLANNER_RESPONSE (field 20 -> field 1 text) with trailing USER_INPUT in transcript stays pending.
+    const plannerNoTools = Buffer.from([0xa2, 0x01, 0x04, 0x0a, 0x02, 0x6f, 0x6b])
+    const db2 = new Database(dbPath)
+    db2.prepare('INSERT INTO steps VALUES (2, 15, 3, ?)').run(plannerNoTools)
+    db2.close()
+    await writeFile(
+      join(logsDir, 'transcript.jsonl'),
+      `${JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'ok' })}\n${JSON.stringify({ step_index: 3, type: 'USER_INPUT', status: 'DONE', content: 'steer' })}\n`,
+    )
+    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+
+    // 3. Transcript ends on DONE tool-free PLANNER_RESPONSE, but unread normal-priority inbox message blocks completion.
+    await writeFile(
+      join(logsDir, 'transcript.jsonl'),
+      `${JSON.stringify({ step_index: 4, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'done' })}\n`,
+    )
+    await writeFile(
+      join(messagesDir, 'msg-1.json'),
+      JSON.stringify({ id: 'msg-1', priority: 'MESSAGE_PRIORITY_NORMAL', content: 'Wake up' }),
+    )
+    expect(watcher!.inspect()).toEqual({ kind: 'pending' })
+
+    // 4. Once msg-1 is marked read, an unresolved background task ID still blocks completion.
+    await writeFile(join(messagesDir, 'read.json'), JSON.stringify({ 'msg-1': true }))
+    const bg = new Set(['sess-guard/task-99'])
+    expect(watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'pending' })
+
+    // 5. Once the background task completion message is delivered and read, inspect confirms completion.
+    await writeFile(
+      join(messagesDir, 'msg-2.json'),
+      JSON.stringify({
+        id: 'msg-2',
+        priority: 'MESSAGE_PRIORITY_HIGH',
+        content: 'Task id "sess-guard/task-99" finished with result: ok',
+      }),
+    )
+    await writeFile(
+      join(messagesDir, 'read.json'),
+      JSON.stringify({ 'msg-1': true, 'msg-2': true }),
+    )
+    expect(watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'completed' })
+
+    // 6. Advancing the baseline on steer resets completion until a newer step arrives.
+    watcher!.advanceBaseline()
+    expect(watcher!.inspect({ backgroundTaskIds: bg })).toEqual({ kind: 'pending' })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

@@ -112,11 +112,29 @@ export function memoryRoute(request: IncomingMessage, path: string, owner: boole
             }),
             input,
           )
+          const task = value.scope === 'bot' ? s.store.task(value.taskId) : undefined
+          const latestUserText =
+            task?.messages
+              .slice()
+              .reverse()
+              .find((m) => m.role === 'user')?.text ?? ''
+          const contentWords = value.content
+            .toLowerCase()
+            .replace(/[^a-z0-9_/-]+/g, ' ')
+            .split(/\s+/)
+            .filter((w) => w.length >= 4)
+          const ownerRequested =
+            contentWords.length > 0 &&
+            contentWords.some((word) => latestUserText.toLowerCase().includes(word)) &&
+            /\b(remember|save|note|prefer|always|never|keep|record)\b/i.test(latestUserText)
           return {
-            memory: s.memory.write({
-              ...value,
-              ...s.memory.agentScope(value.taskId, value.scope, true),
-            }),
+            memory: s.memory.write(
+              {
+                ...value,
+                ...s.memory.agentScope(value.taskId, value.scope, true),
+              },
+              { actor: 'agent', ownerRequested },
+            ),
           }
         }
         if (operation === 'delete') {

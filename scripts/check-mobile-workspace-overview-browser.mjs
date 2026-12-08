@@ -338,7 +338,7 @@ try {
     .getByTestId('Workspace row line middle')
     .getByText('http://app.lan/docs/start', { exact: true })
     .waitFor()
-  await rowEditor.getByRole('combobox', { name: 'Row preview' }).selectOption('examples')
+  await rowEditor.getByRole('button', { name: 'One environment', exact: true }).click()
   await rowEditor.getByText('https://docs.example.com/start', { exact: true }).waitFor()
   await rowEditor
     .getByTestId('Workspace row field thread')

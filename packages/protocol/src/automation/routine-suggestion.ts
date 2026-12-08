@@ -1,8 +1,8 @@
-import { CronExpressionParser } from 'cron-parser'
 import { Schema } from 'effect'
 import { maxValue, minValue, mutableStruct } from '../shared/schema.js'
 import { messageSourceFor } from '../tasks/message-source.js'
 import type { Automation, ChatMessage } from '../workspace.js'
+import { nextScheduleTime } from './automations.js'
 import { routineOwnerWords } from './routine-provenance.js'
 
 const id = maxValue(minValue(Schema.String, 1), 200)
@@ -54,13 +54,7 @@ export function routineSuggestionFields(words: string, timezone: string): Routin
 export function routineSuggestionNextRun(draft: RoutineSuggestionFields, now = new Date()) {
   if (!draft.schedule.trim() || !draft.timezone.trim()) return
   try {
-    new Intl.DateTimeFormat('en', { timeZone: draft.timezone.trim() })
-    return CronExpressionParser.parse(draft.schedule.trim(), {
-      tz: draft.timezone.trim(),
-      currentDate: now,
-    })
-      .next()
-      .toDate()
+    return new Date(nextScheduleTime(draft.schedule.trim(), draft.timezone.trim(), now))
   } catch {
     return undefined
   }

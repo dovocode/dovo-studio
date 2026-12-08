@@ -5,6 +5,9 @@ import { HttpError } from '../../errors.js'
 import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 import { runBotMcpTool } from '../../agent-tools/bot-mcp.js'
+import { runBotItemTool } from '../../agent-tools/bot-items.js'
+import { runTaskCheckpointTool } from '../../agent-tools/task-checkpoint.js'
+import { runBotSuggestTool } from '../../agent-tools/bot-suggest.js'
 import {
   runCheckpointRewindTool,
   runDiffHunksTool,
@@ -26,6 +29,9 @@ import {
 
 const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/bot-mcp',
+  '/api/agent/bot-item',
+  '/api/agent/task-checkpoint',
+  '/api/agent/bot-suggest',
   '/api/agent/model-race',
   '/api/agent/diff-hunks',
   '/api/agent/second-model-review',
@@ -49,7 +55,7 @@ export function isAgentToolsRoute(method: string | undefined, path: string): boo
 export function agentToolsRoute(
   request: IncomingMessage,
   path: string,
-  run: { taskId: string } | undefined,
+  run: { taskId: string; readOnly?: boolean } | undefined,
 ) {
   return routeProgram(
     Effect.gen(function* () {
@@ -57,6 +63,19 @@ export function agentToolsRoute(
       if (path === '/api/agent/bot-mcp') {
         if (!run) throw new HttpError(403, 'Bot MCP updates require an active agent run.')
         return runBotMcpTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
+      }
+      if (path === '/api/agent/bot-item') {
+        if (!run) throw new HttpError(403, 'Bot item actions require an active agent run.')
+        const payload = yield* serviceResult(body(request, 64 * 1024))
+        return runBotItemTool(s, run.taskId, payload, Boolean(run.readOnly))
+      }
+      if (path === '/api/agent/task-checkpoint') {
+        if (!run) throw new HttpError(403, 'Task checkpoints require an active agent run.')
+        return runTaskCheckpointTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024)))
+      }
+      if (path === '/api/agent/bot-suggest') {
+        if (!run) throw new HttpError(403, 'Bot suggestions require an active agent run.')
+        return runBotSuggestTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024)))
       }
       if (path === '/api/agent/model-race') {
         if (!run) throw new HttpError(403, 'Model races require an active agent run.')

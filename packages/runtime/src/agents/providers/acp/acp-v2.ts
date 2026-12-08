@@ -159,11 +159,16 @@ export function createAcpV2Adapter() {
                     : 'other'
               } else if (subject && RequestPermissionSubject.isCommand(subject))
                 operation = 'execute'
+              const permissionTool = toolCall
+                ? { ...toolCall, title: toolCall.title ?? params.title }
+                : operation !== 'execute' && params.title
+                  ? { title: params.title }
+                  : undefined
               const disposition = await acpPermissionDisposition(
                 owner,
                 operation,
                 permissionProvider,
-                toolCall,
+                permissionTool,
               )
               const allow =
                 disposition === 'allow' ||
@@ -177,9 +182,10 @@ export function createAcpV2Adapter() {
                   )) !== 'deny')
               if (owner.signal.aborted || owner !== state.run || phase !== interactionPhase())
                 return { outcome: { outcome: 'cancelled' } }
-              const option = params.options.find(
-                (option) => option.kind === (allow ? 'allow_once' : 'reject_once'),
-              )
+              const option = allow
+                ? params.options.find((option) => option.kind === 'allow_once')
+                : (params.options.find((option) => option.kind === 'reject_once') ??
+                  params.options.find((option) => option.kind === 'reject_always'))
               return {
                 outcome: option
                   ? { outcome: 'selected', optionId: option.optionId }
@@ -194,9 +200,11 @@ export function createAcpV2Adapter() {
                 !('sessionId' in params) ||
                 params.sessionId !== sessionId ||
                 owner.signal.aborted ||
-                params.mode !== 'form'
+                (params.mode !== undefined && params.mode !== 'form')
               )
                 return { action: 'cancel' }
+              if (phase === 'prompt') owner.onPromptAccepted?.()
+              owner.onEvent?.('elicitation/create', params)
               const content = await formQuestions(
                 params.message,
                 params.requestedSchema,
@@ -334,11 +342,13 @@ export function createAcpV2Adapter() {
           ephemeralDelete = !!capabilities.delete
           if (run.ephemeral && !ephemeralDelete)
             throw new Error('This ACP v2 agent cannot delete temporary sessions')
+          const supportsInProcessHttpMcp =
+            !!capabilities.mcp?.http || permissionProvider === 'antigravity'
           const mcpServers =
             run.tools === 'none'
               ? []
               : acpMcpServers(run.agent.resources?.mcpServers ?? [], {
-                  allowInProcessHttp: !!capabilities.mcp?.http,
+                  allowInProcessHttp: supportsInProcessHttpMcp,
                 }).map((server) =>
                   server.type === 'http' ? server : { ...server, type: 'stdio' as const },
                 )
@@ -346,7 +356,7 @@ export function createAcpV2Adapter() {
             const kind = 'type' in server ? server.type : 'stdio'
             if (
               (kind === 'stdio' && !capabilities.mcp?.stdio) ||
-              (kind === 'http' && !capabilities.mcp?.http)
+              (kind === 'http' && !supportsInProcessHttpMcp)
             )
               throw new Error(`This ACP v2 agent does not support ${kind} MCP servers`)
           }

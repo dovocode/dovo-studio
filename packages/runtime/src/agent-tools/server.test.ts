@@ -757,6 +757,7 @@ it('keeps read-only providers from sending task terminal or device input', async
       'subagent_read',
       'subagent_wait',
       'subagent_cancel',
+      'task_checkpoint',
       'model_race',
       'diff_hunks',
       'second_model_review',

@@ -32,6 +32,7 @@ import { useAction } from '../ui/controls/use-action'
 import { useTheme } from '../ui/theme'
 import { Field } from '../ui/controls/field'
 import { BotFields } from './bot-fields'
+import { MobileBotTemplateGallery } from './bot-template-gallery'
 
 /** A request that may have reached its runtime. Body, computer and pairing stay frozen. */
 type PendingCreate = { runtimeId: string; connection: RuntimeConnection; input: BotCreate }
@@ -41,6 +42,7 @@ type CreateDraft = {
   role: string
   responsibilities: string
   firstTask: string
+  templateId?: string
   runtimeId?: string
   pending?: PendingCreate
 }
@@ -306,6 +308,9 @@ export function CreateBot({
             },
             role: current.role.trim(),
             responsibilities: current.responsibilities,
+            ...(current.templateId && host.snapshot?.botTemplatesV2Supported
+              ? { templateId: current.templateId }
+              : {}),
           }),
         }
       }
@@ -454,6 +459,7 @@ export function CreateBot({
             for (const field of textFields)
               if (!draft[field].trim() && text[field]) setField(field, text[field])
           }}
+          onSelectTemplateId={(id) => setField('templateId', id)}
         />
         <Action
           label={uiText('Use a Bot template')}
@@ -527,10 +533,12 @@ function Starters({
   draft,
   disabled,
   onFill,
+  onSelectTemplateId,
 }: {
   draft: BotText
   disabled: boolean
   onFill: (text: BotText) => void
+  onSelectTemplateId?: (id: string) => void
 }) {
   const uiText = useInterfaceText()
 
@@ -567,6 +575,23 @@ function Starters({
           </Pressable>
         ))}
       </View>
+      <MobileBotTemplateGallery
+        onSelectTemplate={(template) => {
+          onFill({
+            name: template.name,
+            role: template.role,
+            responsibilities: template.responsibilities,
+          })
+          onSelectTemplateId?.(template.id)
+        }}
+        onSelectImportPlan={(plan) =>
+          onFill({
+            name: plan.suggestedName,
+            role: plan.suggestedRole,
+            responsibilities: plan.suggestedResponsibilities,
+          })
+        }
+      />
     </View>
   )
 }

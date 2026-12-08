@@ -25,6 +25,9 @@ import {
   botSkillProposalInputSchema,
   botSkillSourcesInputSchema,
   botWakeupToolInputSchema,
+  botItemToolInputSchema,
+  taskCheckpointToolInputSchema,
+  botSuggestToolInputSchema,
   botMcpToolInputSchema,
   modelRaceToolInputSchema,
   diffHunksToolInputSchema,
@@ -91,6 +94,7 @@ export interface TaskToolsMcpScope {
   pullRequestWatchingEnabled: boolean
   skillsEnabled: boolean
   compactToolsEnabled: boolean
+  botSuggestEnabled?: boolean
   schemaProfile?: string
   terminals?: Set<string>
   codeResults?: CodeResults
@@ -193,6 +197,7 @@ const compactCoreTools = new Set([
   'subagent_read',
   'a2ui',
   'skill_read',
+  'bot_suggest',
   'memory_list',
   'memory_read',
   'memory_write',
@@ -225,6 +230,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   const pullRequestWatchingEnabled = scope.pullRequestWatchingEnabled
   const skillsEnabled = scope.skillsEnabled
   const compactToolsEnabled = scope.compactToolsEnabled
+  const botSuggestEnabled = scope.botSuggestEnabled ?? memoryScopes.includes('bot')
   const schemaProfile = scope.schemaProfile
   const artifacts = () => {
     if (!artifactsEnabled) throw new Error('Dovo Artifacts is disabled')
@@ -986,8 +992,30 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               'Inspect or update this Bot’s own MCP servers (list, toggle, upsert, remove). Inherited shared servers stay untouched; use action="toggle" with enabled=false to disable an inherited server for this Bot only. Never pass literal secrets; existing stored credentials are preserved on edit. Changes apply on the next turn.',
             inputSchema: strictCommandInput(botMcpToolInputSchema),
           },
+          {
+            name: 'bot_item',
+            description:
+              'Manage this Bot’s deliverable Work Items in Bot Home (add, set, list, show). Track durable deliverables with doneMeans, status (needs-you, in-progress, waiting, planned, done, canceled), linked workers/runs/PRs, and structured needsYou decision prompts or A2UI surface keys. Pass expectedRevision on updates for optimistic concurrency.',
+            inputSchema: strictCommandInput(botItemToolInputSchema),
+          },
         ]
       : []),
+    ...(botSuggestEnabled
+      ? [
+          {
+            name: 'bot_suggest',
+            description:
+              'Emit a proactive read-only Look Around suggestion card into Bot Home (title, why, optional link, proposedAction). Automatically deduplicated against suggestions dismissed or accepted within the last 7 days.',
+            inputSchema: strictCommandInput(botSuggestToolInputSchema),
+          },
+        ]
+      : []),
+    {
+      name: 'task_checkpoint',
+      description:
+        'Update or clear this thread’s live milestone status checkpoint (todo, in-progress, in-review, blocked, completed) and short summary (<=280 chars) displayed in desktop, web, and mobile sidebars.',
+      inputSchema: strictCommandInput(taskCheckpointToolInputSchema),
+    },
     {
       name: 'model_race',
       description:
@@ -1718,6 +1746,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             throw new Error('Only Bot coordinators can manage wake-ups')
           return text(
             await post('/api/agent/bot-wakeup', {
+              taskId: task,
+              parentRunId,
               command: decode(botWakeupToolInputSchema, input),
             }),
           )
@@ -1728,6 +1758,39 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           if (command.action !== 'list') writable()
           return text(
             await post('/api/agent/bot-mcp', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
+        case 'bot_item': {
+          if (!memoryScopes.includes('bot'))
+            throw new Error('Only Bot coordinators can manage their own Bot items')
+          const command = decode(botItemToolInputSchema, input)
+          if (command.action !== 'list' && command.action !== 'show') writable()
+          return text(
+            await post('/api/agent/bot-item', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
+        case 'bot_suggest': {
+          const command = decode(botSuggestToolInputSchema, input)
+          return text(
+            await post('/api/agent/bot-suggest', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
+        case 'task_checkpoint': {
+          const command = decode(taskCheckpointToolInputSchema, input)
+          return text(
+            await post('/api/agent/task-checkpoint', {
               taskId: task,
               parentRunId,
               command,

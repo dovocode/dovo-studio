@@ -1,6 +1,11 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { RoutineOptions } from './routine-options'
-import { defaultGithubTrigger, defaultMcpEventTrigger, githubEventChoices } from '@dovo/protocol'
+import {
+  automationRruleChoices,
+  defaultGithubTrigger,
+  defaultMcpEventTrigger,
+  githubEventChoices,
+} from '@dovo/protocol'
 import { mobileWorkflow } from '../runtime/state/native-effect'
 import { useApplicationState } from '../runtime/state/application-state'
 import { mutableStruct } from '@dovo/protocol'
@@ -68,8 +73,15 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
   const trigger = ordered?.[0]
   const [expanded, setExpanded] = useApplicationState(() => ordered?.[1]?.id ?? '')
   const [attempted, setAttempted] = useApplicationState(false)
+  const availableScheduleChoices = snapshot?.automationRruleSupported
+    ? [
+        ...scheduleChoices.filter((item) => item.id !== 'custom'),
+        ...automationRruleChoices,
+        ...scheduleChoices.filter((item) => item.id === 'custom'),
+      ]
+    : scheduleChoices
   const [customSchedule, setCustomSchedule] = useApplicationState(
-    () => !scheduleChoices.some((item) => item.id === trigger?.data.schedule),
+    () => !availableScheduleChoices.some((item) => item.id === trigger?.data.schedule),
   )
   const issues = automationIssues(draft, workspace)
   const updateNodes = (nodes: AutomationNode[]) =>
@@ -220,7 +232,7 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
               <Choice
                 label={uiText('Schedule')}
                 value={customSchedule ? 'custom' : trigger.data.schedule}
-                items={scheduleChoices}
+                items={availableScheduleChoices}
                 disabled={busy}
                 onChange={(schedule) => {
                   setCustomSchedule(schedule === 'custom')
@@ -232,7 +244,11 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
               />
               {customSchedule && (
                 <Field
-                  label={uiText('Cron expression')}
+                  label={
+                    snapshot?.automationRruleSupported
+                      ? uiText('Cron or RRULE expression')
+                      : uiText('Cron expression')
+                  }
                   value={trigger.data.schedule}
                   editable={!busy}
                   onChangeText={(schedule) =>

@@ -17,6 +17,9 @@ const mocks = {
     export {recoverStartupComposer} from '../studio-core/src/workspace/composer-recovery';
     export {WorkspaceContext,useWorkspace} from '../studio-core/src/workspace/context';
     export {WorkspaceValueProvider,useWorkspaceSelector,sameWorkspaceFields} from '../studio-core/src/workspace/selector';
+    export * from '../studio-core/src/needs-you';
+    export {applyQueueOrderOverlay} from '../studio-core/src/composer-queue';
+    export {ToastContext,useToast} from '../studio-core/src/toast';
     const host={}; export const useStudioHost=()=>host;
     export const readAppPreferences=()=>window.preferences;
     export const useAppPreferences=readAppPreferences;
@@ -27,6 +30,18 @@ export {ConversationHistory,useConversationHistory,Conversation,ConversationCont
 export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
 
     export const Button=({children,onClick,disabled})=><button disabled={disabled} onClick={onClick}>{children}</button>;
+    export const Dialog=({open,children})=>open?<div>{children}</div>:null;
+    export const DialogContent=({children})=><div>{children}</div>;
+    export const DialogHeader=DialogContent;
+    export const DialogFooter=DialogContent;
+    export const DialogTitle=({children})=><h2>{children}</h2>;
+    export const DialogDescription=({children})=><p>{children}</p>;
+    export const IconButton=({children,label,onClick,...props})=><button aria-label={label} onClick={onClick} {...props}>{children}</button>;
+    export * as Popover from '@radix-ui/react-popover';
+    export * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+    export {Checkbox} from '../studio-ui/src/components/ui/checkbox';
+    export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
+    export const StudioToastProvider=({children})=>children;
     export const Input=props=><input {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export * as ContextMenu from '@radix-ui/react-context-menu';

@@ -120,6 +120,7 @@ import {Effect} from 'effect';
 export * from '@dovo/protocol';
 export * from '${root}packages/studio-core/src/shortcuts.ts';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
+export {ToastContext,useToast} from '${root}packages/studio-core/src/toast.tsx';
 export {useSecretReferenceCheck} from '${root}packages/studio-core/src/use-secret-reference-check';
 export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey} from '${root}packages/studio-core/src/workspace/composer-recovery.ts';
 export {updateTask,createTask} from '${root}packages/studio-core/src/workspace/actions.ts';

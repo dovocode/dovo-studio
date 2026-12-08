@@ -1,6 +1,8 @@
 import { Button } from '@dovo/studio-ui'
 import { CheckpointDiff } from './saved-file-diff'
+import { EditableCsvViewer, InteractiveJupyterViewer } from './rich-data-viewers'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Schema } from 'effect'
 import {
   filePreviewLabel,
   filePreviewIdentity,
@@ -37,12 +39,16 @@ export function SavedFilePreview({
   sideThreadSnapshot?: { before: string; after: string }
   renderCheckpointDiff?: (file: ChangedFile) => ReactNode
 }) {
-  const { request, activeRuntimeId, connection, connected, readCache } = useWorkspace()
+  const { request, activeRuntimeId, connection, connected, readCache, snapshot } = useWorkspace()
   const { repositoryId, terminalId } = workspaceCheckout ?? {}
   const [fullKey, setFullKey] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [addedToDraft, setAddedToDraft] = useState(false)
-  useEffect(() => setAddedToDraft(false), [file.path, taskId])
+  const [richView, setRichView] = useState(false)
+  useEffect(() => {
+    setAddedToDraft(false)
+    setRichView(false)
+  }, [file.path, taskId])
   const ownerKey = JSON.stringify([
     activeRuntimeId,
     connection?.address,
@@ -178,12 +184,79 @@ export function SavedFilePreview({
     terminalId,
     path,
   ])
-  if (diff && current?.preview)
-    return checkpointKey && renderCheckpointDiff ? (
-      renderCheckpointDiff({ ...file, before: diff.before, after: diff.after, preview: undefined })
-    ) : (
-      <CheckpointDiff file={diff} />
+  const lowerPath = file.path.toLowerCase()
+  const isDelimited = lowerPath.endsWith('.csv') || lowerPath.endsWith('.tsv')
+  const isNotebook = lowerPath.endsWith('.ipynb')
+  const canRichView =
+    snapshot?.richDataViewersSupported === true &&
+    Boolean(diff && current?.preview && (isDelimited || isNotebook))
+
+  if (diff && current?.preview) {
+    if (canRichView && richView) {
+      return (
+        <div className="space-y-3 p-4 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium text-foreground">
+              {isNotebook ? 'Notebook view' : 'Table view'} · {file.path}
+            </span>
+            <Button size="sm" variant="outline" onClick={() => setRichView(false)}>
+              Show diff view
+            </Button>
+          </div>
+          {isNotebook ? (
+            <InteractiveJupyterViewer
+              contents={diff.after}
+              beforeContents={diff.before || undefined}
+            />
+          ) : (
+            <EditableCsvViewer
+              initialText={diff.after}
+              onSave={
+                working && taskId && connected
+                  ? async (nextText) => {
+                      await request(
+                        '/api/tasks/files/write',
+                        {
+                          id: taskId,
+                          checkoutId,
+                          path: file.path,
+                          contents: nextText,
+                          expectedContents: diff.after,
+                        },
+                        Schema.Unknown,
+                      )
+                      setAttempt((v) => v + 1)
+                    }
+                  : undefined
+              }
+            />
+          )}
+        </div>
+      )
+    }
+    const diffNode =
+      checkpointKey && renderCheckpointDiff ? (
+        renderCheckpointDiff({
+          ...file,
+          before: diff.before,
+          after: diff.after,
+          preview: undefined,
+        })
+      ) : (
+        <CheckpointDiff file={diff} />
+      )
+    if (!canRichView) return diffNode
+    return (
+      <div className="space-y-2">
+        <div className="flex justify-end px-4 pt-2">
+          <Button size="sm" variant="outline" onClick={() => setRichView(true)}>
+            {isNotebook ? 'Open notebook view' : 'Open table view'}
+          </Button>
+        </div>
+        {diffNode}
+      </div>
     )
+  }
   if (checkpointKey) {
     return (
       <div className="space-y-3 p-4 text-xs">

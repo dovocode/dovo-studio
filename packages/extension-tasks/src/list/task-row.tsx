@@ -226,26 +226,37 @@ function TaskRowView({
         (needsInput ? uiText('Needs input') : '')
       : ''
   const status = offline ? 'Offline · Cached' : inputLabel || presentation.label
+  const checkpointBadge = task.statusCheckpoint && (
+    <span
+      title={task.statusCheckpoint.summary}
+      className="inline-flex max-w-36 shrink-0 items-center truncate rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+    >
+      {task.statusCheckpoint.status}
+    </span>
+  )
   const statusBadge = (
-    <ThreadRowStatus
-      state={
-        offline
-          ? 'Offline'
-          : inputLabel
-            ? 'Needs input'
-            : presentation.state || (layout ? 'Ready' : '')
-      }
-      label={
-        layout
-          ? offline
-            ? uiText('Offline')
-            : inputLabel || presentation.state || uiText('Ready')
-          : status
-      }
-      age={presentation.age}
-      tone={offline ? 'neutral' : inputLabel ? 'attention' : presentation.tone}
-      format={layout ? (layout.statusFormat ?? 'icon-label-time') : undefined}
-    />
+    <>
+      {checkpointBadge}
+      <ThreadRowStatus
+        state={
+          offline
+            ? 'Offline'
+            : inputLabel
+              ? 'Needs input'
+              : presentation.state || (layout ? 'Ready' : '')
+        }
+        label={
+          layout
+            ? offline
+              ? uiText('Offline')
+              : inputLabel || presentation.state || uiText('Ready')
+            : status
+        }
+        age={presentation.age}
+        tone={offline ? 'neutral' : inputLabel ? 'attention' : presentation.tone}
+        format={layout ? (layout.statusFormat ?? 'icon-label-time') : undefined}
+      />
+    </>
   )
   const statusDetail = [
     status,

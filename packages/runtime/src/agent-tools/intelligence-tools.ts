@@ -42,6 +42,7 @@ export function runAnalyzeBlastRadiusTool(s: Services, taskId: string, raw: unkn
   return {
     taskId,
     ...analyzeBlastRadius(task.files.map((file) => file.path)),
+    aiAttribution: s.lineAttributions.summarizeCheckout(task.id),
     context: analyzeThreadContext(task.messages),
   }
 }

@@ -10,6 +10,8 @@ export const Alert={alert:()=>{}};export const Keyboard={dismiss(){}};
 export const Text=({children})=><span>{children}</span>;
 export const Action=({label,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const Field=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={e=>onChangeText(e.target.value)}/>;
+export const Choice=({label,value,items,onChange})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{(items??[]).map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select>;
+export const Switch=({label,value,onValueChange})=><label><input type="checkbox" checked={!!value} onChange={e=>onValueChange(e.target.checked)}/>{label}</label>;
 export const Sheet=({children,title})=><div role="dialog" aria-label={title}>{children}</div>;
 export const useTheme=()=>({styles:{}});
 `
@@ -28,6 +30,8 @@ const mocks = {
   '../scm/connections/repository-checkouts': 'export const RepositoryCheckouts=()=>null;',
   '../scm/connections/directory-picker': `export const DirectoryPicker=({onSelect})=><>{['/Users/test/Code/first-project','C:\\\\Code\\\\second-project\\\\','/Users/test/Code/custom-project','/Users/test/CloneParent'].map(path=><button key={path} onClick={()=>onSelect(path)}>{path}</button>)}</>;`,
   '../scm/connections/github-repository-picker': `export const GithubRepositoryPicker=({onSelect})=><>{['alpha','beta'].map(name=><button key={name} onClick={()=>onSelect({fullName:'team/'+name,name})}>{name}</button>)}</>;`,
+  '../scm/connections/create-github': `export const CreateGithub=()=>null;`,
+  '../scm/connections/workspace-migration-wizard': `export const MobileWorkspaceMigrationWizard=()=>null;`,
   '../runtime/connection/creation-target': 'export const CreationTarget=()=>null;',
   '../ui/layout/screen-header':
     'export const ScreenHeader=({title,buttons})=><header><h1>{title}</h1>{buttons.map(button=><button aria-label={button.label} disabled={button.disabled} key={button.label} onClick={button.onPress}/>)}</header>;',
@@ -36,7 +40,9 @@ const mocks = {
       '../ui/layout/sheet',
       '../ui/content/text',
       '../ui/controls/action',
+      '../ui/controls/choice',
       '../ui/controls/field',
+      '../ui/controls/switch',
       '../ui/theme',
     ].map((path) => [path, controls]),
   ),

@@ -13,22 +13,27 @@ const fixture = vi.hoisted(() => ({
   action: vi.fn<(props: { onClick: () => void }) => null>(() => null),
 }))
 
-vi.mock('@dovo/studio-core', () => ({
-  useWorkspace: () => ({
+vi.mock('@dovo/studio-core', () => {
+  const value = {
     connected: true,
     request: fixture.request,
     snapshot: { messageForkSupported: true },
     workspace: { tasks: [{ id: 'source', status: 'review' }], repositories: [] },
-  }),
-  useConfirmation: () => fixture.confirm,
-  useStudioHost: () => ({
-    navigate: fixture.navigate,
-    taskNavigationGuard: () => {
-      const selected = fixture.selected
-      return () => fixture.selected === selected
-    },
-  }),
-}))
+  }
+  return {
+    useWorkspace: () => value,
+    useWorkspaceSelector: (select: (v: typeof value) => unknown) => select(value),
+    sameWorkspaceFields: Object.is,
+    useConfirmation: () => fixture.confirm,
+    useStudioHost: () => ({
+      navigate: fixture.navigate,
+      taskNavigationGuard: () => {
+        const selected = fixture.selected
+        return () => fixture.selected === selected
+      },
+    }),
+  }
+})
 
 vi.mock('@dovo/studio-ui', () => ({ MessageAction: fixture.action }))
 
