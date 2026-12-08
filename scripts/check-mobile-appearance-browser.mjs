@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { studioSkinIds } from '../packages/studio-core/src/skins.ts'
 import { studioThemeIds, studioThemes } from '../packages/studio-core/src/themes.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -200,7 +201,7 @@ try {
   assert.equal(await page.evaluate(() => window.currentTheme.palette), 'dovo')
   assert.equal(await page.evaluate(() => window.preferences.confirmArchive), true)
   assert.equal(await page.evaluate(() => window.preferences.timeFormat), '24h')
-  assert.equal(await page.getByRole('radio').count(), studioThemeIds.length)
+  assert.equal(await page.getByRole('radio').count(), studioThemeIds.length + studioSkinIds.length)
   const input = page.getByLabel('Message')
   await input.fill('Draft survives theme changes')
   await input.evaluate((element) => {
