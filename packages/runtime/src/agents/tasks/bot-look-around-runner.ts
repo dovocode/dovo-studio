@@ -3,6 +3,7 @@ import {
   botPaused,
   evaluateLookAroundCommand,
   LOOK_AROUND_REFUSAL_MESSAGE,
+  nextScheduleTime,
   permissionPolicyCapabilities,
   SCRATCH_PROJECT_ID,
   type Task,
@@ -132,4 +133,30 @@ export async function runBotLookAround(
     })
   }
   return { started: true, workerTaskId: workerId }
+}
+
+/** Evaluate all active Bots with scheduled Look Around enabled and start any due slot once. */
+export async function tickScheduledBotLookArounds(
+  s: Services,
+  nowMs = Date.now(),
+  options: { startWorker?: boolean } = {},
+): Promise<{ startedBotIds: string[] }> {
+  const startedBotIds: string[] = []
+  const bots = s.store
+    .get()
+    .tasks.filter((t) => t.bot && !t.archivedAt && !t.replica && t.bot.lookAround?.enabled)
+  for (const botTask of bots) {
+    const config = botTask.bot?.lookAround
+    if (!config?.enabled || botPaused(botTask) || botTask.spendPause) continue
+    const dueMs = nextScheduleTime(config.schedule, config.timezone, new Date(nowMs - 60_000))
+    if (dueMs === undefined || dueMs > nowMs) continue
+    const slotId = new Date(dueMs).toISOString()
+    const res = await runBotLookAround(s, botTask.id, {
+      manual: false,
+      slotId,
+      startWorker: options.startWorker,
+    })
+    if (res.started) startedBotIds.push(botTask.id)
+  }
+  return { startedBotIds }
 }

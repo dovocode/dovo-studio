@@ -1,22 +1,52 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ScrollView, TextInput, View } from 'react-native'
-import { BOT_SECURITY_BOUNDARIES, type BotRoom } from '@dovo/protocol'
+import { BOT_SECURITY_BOUNDARIES, type BotRoom, type LocalConnectorKind } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
 
-export function MobileBotRoomsPanel() {
+interface MobileConnectorItem {
+  id: string
+  botId: string
+  kind: LocalConnectorKind
+  label: string
+  enabled: boolean
+  lastStatus?: 'idle' | 'connected' | 'error'
+  lastError?: string
+}
+
+export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
   const uiText = useInterfaceText()
   const { snapshot, connected, call } = useRuntime()
   const { colors, styles } = useTheme()
   const rooms: readonly BotRoom[] = snapshot?.botRooms ?? []
+  const localConnectorsSupported = snapshot?.localConnectorsSupported === true
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
+  const [connectors, setConnectors] = useState<MobileConnectorItem[]>([])
+  const [connectorLabel, setConnectorLabel] = useState('')
+  const [connectorTarget, setConnectorTarget] = useState('')
+  const [connectorKind, setConnectorKind] = useState<LocalConnectorKind>('github-poll')
   const [busy, setBusy] = useState(false)
   const activeRoom = rooms[0]
+  const resolvedBotId =
+    botId ?? (snapshot?.workspace.tasks ?? []).find((t) => t.bot && !t.archivedAt)?.id ?? ''
+
+  const refreshConnectors = async () => {
+    if (!connected || !localConnectorsSupported || !resolvedBotId) return
+    const res = (await call('/api/connectors/list', { botId: resolvedBotId }, Schema.Unknown)) as {
+      connectors?: MobileConnectorItem[]
+    }
+    setConnectors(res.connectors ?? [])
+  }
+
+  useEffect(() => {
+    if (!connected || !localConnectorsSupported || !resolvedBotId) return
+    void refreshConnectors().catch(() => {})
+  }, [connected, localConnectorsSupported, resolvedBotId])
 
   const createRoom = async () => {
     if (!title.trim() || !connected) return
@@ -117,6 +147,140 @@ export function MobileBotRoomsPanel() {
             disabled={!connected || busy || !message.trim()}
             onPress={() => void postMessage()}
           />
+        </View>
+      )}
+      {localConnectorsSupported && !!resolvedBotId && (
+        <View
+          style={{
+            padding: 12,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: colors.border,
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontWeight: '700', fontSize: 14 }}>
+            {`${uiText('Local connectors')} (${connectors.length})`}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {(['slack-socket', 'google-direct', 'github-poll', 'linear-poll'] as const).map((k) => (
+              <Action
+                key={k}
+                label={k}
+                secondary={connectorKind !== k}
+                onPress={() => setConnectorKind(k)}
+              />
+            ))}
+          </View>
+          <TextInput
+            value={connectorLabel}
+            onChangeText={setConnectorLabel}
+            placeholder={uiText('Connector label…')}
+            placeholderTextColor={colors.muted}
+            style={{
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              color: colors.text,
+            }}
+          />
+          {connectorKind !== 'slack-socket' && (
+            <TextInput
+              value={connectorTarget}
+              onChangeText={setConnectorTarget}
+              placeholder={uiText('API endpoint URL')}
+              placeholderTextColor={colors.muted}
+              style={{
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+                color: colors.text,
+              }}
+            />
+          )}
+          <Action
+            label={uiText('Add connector')}
+            disabled={!connected || busy || !connectorLabel.trim()}
+            onPress={async () => {
+              setBusy(true)
+              try {
+                await call(
+                  '/api/connectors/upsert',
+                  {
+                    botId: resolvedBotId,
+                    kind: connectorKind,
+                    label: connectorLabel.trim(),
+                    enabled: true,
+                    ...(connectorTarget.trim() ? { target: connectorTarget.trim() } : {}),
+                  },
+                  Schema.Unknown,
+                )
+                setConnectorLabel('')
+                setConnectorTarget('')
+                await refreshConnectors()
+              } finally {
+                setBusy(false)
+              }
+            }}
+          />
+          {connectors.map((c) => (
+            <View
+              key={c.id}
+              style={{
+                padding: 8,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: colors.border,
+                gap: 6,
+              }}
+            >
+              <Text style={{ fontWeight: '600' }}>
+                {`${c.label} · ${c.kind} · ${c.lastStatus ?? 'idle'}`}
+              </Text>
+              {!!c.lastError && <Text style={styles.error}>{c.lastError}</Text>}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Action
+                  secondary
+                  label={c.kind === 'slack-socket' ? uiText('Connect') : uiText('Poll now')}
+                  disabled={!connected || busy}
+                  onPress={async () => {
+                    setBusy(true)
+                    try {
+                      await call(
+                        c.kind === 'slack-socket'
+                          ? '/api/connectors/connect-slack'
+                          : '/api/connectors/poll',
+                        { id: c.id },
+                        Schema.Unknown,
+                      )
+                      await refreshConnectors()
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                />
+                <Action
+                  secondary
+                  destructive
+                  label={uiText('Remove')}
+                  disabled={!connected || busy}
+                  onPress={async () => {
+                    setBusy(true)
+                    try {
+                      await call('/api/connectors/remove', { id: c.id }, Schema.Unknown)
+                      await refreshConnectors()
+                    } finally {
+                      setBusy(false)
+                    }
+                  }}
+                />
+              </View>
+            </View>
+          ))}
         </View>
       )}
       <View style={{ gap: 6, marginTop: 8 }}>

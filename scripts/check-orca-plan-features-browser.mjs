@@ -290,6 +290,11 @@ export const useWorkspace = () => ({
       contents: `
 export const Button = ({ children, ...props }) => <button {...props}>{children}</button>;
 export const Input = (props) => <input {...props} />;
+export const Select = ({ value, onValueChange, children }) => <div data-select-value={value}>{children}</div>;
+export const SelectTrigger = ({ children, ...props }) => <button type="button" {...props}>{children}</button>;
+export const SelectValue = () => null;
+export const SelectContent = ({ children }) => <div>{children}</div>;
+export const SelectItem = ({ value, children }) => <div data-select-item={value}>{children}</div>;
 export const FormField = ({ label, children }) => <label><span>{label}</span>{children}</label>;
 export const ChoicePicker = ({ value, onValueChange, children, ...props }) => (
   <select value={value} onChange={(e) => onValueChange(e.target.value)} {...props}>{children}</select>

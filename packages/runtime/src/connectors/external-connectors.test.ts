@@ -470,4 +470,46 @@ describe('LocalConnectorManager real loopback WebSocket & HTTP protocol verifica
       await srv.close()
     }
   })
+
+  it('runs scheduled Look Around once per deterministic cron slot and deduplicates repeated ticks', async () => {
+    const { tickScheduledBotLookArounds } =
+      await import('../agents/tasks/bot-look-around-runner.js')
+    const f = await setupBotRuntime()
+    const s = f.runtime.services
+    const created = await f.create(f.draft())
+    expect(created.response.status).toBe(200)
+    const { id: botId } = (await created.response.json()) as { id: string }
+
+    // Enable Look Around every hour at minute 0 UTC
+    s.store.updateTask(botId, (task) => ({
+      ...task,
+      bot: task.bot
+        ? {
+            ...task.bot,
+            lookAround: {
+              enabled: true,
+              schedule: '0 * * * *',
+              timezone: 'UTC',
+              focus: 'Check open pull requests',
+              respectQuietHours: false,
+            },
+          }
+        : undefined,
+    }))
+
+    // At 12:00:30 UTC, the 12:00:00 UTC slot is due once.
+    const slotTickMs = Date.parse('2026-12-08T12:00:30.000Z')
+    const first = await tickScheduledBotLookArounds(s, slotTickMs, { startWorker: false })
+    expect(first.startedBotIds).toEqual([botId])
+
+    // Ticking again inside the same minute window must NOT double-fire the same slot.
+    const second = await tickScheduledBotLookArounds(s, slotTickMs + 10_000, { startWorker: false })
+    expect(second.startedBotIds).toEqual([])
+
+    // Off-slot time (12:30 UTC) does not start a run.
+    const offSlot = await tickScheduledBotLookArounds(s, Date.parse('2026-12-08T12:30:00.000Z'), {
+      startWorker: false,
+    })
+    expect(offSlot.startedBotIds).toEqual([])
+  })
 })

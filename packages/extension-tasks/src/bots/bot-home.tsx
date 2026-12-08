@@ -13,7 +13,15 @@ import {
 } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, Input } from '@dovo/studio-ui'
+import {
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 import { BotRoomsPanel, BotSecurityTransparencyPanel } from './bot-rooms-and-trust'
 import { LiveUsageRosterPanel } from './usage-roster-and-handoff'
 
@@ -329,21 +337,27 @@ export function BotHomePanel({
           </div>
           <div className="flex flex-wrap items-center gap-1">
             {!isClosed && (
-              <select
-                aria-label={uiText('Reassign item')}
+              <Select
                 disabled={!connected || busy}
                 value={item.assignee.kind === 'owner' ? 'owner' : item.assignee.botId}
-                onChange={(e) => void reassignItem(item, e.target.value)}
-                className="h-7 rounded border border-border bg-background px-1.5 text-[11px]"
+                onValueChange={(value) => void reassignItem(item, value)}
               >
-                <option value={task.id}>{task.title}</option>
-                <option value="owner">{uiText('Assign to me')}</option>
-                {otherBots.map((bot) => (
-                  <option key={bot.id} value={bot.id}>
-                    {bot.title}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label={uiText('Reassign item')}
+                  className="h-7 w-auto min-w-28 px-2 text-[11px]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={task.id}>{task.title}</SelectItem>
+                  <SelectItem value="owner">{uiText('Assign to me')}</SelectItem>
+                  {otherBots.map((bot) => (
+                    <SelectItem key={bot.id} value={bot.id}>
+                      {bot.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
             {item.status === 'planned' && (
               <Button

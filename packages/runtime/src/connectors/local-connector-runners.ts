@@ -163,6 +163,8 @@ export function processInboundExternalEvent(
  * Zero Dovo cloud relay; all connections originate directly from this host computer. */
 export class LocalConnectorManager {
   private sockets = new Map<string, WebSocket>()
+  private lastTickMs = new Map<string, number>()
+  private activeTicks = new Set<string>()
 
   constructor(private readonly db: Database.Database) {
     db.exec(`CREATE TABLE IF NOT EXISTS local_connectors (
@@ -259,6 +261,39 @@ export class LocalConnectorManager {
 
   stopAll(): void {
     for (const id of [...this.sockets.keys()]) this.stopSocket(id)
+    this.activeTicks.clear()
+  }
+
+  /** Background maintenance tick: connects enabled Slack Socket Mode connectors and polls due REST/GraphQL connectors. */
+  tickEnabledConnectors(s: Services, nowMs = Date.now()): void {
+    for (const config of this.list()) {
+      if (!config.enabled || this.activeTicks.has(config.id)) continue
+      const intervalMs = Math.max(30_000, config.pollIntervalSeconds * 1000)
+      const lastMs = this.lastTickMs.get(config.id) ?? 0
+      if (config.kind === 'slack-socket') {
+        if (this.sockets.has(config.id) || nowMs - lastMs < intervalMs) continue
+        this.lastTickMs.set(config.id, nowMs)
+        this.activeTicks.add(config.id)
+        void this.connectSlackSocketMode(s, config.id)
+          .catch(() => {})
+          .finally(() => {
+            this.activeTicks.delete(config.id)
+          })
+      } else if (
+        config.kind === 'google-direct' ||
+        config.kind === 'github-poll' ||
+        config.kind === 'linear-poll'
+      ) {
+        if (nowMs - lastMs < intervalMs) continue
+        this.lastTickMs.set(config.id, nowMs)
+        this.activeTicks.add(config.id)
+        void this.pollConnectorOnce(s, config.id)
+          .catch(() => {})
+          .finally(() => {
+            this.activeTicks.delete(config.id)
+          })
+      }
+    }
   }
 
   /** Connect an outbound Slack Socket Mode session directly from this computer (zero public webhook). */

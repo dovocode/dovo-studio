@@ -323,7 +323,7 @@ export function MobileBotHome({
           )}
         </View>
       )}
-      {tab === 'rooms' && <MobileBotRoomsPanel />}
+      {tab === 'rooms' && <MobileBotRoomsPanel botId={task.id} />}
       {tab === 'usage' && (
         <MobileUsageRoster
           entries={roster}

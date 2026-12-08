@@ -1,6 +1,16 @@
+import { useState } from 'react'
+import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import type { CredentialField } from '@dovo/protocol'
+import {
+  formatExternalSecretUri,
+  type CredentialField,
+  type ExternalSecretReference,
+  type ExternalSecretTestResult,
+} from '@dovo/protocol'
+import { useWorkspace } from '@dovo/studio-core'
 import { Button, Input } from '@dovo/studio-ui'
+import { ExternalSecretReferenceEditor } from '../external-secret-picker'
+
 export function CredentialEditor({
   fields,
   onChange,
@@ -11,6 +21,14 @@ export function CredentialEditor({
   disabled: boolean
 }) {
   const uiText = useInterfaceText()
+  const workspace = useWorkspace()
+  const externalSecretsSupported = workspace?.snapshot?.externalSecretsSupported === true
+  const [showExternalPicker, setShowExternalPicker] = useState(false)
+  const [draftRef, setDraftRef] = useState<ExternalSecretReference>({
+    provider: 'keychain',
+    service: '',
+    account: '',
+  })
 
   const change = (index: number, patch: Partial<CredentialField>) =>
     onChange(fields.map((field, i) => (i === index ? { ...field, ...patch } : field)))
@@ -61,15 +79,61 @@ export function CredentialEditor({
           </div>
         </div>
       ))}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={disabled}
-        onClick={() => onChange([...fields, { name: '', value: '', replacing: true }])}
-      >
-        Add credential
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={disabled}
+          onClick={() => onChange([...fields, { name: '', value: '', replacing: true }])}
+        >
+          Add credential
+        </Button>
+        {externalSecretsSupported && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => setShowExternalPicker((prev) => !prev)}
+          >
+            {uiText('Use reference')}
+          </Button>
+        )}
+      </div>
+      {externalSecretsSupported && showExternalPicker && (
+        <div className="space-y-2">
+          <ExternalSecretReferenceEditor
+            value={draftRef}
+            onChange={setDraftRef}
+            disabled={disabled}
+            onTest={
+              workspace?.request
+                ? async (reference) =>
+                    (await workspace.request(
+                      '/api/secrets/external/test',
+                      { reference },
+                      Schema.Unknown,
+                    )) as ExternalSecretTestResult
+                : undefined
+            }
+          />
+          <Button
+            type="button"
+            size="sm"
+            disabled={disabled}
+            onClick={() => {
+              onChange([
+                ...fields,
+                { name: '', value: formatExternalSecretUri(draftRef), replacing: true },
+              ])
+              setShowExternalPicker(false)
+            }}
+          >
+            {uiText('Insert reference')}
+          </Button>
+        </div>
+      )}
       <p className="text-xs text-muted-foreground">
         Changes take effect when you save. Remove a row to clear its saved value.
       </p>

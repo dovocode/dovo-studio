@@ -16,6 +16,7 @@ import { RevisionCheckStore } from './storage/revision-checks.js'
 import { DatabaseSpaceRecovery } from './storage/database-space.js'
 import { applyBotBackup } from './agents/tasks/bot-backup.js'
 import { reconcileBotItemAutoWaits } from './agents/tasks/bot-item-auto-wait.js'
+import { tickScheduledBotLookArounds } from './agents/tasks/bot-look-around-runner.js'
 import { maybeAutoVerifyTask } from './scm/reviews/auto-verify.js'
 import { applyPendingHarness } from './agents/tasks/pending-harness.js'
 import { UnattendedSpend } from './agents/tasks/spend-limit.js'
@@ -926,10 +927,12 @@ export function createServices(
   mcpActionReceipts.reconcilePendingOnStartup()
   // Before any thread can run, apply the latest move decisions, including after a backup restore.
   reconcileTransferOwnership(db, store)
-  // Periodic background reconciliation for Bot Item auto-waits & safe idle session hibernation.
+  // Periodic background reconciliation for Bot Item auto-waits, scheduled Look Around, enabled local connectors & idle session hibernation.
   const lifecycleTimer = setInterval(() => {
     try {
       runAutoWaitReconcile()
+      void tickScheduledBotLookArounds(services).catch(() => {})
+      localConnectors.tickEnabledConnectors(services)
       const hibSettings = sessionLifecycle.getHibernationSettings()
       if (hibSettings.enabled) {
         const now = Date.now()

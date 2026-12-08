@@ -1,10 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Schema } from 'effect'
-import { ShieldCheck, ShieldQuestion, Users } from 'lucide-react'
-import { BOT_SECURITY_BOUNDARIES, type BotAccessRequest, type BotRoom } from '@dovo/protocol'
+import { Plug, RefreshCw, ShieldCheck, ShieldQuestion, Trash2, Users } from 'lucide-react'
+import {
+  BOT_SECURITY_BOUNDARIES,
+  type BotAccessRequest,
+  type BotRoom,
+  type LocalConnectorKind,
+} from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Input } from '@dovo/studio-ui'
+
+interface LocalConnectorItem {
+  id: string
+  botId: string
+  kind: LocalConnectorKind
+  label: string
+  enabled: boolean
+  target?: string
+  lastStatus?: 'idle' | 'connected' | 'error'
+  lastError?: string
+}
 
 export function BotSecurityTransparencyPanel({
   botId,
@@ -14,9 +30,29 @@ export function BotSecurityTransparencyPanel({
   accessRequests: readonly BotAccessRequest[]
 }) {
   const uiText = useInterfaceText()
-  const { connected, request } = useWorkspace()
+  const { connected, snapshot, request } = useWorkspace()
   const [busyId, setBusyId] = useState('')
+  const [connectors, setConnectors] = useState<LocalConnectorItem[]>([])
+  const [kind, setKind] = useState<LocalConnectorKind>('github-poll')
+  const [label, setLabel] = useState('')
+  const [target, setTarget] = useState('')
+  const [connectorBusy, setConnectorBusy] = useState(false)
+  const [connectorNote, setConnectorNote] = useState('')
+  const localConnectorsSupported = snapshot?.localConnectorsSupported === true
   const pending = accessRequests.filter((r) => r.botId === botId && r.status === 'pending')
+
+  const refreshConnectors = async () => {
+    if (!connected || !localConnectorsSupported) return
+    const res = (await request('/api/connectors/list', { botId }, Schema.Unknown)) as {
+      connectors?: LocalConnectorItem[]
+    }
+    setConnectors(res.connectors ?? [])
+  }
+
+  useEffect(() => {
+    if (!connected || !localConnectorsSupported) return
+    void refreshConnectors().catch(() => {})
+  }, [botId, connected, localConnectorsSupported])
 
   return (
     <section aria-label={uiText('Security and boundaries')} className="flex flex-col gap-3 text-xs">
@@ -78,6 +114,151 @@ export function BotSecurityTransparencyPanel({
                   }}
                 >
                   {uiText('Deny')}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {localConnectorsSupported && (
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-foreground">
+              <Plug className="size-4 text-primary" />
+              {uiText('Local connectors')} ({connectors.length})
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!connected || connectorBusy}
+              onClick={() => void refreshConnectors()}
+            >
+              <RefreshCw className="size-3.5" />
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(['slack-socket', 'google-direct', 'github-poll', 'linear-poll'] as const).map((k) => (
+              <Button
+                key={k}
+                size="sm"
+                variant={kind === k ? 'default' : 'outline'}
+                onClick={() => setKind(k)}
+              >
+                {k}
+              </Button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder={uiText('Connector label…')}
+              className="h-7 min-w-36 flex-1 text-xs"
+            />
+            {kind !== 'slack-socket' && (
+              <Input
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                placeholder={
+                  kind === 'github-poll'
+                    ? 'https://api.github.com/repos/owner/repo/issues'
+                    : kind === 'linear-poll'
+                      ? 'https://api.linear.app/graphql'
+                      : 'https://gmail.googleapis.com/gmail/v1/users/me/messages'
+                }
+                className="h-7 min-w-48 flex-1 text-xs"
+              />
+            )}
+            <Button
+              size="sm"
+              disabled={!connected || connectorBusy || !label.trim()}
+              onClick={async () => {
+                setConnectorBusy(true)
+                setConnectorNote('')
+                try {
+                  await request(
+                    '/api/connectors/upsert',
+                    {
+                      botId,
+                      kind,
+                      label: label.trim(),
+                      enabled: true,
+                      ...(target.trim() ? { target: target.trim() } : {}),
+                    },
+                    Schema.Unknown,
+                  )
+                  setLabel('')
+                  setTarget('')
+                  await refreshConnectors()
+                } finally {
+                  setConnectorBusy(false)
+                }
+              }}
+            >
+              {uiText('Add connector')}
+            </Button>
+          </div>
+          {connectorNote && <div className="text-muted-foreground">{connectorNote}</div>}
+          {connectors.map((c) => (
+            <div
+              key={c.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5"
+            >
+              <div className="min-w-0">
+                <div className="font-medium text-foreground">
+                  {c.label} · {c.kind} · {c.lastStatus ?? 'idle'}
+                </div>
+                {c.lastError && <div className="text-destructive">{c.lastError}</div>}
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!connected || connectorBusy}
+                  onClick={async () => {
+                    setConnectorBusy(true)
+                    try {
+                      const path =
+                        c.kind === 'slack-socket'
+                          ? '/api/connectors/connect-slack'
+                          : '/api/connectors/poll'
+                      const out = (await request(path, { id: c.id }, Schema.Unknown)) as {
+                        connected?: boolean
+                        processed?: number
+                        error?: string
+                      }
+                      setConnectorNote(
+                        out.error ??
+                          (c.kind === 'slack-socket'
+                            ? out.connected
+                              ? 'Slack Socket Mode connected.'
+                              : 'Slack connection failed.'
+                            : `Polled ${out.processed ?? 0} new event(s).`),
+                      )
+                      await refreshConnectors()
+                    } finally {
+                      setConnectorBusy(false)
+                    }
+                  }}
+                >
+                  {c.kind === 'slack-socket' ? uiText('Connect') : uiText('Poll now')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!connected || connectorBusy}
+                  onClick={async () => {
+                    setConnectorBusy(true)
+                    try {
+                      await request('/api/connectors/remove', { id: c.id }, Schema.Unknown)
+                      await refreshConnectors()
+                    } finally {
+                      setConnectorBusy(false)
+                    }
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
                 </Button>
               </div>
             </div>
