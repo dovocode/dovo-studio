@@ -19,6 +19,7 @@ import {
   type Workspace,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
+import type { RuntimeFailure } from '../../errors.js'
 import { serviceResult } from './effect.js'
 import { snapshotWorkspace, pagedSummaryTask } from './snapshot-overview.js'
 import { discoverProjectIcon } from '../../scm/repositories/project-icon.js'
@@ -174,7 +175,10 @@ export function runtimeSnapshot(
   pagedHistory = false,
   settledLimit?: number,
   checkpointMetadata = false,
-) {
+): Effect.Effect<
+  RuntimeSnapshot & { catalogGenerations: NonNullable<RuntimeSnapshot['catalogGenerations']> },
+  RuntimeFailure
+> {
   return Effect.gen(function* () {
     const defaults = s.defaults.get()
     const scoped = defaults.scopedSettings
@@ -361,7 +365,15 @@ export function runtimeSnapshot(
           : projected
       }),
     )
-    return yield* serviceResult({
+    const botSuggestions = s.botSuggestions.list()
+    const botRooms = s.botRooms.list()
+    const botAccessRequests = s.externalTrust.listAccessRequests()
+    reconcileBotItemAutoWaits(s.botItems, s.store.get().tasks, s.jobs.list())
+    const botItems = s.botItems.list()
+    const threadExecutionOwners = s.sessionLifecycle.listActivePtyOwners()
+    const snapshot: RuntimeSnapshot & {
+      catalogGenerations: NonNullable<RuntimeSnapshot['catalogGenerations']>
+    } = {
       ...(taskIds ? { detailTaskIds: [...taskIds] } : {}),
       protocolVersion: RUNTIME_PROTOCOL_VERSION,
       runtimeInstanceId: s.instanceId,
@@ -439,28 +451,15 @@ export function runtimeSnapshot(
       botTemplatesV2Supported: true,
       botImportSupported: true,
       botLookAroundSupported: true,
-      ...(() => {
-        const botSuggestions = s.botSuggestions.list()
-        return botSuggestions.length ? { botSuggestions } : {}
-      })(),
+      ...(botSuggestions.length ? { botSuggestions } : {}),
       botMentionHandoffSupported: true,
       botRoomsSupported: true,
-      ...(() => {
-        const botRooms = s.botRooms.list()
-        return botRooms.length ? { botRooms } : {}
-      })(),
+      ...(botRooms.length ? { botRooms } : {}),
       localConnectorsSupported: true,
       botExternalTrustSupported: true,
-      ...(() => {
-        const botAccessRequests = s.externalTrust.listAccessRequests()
-        return botAccessRequests.length ? { botAccessRequests } : {}
-      })(),
+      ...(botAccessRequests.length ? { botAccessRequests } : {}),
       taskCheckpointsSupported: true,
-      ...(() => {
-        reconcileBotItemAutoWaits(s.botItems, s.store.get().tasks, s.jobs.list())
-        const botItems = s.botItems.list()
-        return botItems.length ? { botItems } : {}
-      })(),
+      ...(botItems.length ? { botItems } : {}),
       modelRaceSupported: true,
       compactAgentToolsSupported: true,
       compactAgentToolsEnabled: preferences.compactAgentTools,
@@ -511,10 +510,7 @@ export function runtimeSnapshot(
       agentHibernationSupported: true,
       mcpSkillsDiscoverySupported: true,
       chatTerminalHandoffSupported: true,
-      ...(() => {
-        const threadExecutionOwners = s.sessionLifecycle.listActivePtyOwners()
-        return Object.keys(threadExecutionOwners).length ? { threadExecutionOwners } : {}
-      })(),
+      ...(Object.keys(threadExecutionOwners).length ? { threadExecutionOwners } : {}),
       usageRosterSupported: true,
       workspaceMigrationSupported: true,
       unattendedSpendLimitSupported: true,
@@ -639,6 +635,7 @@ export function runtimeSnapshot(
       pendingPeerUpgrades: device.owner ? s.peers.upgrades.pending() : [],
       pendingDevices: device.owner ? s.pairing.pending() : [],
       owner: device.owner,
-    } satisfies RuntimeSnapshot)
+    }
+    return yield* serviceResult(snapshot)
   })
 }
