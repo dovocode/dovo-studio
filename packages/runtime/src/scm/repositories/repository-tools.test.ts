@@ -100,8 +100,73 @@ it('initializes a plain folder and creates a private remote without staging or p
   }
 })
 it('rejects repository names that could be flags or paths', () => {
-  for (const name of ['--public', '../other', 'owner/repo/extra', ''])
+  for (const name of ['--public', '../other', 'owner/repo/extra', 'owner/..', ''])
     expect(() =>
       decode(createGithubRepositorySchema, { path: '/tmp', name, visibility: 'private' }),
     ).toThrow(Error)
+})
+it('passes optional description and only passes --push when commits exist', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dovo-create-opts-'))
+  const calls: string[][] = []
+  const gh = join(directory, 'fake-gh')
+  await writeFile(gh, '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+  const emptyFolder = join(directory, 'empty-proj')
+  const committedFolder = join(directory, 'committed-proj')
+  await mkdir(emptyFolder)
+  await mkdir(committedFolder)
+  const git = new GitService(
+    () => ({ ...decode(commandsSchema, {}), gh }),
+    (_cwd, args, result) => {
+      if (!result) calls.push(args)
+    },
+  )
+  try {
+    // Empty folder has no commits yet, so push:true omits --push instead of failing gh.
+    await git.createGithub(emptyFolder, 'owner/empty-proj', 'private', {
+      description: 'Empty project',
+      push: true,
+    })
+    expect(calls).toContainEqual([
+      gh,
+      'repo',
+      'create',
+      'owner/empty-proj',
+      '--private',
+      '--source',
+      await realpath(emptyFolder),
+      '--remote',
+      'origin',
+      '--description',
+      'Empty project',
+    ])
+
+    // Repo with a commit includes --push when requested.
+    await git.command(committedFolder, ['init', '-b', 'main'])
+    await git.command(committedFolder, ['config', 'user.name', 'Test'])
+    await git.command(committedFolder, ['config', 'user.email', 'test@example.com'])
+    await writeFile(join(committedFolder, 'README.md'), '# Committed\n')
+    await git.command(committedFolder, ['add', 'README.md'])
+    await git.command(committedFolder, ['commit', '-m', 'Initial commit'])
+    calls.length = 0
+    await git.createGithub(committedFolder, 'owner/committed-proj', 'public', {
+      description: 'Public starter',
+      push: true,
+    })
+    expect(calls).toContainEqual([
+      gh,
+      'repo',
+      'create',
+      'owner/committed-proj',
+      '--public',
+      '--source',
+      await realpath(committedFolder),
+      '--remote',
+      'origin',
+      '--description',
+      'Public starter',
+      '--push',
+    ])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })

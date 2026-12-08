@@ -4,8 +4,11 @@ import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promis
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, parse } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { listDirectories } from './directories.js'
-import { listGithubRepositories } from '../forges/providers/github-repositories.js'
+import { createDirectory, listDirectories } from './directories.js'
+import {
+  listGithubOwners,
+  listGithubRepositories,
+} from '../forges/providers/github-repositories.js'
 import { GitService } from '../git/git.js'
 import { startRuntime } from '../../index.js'
 import { addRepositorySchema, directoryPageSchema } from '@dovo/protocol'
@@ -398,4 +401,60 @@ it('matches canonically equivalent Unicode folder names without changing their p
   expect((await listDirectories({ path, query: 'CAFE\u0301' })).entries).toEqual([
     { name: 'café', path: join(path, 'café') },
   ])
+})
+
+it('creates folders safely via /api/scm/directories/create and lists GitHub owners via /api/scm/repositories/github/owners', async () => {
+  const path = await directory()
+  const created = await createDirectory({ parent: path, name: 'new-app' })
+  expect(created).toEqual({ name: 'new-app', path: join(path, 'new-app') })
+  await expect(createDirectory({ parent: path, name: 'new-app' })).rejects.toThrow(
+    'Folder already exists',
+  )
+  await expect(createDirectory({ parent: path, name: '../escape' })).rejects.toThrow(
+    'single folder name',
+  )
+
+  const git = new GitService()
+  const api = vi.spyOn(git, 'githubAccount').mockImplementation(async (args) => {
+    if (args.includes('user')) return JSON.stringify({ login: 'dominic' })
+    if (args.includes('user/orgs'))
+      return JSON.stringify([{ login: 'zeta-org' }, { login: 'acme-org' }, { login: 'dominic' }])
+    throw new Error(`unexpected ${args.join(' ')}`)
+  })
+  expect(await listGithubOwners(git)).toEqual({
+    login: 'dominic',
+    organizations: ['acme-org', 'zeta-org'],
+  })
+  api.mockImplementation(async (args) => {
+    if (args.includes('user')) return JSON.stringify({ login: 'dominic' })
+    throw new Error('403 forbidden')
+  })
+  expect(await listGithubOwners(git)).toEqual({ login: 'dominic', organizations: [] })
+
+  const token = randomBytes(32).toString('base64url')
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: token,
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  vi.spyOn(runtime.services.git, 'githubAccount').mockImplementation(async (args) =>
+    args.includes('user/orgs') ? '[{"login":"dovo-dev"}]' : '{"login":"dominic"}',
+  )
+  const post = (endpoint: string, body: unknown, cred = token) =>
+    fetch(`http://127.0.0.1:${runtime.port}${endpoint}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cred}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  expect(
+    (await post('/api/scm/directories/create', { parent: path, name: 'via-http' }, 'bad')).status,
+  ).toBe(401)
+  const dirRes = await post('/api/scm/directories/create', { parent: path, name: 'via-http' })
+  expect(dirRes.status).toBe(200)
+  expect(await dirRes.json()).toEqual({ name: 'via-http', path: join(path, 'via-http') })
+  expect((await post('/api/scm/repositories/github/owners', {}, 'bad')).status).toBe(401)
+  const ownersRes = await post('/api/scm/repositories/github/owners', {})
+  expect(ownersRes.status).toBe(200)
+  expect(await ownersRes.json()).toEqual({ login: 'dominic', organizations: ['dovo-dev'] })
 })

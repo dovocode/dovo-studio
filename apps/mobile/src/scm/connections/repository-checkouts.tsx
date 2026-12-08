@@ -6,6 +6,7 @@ import type { Repository } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Choice } from '../../ui/controls/choice'
 import { RepositoryCard } from './repository-card'
+import { CreateGithub } from './create-github'
 import { ImportCodexSession } from './import-codex-session'
 import { ImportPiSession } from './import-pi-session'
 import { ProjectTransferSettings } from './project-transfer'
@@ -37,6 +38,13 @@ export function RepositoryCheckouts({ repository }: { repository: Repository }) 
                 name: `${t.title} · worktree`,
               })),
           ]}
+        />
+      )}
+      {repository.kind !== 'scratch' && (
+        <CreateGithub
+          key={`create-github-${repository.id}`}
+          path={repository.path}
+          defaultName={repository.name}
         />
       )}
       {repository.kind !== 'scratch' && <TaskDefaultSettings repository={repository} />}

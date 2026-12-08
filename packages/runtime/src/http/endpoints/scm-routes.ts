@@ -53,8 +53,11 @@ import {
 import { listBranchesEffect, switchBranchEffect } from '../../scm/git/branches.js'
 import { addRepositoryEffect } from '../../scm/repositories/repositories.js'
 import { deleteProjectEffect } from '../../scm/repositories/project-deletion.js'
-import { listDirectories } from '../../scm/repositories/directories.js'
-import { listGithubRepositories } from '../../scm/forges/providers/github-repositories.js'
+import { createDirectory, listDirectories } from '../../scm/repositories/directories.js'
+import {
+  listGithubOwners,
+  listGithubRepositories,
+} from '../../scm/forges/providers/github-repositories.js'
 import { createPullTaskEffect } from '../../scm/pulls/pull-task.js'
 import { createWorkTaskEffect } from '../../scm/tasks/work-task.js'
 import {
@@ -443,17 +446,50 @@ export function scmRoute(request: IncomingMessage, path: string) {
         return yield* serviceResult(s.git.openTargets())
       if (method === 'POST' && path === '/api/scm/directories/read')
         return yield* serviceResult(listDirectories(yield* serviceResult(body(request))))
+      if (method === 'POST' && path === '/api/scm/directories/create')
+        return yield* serviceResult(createDirectory(yield* serviceResult(body(request))))
       if (method === 'POST' && path === '/api/scm/repositories/github/read')
         return yield* serviceResult(
           listGithubRepositories(s.git, yield* serviceResult(body(request))),
         )
+      if (method === 'POST' && path === '/api/scm/repositories/github/owners')
+        return yield* serviceResult(listGithubOwners(s.git))
       if (method === 'POST' && path === '/api/scm/repositories/git-status') {
         const input = decode(repositoryFolderSchema, yield* serviceResult(body(request)))
         return yield* serviceResult(s.git.folderStatus(input.path))
       }
       if (method === 'POST' && path === '/api/scm/repositories/github/create') {
         const input = decode(createGithubRepositorySchema, yield* serviceResult(body(request)))
-        return yield* serviceResult(s.git.createGithub(input.path, input.name, input.visibility))
+        const inspected = yield* serviceResult(
+          s.git.createGithub(input.path, input.name, input.visibility, {
+            description: input.description,
+            push: input.push,
+          }),
+        )
+        // Upgrade any matching plain folder / Dovo Project in the workspace to a full Git project.
+        if (
+          s.store
+            .get()
+            .repositories.some(
+              (repo) =>
+                repo.path === inspected.path &&
+                (repo.kind === 'folder' || repo.branch !== inspected.branch),
+            )
+        ) {
+          s.store.update((workspace) => ({
+            ...workspace,
+            repositories: workspace.repositories.map((repo) =>
+              repo.path === inspected.path
+                ? {
+                    ...repo,
+                    branch: inspected.branch,
+                    kind: repo.kind === 'folder' ? undefined : repo.kind,
+                  }
+                : repo,
+            ),
+          }))
+        }
+        return inspected
       }
       if (method === 'POST' && path === '/api/scm/repositories/add')
         return yield* addRepositoryEffect(s, yield* serviceResult(body(request)))

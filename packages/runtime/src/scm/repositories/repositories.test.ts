@@ -1,6 +1,6 @@
 import { decode } from '@dovo/protocol'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { mkdir, readFile, realpath, symlink } from 'node:fs/promises'
+import { mkdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { repositorySchema } from '@dovo/protocol'
@@ -224,4 +224,129 @@ it('authenticates and validates repository additions, deduplicates local paths, 
   expect(runtime.services.store.get().repositories).toEqual([local, added])
   expect((await call(github)).status).toBe(409)
   expect(runtime.services.store.get().repositories).toHaveLength(2)
+})
+
+it('creates a new project with Git, starter README, optional GitHub repo, and upgrades plain folders on GitHub create', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const parent = join(await realpath(f.directory), 'workspace-projects')
+  await mkdir(parent)
+  const token = randomBytes(32).toString('base64url')
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: token,
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  const post = (endpoint: string, payload: unknown) =>
+    fetch(`http://127.0.0.1:${runtime.port}${endpoint}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    })
+
+  // 1. Create a brand-new local Git project with README + initial commit in a custom parent folder.
+  const localNew = await post('/api/scm/repositories/add', {
+    source: 'new',
+    name: 'Starter Kit',
+    directory: parent,
+    initGit: true,
+    createReadme: true,
+    initialCommit: true,
+  })
+  expect(localNew.status).toBe(200)
+  const starter = decode(repositorySchema, await localNew.json())
+  expect(starter.name).toBe('Starter Kit')
+  expect(starter.path).toBe(join(parent, 'starter-kit'))
+  expect(starter.branch).toBe('main')
+  expect(starter.kind).toBeUndefined()
+  expect(await readFile(join(starter.path, 'README.md'), 'utf8')).toBe('# Starter Kit\n')
+  expect((await s.git.command(starter.path, ['log', '-1', '--format=%s'])).trim()).toBe(
+    'Initial commit',
+  )
+  // Refuses to overwrite an existing destination folder.
+  expect(
+    (
+      await post('/api/scm/repositories/add', {
+        source: 'new',
+        name: 'Starter Kit',
+        directory: parent,
+      })
+    ).status,
+  ).toBe(409)
+
+  // 2. If GitHub auth preflight fails, no local folder is created on disk.
+  const authSpy = vi
+    .spyOn(s.git, 'assertGithubAuth')
+    .mockRejectedValueOnce(new Error('not logged in'))
+  const failedGh = await post('/api/scm/repositories/add', {
+    source: 'new',
+    name: 'Auth Fail',
+    directory: parent,
+    github: { name: 'acme/auth-fail', visibility: 'private' },
+  })
+  expect(failedGh.status).toBe(400)
+  await expect(stat(join(parent, 'auth-fail'))).rejects.toThrow('ENOENT')
+  authSpy.mockRestore()
+
+  // 3. One-step new project + GitHub repo creation with description & push.
+  vi.spyOn(s.git, 'assertGithubAuth').mockResolvedValue({})
+  const createGithubSpy = vi
+    .spyOn(s.git, 'createGithub')
+    .mockImplementation(async (cwd) => s.git.inspect(cwd))
+  const ghNew = await post('/api/scm/repositories/add', {
+    source: 'new',
+    name: 'Cloud App',
+    directory: parent,
+    createReadme: true,
+    github: {
+      name: 'acme/cloud-app',
+      visibility: 'private',
+      description: 'My cloud app',
+      push: true,
+    },
+  })
+  expect(ghNew.status).toBe(200)
+  const cloud = decode(repositorySchema, await ghNew.json())
+  expect(cloud.path).toBe(join(parent, 'cloud-app'))
+  expect(cloud.branch).toBe('main')
+  expect(await readFile(join(cloud.path, 'README.md'), 'utf8')).toBe(
+    '# Cloud App\n\nMy cloud app\n',
+  )
+  expect(createGithubSpy).toHaveBeenCalledWith(cloud.path, 'acme/cloud-app', 'private', {
+    description: 'My cloud app',
+    push: true,
+  })
+  createGithubSpy.mockRestore()
+
+  // 4. Publishing a plain folder project via /api/scm/repositories/github/create upgrades it in the store.
+  const plainRes = await post('/api/scm/repositories/add', {
+    source: 'new',
+    name: 'Plain Notes',
+    directory: parent,
+    initGit: false,
+  })
+  expect(plainRes.status).toBe(200)
+  const plain = decode(repositorySchema, await plainRes.json())
+  expect(plain.kind).toBe('folder')
+  expect(plain.branch).toBe('')
+  await writeFile(join(plain.path, 'notes.md'), 'hi\n')
+  vi.spyOn(s.git, 'createGithub').mockImplementation(async (cwd) => {
+    await s.git.command(cwd, ['init', '-b', 'main'])
+    return s.git.inspect(cwd)
+  })
+  const upgradeRes = await post('/api/scm/repositories/github/create', {
+    path: plain.path,
+    name: 'acme/plain-notes',
+    visibility: 'private',
+    description: 'Notes repo',
+  })
+  expect(upgradeRes.status).toBe(200)
+  const upgraded = s.store.get().repositories.find((repo) => repo.id === plain.id)
+  expect(upgraded?.kind).toBeUndefined()
+  expect(upgraded?.branch).toBe('main')
 })

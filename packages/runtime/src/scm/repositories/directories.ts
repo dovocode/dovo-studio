@@ -1,8 +1,13 @@
 import { decode } from '@dovo/protocol'
-import { readdir, stat } from 'node:fs/promises'
+import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { directoryRequestSchema, type DirectoryPage } from '@dovo/protocol'
+import {
+  createDirectoryRequestSchema,
+  directoryRequestSchema,
+  type CreatedDirectory,
+  type DirectoryPage,
+} from '@dovo/protocol'
 import { repositoryPath } from './paths.js'
 import { HttpError, errorMessage } from '../../errors.js'
 // Match folder names before pagination so both clients see the same order.
@@ -110,4 +115,23 @@ export async function listDirectories(value: unknown): Promise<DirectoryPage> {
       `Cannot browse this folder on the runtime host. Check the path and folder permissions. ${errorMessage(error)}`,
     )
   }
+}
+
+export async function createDirectory(value: unknown): Promise<CreatedDirectory> {
+  const input = decode(createDirectoryRequestSchema, value)
+  const parent = await repositoryPath(input.parent).catch((error: unknown) => {
+    throw new HttpError(
+      400,
+      `Choose an existing parent folder on the runtime host. ${errorMessage(error)}`,
+    )
+  })
+  const destination = join(parent, input.name)
+  try {
+    await mkdir(destination)
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST')
+      throw new HttpError(409, `Folder already exists: ${destination}`)
+    throw new HttpError(400, `Could not create folder inside ${parent}. ${errorMessage(error)}`)
+  }
+  return { name: input.name, path: await realpath(destination) }
 }

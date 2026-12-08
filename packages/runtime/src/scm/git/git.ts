@@ -1341,7 +1341,17 @@ export class GitService {
       remotes: (await this.command(cwd, ['remote'])).trim().split('\n').filter(Boolean),
     }
   }
-  async createGithub(path: string, name: string, visibility: 'private' | 'public') {
+  async assertGithubAuth(cwd: string) {
+    const env = { ...processEnvironment(), ...(await this.githubEnvironment(cwd)) }
+    await this.run(cwd, this.settings().gh, ['auth', 'status'], 30000, 1024 * 1024, env)
+    return env
+  }
+  async createGithub(
+    path: string,
+    name: string,
+    visibility: 'private' | 'public',
+    options: { description?: string; push?: boolean } = {},
+  ) {
     const cwd = await repositoryPath(path)
     if (this.publishing.has(cwd))
       throw new HttpError(409, 'Repository creation is already in progress')
@@ -1354,18 +1364,29 @@ export class GitService {
           'This folder already has a Git remote. Existing remotes will not be replaced.',
         )
       // Validate the selected GitHub account before initializing a local repository.
-      const env = { ...processEnvironment(), ...(await this.githubEnvironment(cwd)) }
-      await this.run(cwd, this.settings().gh, ['auth', 'status'], 30000, 1024 * 1024, env)
+      const env = await this.assertGithubAuth(cwd)
       if (!status.initialized) await this.command(cwd, ['init', '-b', 'main'])
+      const hasHead =
+        options.push === true
+          ? await this.command(cwd, ['rev-parse', '--verify', 'HEAD'])
+              .then(() => true)
+              .catch(() => false)
+          : false
+      const description = options.description?.trim()
+      const args = [
+        'repo',
+        'create',
+        name,
+        `--${visibility}`,
+        '--source',
+        cwd,
+        '--remote',
+        'origin',
+        ...(description ? ['--description', description] : []),
+        ...(hasHead ? ['--push'] : []),
+      ]
       await this.withSharedConfig(cwd, () =>
-        this.run(
-          cwd,
-          this.settings().gh,
-          ['repo', 'create', name, `--${visibility}`, '--source', cwd, '--remote', 'origin'],
-          60000,
-          1024 * 1024,
-          env,
-        ),
+        this.run(cwd, this.settings().gh, args, 60000, 1024 * 1024, env),
       )
       return this.inspect(cwd)
     } finally {

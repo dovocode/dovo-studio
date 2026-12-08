@@ -7,7 +7,7 @@ import { clientScopeKey, RequestScope, runClientEffect } from '@dovo/client-runt
 import { type ComponentRef, useEffect, useRef } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { Text } from '../../ui/content/text'
-import { directoryPageSchema, type DirectoryPage } from '@dovo/protocol'
+import { createdDirectorySchema, directoryPageSchema, type DirectoryPage } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { SettingsAction as Action } from '../../screens/settings-controls'
 import {
@@ -40,7 +40,7 @@ function DirectoryBrowser({ initialPath, onSelect, onClose }: Props) {
 
   const { colors, styles } = useTheme()
 
-  const { read, connected, profile, snapshot, readEffect } = useRuntime()
+  const { read, connected, profile, snapshot, readEffect, callEffect } = useRuntime()
   const requests = useRef(new RequestScope())
   const editingPath = useRef(false)
   const breadcrumbScroll = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -61,6 +61,10 @@ function DirectoryBrowser({ initialPath, onSelect, onClose }: Props) {
   >(undefined)
   const [busy, setBusy] = useApplicationState(true)
   const [error, setError] = useApplicationState('')
+  const [creatingFolder, setCreatingFolder] = useApplicationState(false)
+  const [newFolderName, setNewFolderName] = useApplicationState('')
+  const [creatingBusy, setCreatingBusy] = useApplicationState(false)
+  const [createError, setCreateError] = useApplicationState('')
   const key = locationKey(location)
   const page = data?.key === key ? data.page : undefined
   const breadcrumbs = page?.breadcrumbs ?? []
@@ -332,6 +336,69 @@ function DirectoryBrowser({ initialPath, onSelect, onClose }: Props) {
             />
           </View>
         </View>
+        {snapshot?.projectCreationSupported && (
+          <View style={{ gap: 8 }}>
+            <Action
+              secondary
+              label={creatingFolder ? uiText('Cancel new folder') : uiText('New folder')}
+              disabled={!available || creatingBusy}
+              onPress={() => {
+                setCreatingFolder((open) => !open)
+                setNewFolderName('')
+                setCreateError('')
+              }}
+            />
+            {creatingFolder && page && (
+              <View style={{ gap: 8 }}>
+                <Field
+                  label={uiText('New folder name')}
+                  value={newFolderName}
+                  onChangeText={setNewFolderName}
+                  editable={!creatingBusy}
+                  autoCorrect={false}
+                  placeholder={uiText('new-project')}
+                />
+                {!!createError && (
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {createError}
+                  </Text>
+                )}
+                <Action
+                  label={creatingBusy ? uiText('Creating…') : uiText('Create folder')}
+                  disabled={creatingBusy || !newFolderName.trim()}
+                  onPress={() => {
+                    if (creatingBusy || !newFolderName.trim()) return
+                    setCreatingBusy(true)
+                    setCreateError('')
+                    void runClientEffect(
+                      callEffect(
+                        '/api/scm/directories/create',
+                        { parent: page.path, name: newFolderName.trim() },
+                        createdDirectorySchema,
+                      ).pipe(
+                        Effect.flatMap((created) =>
+                          nativeEffect(() => {
+                            setCreatingFolder(false)
+                            setNewFolderName('')
+                            navigate(created.path)
+                          }),
+                        ),
+                        Effect.catch((cause: unknown) =>
+                          nativeEffect(() => {
+                            setCreateError(cause instanceof Error ? cause.message : String(cause))
+                          }),
+                        ),
+                        Effect.ensuring(
+                          nativeEffect(() => setCreatingBusy(false)).pipe(Effect.orDie),
+                        ),
+                      ),
+                    )
+                  }}
+                />
+              </View>
+            )}
+          </View>
+        )}
       </View>
       <ScrollView
         style={{

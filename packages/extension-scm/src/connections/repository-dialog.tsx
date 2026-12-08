@@ -4,20 +4,26 @@ import { CreateGithub } from './create-github'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { randomUUID, validationMessages } from '@dovo/protocol'
 import { decodeResult, decode } from '@dovo/protocol'
-import { useId, useRef } from 'react'
-import { FolderOpen } from 'lucide-react'
+import { useEffect, useId, useRef } from 'react'
+import { FolderOpen, FolderPlus, GitBranch } from 'lucide-react'
 import { DirectoryPicker } from './directory-picker'
 import { GithubRepositoryPicker } from './github-repository-picker'
 import { ForgeRepositoryFields } from './forge-repository'
+import { WorkspaceMigrationWizard } from './workspace-migration-wizard'
 import {
   useWorkspace,
   useStudioHost,
   repositorySchema,
   addRepositorySchema,
+  githubOwnersSchema,
+  projectFolderSlug,
   clientScopeKey,
+  type GithubOwners,
 } from '@dovo/studio-core'
 import {
   Button,
+  Checkbox,
+  ChoicePicker,
   Dialog,
   DialogContent,
   DialogFooter,
@@ -27,29 +33,69 @@ import {
   FormField,
   Input,
 } from '@dovo/studio-ui'
+
+function defaultParentDirectory(
+  addProjectStartsIn: string | undefined,
+  repositories: readonly { path: string; kind?: string }[] | undefined,
+) {
+  if (addProjectStartsIn?.trim()) return addProjectStartsIn.trim()
+  const existing = (repositories ?? []).find(
+    (repo) => repo.kind !== 'scratch' && repo.kind !== 'folder' && repo.path.includes('/'),
+  )
+  if (!existing) return ''
+  const parts = existing.path.replace(/[\\/]+$/, '').split(/[\\/]/)
+  return parts.length > 2 ? parts.slice(0, -1).join('/') : ''
+}
+
 function RepositoryDialogContent({
   onClose,
   projectLabels = false,
-  initialSource = projectLabels ? 'dovo' : 'local',
+  initialSource,
   onAdded,
 }: {
   onClose: () => void
   projectLabels?: boolean
-  initialSource?: 'dovo' | 'local' | 'github' | 'forge'
+  initialSource?: 'new' | 'dovo' | 'local' | 'github' | 'forge'
   onAdded?: (repository: import('@dovo/protocol').Repository) => void
 }) {
   const uiText = useInterfaceText()
 
-  const { setWorkspace, connection, connected, request } = useWorkspace()
+  const { workspace, setWorkspace, snapshot, connection, connected, request } = useWorkspace()
   const { pickDirectory } = useStudioHost()
-  const [source, setSource] = useApplicationState<'dovo' | 'local' | 'github' | 'forge'>(
-    initialSource,
-  )
-  const [name, setName] = useApplicationState('')
   const { addProjectStartsIn } = useAppPreferences()
+  const projectCreationSupported = snapshot?.projectCreationSupported === true
+  const resolvedInitialSource = (() => {
+    if (initialSource) {
+      if (initialSource === 'new' && !projectCreationSupported) return 'dovo'
+      return initialSource
+    }
+    if (projectCreationSupported) return projectLabels ? 'new' : 'local'
+    return projectLabels ? 'dovo' : 'local'
+  })()
+  const suggestedParent = defaultParentDirectory(addProjectStartsIn, workspace?.repositories)
+  const [source, setSource] = useApplicationState<
+    'new' | 'dovo' | 'local' | 'github' | 'forge' | 'migrate'
+  >(resolvedInitialSource)
+  const [name, setName] = useApplicationState('')
   const [path, setPath] = useApplicationState('')
   const [repository, setRepository] = useApplicationState('')
-  const [directory, setDirectory] = useApplicationState('')
+  const [directory, setDirectory] = useApplicationState(suggestedParent)
+  const [locationMode, setLocationMode] = useApplicationState<'dovo' | 'custom'>(
+    suggestedParent ? 'custom' : 'dovo',
+  )
+  const [customFolderName, setCustomFolderName] = useApplicationState<string | null>(null)
+  const [initGit, setInitGit] = useApplicationState(true)
+  const [createReadme, setCreateReadme] = useApplicationState(true)
+  const [alsoCreateGithub, setAlsoCreateGithub] = useApplicationState(false)
+  const [githubOwner, setGithubOwner] = useApplicationState('')
+  const [githubOwners, setGithubOwners] = useApplicationState<GithubOwners | null>(null)
+  const [githubOwnersError, setGithubOwnersError] = useApplicationState('')
+  const [customGithubName, setCustomGithubName] = useApplicationState<string | null>(null)
+  const [githubVisibility, setGithubVisibility] = useApplicationState<'private' | 'public'>(
+    'private',
+  )
+  const [githubDescription, setGithubDescription] = useApplicationState('')
+  const [githubPush, setGithubPush] = useApplicationState(true)
   const [forge, setForge] = useApplicationState({
     connectionId: '',
     repository: '',
@@ -59,6 +105,32 @@ function RepositoryDialogContent({
   const [picker, setPicker] = useApplicationState<'directory' | 'github' | null>(null)
   const running = useRef(false)
   const pathId = useId()
+  const slug = name.trim() ? projectFolderSlug(name) : ''
+  const effectiveFolderName = (customFolderName ?? slug).trim()
+  const effectiveGithubRepoName = (customGithubName ?? effectiveFolderName).trim()
+  const effectiveGithubFullName =
+    githubOwner && effectiveGithubRepoName && !effectiveGithubRepoName.includes('/')
+      ? `${githubOwner}/${effectiveGithubRepoName}`
+      : effectiveGithubRepoName
+
+  useEffect(() => {
+    if (!projectCreationSupported || !connected || source !== 'new' || !alsoCreateGithub) return
+    let alive = true
+    setGithubOwnersError('')
+    void request('/api/scm/repositories/github/owners', {}, githubOwnersSchema)
+      .then((result) => {
+        if (!alive) return
+        setGithubOwners(result)
+        setGithubOwner((current) => current || result.login)
+      })
+      .catch((cause: unknown) => {
+        if (alive) setGithubOwnersError(cause instanceof Error ? cause.message : String(cause))
+      })
+    return () => {
+      alive = false
+    }
+  }, [projectCreationSupported, connected, source, alsoCreateGithub, request])
+
   const act = async (work: () => Promise<void>) => {
     if (running.current) return
     running.current = true
@@ -73,6 +145,11 @@ function RepositoryDialogContent({
       setBusy(false)
     }
   }
+  const previewDestination =
+    effectiveFolderName &&
+    (locationMode === 'custom' && directory.trim()
+      ? `${directory.trim().replace(/[\\/]+$/, '')}/${effectiveFolderName}`
+      : `~/.dovo/projects/${effectiveFolderName}`)
   return (
     <Dialog
       open
@@ -99,18 +176,22 @@ function RepositoryDialogContent({
                 : 'Add repository'}
           </DialogTitle>
           <DialogDescription>
-            Create a Dovo Project, open a folder or clone a repository on the connected computer.
+            Create a new project (with optional Git & GitHub repo), open an existing folder, or
+            clone a repository on the connected computer.
           </DialogDescription>
         </DialogHeader>
         {picker === 'directory' ? (
           <DirectoryPicker
             key={clientScopeKey(connection)}
-            initialPath={(source === 'local' ? path : directory) || addProjectStartsIn}
+            initialPath={
+              (source === 'local' || source === 'migrate' ? path : directory) || addProjectStartsIn
+            }
             onClose={() => setPicker(null)}
             onSelect={(selected) => {
-              ;(source === 'local' ? setPath : setDirectory)(selected)
+              ;(source === 'local' || source === 'migrate' ? setPath : setDirectory)(selected)
               if (source === 'local' && !name.trim())
                 setName(selected.split(/[\\/]/).filter(Boolean).at(-1) ?? '')
+              if (source === 'new') setLocationMode('custom')
               setPicker(null)
             }}
           />
@@ -132,27 +213,52 @@ function RepositoryDialogContent({
               e.preventDefault()
               void act(async () => {
                 const input =
-                  source === 'dovo'
-                    ? { source, name }
-                    : source === 'local'
-                      ? {
-                          source,
-                          name,
-                          path,
-                        }
-                      : source === 'forge'
+                  source === 'new'
+                    ? {
+                        source: 'new' as const,
+                        name,
+                        ...(locationMode === 'custom' && directory.trim()
+                          ? { directory: directory.trim() }
+                          : {}),
+                        ...(effectiveFolderName ? { folderName: effectiveFolderName } : {}),
+                        initGit: initGit || alsoCreateGithub,
+                        createReadme,
+                        initialCommit:
+                          (initGit || alsoCreateGithub) && (createReadme || alsoCreateGithub),
+                        ...(alsoCreateGithub
+                          ? {
+                              github: {
+                                name: effectiveGithubFullName,
+                                visibility: githubVisibility,
+                                ...(githubDescription.trim()
+                                  ? { description: githubDescription.trim() }
+                                  : {}),
+                                push: githubPush,
+                              },
+                            }
+                          : {}),
+                      }
+                    : source === 'dovo'
+                      ? { source, name }
+                      : source === 'local'
                         ? {
                             source,
                             name,
-                            directory,
-                            forge,
+                            path,
                           }
-                        : {
-                            source,
-                            name,
-                            repository,
-                            directory,
-                          }
+                        : source === 'forge'
+                          ? {
+                              source,
+                              name,
+                              directory,
+                              forge,
+                            }
+                          : {
+                              source,
+                              name,
+                              repository,
+                              directory,
+                            }
                 const parsed = decodeResult(addRepositorySchema, input)
                 if (!parsed.success)
                   throw new Error(validationMessages(parsed.error)[0] ?? 'Invalid repository')
@@ -182,19 +288,36 @@ function RepositoryDialogContent({
           >
             <fieldset disabled={busy} className="grid gap-4">
               <div className="flex flex-wrap gap-2" role="group" aria-label="Repository source">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={source === 'dovo' ? 'studio-selected-surface' : undefined}
-                  aria-pressed={source === 'dovo'}
-                  autoFocus={source === 'dovo'}
-                  onClick={() => {
-                    setSource('dovo')
-                    setError('')
-                  }}
-                >
-                  Dovo Project
-                </Button>
+                {projectCreationSupported ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={source === 'new' ? 'studio-selected-surface' : undefined}
+                    aria-pressed={source === 'new'}
+                    autoFocus={source === 'new'}
+                    onClick={() => {
+                      setSource('new')
+                      setError('')
+                    }}
+                  >
+                    <FolderPlus className="size-3.5" />
+                    New project
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={source === 'dovo' ? 'studio-selected-surface' : undefined}
+                    aria-pressed={source === 'dovo'}
+                    autoFocus={source === 'dovo'}
+                    onClick={() => {
+                      setSource('dovo')
+                      setError('')
+                    }}
+                  >
+                    Dovo Project
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -234,138 +357,385 @@ function RepositoryDialogContent({
                 >
                   Connected provider
                 </Button>
-              </div>
-              <FormField label={uiText('Name')}>
-                <Input
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="my-project"
-                />
-              </FormField>
-              {source === 'github' && (
-                <>
-                  <FormField label="GitHub repository">
-                    <Input
-                      required
-                      value={repository}
-                      onChange={(e) => setRepository(e.target.value)}
-                      placeholder="owner/repo or https://github.com/owner/repo"
-                    />
-                  </FormField>
+                {snapshot?.workspaceMigrationSupported && (
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={!connected}
-                    onClick={() => setPicker('github')}
+                    className={source === 'migrate' ? 'studio-selected-surface' : undefined}
+                    aria-pressed={source === 'migrate'}
+                    onClick={() => {
+                      setSource('migrate')
+                      setError('')
+                    }}
                   >
-                    Choose from GitHub…
+                    Import from Orca / Conductor
                   </Button>
-                </>
-              )}
-              {source === 'forge' && (
-                <ForgeRepositoryFields
-                  value={forge}
-                  onChange={setForge}
-                  disabled={busy}
-                  onSelect={(repo) => {
-                    if (!name.trim()) setName(repo.name)
-                  }}
+                )}
+              </div>
+              {source === 'migrate' ? (
+                <WorkspaceMigrationWizard
+                  directoryPath={path}
+                  onDirectoryPathChange={setPath}
+                  onBrowse={() => setPicker('directory')}
+                  onCancel={onClose}
                 />
-              )}
-              {source === 'local' && <CreateGithub path={path} disabled={busy} />}
-              {source !== 'dovo' && (
-                <div className="grid gap-2">
-                  <label htmlFor={pathId} className="text-xs font-medium text-muted-foreground">
-                    {source === 'local' ? 'Local path' : 'Clone parent folder'}
-                  </label>
-                  <div className="flex min-w-0 items-center gap-2">
+              ) : (
+                <>
+                  <FormField label={uiText('Name')}>
                     <Input
-                      id={pathId}
                       required
-                      className="min-w-0 flex-1"
-                      value={source === 'local' ? path : directory}
-                      onChange={(e) =>
-                        source === 'local' ? setPath(e.target.value) : setDirectory(e.target.value)
-                      }
-                      placeholder={source === 'local' ? '~/Code/my-project' : '~/Code'}
-                      spellCheck={false}
-                      autoComplete="off"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="my-project"
                     />
+                  </FormField>
+                  {source === 'new' && (
+                    <>
+                      <div className="grid gap-2">
+                        <span className="text-xs font-medium text-muted-foreground">Location</span>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={
+                              locationMode === 'dovo' ? 'studio-selected-surface' : undefined
+                            }
+                            aria-pressed={locationMode === 'dovo'}
+                            onClick={() => setLocationMode('dovo')}
+                          >
+                            ~/.dovo/projects
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className={
+                              locationMode === 'custom' ? 'studio-selected-surface' : undefined
+                            }
+                            aria-pressed={locationMode === 'custom'}
+                            onClick={() => setLocationMode('custom')}
+                          >
+                            Custom folder
+                          </Button>
+                        </div>
+                        {locationMode === 'custom' && (
+                          <div className="flex min-w-0 items-center gap-2">
+                            <Input
+                              id={pathId}
+                              required
+                              className="min-w-0 flex-1"
+                              value={directory}
+                              onChange={(e) => setDirectory(e.target.value)}
+                              placeholder="~/Code"
+                              spellCheck={false}
+                              autoComplete="off"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="shrink-0"
+                              aria-label="Browse runtime folders…"
+                              disabled={!connected}
+                              onClick={() => setPicker('directory')}
+                            >
+                              <FolderOpen className="size-4" />
+                              Browse
+                            </Button>
+                          </div>
+                        )}
+                        {locationMode === 'custom' && pickDirectory && connection && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-auto justify-start justify-self-start px-0 text-xs text-muted-foreground"
+                            disabled={!connected}
+                            onClick={() =>
+                              void act(async () => {
+                                const selected = await pickDirectory(connection.address)
+                                if (selected !== null) setDirectory(selected)
+                              })
+                            }
+                          >
+                            Use this computer’s system dialog…
+                          </Button>
+                        )}
+                        <FormField label="Folder name">
+                          <Input
+                            value={customFolderName ?? slug}
+                            onChange={(e) => setCustomFolderName(e.target.value)}
+                            placeholder="my-project"
+                            spellCheck={false}
+                            autoComplete="off"
+                          />
+                        </FormField>
+                        {previewDestination && (
+                          <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+                            Creates {previewDestination}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="grid gap-2 rounded-lg border bg-muted/20 p-3">
+                        <label className="flex items-center gap-2 text-xs font-medium">
+                          <Checkbox
+                            checked={initGit || alsoCreateGithub}
+                            disabled={alsoCreateGithub}
+                            onCheckedChange={(checked) => setInitGit(checked === true)}
+                          />
+                          Initialize Git repository (main branch)
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <Checkbox
+                            checked={createReadme}
+                            onCheckedChange={(checked) => setCreateReadme(checked === true)}
+                          />
+                          Create starter README.md
+                        </label>
+                        <label className="flex items-center gap-2 border-t pt-2 text-xs font-medium">
+                          <Checkbox
+                            checked={alsoCreateGithub}
+                            onCheckedChange={(checked) => {
+                              const enabled = checked === true
+                              setAlsoCreateGithub(enabled)
+                              if (enabled) setInitGit(true)
+                            }}
+                          />
+                          <GitBranch className="size-3.5" />
+                          Also create a GitHub repository
+                        </label>
+                        {alsoCreateGithub && (
+                          <div className="mt-1 grid gap-2.5 border-t pt-2.5">
+                            {githubOwners ? (
+                              <FormField label="GitHub owner">
+                                <ChoicePicker
+                                  aria-label="GitHub owner"
+                                  value={githubOwner || githubOwners.login}
+                                  disabled={busy}
+                                  onValueChange={setGithubOwner}
+                                >
+                                  <option value={githubOwners.login}>
+                                    {githubOwners.login} (personal)
+                                  </option>
+                                  {githubOwners.organizations.map((org) => (
+                                    <option key={org} value={org}>
+                                      {org}
+                                    </option>
+                                  ))}
+                                </ChoicePicker>
+                              </FormField>
+                            ) : githubOwnersError ? (
+                              <p role="status" className="text-xs text-muted-foreground">
+                                {githubOwnersError}
+                              </p>
+                            ) : null}
+                            <FormField
+                              label={
+                                githubOwners ? 'Repository name' : 'Repository name or owner/name'
+                              }
+                            >
+                              <Input
+                                required
+                                value={customGithubName ?? effectiveFolderName}
+                                onChange={(e) => setCustomGithubName(e.target.value)}
+                                placeholder="my-project"
+                                spellCheck={false}
+                                autoComplete="off"
+                              />
+                            </FormField>
+                            <FormField label="Visibility">
+                              <ChoicePicker
+                                aria-label="Repository visibility"
+                                value={githubVisibility}
+                                disabled={busy}
+                                onValueChange={(value) =>
+                                  setGithubVisibility(value === 'public' ? 'public' : 'private')
+                                }
+                              >
+                                <option value="private">Private</option>
+                                <option value="public">Public — visible to everyone</option>
+                              </ChoicePicker>
+                            </FormField>
+                            <FormField label="Description (optional)">
+                              <Input
+                                value={githubDescription}
+                                maxLength={350}
+                                placeholder="Short repository description"
+                                onChange={(e) => setGithubDescription(e.target.value)}
+                              />
+                            </FormField>
+                            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                              <Checkbox
+                                checked={githubPush}
+                                onCheckedChange={(checked) => setGithubPush(checked === true)}
+                              />
+                              Create initial commit and push to origin
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {source === 'github' && (
+                    <>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={!connected}
+                          onClick={() => setPicker('github')}
+                        >
+                          Choose from GitHub…
+                        </Button>
+                        {projectCreationSupported && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={!connected}
+                            onClick={() => {
+                              setSource('new')
+                              setInitGit(true)
+                              setAlsoCreateGithub(true)
+                              setError('')
+                            }}
+                          >
+                            <GitBranch className="size-3.5" />
+                            Create new GitHub repo
+                          </Button>
+                        )}
+                      </div>
+                      <FormField label="GitHub repository">
+                        <Input
+                          required
+                          value={repository}
+                          onChange={(e) => setRepository(e.target.value)}
+                          placeholder="owner/repo or https://github.com/owner/repo"
+                        />
+                      </FormField>
+                    </>
+                  )}
+                  {source === 'forge' && (
+                    <ForgeRepositoryFields
+                      value={forge}
+                      onChange={setForge}
+                      disabled={busy}
+                      onSelect={(repo) => {
+                        if (!name.trim()) setName(repo.name)
+                      }}
+                    />
+                  )}
+                  {source === 'local' && (
+                    <CreateGithub path={path} defaultName={name} disabled={busy} />
+                  )}
+                  {source !== 'dovo' && source !== 'new' && (
+                    <div className="grid gap-2">
+                      <label htmlFor={pathId} className="text-xs font-medium text-muted-foreground">
+                        {source === 'local' ? 'Local path' : 'Clone parent folder'}
+                      </label>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Input
+                          id={pathId}
+                          required
+                          className="min-w-0 flex-1"
+                          value={source === 'local' ? path : directory}
+                          onChange={(e) =>
+                            source === 'local'
+                              ? setPath(e.target.value)
+                              : setDirectory(e.target.value)
+                          }
+                          placeholder={source === 'local' ? '~/Code/my-project' : '~/Code'}
+                          spellCheck={false}
+                          autoComplete="off"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="shrink-0"
+                          aria-label="Browse runtime folders…"
+                          disabled={!connected}
+                          onClick={() => setPicker('directory')}
+                        >
+                          <FolderOpen className="size-4" />
+                          Browse
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                  {source !== 'dovo' && source !== 'new' && pickDirectory && connection && (
                     <Button
                       type="button"
-                      variant="outline"
-                      className="shrink-0"
-                      aria-label="Browse runtime folders…"
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto justify-start justify-self-start px-0 text-xs text-muted-foreground"
                       disabled={!connected}
-                      onClick={() => setPicker('directory')}
-                    >
-                      <FolderOpen className="size-4" />
-                      Browse
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {source !== 'dovo' && pickDirectory && connection && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-auto justify-start justify-self-start px-0 text-xs text-muted-foreground"
-                  disabled={!connected}
-                  onClick={() =>
-                    void act(async () => {
-                      const selected = await pickDirectory(connection.address)
-                      if (selected !== null) {
-                        ;(source === 'local' ? setPath : setDirectory)(selected)
-                        if (source === 'local' && !name.trim())
-                          setName(selected.split(/[\\/]/).filter(Boolean).at(-1) ?? '')
+                      onClick={() =>
+                        void act(async () => {
+                          const selected = await pickDirectory(connection.address)
+                          if (selected !== null) {
+                            ;(source === 'local' ? setPath : setDirectory)(selected)
+                            if (source === 'local' && !name.trim())
+                              setName(selected.split(/[\\/]/).filter(Boolean).at(-1) ?? '')
+                          }
+                        })
                       }
-                    })
-                  }
-                >
-                  Use this computer’s system dialog…
-                </Button>
+                    >
+                      Use this computer’s system dialog…
+                    </Button>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {source === 'new'
+                      ? alsoCreateGithub
+                        ? 'Creates the folder on the connected computer, initializes Git, creates the GitHub repo via gh, and opens it as a project.'
+                        : 'Creates a fresh folder on the connected computer and adds it as a project.'
+                      : source === 'dovo'
+                        ? 'Dovo creates a folder in ~/.dovo/projects on this computer. Chats in this project share its files. No Git setup needed.'
+                        : source !== 'local'
+                          ? 'Clones into a new repository folder inside this parent folder, then adds it as a project on the runtime.'
+                          : !connection
+                            ? 'Offline paths are saved as unverified drafts.'
+                            : 'Choose a project folder. Git controls appear when it contains a repository.'}
+                  </p>
+                  {source !== 'local' && !connected && (
+                    <p className="text-xs text-muted-foreground">
+                      Connect to a runtime to create or clone a project.
+                    </p>
+                  )}
+                  <DialogFooter>
+                    <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+                      {uiText('Cancel')}
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={
+                        busy ||
+                        ((source !== 'local' || !!connection) && !connected) ||
+                        (source === 'forge' && (!forge.connectionId || !forge.repository.trim())) ||
+                        (source === 'new' &&
+                          (!name.trim() ||
+                            (locationMode === 'custom' && !directory.trim()) ||
+                            (alsoCreateGithub && !effectiveGithubFullName)))
+                      }
+                    >
+                      {busy
+                        ? 'Working…'
+                        : source === 'new'
+                          ? alsoCreateGithub
+                            ? 'Create project & GitHub repo'
+                            : 'Create project'
+                          : source === 'dovo'
+                            ? 'Create project'
+                            : source !== 'local'
+                              ? projectLabels
+                                ? 'Clone and add project'
+                                : 'Clone and add repository'
+                              : projectLabels
+                                ? 'Add project'
+                                : 'Add repository'}
+                    </Button>
+                  </DialogFooter>
+                </>
               )}
-              <p className="text-xs text-muted-foreground">
-                {source === 'dovo'
-                  ? 'Dovo creates a folder in ~/.dovo/projects on this computer. Chats in this project share its files. No Git setup needed.'
-                  : source !== 'local'
-                    ? 'Clones into a new repository folder inside this parent folder, then adds it as a project on the runtime.'
-                    : !connection
-                      ? 'Offline paths are saved as unverified drafts.'
-                      : 'Choose a project folder. Git controls appear when it contains a repository.'}
-              </p>
-              {source !== 'local' && !connected && (
-                <p className="text-xs text-muted-foreground">
-                  Connect to a runtime to create or clone a project.
-                </p>
-              )}
-              <DialogFooter>
-                <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-                  {uiText('Cancel')}
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={
-                    busy ||
-                    ((source !== 'local' || !!connection) && !connected) ||
-                    (source === 'forge' && (!forge.connectionId || !forge.repository.trim()))
-                  }
-                >
-                  {busy
-                    ? 'Working…'
-                    : source === 'dovo'
-                      ? 'Create project'
-                      : source !== 'local'
-                        ? projectLabels
-                          ? 'Clone and add project'
-                          : 'Clone and add repository'
-                        : projectLabels
-                          ? 'Add project'
-                          : 'Add repository'}
-                </Button>
-              </DialogFooter>
             </fieldset>
             {error && (
               <p role="alert" className="text-sm text-destructive break-words">
@@ -381,7 +751,7 @@ function RepositoryDialogContent({
 export function RepositoryDialog(props: {
   onClose: () => void
   projectLabels?: boolean
-  initialSource?: 'dovo' | 'local' | 'github' | 'forge'
+  initialSource?: 'new' | 'dovo' | 'local' | 'github' | 'forge'
   onAdded?: (repository: import('@dovo/protocol').Repository) => void
 }) {
   const { connection } = useWorkspace()

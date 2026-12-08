@@ -7,7 +7,7 @@ const importer = root + 'packages/extension-scm/src/connections/repository-dialo
 const mocks = {
   '@dovo/studio-core': `export * from './packages/protocol/src/index';export {clientScopeKey} from './packages/client-runtime/src/effects/request-scope';export const useWorkspace=()=>window.store;export const useStudioHost=()=>({});export const useAppPreferences=()=>({});`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-ui': `export {Button} from './packages/studio-ui/src/components/ui/button';export {Input} from './packages/studio-ui/src/components/ui/input';export {FormField} from './packages/studio-ui/src/components/form-field';export * from './packages/studio-ui/src/components/ui/dialog';`,
+  '@dovo/studio-ui': `export {Button} from './packages/studio-ui/src/components/ui/button';export {Checkbox} from './packages/studio-ui/src/components/ui/checkbox';export {ChoicePicker} from './packages/studio-ui/src/choice-picker';export {Input} from './packages/studio-ui/src/components/ui/input';export {FormField} from './packages/studio-ui/src/components/form-field';export * from './packages/studio-ui/src/components/ui/dialog';`,
   './create-github': `export const CreateGithub=()=>null;`,
   './directory-picker': `export const DirectoryPicker=()=>null;`,
   './github-repository-picker': `export const GithubRepositoryPicker=()=>null;`,

@@ -38,6 +38,7 @@ import {
   ProjectIcon,
 } from '@dovo/studio-ui'
 import { RepositoryDialog } from './repository-dialog'
+import { CreateGithub } from './create-github'
 import { RepositoryCheckouts } from './repository-checkouts'
 import { ProjectForgeBinding } from './forge-repository'
 import { ProjectIconSettings } from './project-icon-settings'
@@ -539,6 +540,13 @@ export function ProjectSettings({
         key={`defaults-${activeRuntimeId}:${repository.id}`}
         repository={repository}
       />
+      {repository.kind !== 'scratch' && (
+        <CreateGithub
+          key={`github-create-${activeRuntimeId}:${repository.id}`}
+          path={repository.path}
+          defaultName={repository.name}
+        />
+      )}
       {!repository.kind && (
         <RepositoryCheckouts key={`${activeRuntimeId}:${repository.id}`} repo={repository} />
       )}

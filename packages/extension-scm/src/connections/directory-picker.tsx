@@ -7,13 +7,19 @@ import {
   Check,
   MoreHorizontal,
   Folder,
+  FolderPlus,
   Home,
   LoaderCircle,
   Monitor,
   X,
 } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
-import { directoryPageSchema, useWorkspace, type DirectoryPage } from '@dovo/studio-core'
+import {
+  createdDirectorySchema,
+  directoryPageSchema,
+  useWorkspace,
+  type DirectoryPage,
+} from '@dovo/studio-core'
 import { Button, DropdownMenu, Input, cn } from '@dovo/studio-ui'
 export function DirectoryPicker({
   initialPath,
@@ -39,6 +45,10 @@ export function DirectoryPicker({
   const [busy, setBusy] = useApplicationState(true)
   const [error, setError] = useApplicationState('')
   const [selected, setSelected] = useApplicationState(0)
+  const [creatingFolder, setCreatingFolder] = useApplicationState(false)
+  const [newFolderName, setNewFolderName] = useApplicationState('')
+  const [creatingBusy, setCreatingBusy] = useApplicationState(false)
+  const [createError, setCreateError] = useApplicationState('')
   const list = useRef<HTMLDivElement>(null)
   const breadcrumbs = useRef<HTMLElement>(null)
   const pathInput = useRef<HTMLInputElement>(null)
@@ -274,6 +284,23 @@ export function DirectoryPicker({
             }
           }}
         />
+        {snapshot?.projectCreationSupported && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 gap-1.5"
+            disabled={!ready || creatingBusy}
+            onClick={() => {
+              setCreatingFolder((open) => !open)
+              setNewFolderName('')
+              setCreateError('')
+            }}
+          >
+            <FolderPlus className="size-4" />
+            New folder
+          </Button>
+        )}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <Button
@@ -312,6 +339,69 @@ export function DirectoryPicker({
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
       </div>
+      {creatingFolder && data && (
+        <form
+          className="mx-4 mb-2 space-y-2 rounded-lg border bg-muted/30 p-2.5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (creatingBusy || !newFolderName.trim()) return
+            setCreatingBusy(true)
+            setCreateError('')
+            void request(
+              '/api/scm/directories/create',
+              { parent: data.path, name: newFolderName.trim() },
+              createdDirectorySchema,
+            )
+              .then((created) => {
+                setCreatingFolder(false)
+                setNewFolderName('')
+                navigate(created.path)
+              })
+              .catch((cause: unknown) => {
+                setCreateError(cause instanceof Error ? cause.message : String(cause))
+              })
+              .finally(() => setCreatingBusy(false))
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <Input
+              aria-label="New folder name"
+              className="h-8 min-w-0 flex-1 text-xs"
+              placeholder="new-project"
+              value={newFolderName}
+              disabled={creatingBusy}
+              autoFocus
+              onChange={(event) => setNewFolderName(event.target.value)}
+            />
+            <Button
+              type="submit"
+              size="sm"
+              className="h-8 shrink-0"
+              disabled={creatingBusy || !newFolderName.trim()}
+            >
+              {creatingBusy ? 'Creating…' : 'Create'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 shrink-0"
+              disabled={creatingBusy}
+              onClick={() => {
+                setCreatingFolder(false)
+                setCreateError('')
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+          {createError && (
+            <p role="alert" className="text-xs text-destructive">
+              {createError}
+            </p>
+          )}
+        </form>
+      )}
       {!connected && (
         <p role="status" className="px-5 pb-3 text-sm text-muted-foreground">
           This computer is offline. Reconnect to browse its folders.

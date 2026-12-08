@@ -42,9 +42,20 @@ export type {
   PullCreate,
   PullActionResult,
 } from '@dovo/protocol'
-export { directoryPageSchema, githubRepositoryPageSchema } from '@dovo/protocol'
-export type { DirectoryPage, GithubRepositoryChoice, GithubRepositoryPage } from '@dovo/protocol'
-export { addRepositorySchema, githubRepositorySchema } from '@dovo/protocol'
+export {
+  directoryPageSchema,
+  createdDirectorySchema,
+  githubOwnersSchema,
+  githubRepositoryPageSchema,
+} from '@dovo/protocol'
+export type {
+  DirectoryPage,
+  CreatedDirectory,
+  GithubOwners,
+  GithubRepositoryChoice,
+  GithubRepositoryPage,
+} from '@dovo/protocol'
+export { addRepositorySchema, githubRepositorySchema, projectFolderSlug } from '@dovo/protocol'
 export * from './host-context'
 export * from './providers'
 export * from './workspace/schema'
