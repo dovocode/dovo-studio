@@ -933,3 +933,245 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   ).toHaveLength(1)
   expect(events3.some((event) => event.name === 'dovo/compaction/completed')).toBe(false)
 })
+
+it('supports ask_question, a2ui, code mode, task_checkpoint, top-level permission title, and omitted-mode elicitation in ACP v2', async () => {
+  const workspace = await runtimeFixture()
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'acp-v2-interactive-tools-owner-token-32',
+    port: 0,
+  })
+  const adapter = createAcpAdapter()
+  adapters.push(adapter)
+  const dir = await mkdtemp(join(tmpdir(), 'dovo-acp-v2-http-'))
+  dirs.push(dir)
+  try {
+    await writeFile(join(workspace.directory, 'v2-note.txt'), 'acp v2 file content\n')
+    const script = join(dir, 'v2-http-mcp-agent.cjs')
+    await writeFile(
+      script,
+      `
+const { createInterface } = require('node:readline')
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+const update = (u) => send({ method: 'session/update', params: { sessionId: 's-v2-tools', update: u } })
+let mcpHttp
+let reqId = 1
+const pending = new Map()
+const rpcClient = (method, params) => new Promise((resolve) => {
+  const id = 'v2-' + (reqId++)
+  pending.set(id, resolve)
+  send({ id, method, params })
+})
+const mcpCall = async (method, params) => {
+  const res = await fetch(mcpHttp.url, {
+    method: 'POST',
+    headers: { ...mcpHttp.headers, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: reqId++, method, params }),
+  })
+  if (!res.ok) throw new Error('HTTP MCP failed: ' + res.status)
+  const json = await res.json()
+  if (json.error) throw new Error(json.error.message)
+  return json.result
+}
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const input = JSON.parse(line)
+  if (input.method === undefined && pending.has(input.id)) {
+    const resolve = pending.get(input.id)
+    pending.delete(input.id)
+    resolve(input.result)
+    return
+  }
+  if (input.method === 'initialize') {
+    send({
+      id: input.id,
+      result: {
+        protocolVersion: 2,
+        info: { name: 'v2-tools-agent', version: '1' },
+        capabilities: { session: { delete: {}, mcp: { http: {} } } },
+      },
+    })
+  } else if (input.method === 'session/new') {
+    const dovo = (input.params.mcpServers || []).find((s) => s.name === 'dovo_task')
+    mcpHttp = {
+      url: dovo.url,
+      headers: Object.fromEntries((dovo.headers || []).map((h) => [h.name, h.value])),
+    }
+    await mcpCall('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'v2-http', version: '1' } })
+    send({
+      id: input.id,
+      result: {
+        sessionId: 's-v2-tools',
+        configOptions: [
+          {
+            configId: 'mode',
+            type: 'select',
+            name: 'Mode',
+            category: 'mode',
+            currentValue: 'plan',
+            options: [{ value: 'code', name: 'Code' }, { value: 'plan', name: 'Plan' }],
+          },
+        ],
+      },
+    })
+  } else if (input.method === 'session/prompt') {
+    update({ sessionUpdate: 'state_update', state: 'running' })
+    update({ sessionUpdate: 'user_message', messageId: 'u-1', content: [] })
+    send({ id: input.id, result: { messageId: 'u-1' } })
+    // Permission request with top-level params.title and omitted subject.toolCall.title.
+    const permAsk = await rpcClient('session/request_permission', {
+      sessionId: 's-v2-tools',
+      title: 'dovo_task: ask_question',
+      subject: { type: 'tool_call', toolCall: { toolCallId: 'tc-ask', kind: 'other' } },
+      options: [
+        { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+      ],
+    })
+    const permA2ui = await rpcClient('session/request_permission', {
+      sessionId: 's-v2-tools',
+      title: 'dovo_task / a2ui',
+      subject: { type: 'tool_call', toolCall: { toolCallId: 'tc-a2ui', kind: 'other' } },
+      options: [
+        { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+      ],
+    })
+    const permCode = await rpcClient('session/request_permission', {
+      sessionId: 's-v2-tools',
+      title: 'default_api:mcp_dovo_task_code',
+      subject: { type: 'tool_call', toolCall: { toolCallId: 'tc-code', kind: 'other' } },
+      options: [
+        { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+      ],
+    })
+    const askRes = await mcpCall('tools/call', {
+      name: 'ask_question',
+      arguments: {
+        key: 'v2-question',
+        title: 'V2 check',
+        questions: [{ id: 'choice', header: 'Choice', question: 'Select one', options: [{ value: 'x', label: 'X' }, { value: 'y', label: 'Y' }] }],
+      },
+    })
+    const a2uiRes = await mcpCall('tools/call', {
+      name: 'a2ui',
+      arguments: {
+        action: 'publish',
+        key: 'acp-v2-card',
+        title: 'ACP v2 Card',
+        expectedRevision: 0,
+        messages: [{
+          version: '1.0',
+          createSurface: {
+            surfaceId: 'v2',
+            catalogId: 'https://dovo.dev/a2ui/catalog/v1',
+            components: [
+              { id: 'root', component: 'Column', children: ['text'] },
+              { id: 'text', component: 'Text', variant: 'heading', text: 'ACP v2 A2UI live' },
+            ],
+          },
+        }],
+      },
+    })
+    const codeRes = await mcpCall('tools/call', {
+      name: 'code',
+      arguments: {
+        code: [
+          'const file = data(await tools.read({ path: "v2-note.txt" }))',
+          'const ui = data(await tools.dovo.a2ui({ action: "read", key: "acp-v2-card" }))',
+          'return { text: file.contents.trim(), revision: ui.revision }',
+        ].join('\\n'),
+      },
+    })
+    const cpRes = await mcpCall('tools/call', {
+      name: 'task_checkpoint',
+      arguments: { action: 'set', status: 'completed', summary: 'ACP v2 tools verified' },
+    })
+    const elicitation = await rpcClient('elicitation/create', {
+      sessionId: 's-v2-tools',
+      message: 'Enter note',
+      requestedSchema: {
+        type: 'object',
+        properties: { note: { type: 'string', title: 'Note' } },
+        required: ['note'],
+      },
+    })
+    update({
+      sessionUpdate: 'agent_message',
+      messageId: 'a-1',
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          permAsk: permAsk.outcome?.optionId,
+          permA2ui: permA2ui.outcome?.optionId,
+          permCode: permCode.outcome?.optionId,
+          askStatus: JSON.parse(askRes.content[0].text).status,
+          a2uiRevision: JSON.parse(a2uiRes.content[0].text).revision,
+          codeResult: JSON.parse(codeRes.content[0].text).result,
+          checkpointOk: !cpRes.isError,
+          elicitation,
+        }),
+      }],
+    })
+    update({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
+  } else if (input.method === 'session/close') {
+    send({ id: input.id, result: {} })
+  } else if (input.id !== undefined) {
+    send({ id: input.id, result: {} })
+  }
+})`,
+    )
+    const services = runtime.services
+    services.store.update(() => workspace.workspace)
+    vi.spyOn(services.agents, 'get').mockResolvedValue({
+      ...adapter,
+      run: (input) =>
+        adapter.run({
+          ...input,
+          acpLaunch: { command: process.execPath, args: [script], env: { DOVO_ACP_V2: '1' } },
+        }),
+    })
+    const task = services.tasks.create({
+      title: 'ACP v2 HTTP MCP interactive tools',
+      repositoryId: 'repo',
+      agentId: '',
+      objective: 'Run interactive tools over ACP v2',
+      harness: { ...defaultTaskHarness('acp'), permission: 'read-only' },
+    })
+    const execution = await services.tasks.start(task.id)
+    await vi.waitFor(() => {
+      const blocking = services.questions
+        .list()
+        .find((q) => q.taskId === task.id && q.prompt.blocking !== false)
+      expect(blocking).toBeDefined()
+    })
+    const prompt = services.questions
+      .list()
+      .find((q) => q.taskId === task.id && q.prompt.blocking !== false)!
+    services.questions.respond(prompt.id, { '0': ['v2-ok'] })
+    await execution.done
+
+    const saved = services.store.task(task.id)
+    const reply = JSON.parse(
+      saved.messages.find((message) => message.role === 'assistant')?.text ?? '{}',
+    ) as Record<string, unknown>
+    expect(reply).toEqual({
+      permAsk: 'yes',
+      permA2ui: 'yes',
+      permCode: 'yes',
+      askStatus: 'pending',
+      a2uiRevision: 1,
+      codeResult: { text: 'acp v2 file content', revision: 1 },
+      checkpointOk: true,
+      elicitation: { action: 'accept', content: { note: 'v2-ok' } },
+    })
+    expect(saved.statusCheckpoint).toMatchObject({
+      status: 'completed',
+      summary: 'ACP v2 tools verified',
+    })
+  } finally {
+    await adapter.dispose?.()
+    await runtime.close()
+    await workspace.cleanup()
+  }
+})

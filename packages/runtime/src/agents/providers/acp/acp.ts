@@ -323,10 +323,11 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
                 ? run
                 : undefined
           if (lifetime.signal.aborted || !owner) return { action: 'cancel' }
+          if (prompting) run.onPromptAccepted?.()
           run.onEvent?.('elicitation/create', params)
           const form = decodeResult(
             mutableStruct({
-              mode: Schema.Literal('form'),
+              mode: Schema.optional(Schema.Literal('form')),
               message: Schema.String,
               requestedSchema: Schema.Unknown,
             }),
@@ -342,7 +343,7 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
             form.data.message,
             form.data.requestedSchema,
             owner,
-            lifetime.signal,
+            AbortSignal.any([lifetime.signal, owner.signal]),
           )
           return content
             ? {
@@ -382,9 +383,10 @@ export function createAcpAdapter(options?: { prewarm?: boolean | (() => boolean)
                 toolCall.kind === 'fetch' ? 'web' : undefined,
               )) !== 'deny')
           if (cancelling || run.signal.aborted) return { outcome: { outcome: 'cancelled' } }
-          const option = params.options.find(
-            (option) => option.kind === (allow ? 'allow_once' : 'reject_once'),
-          )
+          const option = allow
+            ? params.options.find((option) => option.kind === 'allow_once')
+            : (params.options.find((option) => option.kind === 'reject_once') ??
+              params.options.find((option) => option.kind === 'reject_always'))
           return {
             outcome: option
               ? {

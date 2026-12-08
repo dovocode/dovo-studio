@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import * as warmProcesses from '../../execution/warm-processes.js'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +12,7 @@ import { taskToolsServer } from '../../../agent-tools/config.js'
 import { providerFixture } from '../shared/provider-fixture.js'
 import { startRuntime } from '../../../index.js'
 import { fixture as runtimeFixture } from '../../../testing/fixture.js'
+import { runBotLookAround } from '../../tasks/bot-look-around-runner.js'
 import Database from 'better-sqlite3'
 
 const dirs: string[] = []
@@ -1325,5 +1327,365 @@ createInterface({input:process.stdin}).on('line',line=>{
     ).rejects.toThrow('does not advertise a goal command')
   } finally {
     await adapter.dispose?.()
+  }
+})
+
+it('runs ask_question, a2ui, todos, task_checkpoint, code mode, and omitted-mode elicitation over in-process HTTP MCP in ACP v1', async () => {
+  const workspace = await runtimeFixture()
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'acp-v1-http-mcp-interactive-tools-32',
+    port: 0,
+  })
+  const adapter = createAcpAdapter()
+  const dir = await mkdtemp(join(tmpdir(), 'dovo-acp-v1-http-'))
+  dirs.push(dir)
+  try {
+    await writeFile(join(workspace.directory, 'acp-note.txt'), 'hello from acp workspace\n')
+    const script = join(dir, 'http-mcp-acp-agent.cjs')
+    await writeFile(
+      script,
+      `
+const { createInterface } = require('node:readline')
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+let mcpHttp
+let reqId = 1
+const pending = new Map()
+const rpcClient = (method, params) => new Promise((resolve) => {
+  const id = 'c-' + (reqId++)
+  pending.set(id, resolve)
+  send({ id, method, params })
+})
+const mcpCall = async (method, params) => {
+  const res = await fetch(mcpHttp.url, {
+    method: 'POST',
+    headers: { ...mcpHttp.headers, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: reqId++, method, params }),
+  })
+  if (!res.ok) throw new Error('HTTP MCP failed: ' + res.status)
+  const json = await res.json()
+  if (json.error) throw new Error(json.error.message)
+  return json.result
+}
+const askPerm = (toolCall) => rpcClient('session/request_permission', {
+  sessionId: 's-http',
+  toolCall,
+  options: [
+    { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+    { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
+  ],
+})
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const input = JSON.parse(line)
+  if (input.method === undefined && pending.has(input.id)) {
+    const resolve = pending.get(input.id)
+    pending.delete(input.id)
+    resolve(input.result)
+    return
+  }
+  if (input.method === 'initialize') {
+    send({
+      id: input.id,
+      result: {
+        protocolVersion: 1,
+        agentCapabilities: {
+          mcpCapabilities: { http: true },
+          sessionCapabilities: { close: {} },
+        },
+      },
+    })
+  } else if (input.method === 'session/new') {
+    const dovo = (input.params.mcpServers || []).find((s) => s.name === 'dovo_task')
+    if (dovo && dovo.type === 'http') {
+      mcpHttp = {
+        url: dovo.url,
+        headers: Object.fromEntries((dovo.headers || []).map((h) => [h.name, h.value])),
+      }
+      await mcpCall('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'acp-http', version: '1' } })
+    }
+    send({ id: input.id, result: { sessionId: 's-http' } })
+  } else if (input.method === 'session/prompt') {
+    const pAsk = await askPerm({ toolCallId: 't1', name: 'dovo_task_ask_question', kind: 'other', title: 'Ask question' })
+    const pA2ui = await askPerm({ toolCallId: 't2', name: 'default_api:mcp_dovo_task_a2ui', kind: 'other', title: 'A2UI' })
+    const pCheckpoint = await askPerm({ toolCallId: 't3', kind: 'other', title: 'dovo_task: task_checkpoint' })
+    const pSecure = await askPerm({ toolCallId: 't4', name: '@dovo_task/secure_input', kind: 'other', title: 'Secure input' })
+    const pCode = await askPerm({ toolCallId: 't5', kind: 'other', title: 'dovo_task - code (MCP)' })
+
+    const askRes = await mcpCall('tools/call', {
+      name: 'ask_question',
+      arguments: {
+        key: 'acp-choice',
+        title: 'Choose mode',
+        questions: [{ id: 'q1', header: 'Mode', question: 'Pick one', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] }],
+      },
+    })
+    const a2uiRes = await mcpCall('tools/call', {
+      name: 'a2ui',
+      arguments: {
+        action: 'publish',
+        key: 'acp-v1-card',
+        title: 'ACP v1 Status',
+        expectedRevision: 0,
+        messages: [{
+          version: '1.0',
+          createSurface: {
+            surfaceId: 'status',
+            catalogId: 'https://dovo.dev/a2ui/catalog/v1',
+            components: [
+              { id: 'root', component: 'Column', children: ['heading'] },
+              { id: 'heading', component: 'Text', variant: 'heading', text: 'ACP v1 A2UI live' },
+            ],
+          },
+        }],
+      },
+    })
+    const cpRes = await mcpCall('tools/call', {
+      name: 'task_checkpoint',
+      arguments: { action: 'set', status: 'in-review', summary: 'ACP v1 tools verified' },
+    })
+    const codeRes = await mcpCall('tools/call', {
+      name: 'code',
+      arguments: {
+        code: [
+          'const file = data(await tools.read({ path: "acp-note.txt" }))',
+          'const ui = data(await tools.dovo.a2ui({ action: "read", key: "acp-v1-card" }))',
+          'return { text: file.contents.trim(), a2uiRevision: ui.revision }',
+        ].join('\\n'),
+      },
+    })
+    const elicitation = await rpcClient('elicitation/create', {
+      sessionId: 's-http',
+      message: 'Confirm release tag',
+      requestedSchema: {
+        type: 'object',
+        properties: { tag: { type: 'string', title: 'Tag' } },
+        required: ['tag'],
+      },
+    })
+    const summary = {
+      transport: mcpHttp ? 'http' : 'missing',
+      perms: {
+        ask: pAsk.outcome?.optionId,
+        a2ui: pA2ui.outcome?.optionId,
+        checkpoint: pCheckpoint.outcome?.optionId,
+        secure: pSecure.outcome?.optionId,
+        code: pCode.outcome?.optionId,
+      },
+      askStatus: JSON.parse(askRes.content[0].text).status,
+      a2uiRevision: JSON.parse(a2uiRes.content[0].text).revision,
+      checkpointOk: !cpRes.isError,
+      codeResult: JSON.parse(codeRes.content[0].text).result,
+      elicitation,
+    }
+    send({ method: 'session/update', params: { sessionId: 's-http', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(summary) } } } })
+    send({ id: input.id, result: { stopReason: 'end_turn' } })
+  } else if (input.method === 'session/close') {
+    send({ id: input.id, result: {} })
+  }
+})`,
+    )
+    const services = runtime.services
+    services.store.update(() => workspace.workspace)
+    const askedApprovals: string[] = []
+    vi.spyOn(services.agents, 'get').mockResolvedValue({
+      ...adapter,
+      run: (input) =>
+        adapter.run({
+          ...input,
+          approve: async (title) => {
+            askedApprovals.push(title)
+            return 'approve'
+          },
+          acpLaunch: { command: process.execPath, args: [script], env: {} },
+        }),
+    })
+    const task = services.tasks.create({
+      title: 'ACP v1 HTTP MCP tools',
+      repositoryId: 'repo',
+      agentId: '',
+      objective: 'Exercise all interactive tools and code mode over HTTP MCP',
+      harness: { ...defaultTaskHarness('acp'), permission: 'ask' },
+    })
+    const execution = await services.tasks.start(task.id)
+    // Answer the native elicitation form (the blocking question opened after ask_question).
+    await vi.waitFor(() => {
+      const blocking = services.questions
+        .list()
+        .find((q) => q.taskId === task.id && q.prompt.blocking !== false)
+      expect(blocking).toBeDefined()
+    })
+    const elicitationPrompt = services.questions
+      .list()
+      .find((q) => q.taskId === task.id && q.prompt.blocking !== false)!
+    services.questions.respond(elicitationPrompt.id, { '0': ['v1.2.3'] })
+    await execution.done
+
+    const saved = services.store.task(task.id)
+    const reply = JSON.parse(
+      saved.messages.find((message) => message.role === 'assistant')?.text ?? '{}',
+    ) as Record<string, unknown>
+    expect(reply).toEqual({
+      transport: 'http',
+      perms: {
+        ask: 'allow',
+        a2ui: 'allow',
+        checkpoint: 'allow',
+        secure: 'allow',
+        code: 'allow',
+      },
+      askStatus: 'pending',
+      a2uiRevision: 1,
+      checkpointOk: true,
+      codeResult: { text: 'hello from acp workspace', a2uiRevision: 1 },
+      elicitation: { action: 'accept', content: { tag: 'v1.2.3' } },
+    })
+    // Safe conversation/UI/progress/secure_input tools never prompted; only code mode asked in `ask` mode.
+    expect(askedApprovals).toEqual(['dovo_task - code (MCP)'])
+    expect(saved.statusCheckpoint).toMatchObject({
+      status: 'in-review',
+      summary: 'ACP v1 tools verified',
+    })
+    // Non-blocking ask_question card stays visible for the user to answer.
+    expect(
+      services.questions.list().some((q) => q.taskId === task.id && q.prompt.blocking === false),
+    ).toBe(true)
+  } finally {
+    await adapter.dispose?.()
+    await runtime.close()
+    await workspace.cleanup()
+  }
+})
+
+it('runs read-only Look Around on an ACP Bot without unsupported sandboxMode errors and emits bot_suggest', async () => {
+  const workspace = await runtimeFixture()
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'acp-look-around-owner-token-32-chars',
+    port: 0,
+  })
+  const adapter = createAcpAdapter()
+  const dir = await mkdtemp(join(tmpdir(), 'dovo-acp-look-around-'))
+  dirs.push(dir)
+  try {
+    const script = join(dir, 'look-around-acp-agent.cjs')
+    await writeFile(
+      script,
+      `
+const { createInterface } = require('node:readline')
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+let mcpHttp
+let reqId = 1
+const pending = new Map()
+const rpcClient = (method, params) => new Promise((resolve) => {
+  const id = 'p-' + (reqId++)
+  pending.set(id, resolve)
+  send({ id, method, params })
+})
+const mcpCall = async (method, params) => {
+  const res = await fetch(mcpHttp.url, {
+    method: 'POST',
+    headers: { ...mcpHttp.headers, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: reqId++, method, params }),
+  })
+  const json = await res.json()
+  if (json.error) throw new Error(json.error.message)
+  return json.result
+}
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const input = JSON.parse(line)
+  if (input.method === undefined && pending.has(input.id)) {
+    const resolve = pending.get(input.id)
+    pending.delete(input.id)
+    resolve(input.result)
+    return
+  }
+  if (input.method === 'initialize') {
+    send({ id: input.id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true }, sessionCapabilities: { close: {} } } } })
+  } else if (input.method === 'session/new') {
+    const dovo = (input.params.mcpServers || []).find((s) => s.name === 'dovo_task')
+    mcpHttp = { url: dovo.url, headers: Object.fromEntries((dovo.headers || []).map((h) => [h.name, h.value])) }
+    await mcpCall('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'la', version: '1' } })
+    send({ id: input.id, result: { sessionId: 's-la', modes: { currentModeId: 'plan', availableModes: [{ id: 'code', name: 'Code' }, { id: 'plan', name: 'Plan' }] } } })
+  } else if (input.method === 'session/set_mode') {
+    send({ id: input.id, result: {} })
+  } else if (input.method === 'session/prompt') {
+    const perm = await rpcClient('session/request_permission', {
+      sessionId: 's-la',
+      toolCall: { toolCallId: 'la1', name: 'dovo_task_bot_suggest', kind: 'other', title: 'Suggest' },
+      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }],
+    })
+    const res = perm.outcome?.optionId === 'allow'
+      ? await mcpCall('tools/call', { name: 'bot_suggest', arguments: { title: 'Review flaky ACP test', why: 'Detected intermittent timeout' } })
+      : { isError: true }
+    send({ method: 'session/update', params: { sessionId: 's-la', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify({ perm: perm.outcome?.optionId, ok: !res.isError }) } } } })
+    send({ id: input.id, result: { stopReason: 'end_turn' } })
+  } else if (input.method === 'session/close') {
+    send({ id: input.id, result: {} })
+  }
+})`,
+    )
+    const services = runtime.services
+    services.store.update(() => workspace.workspace)
+    vi.spyOn(services.agents, 'get').mockResolvedValue({
+      ...adapter,
+      run: (input) =>
+        adapter.run({
+          ...input,
+          acpLaunch: { command: process.execPath, args: [script], env: {} },
+        }),
+    })
+    const now = new Date().toISOString()
+    const scratch = await services.scratch.ensure()
+    const bot = services.tasks.create({
+      title: 'ACP Watcher Bot',
+      repositoryId: scratch.id,
+      agentId: '',
+      objective: 'Watch repos',
+      harness: { ...defaultTaskHarness('acp'), permission: 'full-access' },
+    })
+    services.store.updateTask(bot.id, (current) => ({
+      ...current,
+      bot: {
+        role: 'Watcher',
+        responsibilities: 'Look around',
+        state: 'active',
+        revision: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+        lookAround: {
+          enabled: true,
+          schedule: '0 8,12,16,20 * * 1-5',
+          timezone: 'UTC',
+          focus: 'Flaky tests',
+          respectQuietHours: false,
+        },
+      },
+    }))
+    const launched = await runBotLookAround(services, bot.id, { manual: true })
+    expect(launched.started).toBe(true)
+    const workerId = launched.workerTaskId!
+    await vi.waitFor(() => {
+      const worker = services.store.task(workerId)
+      expect(worker.status).toBe('review')
+      expect(worker.error).toBeUndefined()
+    })
+    const worker = services.store.task(workerId)
+    expect(worker.harness?.sandboxMode).toBeUndefined()
+    const reply = JSON.parse(
+      worker.messages.find((message) => message.role === 'assistant')?.text ?? '{}',
+    ) as Record<string, unknown>
+    expect(reply).toEqual({ perm: 'allow', ok: true })
+    expect(services.botSuggestions.list(bot.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          botId: bot.id,
+          title: 'Review flaky ACP test',
+        }),
+      ]),
+    )
+  } finally {
+    await adapter.dispose?.()
+    await runtime.close()
+    await workspace.cleanup()
   }
 })
