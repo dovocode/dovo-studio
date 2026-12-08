@@ -790,6 +790,8 @@ it('never uses the checked-out branch as its own base', async () => {
   cleanups.push(() => runtime.close())
   const s = runtime.services
   const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
   await git('branch', '-M', 'main')
   await git('checkout', '--quiet', '-b', 'task')
   await writeFile(join(f.directory, 'task.txt'), 'task\n')
@@ -968,6 +970,8 @@ it('fetches only the known default branch on origin and falls back if origin ren
   const s = runtime.services
   s.store.update(() => f.workspace)
   const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
   await git('branch', '-M', 'main')
 
   const origin = join(f.directory, '..', `${f.directory.split('/').pop()}-targeted-origin.git`)
@@ -1036,7 +1040,7 @@ it('fetches only the known default branch on origin and falls back if origin ren
   const renameFetches = calls.mock.calls.filter(([, args]) => args[0] === 'fetch')
   expect(renameFetches).toHaveLength(2)
   expect(renameFetches[0]![1]).toContain('+refs/heads/main:refs/remotes/origin/main')
-  expect(renameFetches[1]![1]).toEqual(['fetch', '--quiet', '--no-tags', 'origin'])
+  expect(renameFetches[1]![1]).toEqual(['fetch', '--quiet', '--no-tags', '--prune', 'origin'])
   expect(await git('symbolic-ref', 'refs/remotes/origin/HEAD')).toBe('refs/remotes/origin/trunk')
 
   // Subsequent checkout targets the newly learned default branch directly.
@@ -1065,6 +1069,8 @@ it('skips repeat network origin fetches within freshness TTL, refetches on expir
   const s = runtime.services
   s.store.update(() => f.workspace)
   const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
   await git('branch', '-M', 'main')
   const head = await git('rev-parse', 'HEAD')
   await git('remote', 'add', 'origin', 'git@github.com:example/dovo-studio.git')
@@ -1159,6 +1165,8 @@ it('pre-fetches origin during draft warm so worktree creation hits O(1) standby 
   cleanups.push(() => rm(join(f.directory, 'warm-worktrees'), { recursive: true, force: true }))
 
   const git = (...args: string[]) => s.git.command(f.directory, args).then((out) => out.trim())
+  // Match Git's default (and CI runners) even on workstations with global fetch.prune = true.
+  await git('config', 'fetch.prune', 'false')
   await git('branch', '-M', 'main')
   const origin = join(f.directory, '..', `${f.directory.split('/').pop()}-warm-origin.git`)
   cleanups.push(() => rm(origin, { recursive: true, force: true }))

@@ -793,11 +793,14 @@ export class TaskCheckout {
     const ssh = await this.sshMultiplex.environment(originUrl, baseEnv, coreSshCommand)
     const fetchEnv = englishGitMessagesEnv(ssh.env ? { ...baseEnv, ...ssh.env } : baseEnv)
 
-    const runFetch = async (refspecs: string[]): Promise<'ok' | 'missing-ref' | 'failed'> => {
+    const runFetch = async (
+      refspecs: string[],
+      prune = false,
+    ): Promise<'ok' | 'missing-ref' | 'failed'> => {
       try {
         await this.git.checkoutCommand(
           root,
-          ['fetch', '--quiet', '--no-tags', 'origin', ...refspecs],
+          ['fetch', '--quiet', '--no-tags', ...(prune ? ['--prune'] : []), 'origin', ...refspecs],
           signal,
           fetchEnv,
           30000,
@@ -820,13 +823,20 @@ export class TaskCheckout {
           : [originRefspec(defaultBranch)]
       let outcome = await runFetch(primaryRefspecs)
       if (outcome === 'missing-ref' && primaryRefspecs.length > 1) {
-        // The current branch was likely deleted on origin; keep fetching just the default branch.
+        // The current branch was likely deleted on origin; keep fetching just the default branch
+        // and drop the stale remote-tracking ref so worktrees do not branch from a deleted head.
         outcome = await runFetch([originRefspec(defaultBranch)])
+        if (outcome === 'ok' && currentBranch) {
+          await this.git
+            .command(root, ['update-ref', '-d', `refs/remotes/origin/${currentBranch}`])
+            .catch(() => undefined)
+        }
       }
       if (outcome === 'missing-ref') {
-        // Origin's default branch may have been renamed; fall back to a full fetch and re-learn origin/HEAD.
+        // Origin's default branch may have been renamed; fall back to a pruning full fetch so stale
+        // deleted remote refs are cleared even when Git's fetch.prune config is false, then re-learn origin/HEAD.
         needsSetHead = true
-        outcome = await runFetch([])
+        outcome = await runFetch([], true)
       }
       fetched = outcome === 'ok'
     } else {
