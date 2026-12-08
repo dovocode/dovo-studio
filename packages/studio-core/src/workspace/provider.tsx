@@ -542,6 +542,8 @@ export function WorkspaceProvider({
         }),
       })).catch(() => undefined)
   }, [overviews, runtimeRegistry.profiles, saveRegistry])
+  const persistNowRef = useRef<(() => void) | null>(null)
+  const reconciledReceiptKeys = useRef(new Map<string, string>())
   useEffect(() => {
     const persist = Effect.gen(function* () {
       if (!cacheDirty.current) return
@@ -566,7 +568,8 @@ export function WorkspaceProvider({
               previous.tag === tag &&
               previous.token === entry.profile.connection.token &&
               previous.pulls === pulls &&
-              now - previous.writtenAt < 60000
+              now - previous.writtenAt < 60000 &&
+              !mutations.hasReconcilableMessageReceipts(entry.profile.connection, entry.snapshot)
             )
               return
             const cached = yield* writeRuntimeSnapshotCache(cacheFor(entry.profile), {
@@ -616,8 +619,10 @@ export function WorkspaceProvider({
         onError: (error) => setSyncError(error.message),
       },
     )
+    persistNowRef.current = polling.refresh
     window.addEventListener('pagehide', polling.refresh)
     return () => {
+      if (persistNowRef.current === polling.refresh) persistNowRef.current = null
       window.removeEventListener('pagehide', polling.refresh)
       void polling.stop().then(() => runClientEffect(persist))
     }
@@ -1972,9 +1977,27 @@ export function WorkspaceProvider({
     }
   }, [ready, refreshRuntimesEffect, inputPreview, backgroundActivity])
   useEffect(() => {
-    for (const entry of Object.values(overviews))
-      if (entry.snapshot)
-        mutations.acknowledgeMessages(entry.profile.connection, entry.snapshot.workspace.tasks)
+    let flush = false
+    for (const entry of Object.values(overviews)) {
+      if (!entry.snapshot) continue
+      mutations.acknowledgeMessages(
+        entry.profile.connection,
+        entry.snapshot.workspace.tasks,
+        entry.snapshot,
+      )
+      if (
+        entry.connected &&
+        mutations.hasReconcilableMessageReceipts(entry.profile.connection, entry.snapshot)
+      ) {
+        const key = `${entry.snapshot.runtimeInstanceId ?? ''}:${entry.snapshot.revision}:${mutationVersion}`
+        if (reconciledReceiptKeys.current.get(entry.profile.id) !== key) {
+          reconciledReceiptKeys.current.set(entry.profile.id, key)
+          cacheDirty.current = true
+          flush = true
+        }
+      }
+    }
+    if (flush) persistNowRef.current?.()
   }, [overviews, mutationVersion, mutations])
   const visibleWorkspace = useMemo(() => {
     const preview = previewWorkspace(
@@ -2191,9 +2214,15 @@ export function WorkspaceProvider({
   const pendingMessages = useCallback<WorkspaceContextValue['pendingMessages']>(
     (task, owner) => {
       const target = owner ?? connection
-      return target ? mutations.pendingMessages(target, task) : []
+      if (!target) return []
+      const targetSnapshot = owner
+        ? (Object.values(overviewsRef.current).find((entry) =>
+            sameRuntimeConnection(entry.profile.connection, owner),
+          )?.snapshot ?? undefined)
+        : (snapshot ?? undefined)
+      return mutations.pendingMessages(target, task, targetSnapshot)
     },
-    [connection, mutations],
+    [connection, mutations, snapshot],
   )
   const localRuntimeId =
     runtimeRegistry.profiles.find((profile) => profile.connection.token === localOwnerToken.current)

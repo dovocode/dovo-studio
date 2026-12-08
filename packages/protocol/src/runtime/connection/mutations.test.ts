@@ -1166,7 +1166,6 @@ it.each(['queue', 'transcript', 'removed'] as const)(
       { ...cursor, revision: 9, workspace: { tasks: [task] } },
       { ...cursor, runtimeInstanceId: 'different-instance', workspace: { tasks: [task] } },
       { ...cursor, detailTaskIds: [], workspace: { tasks: [task] } },
-      { ...cursor, workspace: { tasks: [{ ...task, historyBefore: 'earlier' }] } },
       { ...cursor, olderSettled: { limit: 25, omitted: 1 }, workspace: { tasks: [] } },
     ]) {
       expect(await run(reopened.messagesCachedEffect(connection, snapshot))).toMatchObject({
@@ -1257,6 +1256,105 @@ it('reconciles accepted messages with the restarted runtime without sending them
     { id: 'unknown', messageReceipt: oldReceipt },
   ])
   expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('retires accepted receipts once a paginated detailed snapshot supersedes them instead of leaving ghost queued items', async () => {
+  const taskId = 'thread'
+  const receipt = { revision: 10, runtimeInstanceId: 'current-runtime' }
+  const f = fixture([
+    {
+      id: 'old-skin-prompt',
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: { id: taskId, messageId: 'old-skin-prompt', text: 'Add more options to skin' },
+      messageReceipt: receipt,
+    },
+  ])
+  const pagedTask = decode(taskSchema, {
+    id: taskId,
+    title: 'Long thread',
+    repositoryId: 'repo',
+    agentId: '',
+    status: 'running',
+    createdAt: '',
+    messages: [{ id: 'recent-msg', role: 'user', text: 'Later prompt' }],
+    historyBefore: 'recent-msg',
+    files: [],
+    draft: '',
+    example: false,
+  })
+  await run(f.queue.restoreEffect(connection))
+
+  // Unselected summary still retains the receipt until detail is loaded.
+  const unselected = {
+    ...receipt,
+    revision: 40,
+    detailTaskIds: [],
+    workspace: { tasks: [{ ...pagedTask, messages: [], historyBefore: undefined }] },
+  }
+  expect(f.queue.pendingMessages(connection, pagedTask, unselected)).toHaveLength(1)
+  await run(f.queue.messagesCachedEffect(connection, unselected))
+  expect(f.stored()).toHaveLength(1)
+
+  // Once the detailed latest page at >= receipt.revision omits the message from both queue and
+  // latest messages, it was either removed or scrolled behind historyBefore — never a ghost queue item.
+  const detailed = {
+    ...receipt,
+    revision: 40,
+    detailTaskIds: [taskId],
+    workspace: { tasks: [pagedTask] },
+  }
+  expect(f.queue.pendingMessages(connection, pagedTask, detailed)).toEqual([])
+  await run(f.queue.messagesCachedEffect(connection, detailed))
+  expect(f.stored()).toEqual([])
+  expect(f.queue.pendingMessages(connection, pagedTask)).toEqual([])
+})
+
+it('retires post-restart present observations when the detailed paginated snapshot already accounts for them', async () => {
+  const taskId = 'thread'
+  const oldReceipt = { revision: 12, runtimeInstanceId: 'before-restart' }
+  const f = fixture([
+    {
+      id: 'historical',
+      path: '/api/tasks/message',
+      method: 'POST',
+      input: { id: taskId, messageId: 'historical', text: 'Add more options to skin' },
+      messageReceipt: oldReceipt,
+    },
+  ])
+  const pagedTask = decode(taskSchema, {
+    id: taskId,
+    title: 'Long thread',
+    repositoryId: 'repo',
+    agentId: '',
+    status: 'running',
+    createdAt: '',
+    messages: [{ id: 'recent-msg', role: 'user', text: 'Latest prompt' }],
+    historyBefore: 'recent-msg',
+    files: [],
+    draft: '',
+    example: false,
+  })
+  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+    Response.json({
+      runtimeInstanceId: 'after-restart',
+      revision: 5,
+      messages: [{ taskId, messageId: 'historical', state: 'present' }],
+    }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  await run(f.queue.restoreEffect(connection))
+  await run(
+    f.queue.messagesCachedEffect(connection, {
+      revision: 5,
+      runtimeInstanceId: 'after-restart',
+      detailTaskIds: [taskId],
+      messageObservationsSupported: true,
+      workspace: { tasks: [pagedTask] },
+    }),
+  )
+  expect(f.stored()).toEqual([])
+  expect(f.queue.pendingMessages(connection, pagedTask)).toEqual([])
 })
 
 it('keeps a saved send when a removal response arrives after a newer runtime snapshot', async () => {

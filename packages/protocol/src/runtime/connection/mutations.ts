@@ -193,6 +193,7 @@ type State = {
   pending: MutationOutbox
   /** Presentation handoff only; these commands have already left the durable journal. */
   confirmedMessages: MutationOutbox
+  confirmedMessageCursors: Map<string, { revision: number; runtimeInstanceId: string }>
   confirmedTasks: MutationOutbox
   creationCursors: Map<string, { revision: number; runtimeInstanceId: string }>
   messageObservationGeneration: number
@@ -210,6 +211,41 @@ type State = {
   /** Automatic recovery per account credential: one shared attempt and a bounded backoff. */
   automatic: Map<string, AutomaticRecovery>
 }
+type MessageSnapshot = Pick<
+  RuntimeSnapshot,
+  'revision' | 'runtimeInstanceId' | 'detailTaskIds' | 'olderSettled'
+> & {
+  workspace: Pick<RuntimeSnapshot['workspace'], 'tasks'>
+}
+
+function receiptAccountedBySnapshot(
+  receipt: { revision: number; runtimeInstanceId: string },
+  taskId: string,
+  messageId: string,
+  snapshot: MessageSnapshot,
+): boolean {
+  const task = snapshot.workspace.tasks.find((entry) => entry.id === taskId)
+  if (
+    task?.messages.some((message) => message.id === messageId) ||
+    task?.queue?.some((message) => message.id === messageId)
+  ) {
+    return true
+  }
+  if (
+    snapshot.runtimeInstanceId !== receipt.runtimeInstanceId ||
+    snapshot.revision < receipt.revision
+  ) {
+    return false
+  }
+  // `task.queue` is never paginated and `task.messages` always holds the newest page when detail is
+  // included. Absence at or after the receipt revision therefore means the message was either
+  // removed or already delivered into older history behind `task.historyBefore`.
+  if (task) {
+    return !snapshot.detailTaskIds || snapshot.detailTaskIds.includes(taskId)
+  }
+  return !snapshot.olderSettled?.omitted
+}
+
 const awaitingCache = (state: State, item: MutationOutbox[number]) =>
   !!item.messageReceipt || state.confirmedTasks.some((task) => task.id === item.id)
 
@@ -377,6 +413,7 @@ export class RuntimeMutations {
         refreshedWorkspaceVersion: 0,
         pending: [],
         confirmedMessages: [],
+        confirmedMessageCursors: new Map(),
         confirmedTasks: [],
         creationCursors: new Map(),
         messageObservationGeneration: 0,
@@ -774,30 +811,95 @@ export class RuntimeMutations {
       }
     this.changed()
   }
-  pendingMessages(connection: RuntimeConnection, task: Task) {
+  pendingMessages(connection: RuntimeConnection, task: Task, snapshot?: MessageSnapshot) {
     const state = this.state(connection)
+    const confirmed = snapshot
+      ? state.confirmedMessages.filter((item) => {
+          const cursor = state.confirmedMessageCursors.get(item.id)
+          if (!cursor) return true
+          const input = decodeResult(taskMessageSchema, item.input)
+          return (
+            !input.success ||
+            !receiptAccountedBySnapshot(cursor, input.data.id, input.data.messageId, snapshot)
+          )
+        })
+      : state.confirmedMessages
     return [
-      ...savedPendingMessages(task, state.confirmedMessages).map((item) => ({
+      ...savedPendingMessages(task, confirmed).map((item) => ({
         ...item,
         state: 'sending' as const,
       })),
       ...savedPendingMessages(
         task,
-        state.pending.filter((item) => !state.confirmedTasks.some((saved) => saved.id === item.id)),
+        state.pending.filter((item) => {
+          if (state.confirmedTasks.some((saved) => saved.id === item.id)) return false
+          if (!snapshot || !item.messageReceipt) return true
+          const input = decodeResult(taskMessageSchema, item.input)
+          return (
+            !input.success ||
+            !receiptAccountedBySnapshot(
+              item.messageReceipt,
+              input.data.id,
+              input.data.messageId,
+              snapshot,
+            )
+          )
+        }),
       ),
     ]
   }
-  acknowledgeMessages(connection: RuntimeConnection, tasks: readonly Task[]) {
+  hasReconcilableMessageReceipts(
+    connection: RuntimeConnection,
+    snapshot: MessageSnapshot & Pick<RuntimeSnapshot, 'messageObservationsSupported'>,
+  ): boolean {
+    const state = this.state(connection)
+    for (const item of state.pending) {
+      const receipt = item.messageReceipt
+      if (!receipt) continue
+      const input = decodeResult(taskMessageSchema, item.input)
+      if (!input.success) continue
+      if (receiptAccountedBySnapshot(receipt, input.data.id, input.data.messageId, snapshot))
+        return true
+      if (
+        snapshot.messageObservationsSupported &&
+        snapshot.runtimeInstanceId &&
+        snapshot.runtimeInstanceId !== receipt.runtimeInstanceId
+      )
+        return true
+    }
+    return false
+  }
+  acknowledgeMessages(
+    connection: RuntimeConnection,
+    tasks: readonly Task[],
+    snapshot?: MessageSnapshot,
+  ) {
     const state = this.state(connection)
     state.confirmedMessages = state.confirmedMessages.filter((item) => {
       const input = item.input
-      if (!input || typeof input !== 'object' || !('id' in input) || !('messageId' in input))
+      if (!input || typeof input !== 'object' || !('id' in input) || !('messageId' in input)) {
+        state.confirmedMessageCursors.delete(item.id)
         return false
-      const task = tasks.find((task) => task.id === input.id)
-      return (
-        !task ||
-        ![...task.messages, ...(task.queue ?? [])].some((message) => message.id === input.messageId)
-      )
+      }
+      const taskId = typeof input.id === 'string' ? input.id : ''
+      const messageId = typeof input.messageId === 'string' ? input.messageId : ''
+      const task = tasks.find((entry) => entry.id === taskId)
+      const present =
+        !!task &&
+        [...task.messages, ...(task.queue ?? [])].some((message) => message.id === messageId)
+      const cursor = state.confirmedMessageCursors.get(item.id)
+      const accounted =
+        present ||
+        (!!snapshot &&
+          !!cursor &&
+          !!taskId &&
+          !!messageId &&
+          receiptAccountedBySnapshot(cursor, taskId, messageId, snapshot))
+      if (accounted) {
+        state.confirmedMessageCursors.delete(item.id)
+        return false
+      }
+      return true
     })
   }
   private retainMessage(state: State, item: MutationOutbox[number], result: unknown) {
@@ -817,11 +919,24 @@ export class RuntimeMutations {
           })
       }
     }
-    if (item.path === '/api/tasks/message' || item.path === '/api/tasks/steer')
+    if (item.path === '/api/tasks/message' || item.path === '/api/tasks/steer') {
       state.confirmedMessages = [
         ...state.confirmedMessages.filter((previous) => previous.id !== item.id),
         item,
       ]
+      const ack = decodeResult(threadStartResultSchema, result)
+      if (
+        ack.success &&
+        ack.data.ok &&
+        ack.data.revision !== undefined &&
+        ack.data.runtimeInstanceId
+      ) {
+        state.confirmedMessageCursors.set(item.id, {
+          revision: ack.data.revision,
+          runtimeInstanceId: ack.data.runtimeInstanceId,
+        })
+      }
+    }
   }
   private finishDelivery(
     connection: RuntimeConnection,
@@ -1073,6 +1188,7 @@ export class RuntimeMutations {
         state.confirmedMessages = state.confirmedMessages.filter((item) => !ids.has(item.id))
         for (const id of ids) {
           state.creationCursors.delete(id)
+          state.confirmedMessageCursors.delete(id)
           yield* this.acknowledge(connection, state, id)
         }
         this.changed()
@@ -1114,11 +1230,7 @@ export class RuntimeMutations {
           const input = decodeResult(taskMessageSchema, item.input)
           if (!input.success) continue
           const { id, messageId } = input.data
-          const task = snapshot.workspace.tasks.find((entry) => entry.id === id)
-          if (
-            task?.messages.some((message) => message.id === messageId) ||
-            task?.queue?.some((message) => message.id === messageId)
-          ) {
+          if (receiptAccountedBySnapshot(receipt, id, messageId, snapshot)) {
             cached.add(item.id)
             continue
           }
@@ -1126,12 +1238,6 @@ export class RuntimeMutations {
             previousInstance.push({ id: item.id, receipt, taskId: id, messageId })
             continue
           }
-          if (snapshot.revision < receipt.revision) continue
-          const complete = task
-            ? (!snapshot.detailTaskIds || snapshot.detailTaskIds.includes(id)) &&
-              !task.historyBefore
-            : !snapshot.olderSettled?.omitted
-          if (complete) cached.add(item.id)
         }
         if (cached.size) {
           yield* this.save(connection, state, (pending) =>
@@ -1194,16 +1300,33 @@ export class RuntimeMutations {
                   item.messageReceipt.revision !== observed.receipt.revision
                 )
                   return [item]
-                if (observed.state === 'present')
+                if (observed.state === 'present') {
+                  const nextReceipt = {
+                    revision: checked.revision,
+                    runtimeInstanceId: checked.runtimeInstanceId,
+                  }
+                  const task = snapshot.workspace.tasks.find(
+                    (entry) => entry.id === observed.taskId,
+                  )
+                  if (
+                    task &&
+                    receiptAccountedBySnapshot(
+                      nextReceipt,
+                      observed.taskId,
+                      observed.messageId,
+                      snapshot,
+                    )
+                  ) {
+                    removed.add(item.id)
+                    return []
+                  }
                   return [
                     {
                       ...item,
-                      messageReceipt: {
-                        revision: checked.revision,
-                        runtimeInstanceId: checked.runtimeInstanceId,
-                      },
+                      messageReceipt: nextReceipt,
                     },
                   ]
+                }
                 removed.add(item.id)
                 return []
               }),
@@ -1855,6 +1978,7 @@ export class RuntimeMutations {
               pending.filter((item) => item.id !== actionId || attachmentJournal(item)),
             )
             state.confirmedMessages = state.confirmedMessages.filter((item) => item.id !== actionId)
+            state.confirmedMessageCursors.delete(actionId)
             state.confirmedTasks = state.confirmedTasks.filter((item) => item.id !== actionId)
             state.creationCursors.delete(actionId)
           } else if (loaded._tag === 'Success' && state.pending.some(attachmentJournal))
@@ -1872,6 +1996,7 @@ export class RuntimeMutations {
           }
           if (!actionId) {
             state.confirmedMessages = []
+            state.confirmedMessageCursors.clear()
             state.confirmedTasks = []
             state.creationCursors.clear()
           }
@@ -2004,6 +2129,7 @@ export class RuntimeMutations {
           Effect.sync(() => {
             state.pending = []
             state.confirmedMessages = []
+            state.confirmedMessageCursors.clear()
             state.confirmedTasks = []
             state.creationCursors.clear()
             state.error = null

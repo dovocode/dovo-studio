@@ -178,9 +178,10 @@ export function useConversationActions(task: Task) {
       setStageIntents((current) => current.filter((intent) => intent !== stageIntent))
   }, [stageIntentObserved, stageIntent, setStageIntents])
   const pendingMessage = localPending.filter((item) => item.scope === pendingScope).at(-1) ?? null
+  const savedPending = savedMessages(task)
   const pendingMessages = mergePendingMessages(
     task,
-    savedMessages(task),
+    savedPending,
     localPending.filter((item) => item.scope === pendingScope),
   )
   const { busy } = action
@@ -415,13 +416,31 @@ export function useConversationActions(task: Task) {
     pendingMessage?.state,
   ])
   useEffect(() => {
+    const acceptedJournalIds = new Set(
+      savedPending.filter((item) => item.state === 'accepted').map((item) => item.message.id),
+    )
     setLocalPending((items) => {
-      const next = items.filter(
-        (item) => item.scope !== pendingScope || !!visiblePendingMessage(task, item),
-      )
-      return next.length === items.length ? items : next
+      let changed = false
+      const next: typeof items = []
+      for (const item of items) {
+        if (item.scope !== pendingScope) {
+          next.push(item)
+          continue
+        }
+        if (!visiblePendingMessage(task, item)) {
+          changed = true
+          continue
+        }
+        if (item.state === 'sending' && acceptedJournalIds.has(item.message.id)) {
+          changed = true
+          next.push({ ...item, state: 'saved' })
+          continue
+        }
+        next.push(item)
+      }
+      return changed ? next : items
     })
-  }, [task.id, task.messages, task.queue, pendingScope])
+  }, [task.id, task.messages, task.queue, pendingScope, savedPending])
   const threadAgent = resolveTaskAgent(task, snapshot?.workspace.agents ?? [])
   const agent =
     threadAgent && snapshot?.persistentTurnModelsSupported

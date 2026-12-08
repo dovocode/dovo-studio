@@ -205,25 +205,44 @@ export function TaskConversation({
     [pendingScope],
   )
   const { id, messages, queue, turns, status, compactions } = task
+  const savedPending = useMemo(() => savedMessages?.(task) ?? [], [savedMessages, task])
   const visiblePending = useMemo(
     () =>
       mergePendingMessages(
         task,
-        savedMessages?.(task) ?? [],
+        savedPending,
         pending.filter((item) => item.scope === pendingScope),
       ),
-    [id, messages, queue, pending, savedMessages, task, pendingScope],
+    [id, messages, queue, pending, savedPending, task, pendingScope],
   )
   useEffect(() => {
+    const acceptedJournalIds = new Set(
+      savedPending.filter((item) => item.state === 'accepted').map((item) => item.message.id),
+    )
     setPending((items) => {
       if (!items.length) return items
       const accepted = new Set([...messages, ...(queue ?? [])].map((item) => item.id))
-      const next = items.filter(
-        (item) => item.scope !== pendingScope || !accepted.has(item.message.id),
-      )
-      return next.length === items.length ? items : next
+      let changed = false
+      const next: typeof items = []
+      for (const item of items) {
+        if (item.scope !== pendingScope) {
+          next.push(item)
+          continue
+        }
+        if (accepted.has(item.message.id)) {
+          changed = true
+          continue
+        }
+        if (item.state === 'sending' && acceptedJournalIds.has(item.message.id)) {
+          changed = true
+          next.push({ ...item, state: 'saved' })
+          continue
+        }
+        next.push(item)
+      }
+      return changed ? next : items
     })
-  }, [id, messages, queue, pendingScope])
+  }, [id, messages, queue, pendingScope, savedPending])
   const threadPending = useMemo(() => {
     const filtered = visiblePending.filter((item) => item.destination !== 'queue')
     return filtered.length ? filtered : EMPTY_THREAD_PENDING

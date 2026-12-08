@@ -474,6 +474,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       }).pipe(Effect.uninterruptible),
     [cacheFor, mutations],
   )
+  const persistNowRef = useRef<(() => void) | null>(null)
+  const reconciledReceiptKeys = useRef(new Map<string, string>())
   useEffect(() => {
     if (!appActive) return
     const persist = mobileWorkflow(function* () {
@@ -496,7 +498,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       immediate: false,
       onError: () => {},
     })
+    persistNowRef.current = polling.refresh
     return () => {
+      if (persistNowRef.current === polling.refresh) persistNowRef.current = null
       void runClientEffect(nativeEffect(() => polling.stop()).pipe(Effect.flatMap(() => persist)))
     }
   }, [persistEntryEffect, appActive])
@@ -1680,9 +1684,27 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     })
   }, [previews, registry.profiles, entries])
   useEffect(() => {
-    for (const entry of Object.values(entries))
-      if (entry.snapshot)
-        mutations.acknowledgeMessages(entry.profile.connection, entry.snapshot.workspace.tasks)
+    let flush = false
+    for (const entry of Object.values(entries)) {
+      if (!entry.snapshot) continue
+      mutations.acknowledgeMessages(
+        entry.profile.connection,
+        entry.snapshot.workspace.tasks,
+        entry.snapshot,
+      )
+      if (
+        entry.connected &&
+        mutations.hasReconcilableMessageReceipts(entry.profile.connection, entry.snapshot)
+      ) {
+        const key = `${entry.snapshot.runtimeInstanceId ?? ''}:${entry.snapshot.revision}:${mutationVersion}`
+        if (reconciledReceiptKeys.current.get(entry.profile.id) !== key) {
+          reconciledReceiptKeys.current.set(entry.profile.id, key)
+          cacheDirty.current.add(entry.profile.id)
+          flush = true
+        }
+      }
+    }
+    if (flush) persistNowRef.current?.()
   }, [entries, mutationVersion, mutations])
   const overviews = useMemo(
     () =>
@@ -1872,11 +1894,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     sharedStateSync.current?.update(overviews, ready && appForeground)
   }, [overviews, sharedScopedSettings, sharedOrganizations, ready, appForeground])
   const pendingMessages = useCallback(
-    (task: Task) => (connection ? mutations.pendingMessages(connection, task) : []),
-    [connection, mutations],
+    (task: Task) =>
+      connection ? mutations.pendingMessages(connection, task, active?.snapshot ?? undefined) : [],
+    [connection, mutations, active?.snapshot],
   )
   const pendingMessagesFor = useCallback(
-    (owner: RuntimeProfile, task: Task) => mutations.pendingMessages(owner.connection, task),
+    (owner: RuntimeProfile, task: Task) => {
+      const entry = entryRef.current[owner.id]
+      const ownerSnapshot =
+        entry && sameRuntimeConnection(entry.profile.connection, owner.connection)
+          ? (entry.snapshot ?? undefined)
+          : undefined
+      return mutations.pendingMessages(owner.connection, task, ownerSnapshot)
+    },
     [mutations],
   )
   const mutationStatus = useCallback(
@@ -2171,9 +2201,10 @@ export function RuntimeScope({ runtimeId, children }: { runtimeId: string; child
     [callEffect],
   )
   const { pendingMessagesFor, cacheForRuntime } = runtime
+  const entrySnapshot = entry?.snapshot
   const pendingMessages = useCallback(
     (task: Task) => (profile ? pendingMessagesFor(profile, task) : []),
-    [profile, pendingMessagesFor],
+    [profile, pendingMessagesFor, entrySnapshot],
   )
   const readCache = useMemo(
     () => (profile ? cacheForRuntime(profile) : null),
