@@ -23,6 +23,7 @@ const mocks = {
   '../../ui/layout/sheet': `export const useSheetNavigation=()=>navigate=>{window.settingsDismissals++;navigate()};import {useImperativeHandle} from 'react';export const Sheet=({children,title,ref,onClose})=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section role="dialog"><h2>{title}</h2>{children}</section>};`,
   '../../scm/connections/project-transfer': `export const ProjectTransferDialog=()=>null;`,
   './repository-dialog': `export const RepositoryDialog=()=>null;`,
+  './create-github': `export const CreateGithub=()=>null;`,
   './repository-checkouts': `export const RepositoryCheckouts=()=>null;`,
   './forge-repository': `export const ProjectForgeBinding=()=>null;`,
   './project-icon-settings': `export const ProjectIconSettings=()=>null;`,

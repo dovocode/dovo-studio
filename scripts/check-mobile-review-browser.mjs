@@ -92,6 +92,11 @@ const built = await bundleBrowser(
       contents: `export const Text=({children,style,accessibilityRole})=><span role={accessibilityRole} style={{...style,...(typeof style?.lineHeight==='number'?{lineHeight:style.lineHeight+'px'}:{})}}>{children}</span>;`,
     },
     {
+      path: '../../ui/controls/action',
+      importer: mobile,
+      contents: `export const Action=({label,onPress,disabled})=><button onClick={onPress} disabled={disabled}>{label}</button>;`,
+    },
+    {
       path: '../../runtime/preferences/app-preferences',
       importer: mobile,
       contents: 'export const carZoom=1.3;export const useCarMode=()=>false;',

@@ -439,17 +439,27 @@ export function runtimeSnapshot(
       botTemplatesV2Supported: true,
       botImportSupported: true,
       botLookAroundSupported: true,
-      botSuggestions: s.botSuggestions.list(),
+      ...(() => {
+        const botSuggestions = s.botSuggestions.list()
+        return botSuggestions.length ? { botSuggestions } : {}
+      })(),
       botMentionHandoffSupported: true,
       botRoomsSupported: true,
-      botRooms: s.botRooms.list(),
+      ...(() => {
+        const botRooms = s.botRooms.list()
+        return botRooms.length ? { botRooms } : {}
+      })(),
       localConnectorsSupported: true,
       botExternalTrustSupported: true,
-      botAccessRequests: s.externalTrust.listAccessRequests(),
+      ...(() => {
+        const botAccessRequests = s.externalTrust.listAccessRequests()
+        return botAccessRequests.length ? { botAccessRequests } : {}
+      })(),
       taskCheckpointsSupported: true,
-      botItems: (() => {
+      ...(() => {
         reconcileBotItemAutoWaits(s.botItems, s.store.get().tasks, s.jobs.list())
-        return s.botItems.list()
+        const botItems = s.botItems.list()
+        return botItems.length ? { botItems } : {}
       })(),
       modelRaceSupported: true,
       compactAgentToolsSupported: true,
@@ -501,7 +511,10 @@ export function runtimeSnapshot(
       agentHibernationSupported: true,
       mcpSkillsDiscoverySupported: true,
       chatTerminalHandoffSupported: true,
-      threadExecutionOwners: s.sessionLifecycle.listActivePtyOwners(),
+      ...(() => {
+        const threadExecutionOwners = s.sessionLifecycle.listActivePtyOwners()
+        return Object.keys(threadExecutionOwners).length ? { threadExecutionOwners } : {}
+      })(),
       usageRosterSupported: true,
       workspaceMigrationSupported: true,
       unattendedSpendLimitSupported: true,

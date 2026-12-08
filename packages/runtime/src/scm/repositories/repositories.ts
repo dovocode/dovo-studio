@@ -92,11 +92,29 @@ export function addRepositoryEffect(s: Services, value: unknown) {
             }
             if (shouldInitialCommit) {
               try {
+                const gitConfigValue = async (key: string) =>
+                  (
+                    await s.git.command(realDestination, ['config', '--get', key]).catch(() => '')
+                  ).trim()
+                const [authorName, authorEmail] = await Promise.all([
+                  gitConfigValue('user.name'),
+                  gitConfigValue('user.email'),
+                ])
+                const identityArgs = [
+                  ...(authorName ? [] : ['-c', 'user.name=Dovo']),
+                  ...(authorEmail ? [] : ['-c', 'user.email=studio@dovo.local']),
+                ]
                 if (shouldCreateReadme) {
                   await s.git.command(realDestination, ['add', 'README.md'])
-                  await s.git.command(realDestination, ['commit', '-m', 'Initial commit'])
+                  await s.git.command(realDestination, [
+                    ...identityArgs,
+                    'commit',
+                    '-m',
+                    'Initial commit',
+                  ])
                 } else {
                   await s.git.command(realDestination, [
+                    ...identityArgs,
                     'commit',
                     '--allow-empty',
                     '-m',

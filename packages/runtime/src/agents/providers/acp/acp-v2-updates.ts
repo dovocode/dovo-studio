@@ -237,6 +237,7 @@ export class AcpV2Updates {
           )
         return
       }
+      this.foregroundStarted = true
       // Normal tail chunks do not rebuild or scan the whole transcript. Earlier-message
       // patches still need the complete projection, in original insertion order.
       const append =
