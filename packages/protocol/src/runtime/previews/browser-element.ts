@@ -22,12 +22,24 @@ export const browserElementCaptureSchema = mutableStruct({
   snapshot: browserElementSnapshotSchema,
   image: maxValue(Schema.String, 24000000),
 })
+export const browserElementSourceLocationSchema = mutableStruct({
+  file: maxValue(Schema.String, 1000),
+  line: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  column: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  componentName: Schema.optional(maxValue(Schema.String, 200)),
+  framework: Schema.Literals(['react', 'vue', 'svelte', 'astro', 'data-attr']),
+})
+
 export const browserElementSchema = mutableStruct({
   selector: maxValue(Schema.String, 2000),
   tag: maxValue(Schema.String, 100),
   text: maxValue(Schema.String, 1000),
   label: maxValue(Schema.String, 500),
   rect: mutableStruct({ x: finite, y: finite, width: positive, height: positive }),
+  outerHtmlExcerpt: Schema.optional(maxValue(Schema.String, 4000)),
+  domNeighborhood: Schema.optional(maxValue(Schema.String, 2000)),
+  computedCss: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  sourceLocation: Schema.optional(browserElementSourceLocationSchema),
 })
 export type BrowserElementSnapshot = Schema.Schema.Type<typeof browserElementSnapshotSchema>
 export type BrowserElementPoint = Schema.Schema.Type<typeof browserElementPointSchema>
@@ -87,6 +99,101 @@ export function inspectBrowserElement(point: BrowserElementPoint): BrowserElemen
   const sensitive = element.closest(
     'input, textarea, [contenteditable]:not([contenteditable="false"])',
   )
+
+  // Design Mode metadata: sanitized outerHTML excerpt, parent/sibling neighborhood, curated CSS & dev source-map hints.
+  const clone = element.cloneNode(true) as Element
+  clone.querySelectorAll('script, style, noscript').forEach((n) => n.remove())
+  for (const node of [clone, ...Array.from(clone.querySelectorAll('*'))]) {
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
+      node.removeAttribute('value')
+      node.textContent = ''
+    }
+    for (const attr of Array.from(node.attributes)) {
+      if (/(token|secret|auth|password|cookie|key|session)/i.test(attr.name)) {
+        node.removeAttribute(attr.name)
+      }
+    }
+  }
+  const outerHtmlExcerpt = (sensitive ? `<${element.localName} />` : clone.outerHTML)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 4000)
+
+  const parentEl = element.parentElement
+  const neighborhoodParts: string[] = []
+  if (parentEl) {
+    neighborhoodParts.push(`parent: <${parentEl.localName}${parentEl.id ? '#' + parentEl.id : ''}>`)
+    const sibs = Array.from(parentEl.children)
+      .slice(0, 8)
+      .map((s) => (s === element ? `*<${s.localName}>` : `<${s.localName}>`))
+    neighborhoodParts.push(`siblings: ${sibs.join(' ')}`)
+  }
+  const domNeighborhood = neighborhoodParts.join(' | ').slice(0, 2000)
+
+  const cs = getComputedStyle(element)
+  const cssProps = [
+    'display',
+    'position',
+    'width',
+    'height',
+    'margin',
+    'padding',
+    'fontSize',
+    'fontWeight',
+    'color',
+    'backgroundColor',
+    'borderRadius',
+    'zIndex',
+    'opacity',
+  ] as const
+  const computedCss: Record<string, string> = {}
+  for (const prop of cssProps) {
+    const val = cs[prop]
+    if (typeof val === 'string' && val.trim()) computedCss[prop] = val.trim().slice(0, 200)
+  }
+
+  let sourceLocation: BrowserElement['sourceLocation']
+  const dataLoc = element.getAttribute('data-source-loc')
+  if (dataLoc) {
+    const m = dataLoc.match(/^(.+):(\d+)(?::(\d+))?$/)
+    if (m) {
+      sourceLocation = {
+        file: m[1]!.slice(0, 1000),
+        line: Math.max(1, Number(m[2])),
+        ...(m[3] ? { column: Math.max(0, Number(m[3])) } : {}),
+        framework: 'data-attr',
+      }
+    }
+  } else {
+    const fiberKey = Object.keys(element).find((k) => k.startsWith('__reactFiber$'))
+    if (fiberKey) {
+      let fiber: Record<string, unknown> | undefined = (
+        element as unknown as Record<string, Record<string, unknown> | undefined>
+      )[fiberKey]
+      for (let hops = 0; fiber && hops < 10; hops++) {
+        const dbg = fiber._debugSource as
+          | { fileName?: string; lineNumber?: number; columnNumber?: number }
+          | undefined
+        if (dbg?.fileName && typeof dbg.lineNumber === 'number') {
+          const typeObj = fiber.type as { displayName?: string; name?: string } | undefined
+          sourceLocation = {
+            file: String(dbg.fileName).slice(0, 1000),
+            line: Math.max(1, Math.floor(dbg.lineNumber)),
+            ...(typeof dbg.columnNumber === 'number'
+              ? { column: Math.max(0, Math.floor(dbg.columnNumber)) }
+              : {}),
+            ...(typeObj?.displayName || typeObj?.name
+              ? { componentName: String(typeObj.displayName || typeObj.name).slice(0, 200) }
+              : {}),
+            framework: 'react',
+          }
+          break
+        }
+        fiber = fiber.return as Record<string, unknown> | undefined
+      }
+    }
+  }
+
   return {
     selector: path.join(' > ').slice(0, 2000),
     tag: element.localName.slice(0, 100),
@@ -98,6 +205,10 @@ export function inspectBrowserElement(point: BrowserElementPoint): BrowserElemen
       width: Math.min(bounds.width, 100000),
       height: Math.min(bounds.height, 100000),
     },
+    outerHtmlExcerpt,
+    domNeighborhood,
+    computedCss,
+    ...(sourceLocation ? { sourceLocation } : {}),
   }
 }
 

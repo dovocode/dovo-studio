@@ -68,3 +68,9 @@ export const automationScheduleChoices = [
   { id: '0 9 * * 1-5', name: 'Weekdays at 09:00' },
   { id: 'custom', name: 'Custom cron' },
 ]
+
+export const automationRruleChoices = [
+  { id: 'FREQ=MONTHLY;BYDAY=1MO;BYHOUR=9;BYMINUTE=0', name: 'Monthly · 1st Monday at 09:00' },
+  { id: 'FREQ=MONTHLY;BYDAY=-1FR;BYHOUR=17;BYMINUTE=0', name: 'Monthly · Last Friday at 17:00' },
+  { id: 'FREQ=WEEKLY;BYDAY=MO,WE,FR;BYHOUR=9;BYMINUTE=0', name: 'Weekly · Mon/Wed/Fri at 09:00' },
+]

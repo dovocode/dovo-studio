@@ -13,6 +13,11 @@ import { studioExtensionPageLinkSchema } from '../studio-extensions.js'
 import { studioToolsSchema } from '../studio-tools.js'
 import { runtimeIconSchema } from './runtime-icon.js'
 import { unattendedSpendLimitSchema } from '../../tasks/spend-limit.js'
+import { botItemSchema } from '../../tasks/bot-items.js'
+import { botSuggestionSchema } from '../../tasks/bot-look-around.js'
+import { botRoomSchema } from '../../tasks/bot-rooms.js'
+import { botAccessRequestSchema } from '../../tasks/bot-external-trust.js'
+import { threadExecutionOwnerSchema } from '../../tasks/chat-terminal-handoff.js'
 import { containerSandboxStatusSchema } from '../../tasks/container-sandbox.js'
 import { memorySettingsSchema } from '../memory.js'
 import { browserProfilesSchema, defaultBrowserProfiles } from '../previews/browser-profiles.js'
@@ -448,6 +453,30 @@ export const snapshotSchema = mutableStruct({
   botsSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/bots/wakeup/*`, `Bot.wakeups` and the `bot_wakeup` agent tool. */
   botWakeupsSupported: Schema.optional(Schema.Literal(true)),
+  /** Unified Attention & Triage Inbox projection across Bot Home and Activity Center. */
+  attentionInboxSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/bot-items/*`, Bot Work Items, auto-wait reconciliation, and `bot_item` agent tool. */
+  botItemsSupported: Schema.optional(Schema.Literal(true)),
+  /** v2 Bot templates (27 curated report-first templates with starter skills & paused routines). */
+  botTemplatesV2Supported: Schema.optional(Schema.Literal(true)),
+  /** `/api/bots/import/*` safe local Bot importer with secret refusal and incremental update. */
+  botImportSupported: Schema.optional(Schema.Literal(true)),
+  /** Runtime-enforced read-only Look Around mode, `bot_suggest`, and Suggestions in Bot Home. */
+  botLookAroundSupported: Schema.optional(Schema.Literal(true)),
+  /** Proactive suggestions emitted by Bots on this computer. */
+  botSuggestions: Schema.optional(mutableArray(botSuggestionSchema)),
+  /** Active `@Bot` handoff actions and owner-only Cross-Computer Bot Rooms (desktop, web & mobile posting). */
+  botMentionHandoffSupported: Schema.optional(Schema.Literal(true)),
+  botRoomsSupported: Schema.optional(Schema.Literal(true)),
+  botRooms: Schema.optional(mutableArray(botRoomSchema)),
+  /** Local-first external connectors (Slack Socket Mode, Google Direct, polling, signed LAN/VPN webhooks) & "Who can ask". */
+  localConnectorsSupported: Schema.optional(Schema.Literal(true)),
+  botExternalTrustSupported: Schema.optional(Schema.Literal(true)),
+  botAccessRequests: Schema.optional(mutableArray(botAccessRequestSchema)),
+  /** Agent- and human-updated live milestone checkpoints on threads (`task_checkpoint`). */
+  taskCheckpointsSupported: Schema.optional(Schema.Literal(true)),
+  /** Active Bot Work Items owned by Bots on this computer. */
+  botItems: Schema.optional(mutableArray(botItemSchema)),
   /** `/api/tasks/race` and `/api/tasks/race/pick` parallel Best-of-N worktree races. */
   modelRaceSupported: Schema.optional(Schema.Literal(true)),
   /** Progressive MCP tool discovery (`compactAgentTools` preference). */
@@ -480,6 +509,8 @@ export const snapshotSchema = mutableStruct({
   botBackupSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/repositories/trust-ledger` + revoke for cross-device rule management. */
   trustLedgerSupported: Schema.optional(Schema.Literal(true)),
+  /** Unified new-project creation (`source: 'new'`), GitHub owner discovery, and folder creation in picker. */
+  projectCreationSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/fleet/delta` persisted cursor feed for low-bandwidth fleet polling. */
   fleetCursorSupported: Schema.optional(Schema.Literal(true)),
   /** Revision-bound Proof of Done receipts and compact inbox proof summaries. */
@@ -498,6 +529,40 @@ export const snapshotSchema = mutableStruct({
   browserResponseForkSupported: Schema.optional(Schema.Literal(true)),
   /** Thread-owned Browser tab spaces with reversible archive/unarchive. */
   browserThreadSpacesSupported: Schema.optional(Schema.Literal(true)),
+  /** Browser Design Mode (multi-element grab, CSS/source-map capture, draw canvas & annotation tray). */
+  browserDesignModeSupported: Schema.optional(Schema.Literal(true)),
+  /** Opt-in local Chrome/Edge/Brave/Vivaldi cookie import into isolated browser profiles. */
+  browserCookieImportSupported: Schema.optional(Schema.Literal(true)),
+  /** Local-only AI vs. human line-level diff attribution integrated with blast-radius analysis. */
+  diffAttributionSupported: Schema.optional(Schema.Literal(true)),
+  /** Multi-line batched diff and Markdown review annotations that track shifted lines. */
+  batchedReviewAnnotationsSupported: Schema.optional(Schema.Literal(true)),
+  /** Editable CSV/TSV grid editor and interactive Jupyter notebook (.ipynb) cell viewer/diff. */
+  richDataViewersSupported: Schema.optional(Schema.Literal(true)),
+  /** Declarative trust-gated `dovo.yaml` repo configuration and shared worktree directories. */
+  repoConfigSupported: Schema.optional(Schema.Literal(true)),
+  /** First-class Multi-Repo Workspaces with atomic aligned worktrees & unified diff/PR views. */
+  multiRepoWorkspacesSupported: Schema.optional(Schema.Literal(true)),
+  /** Automation local shell precheck commands and opt-in worker session reuse. */
+  automationPrecheckSupported: Schema.optional(Schema.Literal(true)),
+  /** RFC 5545 RRULE calendar recurrences for scheduled automations. */
+  automationRruleSupported: Schema.optional(Schema.Literal(true)),
+  /** External secret providers (OS Keychain, 1Password CLI, AWS Secrets Manager). */
+  externalSecretsSupported: Schema.optional(Schema.Literal(true)),
+  /** Multi-account isolated auth homes (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`) & account failover. */
+  providerAccountsSupported: Schema.optional(Schema.Literal(true)),
+  /** Opt-in safe idle session hibernation with deterministic `--resume`. */
+  agentHibernationSupported: Schema.optional(Schema.Literal(true)),
+  /** MCP Skills Discovery Protocol (`2026-07-28`) & cross-host private skill sharing. */
+  mcpSkillsDiscoverySupported: Schema.optional(Schema.Literal(true)),
+  /** Mutually exclusive Chat <-> Interactive Terminal (PTY) handoff. */
+  chatTerminalHandoffSupported: Schema.optional(Schema.Literal(true)),
+  /** Active interactive-PTY execution owners keyed by thread id (omits default structured-chat). */
+  threadExecutionOwners: Schema.optional(Schema.Record(Schema.String, threadExecutionOwnerSchema)),
+  /** Live Multi-Account Usage Roster across providers and paired computers. */
+  usageRosterSupported: Schema.optional(Schema.Literal(true)),
+  /** Guided Orca & Conductor workspace migration scanner (`POST /api/migration/scan`). */
+  workspaceMigrationSupported: Schema.optional(Schema.Literal(true)),
   /** `unattendedSpendLimitUsd` preference, `Task.spendPause` and `/api/tasks/spend-limit/continue`. */
   unattendedSpendLimitSupported: Schema.optional(Schema.Literal(true)),
   /** Computer-wide unattended spend limit in USD; null when off. */

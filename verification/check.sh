@@ -39,3 +39,12 @@ check_cases ScheduledDelivery.lean scheduled-delivery-cases.jsonl
 check_cases BotResources.lean bot-resources-cases.jsonl
 check_cases BotWakeups.lean bot-wakeups-cases.jsonl
 check_cases MoonshotInvariants.lean moonshot-invariants-cases.jsonl
+check_cases AttentionInbox.lean attention-inbox-cases.jsonl
+check_cases BotItems.lean bot-items-cases.jsonl
+check_cases BotImport.lean bot-import-cases.jsonl
+check_cases BotLookAround.lean bot-look-around-cases.jsonl
+check_cases BotRooms.lean bot-rooms-cases.jsonl
+check_cases ExternalTrustGate.lean external-trust-gate-cases.jsonl
+check_cases RepoTrustAndWorkspaces.lean repo-trust-cases.jsonl
+check_cases SessionHibernation.lean session-hibernation-cases.jsonl
+check_cases ChatTerminalHandoff.lean chat-terminal-handoff-cases.jsonl

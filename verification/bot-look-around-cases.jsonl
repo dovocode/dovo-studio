@@ -1,0 +1,16 @@
+{"case":"cmd","class":"gitRead","expectedAllowed":true}
+{"case":"cmd","class":"gitWrite","expectedAllowed":false}
+{"case":"cmd","class":"ghRead","expectedAllowed":true}
+{"case":"cmd","class":"ghWrite","expectedAllowed":false}
+{"case":"cmd","class":"shellMeta","expectedAllowed":false}
+{"case":"cmd","class":"forbiddenFlag","expectedAllowed":false}
+{"case":"cmd","class":"unknownBin","expectedAllowed":false}
+{"case":"suppress","status":"open","nowMs":100,"untilMs":90,"expectedSuppressed":true}
+{"case":"suppress","status":"open","nowMs":100,"untilMs":100,"expectedSuppressed":true}
+{"case":"suppress","status":"open","nowMs":100,"untilMs":150,"expectedSuppressed":true}
+{"case":"suppress","status":"accepted","nowMs":100,"untilMs":90,"expectedSuppressed":false}
+{"case":"suppress","status":"accepted","nowMs":100,"untilMs":100,"expectedSuppressed":false}
+{"case":"suppress","status":"accepted","nowMs":100,"untilMs":150,"expectedSuppressed":true}
+{"case":"suppress","status":"dismissed","nowMs":100,"untilMs":90,"expectedSuppressed":false}
+{"case":"suppress","status":"dismissed","nowMs":100,"untilMs":100,"expectedSuppressed":false}
+{"case":"suppress","status":"dismissed","nowMs":100,"untilMs":150,"expectedSuppressed":true}

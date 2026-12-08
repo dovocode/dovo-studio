@@ -17,6 +17,7 @@ import {
   botRoleSchema,
   botSchema,
 } from './bots.js'
+import { botLookAroundConfigSchema } from './bot-look-around.js'
 
 const id = maxValue(minValue(Schema.String, 1), 200)
 
@@ -28,6 +29,8 @@ export const botCreateSchema = refine(
     createTask: taskSchema,
     role: botRoleSchema,
     responsibilities: botResponsibilitiesSchema,
+    /** Optional starter template ID from `CURATED_BOT_TEMPLATES` (v2 atomic instantiation). */
+    templateId: Schema.optional(maxValue(minValue(Schema.String, 1), 160)),
   }),
   (input) => startsCleanDraft(input.createTask),
   'A Bot starts from a new empty draft without runtime state',
@@ -45,6 +48,8 @@ export const botUpdateSchema = strictStruct({
   resources: Schema.optional(botResourcesSchema),
   /** Toggle whether @mentioning this Bot automatically runs its isolated child thread. */
   autoRunOnMention: Schema.optional(Schema.Boolean),
+  /** Configure proactive read-only Look Around mode (null clears override). */
+  lookAround: Schema.optional(Schema.NullOr(botLookAroundConfigSchema)),
 })
 export type BotUpdate = Schema.Schema.Type<typeof botUpdateSchema>
 export const botAvatarPreviewSchema = mutableStruct({ avatar: botAvatarSchema })

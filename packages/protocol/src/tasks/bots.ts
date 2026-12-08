@@ -1,4 +1,5 @@
 import { botSkillProposalSchema } from './bot-skills.js'
+import { botLookAroundConfigSchema } from './bot-look-around.js'
 import { BOT_WAKEUP_MAX_PER_BOT, botWakeupSchema } from './bot-wakeups-schema.js'
 import type { Task } from '../workspace.js'
 import { Effect, Schema } from 'effect'
@@ -108,6 +109,8 @@ export const botSchema = mutableStruct({
   wakeups: Schema.optional(maxValue(mutableArray(botWakeupSchema), BOT_WAKEUP_MAX_PER_BOT)),
   /** When enabled, @mentioning this Bot automatically starts its isolated child thread. */
   autoRunOnMention: Schema.optional(Schema.Boolean),
+  /** Optional proactive read-only Look Around schedule & focus configuration. */
+  lookAround: Schema.optional(botLookAroundConfigSchema),
 })
 export type Bot = Schema.Schema.Type<typeof botSchema>
 export type BotState = Schema.Schema.Type<typeof botStateSchema>
