@@ -61,6 +61,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const ProjectIcon=()=>null;
     export const Button=({children,onClick,disabled,type,variant,size,...props})=><button {...props} type={type} disabled={disabled} onClick={onClick}>{children}</button>;
     export {Checkbox} from '../studio-ui/src/components/ui/checkbox';
+    export const Toggle=({label,checked,onChange})=><button role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}/>;
     export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
     export const StudioToastProvider=({children})=>children;
     export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
@@ -244,11 +245,11 @@ try {
   assert.equal(await draftHeader.locator('.studio-pane-shoulder').count(), 1)
   const editor = page.getByLabel('Message thread', { exact: true })
   await editor.waitFor()
-  await page.waitForFunction(() => window.commandVersion === 8)
+  await page.waitForFunction(() => window.commandVersion === 9)
   assert.deepEqual(
     await page.evaluate(() => [window.commandRegistrations, window.commandDisposals]),
-    [8, 0],
-    'Palette invalidation and a recreated host settle after the eight thread commands register',
+    [9, 0],
+    'Palette invalidation and a recreated host settle after the nine thread commands register',
   )
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
@@ -606,16 +607,16 @@ try {
   }
   assert.deepEqual(
     await page.evaluate(() => [window.commandRegistrations, window.commandDisposals]),
-    [8, 0],
+    [9, 0],
     'Navigation, hydration and continued typing do not churn command subscriptions',
   )
   await page.evaluate(() => window.replaceCommandRegistry())
-  await page.waitForFunction(() => window.commandRegistrations === 16)
-  assert.equal(await page.evaluate(() => window.commandDisposals), 8)
+  await page.waitForFunction(() => window.commandRegistrations === 18)
+  assert.equal(await page.evaluate(() => window.commandDisposals), 9)
   await page.evaluate(() => window.unmount())
   assert.deepEqual(
     await page.evaluate(() => [window.commands.size, window.commandDisposals]),
-    [0, 16],
+    [0, 18],
     'Replacing the registry and unmounting both release their command subscriptions',
   )
   assert.deepEqual(errors, [])

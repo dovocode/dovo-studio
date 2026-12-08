@@ -148,17 +148,17 @@ try {
   await waitRequests(startNative + 1)
   await replyWithSkills(['first-native'])
   await nativeSkill('first-native').waitFor()
-  await page.clock.runFor(5_000)
+  await page.clock.runFor(30_000)
   await waitRequests(startNative + 2)
   await replyWithSkills(['updated-native'])
   await nativeSkill('updated-native').waitFor()
   assert.equal(await nativeSkill('first-native').count(), 0)
-  await page.clock.runFor(5_000)
+  await page.clock.runFor(30_000)
   await waitRequests(startNative + 3)
   await update({ text: 'closed' })
   await page.waitForFunction(() => window.requests.at(-1).signal?.aborted)
   await replyWithSkills(['late-native'])
-  await page.clock.runFor(10_000)
+  await page.clock.runFor(35_000)
   assert.equal(await nativeCount(), 3)
   assert.equal(await nativeSkill('late-native').count(), 0)
   await update({
@@ -167,7 +167,7 @@ try {
     antigravity: true,
     snapshot: { nativeSkillMentionsSupported: true, workspace: { tasks: [] } },
   })
-  await page.clock.runFor(5_000)
+  await page.clock.runFor(30_000)
   assert.equal(await nativeCount(), 3)
   await update({ snapshot: { antigravitySkillMentionsSupported: true, workspace: { tasks: [] } } })
   await page.waitForFunction(

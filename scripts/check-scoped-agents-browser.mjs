@@ -686,7 +686,13 @@ try {
     if (!mobile) {
       await project.selectOption('')
       await environment.selectOption('linux')
-      await page.locator('summary[data-setting-label="Installations & sign-in"]').click()
+      assert.equal(
+        await page
+          .locator('details:has(> summary[data-setting-label="Installations & sign-in"])')
+          .evaluate((element) => element.open),
+        true,
+        'Installations & sign-in opens by default for onboarding visibility',
+      )
       await page.getByRole('button', { name: 'Configure titles & dictation', exact: true }).click()
       assert.deepEqual(await page.evaluate(() => window.navigation), {
         viewId: 'text-generation',

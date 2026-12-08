@@ -63,6 +63,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const ProjectIcon=()=>null;
     export {SearchField} from '../studio-ui/src/search-field';export {Button} from '../studio-ui/src/components/ui/button';
     export {Checkbox} from '../studio-ui/src/components/ui/checkbox';
+    export const Toggle=({label,checked,onChange})=><button role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}/>;
     export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
     export const StudioToastProvider=({children})=>children;
     export {Select,SelectContent,SelectGroup,SelectItem,SelectLabel,SelectTrigger,SelectValue} from '../studio-ui/src/components/ui/select';

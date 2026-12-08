@@ -143,9 +143,11 @@ try {
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
   await page.getByRole('alert').waitFor({ state: 'detached' })
   assert.deepEqual(errors, [])
-  // The startup service must stay outside the lazy Workbench view and out of pop-out windows.
+  // The startup service must stay outside the lazy Browser view and out of pop-out windows.
   const entry = readFileSync(root + 'apps/desktop/src/main.tsx', 'utf8')
-  assert.match(entry, /!threadWindow && !browserWindowId && <BrowserStartup/)
+  const workbench = readFileSync(root + 'apps/desktop/src/desktop-workbench.tsx', 'utf8')
+  assert.match(entry, /<DesktopWorkbench\s*\/>/)
+  assert.match(workbench, /!threadWindow && !browserWindowId && <BrowserStartup/)
   console.log(
     'Browser startup: saved awake pages restore in Threads, cold renderer restart, StrictMode single launch, defaults/opt-outs, profile/native identity, disabled workspace and failed-page isolation pass. Native bridge is scripted.',
   )

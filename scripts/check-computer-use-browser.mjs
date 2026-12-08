@@ -163,7 +163,9 @@ createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><A
     await page.getByText('Event 1: session started', { exact: true }).waitFor()
     if (process.env.DOVO_CUA_SCREENSHOT && !mobile) {
       const assets = root + '/apps/web/dist/client/assets'
-      const css = (await readdir(assets)).find((name) => name.endsWith('.css'))
+      const css = (await readdir(assets)).find(
+        (name) => name.startsWith('index-') && name.endsWith('.css'),
+      )
       assert.ok(css)
       await page.addStyleTag({ content: await readFile(assets + '/' + css, 'utf8') })
       await page.screenshot({ path: process.env.DOVO_CUA_SCREENSHOT, fullPage: true })

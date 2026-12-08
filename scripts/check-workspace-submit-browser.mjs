@@ -17,6 +17,7 @@ const workspaceCommands = [
   'tasks.terminal',
   'tasks.split-toggle',
   'tasks.split-swap',
+  'tasks.spawn-subagent',
   'tasks.race',
   'tasks.frontierLabs',
 ]

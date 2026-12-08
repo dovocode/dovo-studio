@@ -83,6 +83,7 @@ import { useApplicationState } from '../state/application-state'
 import { nextAppForeground, subscribeAppResume } from '../state/app-active'
 import {
   createContext,
+  use,
   useCallback,
   useContext,
   useEffect,
@@ -154,6 +155,7 @@ export type RuntimeReadEffect = <T extends Schema.Codec<unknown, unknown>>(
   options?: { defer?: boolean },
 ) => Effect.Effect<T['Type'], Error>
 const RuntimeStateContext = createContext<Atom.Writable<Runtime> | null>(null)
+const emptyRuntimeAtom = Atom.make<unknown>(undefined)
 /** Broad readers keep the context value; selectors subscribe only to the slice they render. */
 export function RuntimeValueProvider({ value, children }: { value: Runtime; children: ReactNode }) {
   // A rebuilt atom node reads the latest committed value, never a retained first snapshot.
@@ -2091,12 +2093,17 @@ export function useRuntimeSelector<A>(
   equals: (previous: A, next: A) => boolean = Object.is,
 ): A {
   const atom = useContext(RuntimeStateContext)
-  if (!atom) throw new Error('RuntimeProvider required')
   const selected = useMemo(
-    () => Atom.withEquality(Atom.map(atom, select), equals),
+    () => (atom ? Atom.withEquality(Atom.map(atom, select), equals) : emptyRuntimeAtom),
     [atom, select, equals],
   )
-  return useAtomValue(selected)
+  const atomValue = useAtomValue(selected)
+  if (atom) return atomValue as A
+  // Support direct RuntimeContext.Provider trees (such as isolated tests and catalogs) without
+  // subscribing RuntimeValueProvider trees to broad RuntimeContext updates.
+  const fallback = use(Context)
+  if (!fallback) throw new Error('RuntimeProvider required')
+  return select(fallback)
 }
 /** Compare selected records field by field, for action and identity slices. */
 export const sameRuntimeFields = sameShallowFields

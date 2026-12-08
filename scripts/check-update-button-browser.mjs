@@ -75,7 +75,9 @@ const browser = await chromium.launch({ headless: true })
 try {
   const page = await browser.newPage()
   const assets = root + 'apps/web/dist/client/assets/'
-  const cssFile = (await readdir(assets)).find((name) => name.endsWith('.css'))
+  const cssFile = (await readdir(assets)).find(
+    (name) => name.startsWith('index-') && name.endsWith('.css'),
+  )
   const css = await readFile(assets + cssFile, 'utf8')
   await page.setContent(
     '<style>' + css + '</style><div id="app"></div><input aria-label="Message" />',

@@ -71,7 +71,9 @@ try {
   )
   await page.goto('https://dovo.test/')
   const directory = new URL('../apps/web/dist/client/assets/', import.meta.url)
-  const css = (await readdir(directory)).find((name) => name.endsWith('.css'))
+  const css = (await readdir(directory)).find(
+    (name) => name.startsWith('index-') && name.endsWith('.css'),
+  )
   if (!css) throw new Error('Build the web app first.')
   await page.addStyleTag({ content: await readFile(new URL(css, directory), 'utf8') })
   await page.addScriptTag({ content: built.outputFiles[0].text })

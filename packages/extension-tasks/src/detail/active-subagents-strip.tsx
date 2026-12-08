@@ -5,9 +5,11 @@ import { Button } from '@dovo/studio-ui'
 import { Bot, CheckCircle2, LoaderCircle, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
+const EMPTY_TASKS: readonly Task[] = []
+
 const selectActiveSubagentsWorkspace = (store: WorkspaceContextValue) => ({
   connected: store.connected,
-  tasks: store.workspace.tasks,
+  tasks: store.workspace?.tasks ?? EMPTY_TASKS,
   request: store.request,
 })
 

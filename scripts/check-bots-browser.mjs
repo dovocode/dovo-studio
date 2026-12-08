@@ -91,6 +91,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
 }
 for (const [path, names] of [
   ['@dovo/extension-scm/project-transfer', ['ProjectTransferDialog']],
+  ['./race/model-race-dialog', ['ModelRaceDialog']],
   ['@dovo/extension-scm/projects', ['ProjectsMenu']],
   ['./detail/linked-projects', ['LinkedProjects']],
   ['./chat/artifacts', ['ThreadArtifacts']],
@@ -146,7 +147,7 @@ mocks['@dovo/studio-core'] = mocks['@dovo/studio-core'].replace(
   "export const resolveTaskAgent=task=>task.harness??({provider:'codex',model:'model',permission:'workspace-write',instructions:'',reasoning:'',args:[],endpoint:'',skills:[],mcpServers:[]});",
 )
 mocks['@dovo/studio-ui'] += `
-export const Checkbox=props=><input type="checkbox" {...props}/>;export const LinkedCheckoutEditor=()=>null;export {Textarea} from '@dovo/web-ui/textarea';
+export const Checkbox=props=><input type="checkbox" {...props}/>;export const Toggle=({label,checked,onChange})=><button role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}/>;export const LinkedCheckoutEditor=()=>null;export {Textarea} from '@dovo/web-ui/textarea';
 export const Switch=({checked,onCheckedChange,...props})=><input {...props} type="checkbox" checked={checked} onChange={event=>onCheckedChange(event.target.checked)}/>;
 export {FormField} from './src/components/form-field';
 export const AgentAvatar=()=>null;export const useModelLabel=(_provider,model)=>model;
