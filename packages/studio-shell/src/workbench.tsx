@@ -308,8 +308,8 @@ function WorkbenchContent({
     unifiedWorkspaceEnabled,
     unifiedWorkspaceHideNormalModes,
     browserProfiles,
-    skin,
-    customSkins,
+    skin = 'none',
+    customSkins = [],
   } = useAppPreferences()
   const workspaceModes = { unifiedWorkspaceEnabled, unifiedWorkspaceHideNormalModes }
   useAppearance(windowColors)

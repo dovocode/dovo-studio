@@ -119,6 +119,7 @@ import {resolveSettingsTarget,decode,browserCommandSchema} from '@dovo/protocol'
 import {Effect} from 'effect';
 export * from '@dovo/protocol';
 export * from '${root}packages/studio-core/src/shortcuts.ts';
+export * from '${root}packages/studio-core/src/skins.ts';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
 export {ToastContext,useToast} from '${root}packages/studio-core/src/toast.tsx';
 export {useSecretReferenceCheck} from '${root}packages/studio-core/src/use-secret-reference-check';

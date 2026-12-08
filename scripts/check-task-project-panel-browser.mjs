@@ -11,7 +11,7 @@ const mocks = {
   // Snapshot previews have their own browser suite; this fixture exercises thread navigation.
   '../../detail/side-thread-changes': 'export const ReviewSideThreadChangesButton=()=>null;',
   '@dovo/studio-core/state': `import {useState,useRef} from 'react';export const useApplicationState=useState;`,
-  '@dovo/studio-core': `export * from '../studio-core/src/shortcuts';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;
+  '@dovo/studio-core': `export * from '../studio-core/src/skins';export * from '../studio-core/src/shortcuts';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;
     export * from '@dovo/protocol';
     export {useTaskWaiting} from '../studio-core/src/use-task-waiting';
     export const updateTask=async()=>{};

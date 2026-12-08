@@ -7,6 +7,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const mocks = {
   '@dovo/studio-core': `
     import {createContext,useContext,useState} from 'react';
+export * from '${root}packages/studio-core/src/skins.ts';
 export {ConfirmationContext,useConfirmation} from '${root}packages/studio-core/src/confirmation.tsx';
 export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey} from '${root}packages/studio-core/src/workspace/composer-recovery.ts';
     import {decode,runtimeDefaultsSchema,defaultTaskHarness} from '@dovo/protocol';

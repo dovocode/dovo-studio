@@ -426,7 +426,7 @@ export type ResolvedStudioSkin =
 
 export function resolveStudioSkin(
   skinId: StudioSkinId,
-  customSkins: readonly CustomStudioSkin[],
+  customSkins: readonly CustomStudioSkin[] = [],
 ): ResolvedStudioSkin {
   if (isBuiltinStudioSkinId(skinId)) {
     return { kind: 'builtin', id: skinId, skin: studioSkins[skinId] }

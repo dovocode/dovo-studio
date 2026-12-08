@@ -12,6 +12,7 @@ export {browserModelCatalogCache} from '${root}/packages/studio-core/src/workspa
 export {SettingsTargetProvider,useSettingsTarget,useOptionalSettingsTarget,useSettingsDraft,useConfirmSettingsNavigation} from '${root}/packages/studio-core/src/settings-target.tsx';
 export * from '@dovo/protocol';
 export * from '${root}/packages/studio-core/src/themes.ts';
+export * from '${root}/packages/studio-core/src/skins.ts';
 export * from '${root}/packages/studio-core/src/accessibility.ts';
 export * from '${root}/packages/studio-core/src/fonts.ts';
 export {useRemoteBrowserProfiles} from '${root}/packages/studio-core/src/browser-profiles.ts';
