@@ -171,6 +171,15 @@ try {
       )
       await button.click()
       await page.getByRole('status').waitFor()
+      await page.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every(
+            (animation) =>
+              animation.effect?.getComputedTiming().iterations === Infinity ||
+              ['finished', 'idle', 'paused'].includes(animation.playState),
+          ),
+      )
     }
     if (width === 390 && !['Dovo/Screens/Hosted', 'Dovo/Hosted services'].includes(story.title)) {
       await page.addScriptTag({ path: axePath })

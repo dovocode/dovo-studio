@@ -733,7 +733,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Up 1', exact: true }).count(), 0)
   assert.equal(
     await page.getByRole('button', { name: 'Agent & model', exact: true }).innerText(),
-    'GPT\nDefault',
+    'Codex · GPT\nDefault',
   )
   await page.evaluate(() =>
     window.setTurnSettings({

@@ -315,6 +315,17 @@ try {
     { width: 1100, height: 1000 },
   ]) {
     await composer.setViewportSize(viewport)
+    // Radix repositions the popup asynchronously after a viewport resize.
+    await composer.waitForFunction(() => {
+      const bounds = document.querySelector('[data-model-picker]')?.getBoundingClientRect()
+      return (
+        bounds &&
+        bounds.x >= 0 &&
+        bounds.right <= innerWidth &&
+        bounds.y >= 0 &&
+        bounds.bottom <= innerHeight
+      )
+    })
     const accessBounds = await accessField.boundingBox()
     const daybreakBounds = await daybreakField.boundingBox()
     assert.equal(accessBounds.width, daybreakBounds.width, 'Picker footer fields share a width')

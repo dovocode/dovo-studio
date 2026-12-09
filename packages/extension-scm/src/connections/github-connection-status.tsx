@@ -104,7 +104,7 @@ export function GithubConnectionStatus({
           )}
           {result.repository && <span>{result.repository}</span>}
           <span>{result.message}</span>
-          <span className="text-muted-foreground/80">
+          <span className="text-muted-foreground">
             Checked {new Date(result.checkedAt).toLocaleString()}
           </span>
         </p>

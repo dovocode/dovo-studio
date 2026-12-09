@@ -71,7 +71,7 @@ function ComposerExample() {
       >
         <Textarea
           aria-label="Task message"
-          className="min-h-32 resize-none rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0"
+          className="min-h-32 resize-none rounded-none border-0 bg-transparent shadow-none focus-visible:outline-none focus-visible:ring-0"
           value={value}
           onChange={(e) => {
             setValue(e.target.value)

@@ -88,6 +88,8 @@ const mocks = {
   '../../runtime/preferences/app-preferences': `export const formatTime=()=>'';export const readMobilePreferences=()=>({mergeMethod:'auto',threadInfoSections:{}});export const useMobilePreferences=()=>({...readMobilePreferences(),ready:true});export const updateMobilePreferences=()=>{throw Error('Unexpected preference write in native audit fixture')};`,
   '../../../runtime/preferences/app-preferences': `export const formatTime=()=>'';export const readMobilePreferences=()=>({mergeMethod:'auto',threadInfoSections:{}});export const useMobilePreferences=()=>({...readMobilePreferences(),ready:true});export const updateMobilePreferences=()=>{throw Error('Unexpected preference write in native audit fixture')};`,
   '../../scm/connections/project-icon-settings': `export const ProjectIconSettings=()=>null;`,
+  [`${mobile}/agents/harness-icon`]: `export const HarnessIcon=()=>null;`,
+  [`${mobile}/agents/use-model-catalog`]: `export const useCachedModelCatalog=agent=>({catalog:null,modelName:agent?.model??''});export const useModelCatalog=()=>({catalog:null,modelName:'',loading:false,refresh:()=>{}});`,
   './commit-section': `export const CommitSection=()=>null;`,
   './task-source': `export const TaskSource=()=>null;`,
 }
