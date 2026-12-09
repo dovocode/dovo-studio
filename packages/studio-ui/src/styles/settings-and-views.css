@@ -523,11 +523,14 @@
     font-size: var(--type-overline-micro-size);
     line-height: var(--type-overline-micro-line);
   }
+  .studio-settings-target-summary {
+    min-height: 2.25rem;
+  }
   .studio-settings-savebar {
     bottom: var(--space-2);
     padding: var(--space-3) var(--space-4);
     border: var(--skin-border-width) var(--skin-border-style) var(--skin-border-color);
-    border-radius: var(--radius-overlay);
+    border-radius: var(--radius-composer);
     background-color: var(--surface-overlay-effective);
     background-image: var(--skin-surface-gradient);
     -webkit-backdrop-filter: var(--skin-backdrop-filter);
@@ -600,19 +603,6 @@
     border-bottom: 1px solid var(--border-hairline);
     background-color: var(--surface-l0-canvas);
   }
-  .studio-agent-editor label[data-setting-label] {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-    color: var(--ink-primary);
-  }
-  .studio-agent-editor label[data-setting-label] > div {
-    min-width: 0;
-  }
-  .studio-agent-editor .studio-agent-instructions label[data-setting-label] {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-  }
   @container agents (min-width: 60rem) {
     .studio-agents-layout {
       grid-template-columns: 14.5rem minmax(0, 1fr);
@@ -627,15 +617,6 @@
     }
     .studio-agents-detail {
       padding-left: var(--space-6);
-    }
-  }
-  @container agent-form (min-width: 35rem) {
-    .studio-agent-editor label[data-setting-label] {
-      grid-template-columns: minmax(9rem, 1fr) 15rem;
-      column-gap: var(--space-6);
-    }
-    .studio-agent-editor label[data-setting-label] > span:first-child {
-      padding-top: var(--space-2);
     }
   }
 
@@ -1019,11 +1000,39 @@
     }
   }
 
+  .studio-bot-work-summary {
+    flex-wrap: wrap;
+  }
   .studio-task-thread-header .studio-bot-work-summary {
     flex-wrap: nowrap;
     justify-content: safe end;
     overflow-x: auto;
     scrollbar-width: none;
     padding: var(--space-1);
+  }
+}
+
+@layer utilities {
+  .studio-agent-editor label[data-setting-label] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    color: var(--ink-primary);
+  }
+  .studio-agent-editor label[data-setting-label] > div {
+    min-width: 0;
+  }
+  @container agent-form (min-width: 35rem) {
+    .studio-agent-editor label[data-setting-label] {
+      grid-template-columns: minmax(9rem, 1fr) 15rem;
+      column-gap: var(--space-6);
+    }
+    .studio-agent-editor label[data-setting-label] > span:first-child {
+      padding-top: var(--space-2);
+    }
+  }
+  .studio-agent-editor .studio-agent-instructions label[data-setting-label] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
   }
 }

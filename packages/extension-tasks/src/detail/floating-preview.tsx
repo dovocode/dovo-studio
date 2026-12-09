@@ -131,7 +131,7 @@ export function FloatingPreview({
           ? inlineClassName
           : placement === 'expanded'
             ? cn(
-                contained ? 'absolute inset-2' : 'studio-preview-expanded fixed inset-2',
+                contained ? 'absolute inset-2' : 'studio-preview-expanded fixed inset-x-2 bottom-2',
                 'z-50 rounded-xl border shadow-2xl',
               )
             : cn(contained ? 'absolute' : 'fixed', 'z-40 rounded-xl border shadow-2xl'),

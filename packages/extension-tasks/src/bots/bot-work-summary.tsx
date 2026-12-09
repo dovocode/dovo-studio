@@ -61,7 +61,7 @@ function BotWorkControls({
   return (
     <section
       aria-label={uiText('Bot work overview')}
-      className="studio-bot-work-summary flex min-w-0 flex-wrap items-center justify-end gap-1 text-xs"
+      className="studio-bot-work-summary flex min-w-0 items-center justify-end gap-1 text-xs"
     >
       {!connected && (
         <span className="shrink-0 text-muted-foreground">{uiText('Last saved state')}</span>

@@ -67,6 +67,7 @@ export const startReconnecting=run=>{const controller=new AbortController();void
 export const systemMonoFont='monospace';export const fontStack=()=>systemMonoFont;
 export const useAppPreferences=()=>({terminalFontFamily:'',terminalFontSize:12});
 export const useStudioTheme=()=>({card:'#101113',foreground:'#eeeeee',primary:'#88aaff',background:'#101113',selection:'#446688','muted-foreground':'#999999',pink:'#ff88cc',signal:'#88ffff'});
+export const statusColors=()=>({info:'#60a5fa',success:'#34d399',warning:'#fbbf24',error:'#f87171',done:'#c084fc'});
 export const useResolvedTheme=()=> 'dark';`,
 }
 const cacheDir = mkdtempSync(join(tmpdir(), 'dovo-terminal-interactions-'))

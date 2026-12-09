@@ -2,7 +2,20 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import {
+  colorVisionColors,
+  compiledThemes,
+  highContrastStatusColors,
+  semanticColors,
+} from '../packages/design/dist/index.js'
 import { passiveNativeGestures, chromium } from './browser/harness.mjs'
+
+const hexToRgb = (hex) => {
+  const n = Number.parseInt(hex.slice(1), 16)
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
+}
+const expectedDovoDarkRgb = hexToRgb(compiledThemes.dovo.dark.hex.sidebar)
+const expectedDovoLightRgb = hexToRgb(compiledThemes.dovo.light.hex.sidebar)
 
 const screenshotDirectory = '/tmp/dovo-mobile-settings'
 await mkdir(screenshotDirectory, { recursive: true })
@@ -341,8 +354,8 @@ try {
       await page.getByTestId('Settings scope').waitFor()
       // Settings keep the chosen palette; higher contrast still replaces neutral surfaces.
       for (const [mode, background] of [
-        ['dark', 'rgb(7, 7, 9)'],
-        ['light', 'rgb(248, 247, 251)'],
+        ['dark', hexToRgb(compiledThemes.iris.dark.hex.sidebar)],
+        ['light', hexToRgb(compiledThemes.iris.light.hex.sidebar)],
       ]) {
         await page.evaluate((mode) => {
           window.setPalette('iris')
@@ -370,7 +383,8 @@ try {
       )
       await page.evaluate(() => window.setHighContrast(false))
       await page.waitForFunction(
-        () => document.querySelector('#app>div').style.backgroundColor === 'rgb(16, 16, 18)',
+        (expected) => document.querySelector('#app>div').style.backgroundColor === expected,
+        expectedDovoDarkRgb,
       )
       const argumentsField = page.getByLabel('Shell arguments (one per line)', { exact: true })
       assert.equal(
@@ -405,10 +419,8 @@ try {
       for (const mode of ['dark', 'light']) {
         await page.evaluate((mode) => window.setMode(mode), mode)
         await page.waitForFunction(
-          (mode) =>
-            document.querySelector('#app>div').style.backgroundColor ===
-            (mode === 'dark' ? 'rgb(16, 16, 18)' : 'rgb(237, 240, 244)'),
-          mode,
+          (expected) => document.querySelector('#app>div').style.backgroundColor === expected,
+          mode === 'dark' ? expectedDovoDarkRgb : expectedDovoLightRgb,
         )
         for (const locator of [
           sourceName,
@@ -543,10 +555,8 @@ try {
       for (const mode of ['dark', 'light']) {
         await page.evaluate((mode) => window.setMode(mode), mode)
         await page.waitForFunction(
-          (mode) =>
-            document.querySelector('#app>div').style.backgroundColor ===
-            (mode === 'dark' ? 'rgb(16, 16, 18)' : 'rgb(237, 240, 244)'),
-          mode,
+          (expected) => document.querySelector('#app>div').style.backgroundColor === expected,
+          mode === 'dark' ? expectedDovoDarkRgb : expectedDovoLightRgb,
         )
         assert.equal(await storage.count(), 0)
         assert.equal(await description.count(), 0)
@@ -593,10 +603,8 @@ try {
       for (const mode of ['dark', 'light']) {
         await page.evaluate((mode) => window.setMode(mode), mode)
         await page.waitForFunction(
-          (mode) =>
-            document.querySelector('#app>div').style.backgroundColor ===
-            (mode === 'dark' ? 'rgb(16, 16, 18)' : 'rgb(237, 240, 244)'),
-          mode,
+          (expected) => document.querySelector('#app>div').style.backgroundColor === expected,
+          mode === 'dark' ? expectedDovoDarkRgb : expectedDovoLightRgb,
         )
         await page.screenshot({
           path: `${screenshotDirectory}/${platform}-${mode}-scope-sticky.png`,
@@ -1236,7 +1244,7 @@ try {
       await page
         .getByText('Finished', { exact: true })
         .evaluate((el) => getComputedStyle(el).color),
-      'rgb(88, 166, 255)',
+      hexToRgb(colorVisionColors.dark.success),
     )
     await page.getByRole('switch', { name: 'Higher contrast', exact: true }).click()
     await page.waitForFunction(() => window.savedPreferences?.highContrast === true)
@@ -1244,14 +1252,14 @@ try {
       await page
         .getByText('Finished', { exact: true })
         .evaluate((el) => getComputedStyle(el).color),
-      'rgb(173, 220, 255)',
+      hexToRgb(highContrastStatusColors['blue-orange'].dark.success),
     )
     await chooseAppearance('Color scheme', 'Light')
     assert.equal(
       await page
         .getByText('Finished', { exact: true })
         .evaluate((el) => getComputedStyle(el).color),
-      'rgb(2, 59, 149)',
+      hexToRgb(highContrastStatusColors['blue-orange'].light.success),
     )
     await page.getByRole('switch', { name: 'Higher contrast', exact: true }).click()
     await page.waitForFunction(() => window.savedPreferences?.highContrast === false)
@@ -1259,7 +1267,7 @@ try {
       await page
         .getByText('Finished', { exact: true })
         .evaluate((el) => getComputedStyle(el).color),
-      'rgb(5, 80, 174)',
+      hexToRgb(colorVisionColors.light.success),
     )
     await chooseAppearance('Status colors', 'Normal')
     await page.waitForFunction(() => window.savedPreferences?.colorVision === 'default')
@@ -1267,7 +1275,7 @@ try {
       await page
         .getByText('Finished', { exact: true })
         .evaluate((el) => getComputedStyle(el).color),
-      'rgb(8, 115, 79)',
+      hexToRgb(semanticColors.light.success),
     )
     await page.getByLabel('Reduced motion', { exact: true }).filter({ hasText: 'false' }).waitFor()
     await chooseAppearance('Animations', 'Reduce')

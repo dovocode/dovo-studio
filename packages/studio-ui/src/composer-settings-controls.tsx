@@ -107,7 +107,6 @@ export function ComposerSettingsControls({
             type="button"
             variant="outline"
             className="h-7 w-52 min-w-0 max-w-[65%] gap-2 text-xs font-normal"
-            style={{ borderColor: 'var(--control-edge)' }}
             disabled={locked}
             aria-label="Configure thread permissions"
             title={`Agent access: ${permissionPolicyLabel(value)}`}

@@ -91,11 +91,11 @@ try {
       }
     })
     if (
-      style.radius !== (flat ? '0px' : '14px') ||
+      style.radius !== (flat ? '0px' : '16px') ||
       style.border !== (flat ? '0px' : '1px') ||
       style.inset !== (flat ? '0px' : '6px') ||
       style.clip !== 'hidden' ||
-      style.contentRadius !== (flat ? '0px' : '14px')
+      style.contentRadius !== (flat ? '0px' : '16px')
     )
       throw new Error(
         'Pane must share the linked-projects frame with clipped rounded content: ' +

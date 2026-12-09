@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { compiledThemes, compileStatusMatrix } from '../packages/design/dist/index.js'
 import { bundleBrowser, chromium } from './browser/harness.mjs'
+
+const hexToRgb = (hex) => {
+  const n = Number.parseInt(hex.slice(1), 16)
+  return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
+}
+const expectedLightSuccessRgb = hexToRgb(
+  compileStatusMatrix('light', 'default', false, compiledThemes.dovo.light.hex.card).success.hex,
+)
 
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 const mobile = `${root}/apps/mobile/src`
@@ -188,7 +197,7 @@ try {
   assert.deepEqual(await page.locator('select option').allTextContents(), ['docs/setup.md'])
   assert.equal(
     await docs.locator('[role=img]').evaluate((node) => getComputedStyle(node).backgroundColor),
-    'rgb(4, 120, 87)',
+    expectedLightSuccessRgb,
   )
   await docs.click()
   assert.equal(await docs.getAttribute('aria-pressed'), 'false')

@@ -170,7 +170,7 @@
   }
   .studio-browser-tab[data-custom-tab]:not([data-pinned]) .studio-browser-tab-activity {
     grid-row: 1;
-    z-index: var(--z-raised);
+    z-index: var(--z-raised, 10);
   }
   .studio-browser-tab[data-custom-tab]:not([data-pinned]):has(.studio-browser-tab-actions):is(
       :hover,
@@ -407,7 +407,7 @@
   }
   .studio-browser-header {
     position: relative;
-    z-index: var(--z-raised);
+    z-index: var(--z-raised, 10);
     min-width: 0;
     flex: none;
     background-color: var(--surface-module-effective);

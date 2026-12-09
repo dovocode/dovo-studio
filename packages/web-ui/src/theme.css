@@ -334,7 +334,6 @@
       calc(var(--radius-control) * 0.8),
       calc(var(--radius-outer) - var(--pad-container))
     );
-    container-type: inline-size;
     border: var(--skin-border-width) var(--skin-border-style) var(--skin-border-color);
     border-radius: var(--radius-outer);
     background-color: var(--surface-module-effective);

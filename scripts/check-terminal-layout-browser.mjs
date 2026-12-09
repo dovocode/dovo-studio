@@ -88,6 +88,7 @@ export const responses={terminal:{},ticket:{}};
 export const useWorkspace=()=>window.runtime;
 export const useAppPreferences=()=>({terminalFontFamily:'monospace',terminalFontSize:12});
 export const useStudioTheme=()=>({card:'#101113',foreground:'#eeeeee',primary:'#eeeeee',background:'#101113'});
+export const statusColors=()=>({info:'#60a5fa',success:'#34d399',warning:'#fbbf24',error:'#f87171',done:'#c084fc'});
 export const useResolvedTheme=()=> 'dark';
 export const systemMonoFont='monospace'; export const fontStack=()=> 'monospace';
 export const terminalInputFrames=data=>[{type:'input',data}];

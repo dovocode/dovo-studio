@@ -3,7 +3,7 @@
 
 @layer layouts {
   :root:has(.studio:is([data-platform='win32'], [data-platform='linux'])) {
-    --studio-window-top-inset: env(titlebar-area-height, var(--density-header-h, 52px));
+    --studio-window-top-inset: env(titlebar-area-height, 52px);
   }
   .studio-preview-expanded {
     top: calc(var(--studio-window-top-inset, 0px) + var(--space-2));

@@ -104,7 +104,7 @@ export function SettingsScopePage({
           <div className="studio-settings-target-inner flex flex-wrap items-end gap-x-4 gap-y-3 text-xs">
             <div className="studio-settings-target-field min-w-0 max-w-full">
               <span className="studio-settings-target-label">Scope</span>
-              <div className="studio-settings-target-summary flex min-h-9 items-center gap-1">
+              <div className="studio-settings-target-summary flex items-center gap-1">
                 <span className="break-words font-medium">{scopeLabel}</span>
                 <Popover.Root>
                   <Popover.Trigger asChild>
