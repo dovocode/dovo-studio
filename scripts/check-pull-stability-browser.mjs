@@ -3,7 +3,10 @@ import { build } from 'esbuild'
 import { mkdir, readFile, readdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { compiledThemes } from '../packages/design/dist/index.js'
 import { checkPinRemoval } from './browser/pin-removal.mjs'
+const dovoDarkKeywordHex = compiledThemes.dovo.dark.hex['syntax-keyword']
+const dovoDarkKeywordRgb = `rgb(${parseInt(dovoDarkKeywordHex.slice(1, 3), 16)}, ${parseInt(dovoDarkKeywordHex.slice(3, 5), 16)}, ${parseInt(dovoDarkKeywordHex.slice(5, 7), 16)})`
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 const uiDir = root + '/packages/studio-ui/src'
 const controls =
@@ -628,7 +631,7 @@ try {
     ]
   })
   await detail.getByRole('button', { name: 'Refresh details', exact: true }).click()
-  await page.waitForFunction(() => {
+  await page.waitForFunction((expectedColor) => {
     const pre = [...document.querySelectorAll('diffs-container')]
       .map((element) => element.shadowRoot?.querySelector('pre'))
       .find((element) => element?.textContent.includes('def example'))
@@ -638,10 +641,10 @@ try {
       tokens.some(
         (element) =>
           element.textContent.trim().split(/\s+/).includes(text) &&
-          getComputedStyle(element).color === 'rgb(137, 189, 227)',
+          getComputedStyle(element).color === expectedColor,
       ),
     )
-  })
+  }, dovoDarkKeywordRgb)
   await page.evaluate(() => {
     window.detail.files = [
       {
@@ -655,7 +658,7 @@ try {
     ]
   })
   await detail.getByRole('button', { name: 'Refresh details', exact: true }).click()
-  await page.waitForFunction(() => {
+  await page.waitForFunction((expectedColor) => {
     const pre = [...document.querySelectorAll('diffs-container')]
       .map((element) => element.shadowRoot?.querySelector('pre'))
       .find((element) => element?.textContent.includes('const before'))
@@ -665,10 +668,10 @@ try {
         (element) =>
           !element.children.length &&
           element.textContent.trim().split(/\s+/).includes('export') &&
-          getComputedStyle(element).color === 'rgb(137, 189, 227)',
+          getComputedStyle(element).color === expectedColor,
       ).length === 2
     )
-  })
+  }, dovoDarkKeywordRgb)
   // Start the independent large-PR fixture from the list; section remount now retains selection.
   await detail.getByRole('button', { name: 'Back to PRs', exact: true }).click()
   // Large PRs defer parsing; attribute-collapsed files and binary files never parse eagerly.

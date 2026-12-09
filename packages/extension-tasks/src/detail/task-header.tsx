@@ -424,7 +424,7 @@ export function TaskHeader({
           title={`${branch} · ${status} · Thread info`}
           data-thread-info-trigger
           className={cn(
-            'h-7 min-w-0 shrink-0 gap-2 px-2 text-xs font-normal text-muted-foreground',
+            'h-7 min-w-0 shrink-0 gap-2 rounded-full border border-border-hairline bg-control-bg/70 px-3 text-xs font-normal text-muted-foreground hover:bg-control-bg-hover',
             projectPanelOpen && 'bg-accent text-accent-foreground',
           )}
         >

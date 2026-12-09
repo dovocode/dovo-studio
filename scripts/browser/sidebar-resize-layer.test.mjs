@@ -23,9 +23,11 @@ for (const side of ['left', 'right'])
         // Give the pane a stacking context regardless of its material.
         await page.setContent(`
         <style>
-          .studio-resizable-sidebar > [data-sidebar-resize-edge='left'] { left: -4px; }
-          .studio-resizable-sidebar > [data-sidebar-resize-edge='right'] { right: -4px; }
           ${css}
+          @layer layouts {
+            .studio-resizable-sidebar > [data-sidebar-resize-edge='left'] { left: -4px; }
+            .studio-resizable-sidebar > [data-sidebar-resize-edge='right'] { right: -4px; }
+          }
         </style>
         <div style="display:flex;flex-direction:${side === 'left' ? 'row' : 'row-reverse'};height:500px">
           <aside class="studio-side-panel studio-resizable-sidebar" style="position:relative;width:280px;flex-shrink:0;isolation:isolate">

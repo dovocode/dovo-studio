@@ -149,6 +149,10 @@ describe('4-Tier OKLCH Token Kernel & Psychophysical Invariants', () => {
           const matrix = compileStatusMatrix(base, vision, hc, cardHex)
           for (const key of ['info', 'success', 'warning', 'danger', 'done'] as const) {
             expect(wcagContrast(matrix[key].hex, cardHex)).toBeGreaterThanOrEqual(hc ? 6.5 : 4.5)
+            expect(
+              wcagContrast(matrix[key].hex, matrix[key].surfaceSoftHex),
+              `${base}/${vision}/hc=${hc} ${key} on soft surface`,
+            ).toBeGreaterThanOrEqual(hc ? 6.5 : 4.5)
           }
         }
       }

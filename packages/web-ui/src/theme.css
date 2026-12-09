@@ -461,9 +461,13 @@
   /* Dialog Scrim & L4 Modal Content */
   .dovo-dialog-overlay {
     z-index: var(--z-modal);
-    background-color: color-mix(in oklch, var(--surface-l0-canvas) 62%, transparent);
+    background-color: oklch(0 0 0 / 0.18);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+  :is(.dark, [data-theme='dark'], [data-polarity='dark'], [data-polarity-base='dark'])
+    .dovo-dialog-overlay {
+    background-color: oklch(0 0 0 / 0.32);
   }
   :root[data-material='liquid-glass']:not([data-polarity='high-contrast']):not(
       [data-high-contrast='true']
@@ -856,6 +860,12 @@
     background-color: var(--surface-l3-raised);
     background-image: var(--skin-kbd-gradient);
     box-shadow: var(--skin-shadow-kbd);
+  }
+  :where([data-variant='default'], [data-variant='destructive']) :where(kbd) {
+    border-color: color-mix(in oklch, currentColor 32%, transparent);
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
   }
 
   [data-slot='textarea'] {

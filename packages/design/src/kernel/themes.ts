@@ -427,6 +427,8 @@ export type StatusTuple = {
   readonly hex: string
   /** Hex projection of `onSolid` for legacy consumers. */
   readonly onSolidHex: string
+  /** Hex projection of `surfaceSoft` for contrast verification. */
+  readonly surfaceSoftHex: string
 }
 
 export type StatusMatrix = {
@@ -520,10 +522,14 @@ function buildStatusTuple(options: {
   const { hue, chromaDark, chromaLight, base, highContrast, cardHex, neutralHue } = options
   const dark = base === 'dark'
   const c = dark ? chromaDark : chromaLight
+  const softL = dark ? (highContrast ? 0.24 : 0.24) : highContrast ? 0.92 : 0.945
+  const softC = dark ? Math.min(0.055, c * 0.42) : Math.min(0.038, c * 0.28)
+  const soft = gamutMapOklch({ l: softL, c: softC, h: hue })
+  const softHex = oklchToHex(soft)
   const inkL = dark ? (highContrast ? 0.87 : 0.79) : highContrast ? 0.36 : 0.45
   const ink = solveOklchLightness({
     base: { l: inkL, c: highContrast ? c * 1.1 : c, h: hue },
-    backgrounds: [cardHex],
+    backgrounds: [cardHex, softHex],
     direction: dark ? 'lighter' : 'darker',
     minWcag: highContrast ? 7.0 : 4.7,
     minApca: highContrast ? 75 : 60,
@@ -531,13 +537,11 @@ function buildStatusTuple(options: {
   const solidL = dark ? 0.62 : 0.5
   const solid = gamutMapOklch({ l: solidL, c: Math.min(0.22, c * 1.12), h: hue })
   const onSolid = solveOnAccentInk(solid, neutralHue)
-  const softL = dark ? (highContrast ? 0.24 : 0.24) : highContrast ? 0.92 : 0.945
-  const softC = dark ? Math.min(0.055, c * 0.42) : Math.min(0.038, c * 0.28)
   const borderL = dark ? (highContrast ? 0.76 : 0.46) : highContrast ? 0.38 : 0.74
   const borderC = dark ? Math.min(0.11, c * 0.75) : Math.min(0.09, c * 0.6)
 
   return {
-    surfaceSoft: formatOklch({ l: softL, c: softC, h: hue }),
+    surfaceSoft: formatOklch(soft),
     surfaceSolid: formatOklch(solid),
     border: formatOklch({ l: borderL, c: borderC, h: hue }),
     ink: formatOklch(ink),
@@ -545,6 +549,7 @@ function buildStatusTuple(options: {
     onSolid: formatOklch(onSolid),
     hex: oklchToHex(ink),
     onSolidHex: oklchToHex(onSolid),
+    surfaceSoftHex: softHex,
   }
 }
 
@@ -625,7 +630,7 @@ export function compileThemeMode(
           0.748, // 8: strong border
           0.55, // 9: muted solid
           0.48, // 10: muted solid hover
-          0.468, // 11: secondary ink
+          0.448, // 11: secondary ink
           0.21, // 12: primary ink
         ]
 

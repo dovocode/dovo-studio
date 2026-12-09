@@ -86,7 +86,7 @@ export function NeedsYouInbox({
       ),
     [sources],
   )
-  const { items, standup, counts, blockingItems, otherItems, ordered } = useNeedsYouState(overviews)
+  const { standup, counts, blockingItems, otherItems, ordered } = useNeedsYouState(overviews)
 
   useEffect(() => {
     const handleOpen = () => setOpen(true)
@@ -242,7 +242,7 @@ export function NeedsYouInbox({
       .finally(() => setBusyId(''))
   }
 
-  if (!items.length && !open) return null
+  if (!open) return null
 
   const renderRow = (item: GroupedAttentionInboxItem, index: number) => {
     const Icon = KIND_ICON[item.kind]
@@ -424,317 +424,293 @@ export function NeedsYouInbox({
   }
 
   return (
-    <>
-      {items.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="mb-1 flex w-full items-center justify-between gap-2 rounded-md border border-border/70 bg-card/60 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60"
-        >
-          <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-            <Inbox className="h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="truncate">{uiText('Needs you')}</span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-            {counts.blocking > 0 && (
-              <span className="rounded-full bg-primary/15 px-1.5 py-0.5 font-medium text-primary">
-                {uiText('{value0} blocking', { value0: String(counts.blocking) })}
-              </span>
-            )}
-            <span className="tabular-nums font-medium">{counts.total}</span>
-          </span>
-        </button>
-      )}
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          data-surface="solid"
-          aria-label={uiText('Needs you')}
-          className="max-w-lg gap-0 p-4 [&_[data-dialog-close]]:hidden"
-          onKeyDown={(event) => {
-            const tag = (event.target as HTMLElement | null)?.tagName
-            if (tag === 'INPUT' || tag === 'TEXTAREA') return
-            if (!ordered.length || event.metaKey || event.ctrlKey || event.altKey) return
-            const target = ordered[activeIndex]
-            if (event.key === 'j' || event.key === 'ArrowDown') {
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        data-surface="solid"
+        aria-label={uiText('Needs you')}
+        className="max-w-lg gap-0 p-4 [&_[data-dialog-close]]:hidden"
+        onKeyDown={(event) => {
+          const tag = (event.target as HTMLElement | null)?.tagName
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return
+          if (!ordered.length || event.metaKey || event.ctrlKey || event.altKey) return
+          const target = ordered[activeIndex]
+          if (event.key === 'j' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            setActiveIndex((index) => (index + 1) % ordered.length)
+          } else if (event.key === 'k' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
+          } else if (event.key === 'Enter' && target) {
+            event.preventDefault()
+            openItem(target)
+          } else if (event.key === 'a' && target?.kind === 'approval') {
+            event.preventDefault()
+            decideApproval(target, 'once')
+          } else if (event.key === 'd' && target?.kind === 'approval') {
+            event.preventDefault()
+            decideApproval(target, 'deny')
+          } else if (
+            (event.key === '1' || event.key === '2' || event.key === '3') &&
+            target?.kind === 'question' &&
+            target.question?.mode === 'choice'
+          ) {
+            const choice = target.question.choices[Number(event.key) - 1]
+            if (choice) {
               event.preventDefault()
-              setActiveIndex((index) => (index + 1) % ordered.length)
-            } else if (event.key === 'k' || event.key === 'ArrowUp') {
-              event.preventDefault()
-              setActiveIndex((index) => (index - 1 + ordered.length) % ordered.length)
-            } else if (event.key === 'Enter' && target) {
-              event.preventDefault()
-              openItem(target)
-            } else if (event.key === 'a' && target?.kind === 'approval') {
-              event.preventDefault()
-              decideApproval(target, 'once')
-            } else if (event.key === 'd' && target?.kind === 'approval') {
-              event.preventDefault()
-              decideApproval(target, 'deny')
-            } else if (
-              (event.key === '1' || event.key === '2' || event.key === '3') &&
-              target?.kind === 'question' &&
-              target.question?.mode === 'choice'
-            ) {
-              const choice = target.question.choices[Number(event.key) - 1]
-              if (choice) {
-                event.preventDefault()
-                answerQuestion(target, choice.value)
-              }
-            } else if (event.key === 'f' && target?.kind === 'ci_failure') {
-              event.preventDefault()
-              fixChecks(target)
-            } else if (event.key === 'v' && target?.kind === 'review') {
-              event.preventDefault()
-              markReviewed(target)
-            } else if (event.key === 'l' && target) {
-              event.preventDefault()
-              snoozeItem(target)
+              answerQuestion(target, choice.value)
             }
-          }}
-        >
-          <DialogTitle className="sr-only">{uiText('Needs you')}</DialogTitle>
-          <DialogDescription className="sr-only">
-            {uiText('Items waiting for your decision across active threads.')}
-          </DialogDescription>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-medium">
-                <Inbox className="h-4 w-4 text-primary" />
-                {uiText('Needs you')}
-                <span className="text-xs font-normal text-muted-foreground">({counts.total})</span>
-              </h2>
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={tab === 'inbox' ? 'secondary' : 'ghost'}
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() => setTab('inbox')}
-                >
-                  {uiText('Inbox')}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={tab === 'standup' ? 'secondary' : 'ghost'}
-                  className="h-6 px-2 text-[11px]"
-                  onClick={() => setTab('standup')}
-                >
-                  {uiText('Standup & rules')}
-                </Button>
-              </div>
+          } else if (event.key === 'f' && target?.kind === 'ci_failure') {
+            event.preventDefault()
+            fixChecks(target)
+          } else if (event.key === 'v' && target?.kind === 'review') {
+            event.preventDefault()
+            markReviewed(target)
+          } else if (event.key === 'l' && target) {
+            event.preventDefault()
+            snoozeItem(target)
+          }
+        }}
+      >
+        <DialogTitle className="sr-only">{uiText('Needs you')}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {uiText('Items waiting for your decision across active threads.')}
+        </DialogDescription>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-medium">
+              <Inbox className="h-4 w-4 text-primary" />
+              {uiText('Needs you')}
+              <span className="text-xs font-normal text-muted-foreground">({counts.total})</span>
+            </h2>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant={tab === 'inbox' ? 'secondary' : 'ghost'}
+                className="h-6 px-2 text-[11px]"
+                onClick={() => setTab('inbox')}
+              >
+                {uiText('Inbox')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={tab === 'standup' ? 'secondary' : 'ghost'}
+                className="h-6 px-2 text-[11px]"
+                onClick={() => setTab('standup')}
+              >
+                {uiText('Standup & rules')}
+              </Button>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label={uiText('Close')}
-              className="h-6 w-6 p-0"
-              onClick={() => setOpen(false)}
-            >
-              <X className="h-3.5 w-3.5" />
-            </Button>
           </div>
-          {actionError && (
-            <p role="alert" className="mt-1 text-xs text-destructive">
-              {actionError}
-            </p>
-          )}
-          <div className="mt-2 flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
-            {tab === 'standup' ? (
-              <div className="flex flex-col gap-3">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-label={uiText('Close')}
+            className="h-6 w-6 p-0"
+            onClick={() => setOpen(false)}
+          >
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+        {actionError && (
+          <p role="alert" className="mt-1 text-xs text-destructive">
+            {actionError}
+          </p>
+        )}
+        <div className="mt-2 flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+          {tab === 'standup' ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                  {uiText('Bot standup')} ({standup.length})
+                </p>
+                {!standup.length ? (
+                  <p className="px-1 text-xs text-muted-foreground">
+                    {uiText('No active Bots across paired computers.')}
+                  </p>
+                ) : (
+                  standup.map((row) => (
+                    <div
+                      key={`${row.runtimeId}:${row.botId}`}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-card/60 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="truncate">{row.line}</span>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">
+                        {row.runtimeName}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+              {treaties.length > 0 && (
                 <div className="flex flex-col gap-1">
                   <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {uiText('Bot standup')} ({standup.length})
+                    {uiText('Treaties')} ({treaties.length})
                   </p>
-                  {!standup.length ? (
-                    <p className="px-1 text-xs text-muted-foreground">
-                      {uiText('No active Bots across paired computers.')}
-                    </p>
-                  ) : (
-                    standup.map((row) => (
-                      <div
-                        key={`${row.runtimeId}:${row.botId}`}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-card/60 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="truncate">{row.line}</span>
-                        <span className="shrink-0 text-[10px] text-muted-foreground">
-                          {row.runtimeName}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-                {treaties.length > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {uiText('Treaties')} ({treaties.length})
-                    </p>
-                    {treaties.map((treaty) => (
-                      <div
-                        key={treaty.id}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          {treaty.summary} ·{' '}
-                          <span className="text-muted-foreground">{treaty.status}</span>
-                        </span>
-                        {treaty.status === 'proposed' && (
-                          <div className="flex shrink-0 gap-1">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              className="h-6 px-2 text-[11px]"
-                              onClick={() => {
-                                void store
-                                  .request(
-                                    '/api/tasks/treaties/decide',
-                                    { id: treaty.id, status: 'signed' },
-                                    responses.ok,
-                                  )
-                                  .then(() =>
-                                    setTreaties((prev) =>
-                                      prev.map((t) =>
-                                        t.id === treaty.id ? { ...t, status: 'signed' } : t,
-                                      ),
+                  {treaties.map((treaty) => (
+                    <div
+                      key={treaty.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {treaty.summary} ·{' '}
+                        <span className="text-muted-foreground">{treaty.status}</span>
+                      </span>
+                      {treaty.status === 'proposed' && (
+                        <div className="flex shrink-0 gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => {
+                              void store
+                                .request(
+                                  '/api/tasks/treaties/decide',
+                                  { id: treaty.id, status: 'signed' },
+                                  responses.ok,
+                                )
+                                .then(() =>
+                                  setTreaties((prev) =>
+                                    prev.map((t) =>
+                                      t.id === treaty.id ? { ...t, status: 'signed' } : t,
                                     ),
-                                  )
-                                  .catch((cause: unknown) => {
-                                    const message =
-                                      cause instanceof Error ? cause.message : String(cause)
-                                    setActionError(message)
-                                    toast.notify({
-                                      title: uiText('Could not update treaty'),
-                                      description: message,
-                                      tone: 'error',
-                                    })
+                                  ),
+                                )
+                                .catch((cause: unknown) => {
+                                  const message =
+                                    cause instanceof Error ? cause.message : String(cause)
+                                  setActionError(message)
+                                  toast.notify({
+                                    title: uiText('Could not update treaty'),
+                                    description: message,
+                                    tone: 'error',
                                   })
-                              }}
-                            >
-                              {uiText('Sign')}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 px-2 text-[11px]"
-                              onClick={() => {
-                                void store
-                                  .request(
-                                    '/api/tasks/treaties/decide',
-                                    { id: treaty.id, status: 'declined' },
-                                    responses.ok,
-                                  )
-                                  .then(() =>
-                                    setTreaties((prev) =>
-                                      prev.map((t) =>
-                                        t.id === treaty.id ? { ...t, status: 'declined' } : t,
-                                      ),
-                                    ),
-                                  )
-                                  .catch((cause: unknown) => {
-                                    const message =
-                                      cause instanceof Error ? cause.message : String(cause)
-                                    setActionError(message)
-                                    toast.notify({
-                                      title: uiText('Could not update treaty'),
-                                      description: message,
-                                      tone: 'error',
-                                    })
-                                  })
-                              }}
-                            >
-                              {uiText('Let collide')}
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {precedents.length > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {uiText('Precedents (deny-only)')} ({precedents.length})
-                    </p>
-                    {precedents.map((rule) => (
-                      <div
-                        key={rule.id}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="min-w-0 flex-1 truncate">
-                          [{rule.category}] {rule.rationale}
-                        </span>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={() => {
-                            void store
-                              .request(
-                                '/api/trust-ledger/precedents/revoke',
-                                { id: rule.id },
-                                responses.ok,
-                              )
-                              .then(() =>
-                                setPrecedents((prev) => prev.filter((p) => p.id !== rule.id)),
-                              )
-                              .catch((cause: unknown) => {
-                                const message =
-                                  cause instanceof Error ? cause.message : String(cause)
-                                setActionError(message)
-                                toast.notify({
-                                  title: uiText('Could not revoke precedent'),
-                                  description: message,
-                                  tone: 'error',
                                 })
+                            }}
+                          >
+                            {uiText('Sign')}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => {
+                              void store
+                                .request(
+                                  '/api/tasks/treaties/decide',
+                                  { id: treaty.id, status: 'declined' },
+                                  responses.ok,
+                                )
+                                .then(() =>
+                                  setTreaties((prev) =>
+                                    prev.map((t) =>
+                                      t.id === treaty.id ? { ...t, status: 'declined' } : t,
+                                    ),
+                                  ),
+                                )
+                                .catch((cause: unknown) => {
+                                  const message =
+                                    cause instanceof Error ? cause.message : String(cause)
+                                  setActionError(message)
+                                  toast.notify({
+                                    title: uiText('Could not update treaty'),
+                                    description: message,
+                                    tone: 'error',
+                                  })
+                                })
+                            }}
+                          >
+                            {uiText('Let collide')}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {precedents.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {uiText('Precedents (deny-only)')} ({precedents.length})
+                  </p>
+                  {precedents.map((rule) => (
+                    <div
+                      key={rule.id}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        [{rule.category}] {rule.rationale}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => {
+                          void store
+                            .request(
+                              '/api/trust-ledger/precedents/revoke',
+                              { id: rule.id },
+                              responses.ok,
+                            )
+                            .then(() =>
+                              setPrecedents((prev) => prev.filter((p) => p.id !== rule.id)),
+                            )
+                            .catch((cause: unknown) => {
+                              const message = cause instanceof Error ? cause.message : String(cause)
+                              setActionError(message)
+                              toast.notify({
+                                title: uiText('Could not revoke precedent'),
+                                description: message,
+                                tone: 'error',
                               })
-                          }}
-                        >
-                          {uiText('Revoke')}
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : !ordered.length ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                {uiText('Nothing waiting on you right now.')}
-              </p>
-            ) : (
-              <>
-                {blockingItems.length > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {uiText('Blocking')} ({blockingItems.length})
-                    </p>
-                    {blockingItems.map((item, idx) => renderRow(item, idx))}
-                  </div>
-                )}
-                {otherItems.length > 0 && (
-                  <div className="flex flex-col gap-1">
-                    <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {uiText('Everything else')} ({otherItems.length})
-                    </p>
-                    {otherItems.map((item, idx) => renderRow(item, blockingItems.length + idx))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-          {tab === 'inbox' && ordered.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-              <span>
-                ↑↓ move · ↵ open · a allow · d deny · 1–3 answer · f fix · v reviewed · l snooze
-              </span>
+                            })
+                        }}
+                      >
+                        {uiText('Revoke')}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+          ) : !ordered.length ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              {uiText('Nothing waiting on you right now.')}
+            </p>
+          ) : (
+            <>
+              {blockingItems.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {uiText('Blocking')} ({blockingItems.length})
+                  </p>
+                  {blockingItems.map((item, idx) => renderRow(item, idx))}
+                </div>
+              )}
+              {otherItems.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <p className="px-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {uiText('Everything else')} ({otherItems.length})
+                  </p>
+                  {otherItems.map((item, idx) => renderRow(item, blockingItems.length + idx))}
+                </div>
+              )}
+            </>
           )}
-        </DialogContent>
-      </Dialog>
-    </>
+        </div>
+        {tab === 'inbox' && ordered.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
+            <span>
+              ↑↓ move · ↵ open · a allow · d deny · 1–3 answer · f fix · v reviewed · l snooze
+            </span>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

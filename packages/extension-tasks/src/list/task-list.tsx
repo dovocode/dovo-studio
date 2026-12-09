@@ -902,7 +902,7 @@ export function TaskList({
     >
       <SidebarHeader />
       <div className="studio-overview-pane studio-thread-list-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
-        <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 border-b border-border/40 px-3 pt-3 pb-2">
+        <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 px-3 pt-3 pb-2">
           <div className="flex items-center gap-1">
             <SearchField
               aria-label="Search threads"

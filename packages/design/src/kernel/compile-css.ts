@@ -345,7 +345,7 @@ export function compileTokensCss(): string {
     `--radius-outer:var(--radius-card);`,
     `--pad-container:var(--module-pad);`,
     `--radius-inner:max(calc(var(--radius-floor) * min(var(--skin-radius-scalar, 1), 1)), calc(var(--radius-outer) - var(--pad-container)));`,
-    `--ink-on-saturated:oklch(0.99 0.004 250);`,
+    `--ink-on-saturated:oklch(1 0 0);`,
     `--skin-grain-image:${SKIN_GRAIN_DATA_URI};`,
     `--dovo-font-sans:${FONT_STACKS.sans};`,
     `--dovo-font-mono:${FONT_STACKS.mono};`,
@@ -621,7 +621,7 @@ export function compileEmbeddedTokensCss(): string {
     dovoDark.hex.card,
     dovoDark.neutralHue,
   )
-  const shared = `--dovo-font-sans:${FONT_STACKS.sans};--dovo-font-mono:${FONT_STACKS.mono};--ink-on-saturated:oklch(0.99 0.004 250);`
+  const shared = `--dovo-font-sans:${FONT_STACKS.sans};--dovo-font-mono:${FONT_STACKS.mono};--ink-on-saturated:oklch(1 0 0);`
   return [
     `:root{color-scheme:light;--backdrop-scrim:oklch(0 0 0 / 0.45);${shared}${emitThemeModeVars(dovoLight, false)}${emitStatusMatrixVars(statusLight)}}`,
     `:root:is([data-theme='dark'],[data-polarity='dark']){color-scheme:dark;--backdrop-scrim:oklch(0 0 0 / 0.62);${emitThemeModeVars(dovoDark, false)}${emitStatusMatrixVars(statusDark)}}`,

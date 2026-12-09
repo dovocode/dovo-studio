@@ -44,7 +44,9 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       contents: `
 export * from './src/components/ui/dialog';
 export {Input} from './src/components/ui/input';
-export {Button} from './src/components/ui/button';`,
+export {Button} from './src/components/ui/button';
+export {Badge} from './src/components/ui/badge';
+export {Kbd} from '@dovo/web-ui/primitives';`,
     },
   ],
 )

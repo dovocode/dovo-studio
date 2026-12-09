@@ -240,15 +240,21 @@
     background-image: var(--skin-composer-gradient);
     -webkit-backdrop-filter: var(--skin-backdrop-filter);
     backdrop-filter: var(--skin-backdrop-filter);
-    box-shadow: var(--skin-shadow-composer);
+    box-shadow: none;
     transition:
       border-color var(--motion-instant) var(--ease-tactile),
       box-shadow var(--motion-instant) var(--ease-tactile);
   }
+  .task-composer .studio-composer {
+    box-shadow: var(--skin-shadow-composer);
+  }
   .task-composer .studio-composer[data-layout-animating] {
     overflow: clip;
   }
-  .studio-composer:focus-within,
+  .studio-composer:focus-within {
+    border-color: color-mix(in oklch, var(--ink-accent) 44%, var(--border-default));
+    box-shadow: none;
+  }
   .task-composer .studio-composer:focus-within {
     border-color: color-mix(in oklch, var(--ink-accent) 44%, var(--border-default));
     box-shadow: var(--skin-shadow-composer), var(--studio-glow);

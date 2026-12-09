@@ -233,6 +233,31 @@
     background-color: var(--control-bg-hover);
     color: var(--ink-primary);
   }
+
+  .studio-task-thread-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--studio-header-height, 52px);
+    min-height: var(--studio-header-height, 52px);
+    min-width: 0;
+    padding: 0 var(--space-3) 0 var(--space-4);
+    border-bottom: 1px solid var(--border-hairline);
+    background-color: var(--surface-module-effective);
+    container-type: inline-size;
+    user-select: none;
+  }
+  .studio-thread-header-context {
+    display: none;
+  }
+  @container (min-width: 740px) {
+    .studio-thread-header-context {
+      display: flex;
+    }
+  }
+  .studio-task-thread-header :is(button, a, .studio-thread-header-icon) {
+    -webkit-app-region: no-drag;
+  }
 }
 
 @layer patterns {
@@ -359,31 +384,6 @@
   .studio-titlebar-identity > svg {
     flex: none;
     color: var(--ink-secondary);
-  }
-
-  .studio-task-thread-header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: var(--studio-header-height, 52px);
-    min-height: var(--studio-header-height, 52px);
-    min-width: 0;
-    padding: 0 var(--space-3) 0 var(--space-4);
-    border-bottom: 1px solid var(--border-hairline);
-    background-color: var(--surface-module-effective);
-    container-type: inline-size;
-    user-select: none;
-  }
-  .studio-thread-header-context {
-    display: none;
-  }
-  @container (min-width: 740px) {
-    .studio-thread-header-context {
-      display: flex;
-    }
-  }
-  .studio-task-thread-header :is(button, a, .studio-thread-header-icon) {
-    -webkit-app-region: no-drag;
   }
 
   .studio-titlebar-name {

@@ -30,7 +30,7 @@
     "dev:desktop": "pnpm --filter @dovo/design --filter @dovo/api... -r build && vp -C apps/desktop dev",
     "dev:mobile": "pnpm --filter @dovo/mobile start",
     "dev:web": "pnpm --filter @dovo/design --filter @dovo/protocol... --filter @dovo/client-runtime -r build && vp -C apps/web dev",
-    "build": "pnpm --filter @dovo/design build && node scripts/build-mcp-apps.mjs && vp run -r --no-cache build",
+    "build": "pnpm --filter @dovo/design build && node scripts/build-mcp-apps.mjs && vp run --no-cache --filter './packages/*' --filter './apps/*' --filter '!@dovo/design' build",
     "check": "pnpm --filter @dovo/mobile prepare:assets && pnpm --filter @dovo/design-system prepare:catalog && pnpm --filter @dovo/mobile exec sb-rn-get-stories --config-path .rnstorybook && vp check",
     "check:fix": "vp check --fix",
     "fmt": "vp fmt",

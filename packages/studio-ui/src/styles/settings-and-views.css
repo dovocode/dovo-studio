@@ -83,26 +83,6 @@
       box-shadow: var(--skin-shadow-elevation-2);
     }
 
-    /* On solid default skin, desktop work panes rely on the L0 recessed tray gutter cleanly */
-    :root[data-material='solid']:not([data-polarity='high-contrast']):not(
-        [data-high-contrast='true']
-      )
-      .studio
-      :is(
-        .studio-work-pane,
-        .studio-thread-tools-panel,
-        .studio-browser-work-pane,
-        .studio-terminal-work-pane,
-        .studio-thread-list-pane,
-        .studio-embedded-list,
-        .studio-page-pane,
-        .studio-browser-sidebar.studio-overview-pane,
-        [aria-label='Terminals workspace'] .studio-overview-pane,
-        [aria-label='Unified workspace'] .studio-overview-pane
-      ) {
-      border-color: var(--border-hairline);
-    }
-
     .studio :is(.studio-work-pane, .studio-terminal-work-pane, .studio-overview-pane) {
       overflow: hidden;
     }
@@ -142,7 +122,7 @@
     .studio .studio-pane-header,
     .studio .studio-browser-header .studio-pane-header {
       --studio-pane-shoulder-radius: var(--studio-work-pane-radius);
-      --studio-pane-shoulder-fill: var(--surface-l2-module);
+      --studio-pane-shoulder-fill: var(--surface-module-effective);
       background:
         linear-gradient(
           to bottom,
@@ -223,6 +203,15 @@
       border-radius: var(--studio-work-pane-radius);
       background-color: var(--surface-module-effective);
     }
+    .studio .studio-thread-pane-frame .studio-work-pane,
+    .studio .studio-thread-tools-panel {
+      border-color: transparent;
+    }
+    .studio .studio-thread-pane-frame > .studio-task-thread-header > .studio-pane-shoulder,
+    .studio .studio-thread-tools-panel > .studio-pane-header > .studio-pane-shoulder,
+    .studio .studio-thread-stack [aria-label='Terminal tabs and controls'] > .studio-pane-shoulder {
+      min-width: var(--studio-pane-shoulder-radius);
+    }
     .studio .studio-thread-pane-frame > .studio-task-thread-header > .studio-titlebar-heading {
       max-width: 46%;
     }
@@ -276,6 +265,21 @@
       > .studio-header-corner {
       background: transparent;
       border-bottom-color: transparent;
+    }
+    .studio:has(
+        .studio-thread-list-pane,
+        .studio-embedded-list,
+        .studio-page-pane,
+        .studio-settings-scroll,
+        .studio-browser-sidebar,
+        .studio-terminal-work-pane,
+        [aria-label='Unified workspace'],
+        [aria-label='Settings sections']
+      )
+      .studio-sidebar-brand-row
+      > .studio-titlebar,
+    .studio:has(.studio-page-pane) > .studio-titlebar {
+      border-block-end-width: 0;
     }
     .studio .studio-thread-info-panel {
       background: var(--studio-page-background);
@@ -928,7 +932,7 @@
 
   /* Resize Handle */
   .studio-resizable-sidebar {
-    z-index: var(--z-raised);
+    z-index: var(--z-raised, 1);
   }
   .studio-resizable-sidebar > [data-sidebar-resize-edge='left'] {
     left: -4px;

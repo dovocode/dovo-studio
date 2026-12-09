@@ -83,7 +83,7 @@ try {
     })
     assert.equal(
       scrim.color,
-      mode === 'dark' ? 'rgba(0, 0, 0, 0.32)' : 'rgba(0, 0, 0, 0.18)',
+      mode === 'dark' ? 'oklch(0 0 0 / 0.32)' : 'oklch(0 0 0 / 0.18)',
       `${mode} theme keeps context visible around the dialog`,
     )
     assert.equal(scrim.blur, 'none', 'The overlay does not blur the surrounding context')
@@ -156,7 +156,7 @@ try {
   )
   assert.equal(scrims[0].color, 'rgba(0, 0, 0, 0)', 'Underlying scrim must not compound dimming')
   assert.equal(scrims[0].blur, 'none', 'The underlying overlay adds no backdrop blur')
-  assert.equal(scrims[1].color, 'rgba(0, 0, 0, 0.18)', 'Light theme keeps context visible')
+  assert.equal(scrims[1].color, 'oklch(0 0 0 / 0.18)', 'Light theme keeps context visible')
   assert.equal(
     scrims[1].blur,
     'none',

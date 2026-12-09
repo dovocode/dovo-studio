@@ -237,7 +237,11 @@
 }
 
 @layer utilities {
-  /* Streamdown applies Tailwind `list-disc` on markdown <ul>; suppress bullets on task checklists without !important. */
+  /* Streamdown applies Tailwind `list-inside list-disc` on markdown lists; restore outside hanging bullets and suppress checklist markers without !important. */
+  .studio-markdown :is(ul, ol) {
+    padding-left: 1.5em;
+    list-style-position: outside;
+  }
   .studio-markdown
     :is(
       .contains-task-list,

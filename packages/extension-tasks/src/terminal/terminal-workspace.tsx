@@ -510,7 +510,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
             className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar"
             data-thread-density={density}
           >
-            <div className="studio-thread-sidebar-controls studio-sidebar-controls space-y-1.5 border-b border-border/40 px-3 pb-2 pt-3">
+            <div className="studio-thread-sidebar-controls studio-sidebar-controls space-y-1.5 px-3 pb-2 pt-3">
               <div className="flex items-center gap-1.5">
                 <div className="studio-thread-search relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />

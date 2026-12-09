@@ -13,7 +13,7 @@ export function PipelineState({ status, plain = false }: { status: string; plain
           : CircleDot
   const color = {
     success: 'text-status-success',
-    danger: 'text-destructive',
+    danger: 'text-status-danger',
     warning: 'text-status-warning',
     info: 'text-status-info',
     neutral: 'text-muted-foreground',
