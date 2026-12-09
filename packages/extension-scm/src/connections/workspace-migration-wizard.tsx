@@ -171,7 +171,7 @@ export function WorkspaceMigrationWizard({
             Migration preview ({plan.source}) · {plan.sourcePath}
           </div>
           <div>
-            <div className="mb-1 flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+            <div className="mb-1 flex items-center gap-1 font-medium text-status-success">
               <CheckCircle2 className="size-3.5" />
               Comes over ({plan.comesOver.length})
             </div>
@@ -186,7 +186,7 @@ export function WorkspaceMigrationWizard({
             )}
           </div>
           <div>
-            <div className="mb-1 flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
+            <div className="mb-1 flex items-center gap-1 font-medium text-status-warning">
               <ArrowRightLeft className="size-3.5" />
               Converted ({plan.converted.length})
             </div>
@@ -201,7 +201,7 @@ export function WorkspaceMigrationWizard({
             )}
           </div>
           <div>
-            <div className="mb-1 flex items-center gap-1 font-medium text-rose-600 dark:text-rose-400">
+            <div className="mb-1 flex items-center gap-1 font-medium text-status-danger">
               <ShieldAlert className="size-3.5" />
               Stays behind ({plan.staysBehind.length})
             </div>
@@ -221,7 +221,7 @@ export function WorkspaceMigrationWizard({
       )}
 
       {resultMessage && (
-        <p className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-2 text-emerald-700 dark:text-emerald-300">
+        <p className="rounded-md border border-status-success-border bg-status-success-soft p-2 text-status-success">
           {resultMessage}
         </p>
       )}

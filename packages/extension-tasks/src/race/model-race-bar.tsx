@@ -67,7 +67,7 @@ export function ModelRaceBar({
       className="flex flex-wrap items-center gap-2 border-b bg-card/60 px-4 py-2 text-xs"
     >
       <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-foreground">
-        <Trophy aria-hidden="true" className="size-3.5 text-amber-500" />
+        <Trophy aria-hidden="true" className="size-3.5 text-status-warning" />
         {uiText('Model race')}
       </span>
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -95,7 +95,7 @@ export function ModelRaceBar({
               ) : row.status === 'failed' ? (
                 <XCircle aria-hidden="true" className="size-3 shrink-0 text-destructive" />
               ) : (
-                <CheckCircle2 aria-hidden="true" className="size-3 shrink-0 text-emerald-500" />
+                <CheckCircle2 aria-hidden="true" className="size-3 shrink-0 text-status-success" />
               )}
               <span className="truncate">{row.label}</span>
               <span className="shrink-0 tabular-nums text-muted-foreground">

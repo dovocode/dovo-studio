@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vite-plus/test'
+import { compiledThemes, wcagContrast } from '@dovo/design'
 import { resolveCodeTheme } from '@dovo/studio-core/code-themes'
 import { statusColors } from '@dovo/studio-core/accessibility'
 
@@ -16,9 +17,12 @@ it('uses the selected status palette and strong borders in mobile settings and t
   })
   expect(accessible.colors).toMatchObject({
     ...statusColors('dark', 'blue-orange', true),
-    border: '#888888',
+    border: compiledThemes.dovo.highContrastDark.hex.border,
     text: '#ffffff',
   })
+  expect(wcagContrast(accessible.colors.border, accessible.colors.surface)).toBeGreaterThanOrEqual(
+    4.5,
+  )
   expect(accessible.highContrast).toBe(true)
   expect(regular.colors.border).not.toBe(accessible.colors.border)
 })

@@ -92,6 +92,8 @@ export default function AppearanceSettings() {
     threadDensity,
     theme,
     themePalette,
+    materialSkin,
+    density,
     skin,
     skinEffects,
     skinAudio,
@@ -401,6 +403,37 @@ export default function AppearanceSettings() {
               ['system', 'System'],
             ]}
             onChange={(theme) => updateAppPreferences({ theme })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Surface material"
+          description="Control physical surface optics, refraction, bevels, and corner geometry independently of color."
+        >
+          <SettingsSelect
+            label="Surface material"
+            value={materialSkin}
+            options={[
+              ['solid', 'Solid Matte'],
+              ['liquid-glass', 'Liquid Glass'],
+              ['machined', 'Tactile Machined'],
+              ['swiss-editorial', 'Swiss Editorial'],
+            ]}
+            onChange={(materialSkin) => updateAppPreferences({ materialSkin })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Spatial density"
+          description="Scale control heights, module padding, and table row rhythm together."
+        >
+          <SettingsSelect
+            label="Spatial density"
+            value={density}
+            options={[
+              ['compact', 'Compact'],
+              ['comfortable', 'Comfortable'],
+              ['spacious', 'Spacious'],
+            ]}
+            onChange={(density) => updateAppPreferences({ density })}
           />
         </SettingRow>
         <SettingRow
@@ -723,8 +756,8 @@ export default function AppearanceSettings() {
                                 color:
                                   id === 'gta-6' ||
                                   (effectiveSkinPreviewMode === 'light' && id !== 'none')
-                                    ? '#ffffff'
-                                    : '#08100c',
+                                    ? 'var(--ink-on-accent)'
+                                    : stageColors.skyTop,
                               }}
                             >
                               <Check className="size-2.5" aria-hidden="true" />
@@ -732,7 +765,16 @@ export default function AppearanceSettings() {
                             </span>
                           ) : (
                             categoryLabel && (
-                              <span className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                              <span
+                                className="rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
+                                style={{
+                                  borderColor:
+                                    'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
+                                  backgroundColor:
+                                    'color-mix(in oklch, var(--surface-l0-canvas) 68%, transparent)',
+                                  color: 'var(--ink-primary)',
+                                }}
+                              >
                                 {categoryLabel}
                               </span>
                             )
@@ -763,7 +805,7 @@ export default function AppearanceSettings() {
                             ].map((swatch, idx) => (
                               <span
                                 key={idx}
-                                className="size-2 rounded-full border border-black/25"
+                                className="size-2 rounded-full border border-border-strong"
                                 style={{ backgroundColor: swatch }}
                               />
                             ))}
@@ -859,14 +901,23 @@ export default function AppearanceSettings() {
                         <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
                           {selected ? (
                             <span
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-on-accent)] shadow-sm"
                               style={{ backgroundColor: cardAccent }}
                             >
                               <Check className="size-2.5" aria-hidden="true" />
                               Active
                             </span>
                           ) : (
-                            <span className="rounded-full border border-white/15 bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-sm">
+                            <span
+                              className="rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
+                              style={{
+                                borderColor:
+                                  'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
+                                backgroundColor:
+                                  'color-mix(in oklch, var(--surface-l0-canvas) 68%, transparent)',
+                                color: 'var(--ink-primary)',
+                              }}
+                            >
                               {custom.createdBy === 'agent' ? 'Agent' : 'Custom'}
                             </span>
                           )}
@@ -912,7 +963,7 @@ export default function AppearanceSettings() {
                             ].map((swatch, idx) => (
                               <span
                                 key={idx}
-                                className="size-2 rounded-full border border-black/25"
+                                className="size-2 rounded-full border border-border-strong"
                                 style={{ backgroundColor: swatch }}
                               />
                             ))}
@@ -1681,22 +1732,25 @@ function skinTitleClass(id: BuiltinStudioSkinId) {
 }
 
 function BuiltinSkinBadgeIcon({ id }: { id: BuiltinStudioSkinId }) {
-  if (id === 'none') return <Minus className="size-3.5 text-muted-foreground" aria-hidden="true" />
-  if (id === 'winter') return <Snowflake className="size-3.5 text-sky-400" aria-hidden="true" />
-  if (id === 'spring') return <Flower2 className="size-3.5 text-pink-400" aria-hidden="true" />
-  if (id === 'summer') return <Sun className="size-3.5 text-amber-400" aria-hidden="true" />
-  if (id === 'autumn') return <Leaf className="size-3.5 text-orange-400" aria-hidden="true" />
+  if (id === 'none') return <Minus className="size-3.5 text-ink-secondary" aria-hidden="true" />
+  const toneStyle = { color: studioSkins[id].preview.dark.accent }
+  if (id === 'winter')
+    return <Snowflake className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'spring') return <Flower2 className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'summer') return <Sun className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'autumn') return <Leaf className="size-3.5" style={toneStyle} aria-hidden="true" />
   if (id === 'terminal')
-    return <Terminal className="size-3.5 text-emerald-400" aria-hidden="true" />
-  if (id === 'synthwave') return <Zap className="size-3.5 text-rose-400" aria-hidden="true" />
-  if (id === 'blueprint') return <Compass className="size-3.5 text-blue-400" aria-hidden="true" />
-  if (id === 'paper') return <Feather className="size-3.5 text-amber-600" aria-hidden="true" />
-  if (id === 'obsidian') return <Crown className="size-3.5 text-amber-400" aria-hidden="true" />
-  if (id === 'oceanic') return <Anchor className="size-3.5 text-cyan-400" aria-hidden="true" />
-  if (id === 'arcade') return <Cpu className="size-3.5 text-amber-500" aria-hidden="true" />
-  if (id === 'warcraft') return <Shield className="size-3.5 text-amber-500" aria-hidden="true" />
+    return <Terminal className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'synthwave') return <Zap className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'blueprint')
+    return <Compass className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'paper') return <Feather className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'obsidian') return <Crown className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'oceanic') return <Anchor className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'arcade') return <Cpu className="size-3.5" style={toneStyle} aria-hidden="true" />
+  if (id === 'warcraft') return <Shield className="size-3.5" style={toneStyle} aria-hidden="true" />
   if (id === 'call-of-duty')
-    return <Crosshair className="size-3.5 text-amber-400" aria-hidden="true" />
+    return <Crosshair className="size-3.5" style={toneStyle} aria-hidden="true" />
   if (id === 'gta-6') {
     return (
       <svg
@@ -1704,7 +1758,8 @@ function BuiltinSkinBadgeIcon({ id }: { id: BuiltinStudioSkinId }) {
         height="14"
         viewBox="0 0 16 16"
         fill="none"
-        className="size-3.5 text-pink-500"
+        className="size-3.5"
+        style={toneStyle}
         aria-hidden="true"
       >
         <path d="M8 2.5a5 5 0 0 1 4.7 3.3H3.3A5 5 0 0 1 8 2.5Z" fill="currentColor" />
@@ -1724,7 +1779,8 @@ function BuiltinSkinBadgeIcon({ id }: { id: BuiltinStudioSkinId }) {
         height="14"
         viewBox="0 0 16 16"
         fill="none"
-        className="size-3.5 text-amber-400"
+        className="size-3.5"
+        style={toneStyle}
         aria-hidden="true"
       >
         <ellipse
@@ -1925,18 +1981,18 @@ function SkinStagePreview({
             style={{
               backgroundImage: `linear-gradient(to right, ${colors.frost} 1px, transparent 1px), linear-gradient(to bottom, ${colors.aurora} 1px, transparent 1px)`,
               backgroundSize: '12px 6px',
-              WebkitMaskImage: 'linear-gradient(to top, #000 0%, transparent 100%)',
-              maskImage: 'linear-gradient(to top, #000 0%, transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to top, black 0%, transparent 100%)',
+              maskImage: 'linear-gradient(to top, black 0%, transparent 100%)',
             }}
           />
           <span
             className="pointer-events-none absolute top-3.5 right-3 size-12 rounded-full opacity-90"
             style={{
-              background: `linear-gradient(180deg, #fde047 0%, ${colors.ridge} 46%, ${colors.aurora} 100%)`,
+              background: `linear-gradient(180deg, ${colors.accent} 0%, ${colors.ridge} 46%, ${colors.aurora} 100%)`,
               WebkitMaskImage:
-                'repeating-linear-gradient(to bottom, #000 0px, #000 3px, transparent 3px, transparent 4.5px)',
+                'repeating-linear-gradient(to bottom, black 0px, black 3px, transparent 3px, transparent 4.5px)',
               maskImage:
-                'repeating-linear-gradient(to bottom, #000 0px, #000 3px, transparent 3px, transparent 4.5px)',
+                'repeating-linear-gradient(to bottom, black 0px, black 3px, transparent 3px, transparent 4.5px)',
             }}
           />
           <span
@@ -1952,7 +2008,11 @@ function SkinStagePreview({
       <span
         className="relative z-10 flex h-4.5 shrink-0 items-center justify-between px-2"
         style={{
-          background: isLcars ? colors.skyTop : dark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.5)',
+          background: isLcars
+            ? colors.skyTop
+            : dark
+              ? `color-mix(in oklch, ${colors.skyTop} 72%, transparent)`
+              : `color-mix(in oklch, ${colors.surface} 72%, transparent)`,
           borderBottom: isLcars
             ? `2px solid ${colors.accent}`
             : isGta6
@@ -2077,8 +2137,8 @@ function SkinStagePreview({
                   style={{ background: colors.frost, opacity: 0.45 }}
                 />
                 <span
-                  className="rounded-full px-1.5 py-[1px] text-[6px] font-bold tracking-wider text-black"
-                  style={{ background: colors.accent }}
+                  className="rounded-full px-1.5 py-[1px] text-[6px] font-bold tracking-wider"
+                  style={{ background: colors.accent, color: colors.skyTop }}
                 >
                   SEND
                 </span>
@@ -2178,7 +2238,7 @@ function SkinStagePreview({
                   className={`h-2.5 w-4 ${isSharp ? 'rounded-[1px]' : 'rounded-full'}`}
                   style={{
                     background: isWarcraft
-                      ? '#9b1c1c'
+                      ? 'var(--status-danger-surface-solid)'
                       : isGta6
                         ? `linear-gradient(90deg, ${colors.aurora}, ${colors.ridge})`
                         : colors.accent,

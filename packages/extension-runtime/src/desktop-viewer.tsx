@@ -385,7 +385,7 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
         </p>
       )}
       {frame && (
-        <div className="overflow-hidden rounded-lg border bg-black">
+        <div className="overflow-hidden rounded-lg border bg-surface-l0">
           <img
             ref={imageElement}
             src={frame.image}

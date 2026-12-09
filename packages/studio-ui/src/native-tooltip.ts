@@ -48,7 +48,7 @@ function mirrorDocument(target: Document) {
     }
     const clear = target.createElement('style')
     clear.textContent =
-      'html,body{margin:0!important;width:100%!important;height:100%!important;background:transparent!important;overflow:hidden!important;pointer-events:none!important}'
+      'html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;pointer-events:none}'
     head.append(clear)
     target.head.replaceChildren(head)
     return Promise.all(loaded)

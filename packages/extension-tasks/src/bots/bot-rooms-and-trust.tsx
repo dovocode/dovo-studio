@@ -267,8 +267,8 @@ export function BotSecurityTransparencyPanel({
       )}
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
-          <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+        <div className="rounded-[var(--radius-control)] border border-status-success-border bg-status-success-soft p-3">
+          <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-status-success">
             <ShieldCheck className="size-4" />
             {uiText('Enforced by Dovo runtime')}
           </div>
@@ -278,8 +278,8 @@ export function BotSecurityTransparencyPanel({
             ))}
           </ul>
         </div>
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
-          <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-amber-700 dark:text-amber-300">
+        <div className="rounded-[var(--radius-control)] border border-status-warning-border bg-status-warning-soft p-3">
+          <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-status-warning">
             <ShieldQuestion className="size-4" />
             {uiText('Guidance to the model (not a hard boundary)')}
           </div>

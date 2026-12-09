@@ -72,7 +72,7 @@ export function BrowserHistoryButton({
         <IconButton
           label={label}
           type="button"
-          className="size-8 shrink-0"
+          className="shrink-0"
           disabled={disabled}
           title={`${label}. Hold to show history.`}
           aria-haspopup="menu"

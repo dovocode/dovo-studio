@@ -3,31 +3,34 @@
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
+import { Loader2 } from 'lucide-react'
 
 import { cn } from './utils.js'
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[0.8125rem] font-medium transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-150 ease-out motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring focus-visible:ring-[3px] focus-visible:ring-ring/20 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-']):where([width='24'],:not([width]))]:size-4 [&_svg]:shrink-0",
+  "group/button inline-flex shrink-0 select-none items-center whitespace-nowrap pointer-coarse:min-h-[var(--touch-target)] pointer-coarse:min-w-[var(--touch-target)] motion-reduce:transition-none focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus aria-invalid:border-status-danger-border aria-invalid:ring-[3px] aria-invalid:ring-status-danger-soft disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg:not([class*='size-']):where([width='24'],:not([width]))]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          'border border-transparent bg-action text-action-foreground hover:border-current/25 active:border-current/50',
-        destructive:
-          'bg-destructive text-destructive-foreground shadow-xs hover:bg-destructive/90 active:bg-destructive/85',
-        outline:
-          'border border-input bg-background shadow-xs hover:bg-accent hover:text-accent-foreground active:bg-accent/80 dark:bg-input/20 dark:hover:bg-input/40',
-        secondary:
-          'bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80 active:bg-secondary/70',
-        ghost: 'hover:bg-accent/60 hover:text-accent-foreground active:bg-accent',
-        link: 'text-primary underline-offset-4 hover:underline',
+        default: '',
+        destructive: '',
+        outline: '',
+        secondary: '',
+        subtle: '',
+        ghost: '',
+        link: '',
       },
       size: {
-        default: 'h-8 px-3 py-1.5',
-        sm: 'h-7 rounded-full px-2.5 text-xs',
-        lg: 'h-10 rounded-full px-8',
-        touch: 'min-h-11 min-w-11 whitespace-normal rounded-full px-4 py-2 text-sm',
-        icon: 'h-8 w-8 motion-safe:active:scale-95',
+        xs: '',
+        sm: '',
+        default: '',
+        md: '',
+        lg: '',
+        xl: '',
+        touch: '',
+        'icon-xs': '',
+        'icon-sm': '',
+        icon: '',
       },
     },
     defaultVariants: {
@@ -40,23 +43,84 @@ const buttonVariants = cva(
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean
+  loading?: boolean
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  (
+    { className, variant, size, asChild = false, loading = false, disabled, children, ...props },
+    ref,
+  ) => {
     const Comp = asChild ? Slot : 'button'
+    const isDisabled = Boolean(disabled || loading)
+
+    if (asChild) {
+      return (
+        <Comp
+          data-slot="button"
+          data-variant={variant ?? 'default'}
+          data-size={size ?? 'default'}
+          data-loading={loading ? 'true' : undefined}
+          aria-busy={loading || props['aria-busy']}
+          className={cn(buttonVariants({ variant, size, className }))}
+          ref={ref}
+          {...props}
+        >
+          {children}
+        </Comp>
+      )
+    }
+
     return (
       <Comp
         data-slot="button"
         data-variant={variant ?? 'default'}
         data-size={size ?? 'default'}
+        data-loading={loading ? 'true' : undefined}
+        aria-busy={loading || props['aria-busy']}
+        disabled={isDisabled}
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         {...props}
-      />
+      >
+        {loading ? (
+          <>
+            <span className="invisible inline-flex items-center gap-2">{children}</span>
+            <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
+              <Loader2 className="size-4 animate-spin" />
+            </span>
+          </>
+        ) : (
+          children
+        )}
+      </Comp>
     )
   },
 )
 Button.displayName = 'Button'
 
-export { Button, buttonVariants }
+export interface ButtonGroupProps extends React.HTMLAttributes<HTMLDivElement> {
+  orientation?: 'horizontal' | 'vertical'
+}
+
+const ButtonGroup = React.forwardRef<HTMLDivElement, ButtonGroupProps>(
+  ({ className, orientation = 'horizontal', ...props }, ref) => (
+    <div
+      ref={ref}
+      role="group"
+      data-slot="button-group"
+      data-orientation={orientation}
+      className={cn(
+        'inline-flex items-stretch',
+        orientation === 'horizontal'
+          ? '[&>[data-slot=button]]:rounded-none [&>[data-slot=button]:first-child]:rounded-l-[var(--radius-control)] [&>[data-slot=button]:last-child]:rounded-r-[var(--radius-control)] [&>[data-slot=button]:not(:first-child)]:-ml-px [&>[data-slot=button]:focus-visible]:z-10'
+          : 'flex-col [&>[data-slot=button]]:rounded-none [&>[data-slot=button]:first-child]:rounded-t-[var(--radius-control)] [&>[data-slot=button]:last-child]:rounded-b-[var(--radius-control)] [&>[data-slot=button]:not(:first-child)]:-mt-px [&>[data-slot=button]:focus-visible]:z-10',
+        className,
+      )}
+      {...props}
+    />
+  ),
+)
+ButtonGroup.displayName = 'ButtonGroup'
+
+export { Button, ButtonGroup, buttonVariants }

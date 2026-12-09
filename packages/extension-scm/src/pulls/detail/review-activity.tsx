@@ -7,11 +7,13 @@ const motion = `
 @keyframes pr-review-flow { to { stroke-dashoffset: -48; } }
 @keyframes pr-review-scan { 0%,100% { transform: translateY(-9px); opacity:.35 } 50% { transform: translateY(9px); opacity:1 } }
 @keyframes pr-review-arrive { from { opacity:0; transform:translateY(5px) } to { opacity:1; transform:translateY(0) } }
-.pr-review-motion { animation: pr-review-arrive 220ms ease-out both; }
-.pr-review-motion .pr-flow { stroke-dasharray:3 9; animation:pr-review-flow 3s linear infinite; }
-.pr-review-motion .pr-scan { animation:pr-review-scan 2.8s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
-.pr-review-motion[data-reduced-motion=true], .pr-review-motion[data-reduced-motion=true] * { animation:none!important }
-@media (prefers-reduced-motion:reduce) { .pr-review-motion,.pr-review-motion * { animation:none!important } }
+.pr-review-motion .pr-flow { stroke-dasharray: 3 9; }
+.pr-review-motion .pr-scan { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .pr-review-motion:not([data-reduced-motion='true']) { animation: pr-review-arrive 220ms ease-out both; }
+  .pr-review-motion:not([data-reduced-motion='true']) .pr-flow { animation: pr-review-flow 3s linear infinite; }
+  .pr-review-motion:not([data-reduced-motion='true']) .pr-scan { animation: pr-review-scan 2.8s ease-in-out infinite; }
+}
 `
 
 export function ReviewActivity({
@@ -39,7 +41,7 @@ export function ReviewActivity({
       <svg
         viewBox="0 0 360 102"
         aria-hidden="true"
-        className="mx-auto h-24 w-full max-w-md text-emerald-500"
+        className="mx-auto h-24 w-full max-w-md text-status-success"
       >
         {Array.from({ length: count }, (_, index) => {
           const y = 51 + (index - (count - 1) / 2) * 24
@@ -137,7 +139,7 @@ export function ReviewActivity({
         aria-valuenow={batches ? completed : undefined}
       >
         <div
-          className="h-full rounded-full bg-emerald-500/60 transition-all duration-500 motion-reduce:transition-none"
+          className="h-full rounded-full bg-status-success-solid transition-all duration-500 motion-reduce:transition-none"
           style={{ width: `${percent}%` }}
         />
       </div>

@@ -4,14 +4,15 @@ import { Check, ChevronRight } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 export const menuContentClassName =
-  'z-50 min-w-44 overflow-hidden rounded-xl border border-border/80 bg-popover p-1 text-popover-foreground shadow-lg'
+  'studio-menu-surface z-[var(--z-popover)] min-w-44 overflow-hidden rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-1)] border border-border-default bg-[var(--surface-overlay-effective)] p-1 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]'
 
 export const menuItemClassName =
-  'relative flex cursor-default select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0'
+  'relative flex cursor-default select-none items-center gap-2 rounded-[var(--radius-inner)] px-2.5 py-1.5 text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-hover focus:text-ink-primary data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled [&_svg]:size-3.5 [&_svg]:shrink-0'
 
-export const menuSeparatorClassName = 'my-1 h-px bg-border/80'
+export const menuSeparatorClassName = 'my-1 h-px bg-border-hairline'
 
-export const menuLabelClassName = 'px-2.5 py-1 text-[0.6875rem] font-medium text-muted-foreground'
+export const menuLabelClassName =
+  'px-2.5 py-1 text-[var(--type-caption-meta-size)] font-medium text-ink-secondary'
 
 export function MenuContent({
   className,
@@ -22,6 +23,7 @@ export function MenuContent({
   return (
     <DropdownMenu.Portal>
       <DropdownMenu.Content
+        data-slot="menu-content"
         data-surface="solid"
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
@@ -41,9 +43,11 @@ export function MenuItem({
 }) {
   return (
     <DropdownMenu.Item
+      data-slot="menu-item"
       className={cn(
         menuItemClassName,
-        tone === 'destructive' && 'text-destructive focus:bg-destructive/10 focus:text-destructive',
+        tone === 'destructive' &&
+          'text-status-danger focus:bg-status-danger-soft focus:text-status-danger',
         className,
       )}
       {...props}
@@ -59,11 +63,12 @@ export function MenuCheckboxItem({
 }: ComponentPropsWithoutRef<typeof DropdownMenu.CheckboxItem>) {
   return (
     <DropdownMenu.CheckboxItem
+      data-slot="menu-checkbox-item"
       checked={checked}
       className={cn(menuItemClassName, 'pl-7', className)}
       {...props}
     >
-      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
+      <span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center text-ink-accent">
         <DropdownMenu.ItemIndicator>
           <Check className="size-3.5" aria-hidden />
         </DropdownMenu.ItemIndicator>
@@ -95,7 +100,7 @@ export function MenuSubTrigger({
   return (
     <DropdownMenu.SubTrigger className={cn(menuItemClassName, className)} {...props}>
       {children}
-      <ChevronRight className="ml-auto size-3.5 text-muted-foreground" aria-hidden />
+      <ChevronRight className="ml-auto size-3.5 text-ink-secondary" aria-hidden />
     </DropdownMenu.SubTrigger>
   )
 }
@@ -108,6 +113,7 @@ export function MenuSubContent({
   return (
     <DropdownMenu.Portal>
       <DropdownMenu.SubContent
+        data-slot="menu-sub-content"
         data-surface="solid"
         collisionPadding={collisionPadding}
         className={cn(menuContentClassName, className)}

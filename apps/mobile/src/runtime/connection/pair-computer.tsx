@@ -452,7 +452,7 @@ function Step({ number, children }: { number: number; children: ReactNode }) {
           width: 24,
           height: 24,
           borderRadius: 12,
-          backgroundColor: 'rgba(165, 180, 252, 0.16)',
+          backgroundColor: colors.selection,
           alignItems: 'center',
           justifyContent: 'center',
           marginTop: 1,

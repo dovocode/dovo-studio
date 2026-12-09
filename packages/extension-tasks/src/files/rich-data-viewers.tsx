@@ -101,7 +101,7 @@ export function EditableCsvViewer({
       </div>
 
       {table.readOnlyReason && (
-        <div className="rounded bg-amber-500/15 px-2.5 py-1.5 text-amber-700 dark:text-amber-300">
+        <div className="rounded border border-status-warning-border bg-status-warning-soft px-2.5 py-1.5 text-status-warning">
           {table.readOnlyReason}
         </div>
       )}
@@ -184,11 +184,11 @@ export function InteractiveJupyterViewer({
             key={idx}
             className={`rounded-lg border p-3 ${
               entry.status === 'added'
-                ? 'border-emerald-500/40 bg-emerald-500/5'
+                ? 'border-status-success-border bg-status-success-soft'
                 : entry.status === 'removed'
-                  ? 'border-destructive/40 bg-destructive/5'
+                  ? 'border-status-danger-border bg-status-danger-soft'
                   : entry.status === 'modified'
-                    ? 'border-amber-500/40 bg-amber-500/5'
+                    ? 'border-status-warning-border bg-status-warning-soft'
                     : 'border-border bg-card'
             }`}
           >

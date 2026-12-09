@@ -98,6 +98,53 @@ export { useNavigationSidebar, useLeftSidebar } from './sidebar-header'
 export { PullRequestIcon, pullRequestIconTone } from './pull-request-icon'
 
 export { Card } from '@dovo/web-ui/card'
+export {
+  Module,
+  ModuleHeader,
+  ModuleTitle,
+  ModuleDescription,
+  ModuleActions,
+  ModuleBody,
+  ModuleFooter,
+  moduleVariants,
+  type ModuleProps,
+} from '@dovo/web-ui/module'
+export {
+  Drawer,
+  DrawerTrigger,
+  DrawerClose,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+  DrawerDescription,
+  DrawerFooter,
+  type DrawerContentProps,
+} from '@dovo/web-ui/drawer'
+export {
+  Kbd,
+  Avatar,
+  Skeleton,
+  ErrorState,
+  SegmentedControl,
+  RadioGroup,
+  RadioGroupItem,
+  Slider,
+  type AvatarProps,
+  type ErrorStateProps,
+  type SegmentedOption,
+  type SegmentedControlProps,
+  type RadioGroupProps,
+  type RadioGroupItemProps,
+  type SliderProps,
+} from '@dovo/web-ui/primitives'
+export {
+  DataTable,
+  DataTableHeader,
+  DataTableBody,
+  DataTableRow,
+  DataTableHead,
+  DataTableCell,
+} from '@dovo/web-ui/data-table'
 
 export { ChangeTypeFilters, ChangeTypeIndicator } from './review/change-types'
 export { ChangeSummary } from './review/change-summary'

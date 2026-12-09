@@ -305,7 +305,7 @@ export function BrowserElementFeedback({
                   drawingActive.current = true
                   setDrawStrokes((prev) => [
                     ...prev,
-                    { tool: 'pen', color: '#ef4444', points: [{ x, y }] },
+                    { tool: 'pen', color: 'var(--status-danger-ink)', points: [{ x, y }] },
                   ])
                 }}
                 onPointerMove={(event) => {

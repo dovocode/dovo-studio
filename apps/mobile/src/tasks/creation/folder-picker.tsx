@@ -222,7 +222,7 @@ export function FolderPicker({
       {selectedIcon ? (
         <Image source={{ uri: selectedIcon }} style={{ width: 16, height: 16 }} />
       ) : (
-        <Text style={{ fontSize: 8, color: '#fff', fontWeight: '700' }}>
+        <Text style={{ fontSize: 8, color: colors.onSaturated, fontWeight: '700' }}>
           {projectIconInitials(selectedProject)}
         </Text>
       )}

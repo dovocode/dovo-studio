@@ -1,4 +1,13 @@
 import { Schema } from 'effect'
+import {
+  compiledCharacterSkins,
+  densityIds,
+  materialSkinIds,
+  materialSkins,
+  type DensityId,
+  type MaterialSkinId,
+} from '@dovo/design'
+export { densityIds, materialSkinIds, materialSkins, type DensityId, type MaterialSkinId }
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
 import { decodeResult, mutableArray, mutableStruct } from '@dovo/protocol'
 import { fontFamilySchema } from '@dovo/studio-core/fonts'
@@ -3039,73 +3048,8 @@ export function consumeQueuedAgentPrompt(): string | null {
   return next
 }
 
-const skinWindowChromeColors: Record<
-  Exclude<BuiltinStudioSkinId, 'none'>,
-  Record<'dark' | 'light', { background: string; symbol: string }>
-> = {
-  winter: {
-    dark: { background: '#0b1626', symbol: '#93c5e6' },
-    light: { background: '#e7f2fc', symbol: '#3b678e' },
-  },
-  spring: {
-    dark: { background: '#17111c', symbol: '#f4a7c5' },
-    light: { background: '#fdf2f6', symbol: '#9d3d68' },
-  },
-  summer: {
-    dark: { background: '#19130f', symbol: '#ccb092' },
-    light: { background: '#f7efe0', symbol: '#7c5d3f' },
-  },
-  autumn: {
-    dark: { background: '#1c120b', symbol: '#e59f67' },
-    light: { background: '#faf0e6', symbol: '#8c4a1d' },
-  },
-  terminal: {
-    dark: { background: '#07110b', symbol: '#66bd82' },
-    light: { background: '#e8f4eb', symbol: '#2b6a42' },
-  },
-  synthwave: {
-    dark: { background: '#120824', symbol: '#f086d6' },
-    light: { background: '#f7ecff', symbol: '#7e2fa8' },
-  },
-  blueprint: {
-    dark: { background: '#08182e', symbol: '#7cc4fa' },
-    light: { background: '#e8f3ff', symbol: '#1f5799' },
-  },
-  paper: {
-    dark: { background: '#191613', symbol: '#d4c3aa' },
-    light: { background: '#f5efe2', symbol: '#6e5842' },
-  },
-  obsidian: {
-    dark: { background: '#0d0b08', symbol: '#e2b969' },
-    light: { background: '#f7f1e3', symbol: '#7c5b1b' },
-  },
-  oceanic: {
-    dark: { background: '#051926', symbol: '#67d8e8' },
-    light: { background: '#e6f8fb', symbol: '#136b7d' },
-  },
-  arcade: {
-    dark: { background: '#140c03', symbol: '#f3be53' },
-    light: { background: '#fbf1dc', symbol: '#8c530c' },
-  },
-  warcraft: {
-    dark: { background: '#14171f', symbol: '#c8b288' },
-    light: { background: '#efe5ce', symbol: '#6b5332' },
-  },
-  'call-of-duty': {
-    dark: { background: '#101315', symbol: '#9aa7a0' },
-    light: { background: '#e7eae4', symbol: '#4d594c' },
-  },
-  'gta-6': {
-    dark: { background: '#140e20', symbol: '#c89bc9' },
-    light: { background: '#fbe8f2', symbol: '#7f4574' },
-  },
-  'star-trek-tng': {
-    dark: { background: '#0a0c15', symbol: '#b8b4e6' },
-    light: { background: '#f3eee4', symbol: '#665080' },
-  },
-}
-
-/** Native window titlebar / caption colors matching a built-in skin when high contrast is off. */
+/** Native window titlebar / caption colors matching a built-in skin when high contrast is off.
+ * Derived directly from the OKLCH character skin compiler in `@dovo/design`. */
 export function resolveSkinWindowColors(
   skin: StudioSkinId,
   mode: 'dark' | 'light',
@@ -3113,5 +3057,9 @@ export function resolveSkinWindowColors(
 ): { background: string; symbol: string } | null {
   if (highContrast || skin === 'none') return null
   if (!isBuiltinStudioSkinId(skin)) return null
-  return skinWindowChromeColors[skin][mode]
+  const compiled = compiledCharacterSkins[skin][mode]
+  return {
+    background: compiled.hex.sidebar,
+    symbol: compiled.hex['muted-foreground'],
+  }
 }

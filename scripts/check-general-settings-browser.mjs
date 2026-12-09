@@ -2,6 +2,12 @@ import { fileURLToPath } from 'node:url'
 import { readFile, readdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import {
+  colorVisionColors,
+  compiledThemes,
+  highContrastStatusColors,
+  semanticColors,
+} from '../packages/design/dist/index.js'
 import { chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 const core = `export * from '${root}/packages/studio-core/src/shortcuts.ts';import {createContext,useContext} from 'react';
@@ -1050,19 +1056,54 @@ try {
   await openLocal('Appearance')
   await choose('Status colors', 'GitHub colorblind')
   assert.equal(await preference('colorVision'), 'blue-orange')
+  const assertColorNear = async (cssColor, expectedHex, label) => {
+    const rgb = await page.evaluate((value) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 1
+      canvas.height = 1
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = value
+      ctx.fillRect(0, 0, 1, 1)
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3)
+    }, cssColor)
+    const exp = [
+      parseInt(expectedHex.slice(1, 3), 16),
+      parseInt(expectedHex.slice(3, 5), 16),
+      parseInt(expectedHex.slice(5, 7), 16),
+    ]
+    for (let i = 0; i < 3; i++) {
+      assert.ok(
+        Math.abs(rgb[i] - exp[i]) <= 3,
+        `${label} channel ${i}: expected ~${exp[i]} (${expectedHex}), got ${rgb[i]} (${cssColor})`,
+      )
+    }
+  }
   const success = page.getByLabel('Status color preview').getByText('Finished', { exact: true })
-  assert.equal(await success.evaluate((el) => getComputedStyle(el).color), 'rgb(88, 166, 255)')
+  await assertColorNear(
+    await success.evaluate((el) => getComputedStyle(el).color),
+    colorVisionColors.dark.success,
+    'blue-orange dark success',
+  )
   await page.getByRole('switch', { name: 'Higher contrast', exact: true }).click()
   assert.equal(await preference('highContrast'), true)
-  assert.equal(await success.evaluate((el) => getComputedStyle(el).color), 'rgb(173, 220, 255)')
-  assert.equal(
+  await assertColorNear(
+    await success.evaluate((el) => getComputedStyle(el).color),
+    highContrastStatusColors['blue-orange'].dark.success,
+    'blue-orange high-contrast dark success',
+  )
+  await assertColorNear(
     await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--border').trim(),
     ),
-    '#888888',
+    compiledThemes.dovo.highContrastDark.hex.border,
+    'high-contrast dark border',
   )
   assert.equal(await page.evaluate(() => window.diffOptions.options.diffIndicators), 'classic')
-  assert.ok((await page.evaluate(() => window.diffOptions.options.unsafeCSS)).includes('#addcff'))
+  assert.ok(
+    (await page.evaluate(() => window.diffOptions.options.unsafeCSS)).includes(
+      highContrastStatusColors['blue-orange'].dark.success,
+    ),
+  )
   await page.getByLabel('VS Code theme file', { exact: true }).setInputFiles({
     name: 'Accessibility light.json',
     mimeType: 'application/json',
@@ -1076,21 +1117,38 @@ try {
     ),
   })
   await page.waitForFunction(() => window.diffOptions.options.themeType === 'light')
-  assert.ok((await page.evaluate(() => window.diffOptions.options.unsafeCSS)).includes('#023b95'))
-  assert.ok((await page.evaluate(() => window.diffOptions.options.unsafeCSS)).includes('#404040'))
+  assert.ok(
+    (await page.evaluate(() => window.diffOptions.options.unsafeCSS)).includes(
+      highContrastStatusColors['blue-orange'].light.success,
+    ),
+  )
+  assert.ok(
+    (await page.evaluate(() => window.diffOptions.options.unsafeCSS)).includes(
+      compiledThemes.dovo.highContrastLight.hex['muted-foreground'],
+    ),
+  )
   await page.getByRole('button', { name: 'Remove theme', exact: true }).click()
   await page.waitForFunction(() => window.diffOptions.options.themeType === 'dark')
   await choose('Color scheme', 'Light')
-  assert.equal(await success.evaluate((el) => getComputedStyle(el).color), 'rgb(2, 59, 149)')
-  assert.equal(
+  await assertColorNear(
+    await success.evaluate((el) => getComputedStyle(el).color),
+    highContrastStatusColors['blue-orange'].light.success,
+    'blue-orange high-contrast light success',
+  )
+  await assertColorNear(
     await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--border').trim(),
     ),
-    '#777777',
+    compiledThemes.dovo.highContrastLight.hex.border,
+    'high-contrast light border',
   )
   await page.getByRole('switch', { name: 'Higher contrast', exact: true }).click()
   assert.equal(await preference('colorVision'), 'blue-orange')
-  assert.equal(await success.evaluate((el) => getComputedStyle(el).color), 'rgb(5, 80, 174)')
+  await assertColorNear(
+    await success.evaluate((el) => getComputedStyle(el).color),
+    colorVisionColors.light.success,
+    'blue-orange light success',
+  )
   await page.emulateMedia({ forcedColors: 'active' })
   await page.getByRole('combobox', { name: 'App font', exact: true }).focus()
   await page.keyboard.press('Tab')
@@ -1102,7 +1160,11 @@ try {
   await choose('Status colors', 'Normal')
   await choose('Color scheme', 'Dark')
   assert.equal(await preference('colorVision'), 'default')
-  assert.equal(await success.evaluate((el) => getComputedStyle(el).color), 'rgb(138, 213, 176)')
+  await assertColorNear(
+    await success.evaluate((el) => getComputedStyle(el).color),
+    semanticColors.dark.success,
+    'default dark success',
+  )
   await choose('Text size', 'Large')
   await choose('Chat width', 'Full width')
   await choose('Animations', 'Reduce')

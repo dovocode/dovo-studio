@@ -1855,6 +1855,45 @@ function WorkbenchContent({
                       run: () =>
                         updateAppPreferences({ skin: skin === custom.id ? 'none' : custom.id }),
                     })),
+                    ...(
+                      [
+                        ['solid', 'Solid Matte', ['material', 'skin', 'solid', 'matte', 'opaque']],
+                        [
+                          'liquid-glass',
+                          'Liquid Glass',
+                          ['material', 'skin', 'glass', 'frosted', 'blur', 'translucent'],
+                        ],
+                        [
+                          'machined',
+                          'Tactile Machined',
+                          ['material', 'skin', 'machined', 'bevel', 'aluminum', 'anodized'],
+                        ],
+                        [
+                          'swiss-editorial',
+                          'Swiss Editorial',
+                          ['material', 'skin', 'swiss', 'editorial', 'sharp', 'grid'],
+                        ],
+                      ] as const
+                    ).map(([id, name, aliases]) => ({
+                      id: `dovo.material.${id}`,
+                      title: uiText(`Material skin: ${name}`),
+                      category: uiText('Appearance'),
+                      aliases,
+                      run: () => updateAppPreferences({ materialSkin: id }),
+                    })),
+                    ...(
+                      [
+                        ['compact', 'Compact', ['density', 'compact', 'tight', 'dense']],
+                        ['comfortable', 'Comfortable', ['density', 'comfortable', 'default']],
+                        ['spacious', 'Spacious', ['density', 'spacious', 'relaxed', 'roomy']],
+                      ] as const
+                    ).map(([id, name, aliases]) => ({
+                      id: `dovo.density.${id}`,
+                      title: uiText(`Spatial density: ${name}`),
+                      category: uiText('Appearance'),
+                      aliases,
+                      run: () => updateAppPreferences({ density: id }),
+                    })),
                     {
                       id: 'dovo.skin.audio-toggle',
                       title: skinAudio

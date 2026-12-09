@@ -6,12 +6,7 @@ import { Button } from '../ui/button'
 import { Textarea } from '../ui/textarea'
 import { cn } from '../../lib/utils'
 export function PromptInput({ className, ...props }: ComponentProps<'form'>) {
-  return (
-    <form
-      className={cn('w-full overflow-hidden rounded-xl border bg-card', className)}
-      {...props}
-    />
-  )
+  return <form className={cn('w-full', className)} {...props} />
 }
 export function PromptInputTextarea({
   className,
@@ -22,7 +17,7 @@ export function PromptInputTextarea({
   return (
     <Textarea
       className={cn(
-        'min-h-16 max-h-48 resize-none rounded-none border-0 bg-transparent px-3 py-3 text-[0.8125rem] shadow-none [field-sizing:content] focus-visible:ring-0',
+        'resize-none rounded-none border-0 bg-transparent text-[0.8125rem] shadow-none [field-sizing:content] focus-visible:ring-0',
         className,
       )}
       onKeyDown={(event) => {
@@ -47,15 +42,10 @@ export function PromptInputTextarea({
   )
 }
 export function PromptInputFooter({ className, ...props }: ComponentProps<'div'>) {
-  return (
-    <div
-      className={cn('flex items-center justify-between gap-1 px-2 pb-2', className)}
-      {...props}
-    />
-  )
+  return <div className={cn(className)} {...props} />
 }
 export function PromptInputTools({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('flex min-w-0 items-center gap-1', className)} {...props} />
+  return <div className={cn(className)} {...props} />
 }
 export function PromptInputSubmit({
   busy,

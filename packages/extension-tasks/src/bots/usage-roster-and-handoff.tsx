@@ -93,9 +93,9 @@ export function ChatTerminalHandoffBanner({
   const uiText = useInterfaceText()
   if (owner.kind === 'interactive-pty') {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-status-warning-border bg-status-warning-soft px-3 py-2 text-xs">
         <div className="flex items-center gap-1.5 font-medium text-foreground">
-          <Terminal className="size-4 text-amber-600" />
+          <Terminal className="size-4 text-status-warning" />
           {uiText('Active in interactive terminal on {value0}', { value0: computerName })}
         </div>
         <div className="flex items-center gap-1.5">

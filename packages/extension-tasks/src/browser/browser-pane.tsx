@@ -62,7 +62,6 @@ import {
   studioReference,
   browserTabActivitySchema,
   remoteBrowserCloseResultSchema,
-  type BrowserTabCategory,
   type BrowserTabState,
   type BrowserWebsiteCustomization,
 } from '@dovo/protocol'
@@ -305,7 +304,7 @@ function BrowserToolbar({
     <form
       {...props}
       ref={form}
-      className={cn('studio-browser-toolbar flex min-w-0 shrink-0 items-center gap-1', className)}
+      className={cn('studio-browser-toolbar flex min-w-0 shrink-0 items-center', className)}
       data-compact={compact}
       style={compact ? { paddingInline: 2, columnGap: 2 } : undefined}
     >
@@ -2481,7 +2480,6 @@ function BrowserContent({
   const sidebarTabs = recentBrowserTabs(tabs, sortByActivity)
   const pinnedTabs = sidebarTabs.filter((tab) => tab.pinned)
   const tabDensity = preferences.threadDensity ?? 'compact'
-  const [tabCategoryFilter, setTabCategoryFilter] = useState<'all' | BrowserTabCategory>('all')
   const tabSections = (['active', 'snoozed', 'settled'] as const)
     .map((category) => ({
       category,
@@ -2489,13 +2487,8 @@ function BrowserContent({
       open: category === 'active' || openTabSections[category],
     }))
     .filter((section) => section.category === 'active' || section.tabs.length)
-  const visibleTabSections =
-    tabCategoryFilter === 'all'
-      ? tabSections
-      : tabSections.filter((section) => section.category === tabCategoryFilter)
-  const displayedTabSections = visibleTabSections.length ? visibleTabSections : tabSections
   let bottomTabSectionIndex = 0
-  displayedTabSections.forEach((section, index) => {
+  tabSections.forEach((section, index) => {
     if (section.open) bottomTabSectionIndex = index + 1
   })
   const renderTab = (tab: BrowserTab, target?: BrowserTabTarget) => (
@@ -2822,7 +2815,7 @@ function BrowserContent({
         <IconButton
           type="button"
           label="Browser options"
-          className="studio-browser-options size-8 shrink-0"
+          className="studio-browser-options shrink-0"
         >
           <Ellipsis size={18} className="rotate-90" />
         </IconButton>
@@ -3434,7 +3427,7 @@ function BrowserContent({
       <IconButton
         label="Return to tab home"
         type="button"
-        className="size-8 shrink-0"
+        className="shrink-0"
         disabled={busy}
         onClick={() => returnHome(tab)}
       >
@@ -3472,7 +3465,7 @@ function BrowserContent({
           <IconButton
             type="button"
             label="Keyboard"
-            className="size-8 shrink-0"
+            className="shrink-0"
             disabled={!remoteOnline}
             onClick={() => remote.current?.keyboard()}
           >
@@ -3483,7 +3476,7 @@ function BrowserContent({
           <IconButton
             type="button"
             label={bookmarked ? 'Remove bookmark' : 'Bookmark page'}
-            className="size-8 shrink-0"
+            className="shrink-0"
             disabled={!tab.url || !restorableTab(tab)}
             aria-pressed={bookmarked}
             onClick={toggleBookmark}
@@ -3589,7 +3582,7 @@ function BrowserContent({
               : uiText('Reconnect')
         }
         type="button"
-        className="size-8 shrink-0"
+        className="shrink-0"
         aria-busy={mode === 'remote' && remoteLoading}
         disabled={busy || (mode !== 'remote' && !url)}
         onClick={() => {
@@ -3625,7 +3618,7 @@ function BrowserContent({
             {!compact && historyButton('forward')}
             {!addressInPaneHeader && reloadControl}
             {!addressInPaneHeader && !compact && homeControl}
-            <div className="studio-browser-address relative z-20 flex min-w-0 flex-1 items-center">
+            <div className="studio-browser-address relative z-20 flex min-w-0 items-center">
               <BrowserAddressInput
                 value={input}
                 siteInfo={!compact && siteInformation ? siteInformation : undefined}
@@ -4036,7 +4029,7 @@ function BrowserContent({
                     variant="ghost"
                     aria-label="Bookmarks"
                     title="Bookmarks"
-                    className="studio-browser-library-button h-7 min-w-0 flex-1 justify-start gap-1 rounded-lg px-1.5 text-xs text-foreground/80 hover:bg-accent hover:text-foreground"
+                    className="studio-browser-library-button h-7 min-w-0 gap-1 rounded-lg text-xs text-foreground/80 hover:bg-accent hover:text-foreground"
                     onClick={() => setLibraryView('bookmarks')}
                   >
                     <BookOpen size={13} className="shrink-0" />
@@ -4055,67 +4048,7 @@ function BrowserContent({
                 </div>
               </div>
               <div className="studio-sidebar-list flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5">
-                {tabSections.length > 1 && (
-                  <div
-                    role="group"
-                    aria-label={uiText('Quick tab filters')}
-                    className="mb-1.5 mt-1 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
-                  >
-                    {(
-                      [
-                        {
-                          id: 'all' as const,
-                          label: uiText('All'),
-                          count:
-                            pinnedTabs.length +
-                            tabSections.reduce((sum, section) => sum + section.tabs.length, 0),
-                        },
-                        ...tabSections.map((section) => ({
-                          id: section.category,
-                          label:
-                            section.category === 'active'
-                              ? uiText('Open')
-                              : section.category === 'snoozed'
-                                ? uiText('Snoozed')
-                                : uiText('Settled'),
-                          count:
-                            section.category === 'active'
-                              ? pinnedTabs.length + section.tabs.length
-                              : section.tabs.length,
-                        })),
-                      ] satisfies {
-                        id: 'all' | BrowserTabCategory
-                        label: string
-                        count: number
-                      }[]
-                    ).map((pill) => {
-                      const active = tabCategoryFilter === pill.id
-                      return (
-                        <button
-                          key={pill.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            const next =
-                              tabCategoryFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
-                            setTabCategoryFilter(next)
-                            if (next === 'snoozed' || next === 'settled')
-                              setOpenTabSections((previous) => ({ ...previous, [next]: true }))
-                          }}
-                          className={`relative inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1 px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-                            active
-                              ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary'
-                              : 'text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          <span>{pill.label}</span>
-                          <span className="tabular-nums opacity-55">{pill.count}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-                {displayedTabSections.map(({ category, tabs: groupTabs, open }, index) => {
+                {tabSections.map(({ category, tabs: groupTabs, open }, index) => {
                   return (
                     <BrowserTabGroup
                       key={category}

@@ -121,7 +121,7 @@ export function ActionMenu({
           backgroundColor: colors.surface,
           borderWidth: 1,
           borderColor: colors.border,
-          boxShadow: '0 6px 24px #00000030',
+          boxShadow: `0 6px 24px ${colors.shadow}`,
           overflow: 'hidden',
         }}
       >

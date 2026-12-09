@@ -22,7 +22,7 @@ export function BrowserTabActivity({
       title="An agent is connected to this tab"
       className="shrink-0"
     >
-      <Bot className={pinned ? 'size-2.5' : 'size-3'} />
+      <Bot className={pinned ? 'size-2' : 'size-3'} />
     </span>
   ) : null
   const activityShown = !!(
@@ -41,8 +41,8 @@ export function BrowserTabActivity({
           aria-label={activityShown ? 'Tab activity' : undefined}
           aria-hidden={!activityShown || undefined}
           className={cn(
-            'studio-browser-tab-activity relative flex min-w-0 shrink-0 flex-wrap items-center text-status-success',
-            pinned ? 'max-w-full justify-center gap-0.5 px-0.5 pb-1.5' : 'gap-1',
+            'studio-browser-tab-activity flex min-w-0 shrink-0 flex-wrap items-center text-status-success',
+            !pinned && 'relative gap-1',
           )}
         >
           {state && (
@@ -54,13 +54,13 @@ export function BrowserTabActivity({
                     data-browser-activity="audio"
                     label={`${state.muted ? 'Unmute' : 'Mute'} tab ${title}`}
                     aria-pressed={state.muted}
-                    className={cn('shrink-0', pinned ? 'size-4' : 'size-5')}
+                    className={cn('shrink-0', !pinned && 'size-5')}
                     onClick={onMute}
                   >
                     {state.muted ? (
-                      <VolumeX className={pinned ? 'size-2.5' : 'size-3'} />
+                      <VolumeX className={pinned ? 'size-2' : 'size-3'} />
                     ) : (
-                      <Volume2 className={pinned ? 'size-2.5' : 'size-3'} />
+                      <Volume2 className={pinned ? 'size-2' : 'size-3'} />
                     )}
                   </IconButton>
                 ) : (
@@ -79,7 +79,7 @@ export function BrowserTabActivity({
                   aria-label={`Microphone on in ${title}`}
                   title="Microphone on"
                 >
-                  <Mic className={pinned ? 'size-2.5' : 'size-3'} />
+                  <Mic className={pinned ? 'size-2' : 'size-3'} />
                 </span>
               )}
               {state.screenSharing && (
@@ -89,7 +89,7 @@ export function BrowserTabActivity({
                   aria-label={`Screen sharing in ${title}`}
                   title="Screen sharing"
                 >
-                  <ScreenShare className={pinned ? 'size-2.5' : 'size-3'} />
+                  <ScreenShare className={pinned ? 'size-2' : 'size-3'} />
                 </span>
               )}
               {state.camera && (
@@ -99,7 +99,7 @@ export function BrowserTabActivity({
                   aria-label={`Camera on in ${title}`}
                   title="Camera on"
                 >
-                  <Camera className={pinned ? 'size-2.5' : 'size-3'} />
+                  <Camera className={pinned ? 'size-2' : 'size-3'} />
                 </span>
               )}
               {agentBadge}

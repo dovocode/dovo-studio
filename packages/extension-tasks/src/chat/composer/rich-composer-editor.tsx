@@ -452,7 +452,7 @@ export default function RichComposerEditor(props: RichComposerEditorProps) {
         editor.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)))
       }}
       className={cn(
-        'dovo-rich-composer-host min-h-24 max-h-64 overflow-y-auto px-4 pt-4 pb-2 text-[0.8125rem]',
+        'dovo-rich-composer-host overflow-y-auto text-[0.8125rem]',
         props.hidden && 'hidden',
       )}
     />

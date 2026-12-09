@@ -46,6 +46,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { HeaderMainSlot, Button, Tooltip, TooltipContent, TooltipTrigger } from '@dovo/studio-ui'
+import { AppearanceSwitcher } from './appearance-switcher'
 import { SafeSkinSvg } from './safe-skin-svg'
 import { useSkinPreviewOverride } from './skin-preview-store'
 
@@ -199,6 +200,7 @@ export function TitleBar({
             <HeaderMainSlot />
           </div>
           <div className="studio-titlebar-actions">
+            <AppearanceSwitcher />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -231,7 +233,9 @@ export function TitleBar({
                   <Search size={14} aria-hidden="true" />
                   <span className="sr-only">Search commands</span>
                   {shortcutBinding('palette', shortcutOverrides) && (
-                    <kbd>{applicationShortcutLabel('palette', shortcutOverrides)}</kbd>
+                    <kbd data-slot="kbd">
+                      {applicationShortcutLabel('palette', shortcutOverrides)}
+                    </kbd>
                   )}
                 </Button>
               </TooltipTrigger>

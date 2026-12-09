@@ -452,7 +452,10 @@ app.ontoolresult = (response) => {
   }
 }
 app.onhostcontextchanged = (context) => {
-  if (context.theme) document.documentElement.dataset.theme = context.theme
+  if (context.theme) {
+    document.documentElement.dataset.theme = context.theme
+    document.documentElement.dataset.polarity = context.theme
+  }
 }
 app.onteardown = async () => {
   disposed = true
@@ -464,7 +467,9 @@ app.onteardown = async () => {
 void app
   .connect()
   .then(() => {
-    document.documentElement.dataset.theme = app.getHostContext()?.theme ?? 'light'
+    const initialTheme = app.getHostContext()?.theme ?? 'light'
+    document.documentElement.dataset.theme = initialTheme
+    document.documentElement.dataset.polarity = initialTheme
     render()
   })
   .catch(fail)

@@ -19,11 +19,11 @@ function Icon({ url }: { url: string }) {
       height={16}
       loading="eager"
       referrerPolicy="no-referrer"
-      className="size-4 shrink-0 rounded-[4px] object-contain"
+      className="studio-browser-favicon-icon shrink-0 rounded-[4px] object-contain"
       onError={() => setFailed(true)}
     />
   ) : (
-    <Globe2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    <Globe2 aria-hidden className="studio-browser-favicon-icon shrink-0 text-muted-foreground" />
   )
 }
 export function BrowserFavicon({ tab }: { tab: BrowserTab }) {

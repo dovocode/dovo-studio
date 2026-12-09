@@ -353,7 +353,7 @@ function TaskListRowView({
         ) : (
           <Text
             style={{
-              color: '#fff',
+              color: colors.onSaturated,
               fontSize: settled ? 8 : minimal ? 9 : 11,
               fontWeight: '700',
             }}

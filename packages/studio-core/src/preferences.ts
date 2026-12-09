@@ -28,6 +28,7 @@ import {
 } from '@dovo/protocol'
 import { useMemo, useSyncExternalStore } from 'react'
 import { Schema } from 'effect'
+import { compiledThemes, densityIds, materialSkinIds } from '@dovo/design'
 import { fontFamilySchema, terminalFontSizeSchema } from './fonts'
 import { studioThemeIds, studioThemes } from './themes'
 import { defaultStudioSkinAudio, defaultStudioSkinAudioVolume } from './skin-audio'
@@ -104,6 +105,8 @@ const schema = mutableStruct({
   quitShortcut: Schema.Literals(['immediate', 'hold', 'disabled']),
   theme: Schema.Literals(['dark', 'light', 'system']),
   themePalette: Schema.Literals([...studioThemeIds]),
+  materialSkin: Schema.Literals([...materialSkinIds]),
+  density: Schema.Literals([...densityIds]),
   skin: studioSkinPreferenceSchema,
   skinEffects: Schema.Literals([...studioSkinEffects]),
   skinAudio: Schema.Boolean,
@@ -261,6 +264,8 @@ export const defaultAppPreferences: AppPreferences = {
   turnAnnouncements: 'off',
   interfaceLanguage: 'en-US',
   themePalette: 'dovo',
+  materialSkin: 'solid',
+  density: 'comfortable',
   skin: defaultStudioSkin,
   skinEffects: defaultStudioSkinEffects,
   skinAudio: defaultStudioSkinAudio,
@@ -587,7 +592,12 @@ export function useDiffOptions() {
           unsafeCSS: [
             `:host { --diffs-addition-color-override: ${statusColors(code.type, colorVision, highContrast).success}; --diffs-deletion-color-override: ${statusColors(code.type, colorVision, highContrast).error}; }`,
             highContrast
-              ? `:host { --diffs-fg-number-override: ${code.type === 'dark' ? '#cccccc' : '#404040'}; }`
+              ? `:host { --diffs-fg-number-override: ${
+                  (code.type === 'dark'
+                    ? compiledThemes.dovo.highContrastDark
+                    : compiledThemes.dovo.highContrastLight
+                  ).hex['muted-foreground']
+                }; }`
               : '',
           ].join('\n'),
         },

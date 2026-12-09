@@ -783,7 +783,7 @@ export function TaskAgents({
         })}
       </div>
       <footer className="sticky bottom-0 mt-4 flex gap-3 border-t bg-background px-4 py-3 text-[0.6875rem] text-muted-foreground">
-        <span className={working ? 'text-blue-400' : ''}>{working} working</span>
+        <span className={working ? 'text-status-info' : ''}>{working} working</span>
         <span>{agents.length + remote.length} total</span>
         {hidden > 0 && <span>{hidden} hidden</span>}
         {!connected && <span className="ml-auto">Offline · saved state</span>}

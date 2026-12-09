@@ -1,6 +1,6 @@
 import { generatedAssetsCache } from './generated-assets-cache.mjs'
 import { build } from 'esbuild'
-import { tokenStyles } from '../packages/design/src/tokens.ts'
+import { kernelStyles } from '../packages/design/dist/tokens.js'
 import { createRequire } from 'node:module'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -10,11 +10,10 @@ const require = createRequire(new URL('../packages/web-ui/package.json', import.
 const cssDependencies = []
 const { compile } = require('@tailwindcss/node')
 const { Scanner } = require('@tailwindcss/oxide')
-const source = (await readFile(root + 'packages/web-ui/src/styles.css', 'utf8')).replace(
-  "@import '@dovo/design/tokens.css';",
-  '',
-)
-const compiler = await compile(source + '\n' + tokenStyles, {
+const source = (await readFile(root + 'packages/web-ui/src/styles.css', 'utf8'))
+  .replace("@import '@dovo/design/kernel.css';", '')
+  .replace("@import '@dovo/design/tokens.css';", '')
+const compiler = await compile(source + '\n' + kernelStyles, {
   base: root + 'packages/web-ui/src',
   onDependency(path) {
     cssDependencies.push(path)
@@ -35,7 +34,7 @@ const cache = await generatedAssetsCache(
     ...cssDependencies,
     ...scanner.files,
     root + 'packages/web-ui/src/styles.css',
-    root + 'packages/design/src/tokens.ts',
+    root + 'packages/design/dist/tokens.js',
   ],
 )
 if (cache.current) process.exit(0)

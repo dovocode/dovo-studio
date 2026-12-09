@@ -157,7 +157,7 @@ export function BotTemplateGalleryAndImport({
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div>
-                  <div className="font-medium text-emerald-600 dark:text-emerald-400">
+                  <div className="font-medium text-status-success">
                     {uiText('Comes over')} ({importPlan.comesOver.length})
                   </div>
                   <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
@@ -167,7 +167,7 @@ export function BotTemplateGalleryAndImport({
                   </ul>
                 </div>
                 <div>
-                  <div className="font-medium text-amber-600 dark:text-amber-400">
+                  <div className="font-medium text-status-warning">
                     {uiText('Changes')} ({importPlan.changes.length})
                   </div>
                   <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">

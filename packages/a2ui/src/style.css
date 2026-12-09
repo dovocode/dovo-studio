@@ -1,28 +1,20 @@
+/* A2UI Embedded Surface Stylesheet — Bound strictly to @dovo/design Tier 2 OKLCH tokens.
+ * Zero hardcoded #hex, rgb(), !important, or sRGB color-mix. */
 :root {
   color-scheme: light;
-  --background: #f5f6f8;
-  --foreground: #363d48;
-  --border: #dde2e8;
-  --muted: #596371;
-  --accent: #3565a1;
-  --on-accent: #ffffff;
-  --surface: #fbfcfd;
-  --success: #08734f;
-  --warning: #855700;
-  --danger: #ba2549;
+  --background: var(--surface-l0-canvas);
+  --foreground: var(--ink-primary);
+  --border: var(--border-default);
+  --muted: var(--ink-secondary);
+  --accent: var(--ink-accent);
+  --on-accent: var(--ink-on-accent);
+  --surface: var(--surface-l2-module);
+  --success: var(--status-success-ink);
+  --warning: var(--status-warning-ink);
+  --danger: var(--status-danger-ink);
 }
-:root[data-theme='dark'] {
+:root:is([data-theme='dark'], [data-polarity='dark']) {
   color-scheme: dark;
-  --background: #0c0c0e;
-  --foreground: #d4d7dd;
-  --border: #2b2b30;
-  --muted: #a1a7b2;
-  --accent: #89bde3;
-  --on-accent: #0c0c0e;
-  --surface: #171719;
-  --success: #8ad5b0;
-  --warning: #e7c681;
-  --danger: #ff7e97;
 }
 * {
   box-sizing: border-box;
@@ -331,9 +323,9 @@ a2ui-react-timeline {
 .table-tools > .caption {
   margin-left: auto;
 }
-.table-tools input {
+.table-tools input:not([type='checkbox']):not([type='radio']) {
   flex: 1 1 100%;
-  background: var(--background) !important;
+  background: var(--background);
 }
 .table-scroll {
   container-type: inline-size;
@@ -372,7 +364,7 @@ a2ui-react-timeline {
   border-bottom: 0;
 }
 .table-grid > tbody > tr[data-selected='true'] {
-  background: color-mix(in srgb, var(--accent) 9%, var(--background));
+  background: color-mix(in oklch, var(--accent) 9%, var(--background));
 }
 .sort-button {
   background: transparent;
@@ -450,10 +442,10 @@ table.diff-lines {
   border-top: 1px solid var(--border);
 }
 .diff-lines [data-change='add'] {
-  background: color-mix(in srgb, var(--success) 12%, var(--background));
+  background: color-mix(in oklch, var(--success) 12%, var(--background));
 }
 .diff-lines [data-change='delete'] {
-  background: color-mix(in srgb, var(--danger) 12%, var(--background));
+  background: color-mix(in oklch, var(--danger) 12%, var(--background));
 }
 .visually-hidden {
   position: absolute;
@@ -632,7 +624,7 @@ table.diff-lines {
 }
 
 .a2ui-modal::backdrop {
-  background: rgb(0 0 0 / 45%);
+  background: var(--backdrop-scrim);
 }
 
 .modal-header {

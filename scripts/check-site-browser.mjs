@@ -1,3 +1,4 @@
+import { compiledThemes } from '../packages/design/dist/index.js'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -101,10 +102,28 @@ try {
           1,
         )
       }
-      assert.equal(
-        await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
-        'rgb(12, 12, 14)',
-      )
+      const bodyBg = await page.evaluate(() => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 1
+        canvas.height = 1
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = getComputedStyle(document.body).backgroundColor
+        ctx.fillRect(0, 0, 1, 1)
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+        return [r, g, b]
+      })
+      const expectedHex = compiledThemes.dovo.dark.hex.background
+      const expectedRgb = [
+        parseInt(expectedHex.slice(1, 3), 16),
+        parseInt(expectedHex.slice(3, 5), 16),
+        parseInt(expectedHex.slice(5, 7), 16),
+      ]
+      for (let i = 0; i < 3; i++) {
+        assert.ok(
+          Math.abs(bodyBg[i] - expectedRgb[i]) <= 2,
+          `Expected body background channel ${i} near ${expectedRgb[i]}, got ${bodyBg[i]}`,
+        )
+      }
       if (route !== '/docs/') {
         const mobile = page.getByRole('region', { name: 'Mobile availability' })
         assert.equal(await mobile.getByText('Work in progress', { exact: true }).isVisible(), true)

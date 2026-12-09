@@ -1,4 +1,11 @@
-import { designTokens } from '@dovo/design'
+import {
+  characterSkinSpecs,
+  compiledCharacterSkins,
+  compiledThemes,
+  designTokens,
+  oklchToHex,
+  type CharacterSkinId,
+} from '@dovo/design'
 import { accessibleThemeColors, statusColors } from '@dovo/studio-core/accessibility'
 import { nativeCodeColors, type resolveCodeTheme } from '@dovo/studio-core/code-themes'
 import * as ReactNative from 'react-native'
@@ -15,7 +22,6 @@ import {
   defaultStudioSkin,
   defaultStudioSkinEffects,
   resolveStudioSkin,
-  type BuiltinStudioSkinId,
   type CustomStudioSkin,
   type StudioSkinEffects,
   type StudioSkinId,
@@ -30,415 +36,9 @@ const platformOs = (): string => {
   }
 }
 
-const mobileSkinColorOverrides: Record<
-  Exclude<BuiltinStudioSkinId, 'none'>,
-  Record<
-    StudioThemeMode,
-    {
-      background: string
-      surface: string
-      elevated: string
-      border: string
-      text: string
-      muted: string
-      accent: string
-      selection: string
-      action: string
-      onAccent: string
-    }
-  >
-> = {
-  winter: {
-    dark: {
-      background: '#08111e',
-      surface: '#0f1d30',
-      elevated: '#12233a',
-      border: 'rgba(148, 210, 255, 0.16)',
-      text: '#e6f2fc',
-      muted: '#8bb0ce',
-      accent: '#38bdf8',
-      selection: 'rgba(56, 189, 248, 0.16)',
-      action: '#0ea5e9',
-      onAccent: '#031524',
-    },
-    light: {
-      background: '#f2f7fc',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(14, 116, 174, 0.16)',
-      text: '#0d2238',
-      muted: '#4c6f91',
-      accent: '#0284c7',
-      selection: 'rgba(2, 132, 199, 0.12)',
-      action: '#0284c7',
-      onAccent: '#ffffff',
-    },
-  },
-  spring: {
-    dark: {
-      background: '#16101b',
-      surface: '#211828',
-      elevated: '#281d31',
-      border: 'rgba(244, 114, 182, 0.2)',
-      text: '#fbeff5',
-      muted: '#c5a5b9',
-      accent: '#f472b6',
-      selection: 'rgba(244, 114, 182, 0.17)',
-      action: '#ec4899',
-      onAccent: '#ffffff',
-    },
-    light: {
-      background: '#fdf5f8',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(219, 39, 119, 0.18)',
-      text: '#2d1424',
-      muted: '#7d4a65',
-      accent: '#db2777',
-      selection: 'rgba(219, 39, 119, 0.12)',
-      action: '#db2777',
-      onAccent: '#ffffff',
-    },
-  },
-  summer: {
-    dark: {
-      background: '#14100d',
-      surface: '#1f1813',
-      elevated: '#251d17',
-      border: 'rgba(251, 191, 36, 0.15)',
-      text: '#f8efe4',
-      muted: '#bfa78f',
-      accent: '#fbbf24',
-      selection: 'rgba(251, 191, 36, 0.16)',
-      action: '#f59e0b',
-      onAccent: '#1c0f04',
-    },
-    light: {
-      background: '#fbf7ef',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(180, 112, 24, 0.16)',
-      text: '#2e1d0f',
-      muted: '#7c6044',
-      accent: '#d97706',
-      selection: 'rgba(217, 119, 6, 0.12)',
-      action: '#d97706',
-      onAccent: '#ffffff',
-    },
-  },
-  autumn: {
-    dark: {
-      background: '#18100a',
-      surface: '#24180f',
-      elevated: '#2b1d13',
-      border: 'rgba(251, 146, 60, 0.2)',
-      text: '#faf0e6',
-      muted: '#c4a488',
-      accent: '#fb923c',
-      selection: 'rgba(251, 146, 60, 0.17)',
-      action: '#ea580c',
-      onAccent: '#ffffff',
-    },
-    light: {
-      background: '#fcf6ef',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(194, 65, 12, 0.18)',
-      text: '#2c170b',
-      muted: '#7d5438',
-      accent: '#c2410c',
-      selection: 'rgba(194, 65, 12, 0.12)',
-      action: '#c2410c',
-      onAccent: '#ffffff',
-    },
-  },
-  terminal: {
-    dark: {
-      background: '#050b07',
-      surface: '#0a160f',
-      elevated: '#0d1c13',
-      border: 'rgba(52, 245, 122, 0.2)',
-      text: '#cef5d8',
-      muted: '#66a37a',
-      accent: '#34f57a',
-      selection: 'rgba(52, 245, 122, 0.15)',
-      action: '#34f57a',
-      onAccent: '#031208',
-    },
-    light: {
-      background: '#f1f7f2',
-      surface: '#fafdfb',
-      elevated: '#fafdfb',
-      border: 'rgba(21, 128, 61, 0.2)',
-      text: '#0d2b18',
-      muted: '#376d4a',
-      accent: '#15803d',
-      selection: 'rgba(21, 128, 61, 0.12)',
-      action: '#15803d',
-      onAccent: '#f2fbf4',
-    },
-  },
-  synthwave: {
-    dark: {
-      background: '#0d071c',
-      surface: '#170d2e',
-      elevated: '#1f123c',
-      border: 'rgba(244, 63, 94, 0.24)',
-      text: '#f8eefe',
-      muted: '#b99bd1',
-      accent: '#f43f5e',
-      selection: 'rgba(244, 63, 94, 0.18)',
-      action: '#ec4899',
-      onAccent: '#ffffff',
-    },
-    light: {
-      background: '#faf2ff',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(190, 24, 93, 0.18)',
-      text: '#240f36',
-      muted: '#74488f',
-      accent: '#be185d',
-      selection: 'rgba(190, 24, 93, 0.12)',
-      action: '#be185d',
-      onAccent: '#ffffff',
-    },
-  },
-  blueprint: {
-    dark: {
-      background: '#071426',
-      surface: '#0d203a',
-      elevated: '#11294a',
-      border: 'rgba(96, 165, 250, 0.24)',
-      text: '#e6f1fe',
-      muted: '#8fb4dc',
-      accent: '#60a5fa',
-      selection: 'rgba(96, 165, 250, 0.18)',
-      action: '#3b82f6',
-      onAccent: '#ffffff',
-    },
-    light: {
-      background: '#eff6ff',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(29, 78, 216, 0.2)',
-      text: '#0e2447',
-      muted: '#46689b',
-      accent: '#1d4ed8',
-      selection: 'rgba(29, 78, 216, 0.12)',
-      action: '#1d4ed8',
-      onAccent: '#ffffff',
-    },
-  },
-  paper: {
-    dark: {
-      background: '#171411',
-      surface: '#211d18',
-      elevated: '#28231d',
-      border: 'rgba(168, 152, 126, 0.24)',
-      text: '#f3ece0',
-      muted: '#b8a892',
-      accent: '#d97706',
-      selection: 'rgba(217, 119, 6, 0.16)',
-      action: '#b91c1c',
-      onAccent: '#fef2f2',
-    },
-    light: {
-      background: '#f7f1e5',
-      surface: '#fdfbf6',
-      elevated: '#ffffff',
-      border: 'rgba(148, 128, 102, 0.28)',
-      text: '#231c15',
-      muted: '#6e5e4d',
-      accent: '#b91c1c',
-      selection: 'rgba(185, 28, 28, 0.11)',
-      action: '#b91c1c',
-      onAccent: '#ffffff',
-    },
-  },
-  obsidian: {
-    dark: {
-      background: '#0a0907',
-      surface: '#14110c',
-      elevated: '#1b1610',
-      border: 'rgba(245, 158, 11, 0.24)',
-      text: '#faf4e6',
-      muted: '#bcae92',
-      accent: '#f59e0b',
-      selection: 'rgba(245, 158, 11, 0.18)',
-      action: '#d97706',
-      onAccent: '#0a0907',
-    },
-    light: {
-      background: '#fbf9f3',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(161, 98, 7, 0.22)',
-      text: '#211a0e',
-      muted: '#705e3e',
-      accent: '#a16207',
-      selection: 'rgba(161, 98, 7, 0.12)',
-      action: '#a16207',
-      onAccent: '#ffffff',
-    },
-  },
-  oceanic: {
-    dark: {
-      background: '#04141f',
-      surface: '#082030',
-      elevated: '#0c2a3e',
-      border: 'rgba(6, 182, 212, 0.24)',
-      text: '#e6f9fc',
-      muted: '#82bac8',
-      accent: '#06b6d4',
-      selection: 'rgba(6, 182, 212, 0.18)',
-      action: '#0891b2',
-      onAccent: '#ffffff',
-    },
-    light: {
-      background: '#edfbfd',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(8, 145, 178, 0.2)',
-      text: '#082834',
-      muted: '#3e6f7e',
-      accent: '#0891b2',
-      selection: 'rgba(8, 145, 178, 0.12)',
-      action: '#0891b2',
-      onAccent: '#ffffff',
-    },
-  },
-  arcade: {
-    dark: {
-      background: '#110a02',
-      surface: '#191004',
-      elevated: '#221506',
-      border: 'rgba(251, 191, 36, 0.28)',
-      text: '#fef3c7',
-      muted: '#d4a359',
-      accent: '#fbbf24',
-      selection: 'rgba(251, 191, 36, 0.18)',
-      action: '#f59e0b',
-      onAccent: '#110a02',
-    },
-    light: {
-      background: '#fdf7eb',
-      surface: '#fffdf7',
-      elevated: '#ffffff',
-      border: 'rgba(180, 83, 9, 0.24)',
-      text: '#2b1804',
-      muted: '#7d5220',
-      accent: '#b45309',
-      selection: 'rgba(180, 83, 9, 0.12)',
-      action: '#b45309',
-      onAccent: '#ffffff',
-    },
-  },
-  warcraft: {
-    dark: {
-      background: '#0f1116',
-      surface: '#191d26',
-      elevated: '#1e232e',
-      border: 'rgba(216, 171, 84, 0.2)',
-      text: '#f2e8d4',
-      muted: '#aba18e',
-      accent: '#e0b458',
-      selection: 'rgba(216, 171, 84, 0.17)',
-      action: '#a52424',
-      onAccent: '#fef3c7',
-    },
-    light: {
-      background: '#f5efe1',
-      surface: '#fcf9f2',
-      elevated: '#fffdf8',
-      border: 'rgba(154, 107, 31, 0.2)',
-      text: '#281e11',
-      muted: '#6e593d',
-      accent: '#9a6714',
-      selection: 'rgba(154, 103, 20, 0.14)',
-      action: '#9b1c1c',
-      onAccent: '#fef3c7',
-    },
-  },
-  'call-of-duty': {
-    dark: {
-      background: '#0b0d0f',
-      surface: '#15191d',
-      elevated: '#1a1f24',
-      border: 'rgba(148, 163, 184, 0.16)',
-      text: '#e8edf0',
-      muted: '#8c9aa0',
-      accent: '#f59e0b',
-      selection: 'rgba(245, 158, 11, 0.16)',
-      action: '#f59e0b',
-      onAccent: '#0b0d0f',
-    },
-    light: {
-      background: '#eff1ed',
-      surface: '#fafbf9',
-      elevated: '#ffffff',
-      border: 'rgba(74, 89, 72, 0.18)',
-      text: '#171e18',
-      muted: '#546153',
-      accent: '#b45309',
-      selection: 'rgba(180, 83, 9, 0.13)',
-      action: '#b45309',
-      onAccent: '#ffffff',
-    },
-  },
-  'gta-6': {
-    dark: {
-      background: '#0d0914',
-      surface: '#181126',
-      elevated: '#1e1530',
-      border: 'rgba(244, 114, 182, 0.16)',
-      text: '#f8edf7',
-      muted: '#b795be',
-      accent: '#ff2e97',
-      selection: 'rgba(255, 46, 151, 0.18)',
-      action: '#ff2e97',
-      onAccent: '#ffffff',
-    },
-    light: {
-      background: '#fdf5f8',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(219, 39, 119, 0.16)',
-      text: '#27102f',
-      muted: '#7d4a75',
-      accent: '#db2777',
-      selection: 'rgba(219, 39, 119, 0.12)',
-      action: '#db2777',
-      onAccent: '#ffffff',
-    },
-  },
-  'star-trek-tng': {
-    dark: {
-      background: '#06070d',
-      surface: '#101321',
-      elevated: '#151829',
-      border: 'rgba(153, 153, 255, 0.18)',
-      text: '#f8e9d6',
-      muted: '#a5a6d4',
-      accent: '#ff9933',
-      selection: 'rgba(255, 153, 51, 0.17)',
-      action: '#ff9933',
-      onAccent: '#07070c',
-    },
-    light: {
-      background: '#f8f5ee',
-      surface: '#ffffff',
-      elevated: '#ffffff',
-      border: 'rgba(139, 92, 246, 0.18)',
-      text: '#1c1528',
-      muted: '#66517f',
-      accent: '#d97706',
-      selection: 'rgba(217, 119, 6, 0.13)',
-      action: '#d97706',
-      onAccent: '#ffffff',
-    },
-  },
-}
+const ON_SATURATED_INK = oklchToHex({ l: 0.99, c: 0.004, h: 250 })
+const SCRIM_COLOR = `${compiledThemes.dovo.dark.hex.background}80`
+const SHADOW_COLOR = `${compiledThemes.dovo.dark.hex.background}30`
 
 function createMobileColors(
   palette: StudioThemeId,
@@ -455,19 +55,33 @@ function createMobileColors(
     !!accessibility.highContrast,
   )
   const status = statusColors(mode, accessibility.colorVision, accessibility.highContrast)
-  const skinOverride =
+  const shared = {
+    onSaturated: ON_SATURATED_INK,
+    scrim: SCRIM_COLOR,
+    shadow: SHADOW_COLOR,
+  }
+  if (
     !accessibility.highContrast &&
     accessibility.skin &&
     accessibility.skin !== 'none' &&
-    Object.hasOwn(mobileSkinColorOverrides, accessibility.skin)
-      ? mobileSkinColorOverrides[accessibility.skin as Exclude<BuiltinStudioSkinId, 'none'>][mode]
-      : undefined
-  if (skinOverride) {
+    Object.hasOwn(compiledCharacterSkins, accessibility.skin)
+  ) {
+    const compiled = compiledCharacterSkins[accessibility.skin as CharacterSkinId][mode]
     return {
-      ...skinOverride,
+      background: compiled.hex.background,
+      surface: compiled.hex.card,
+      elevated: compiled.hex.popover,
+      border: compiled.hex.border,
+      text: compiled.hex.foreground,
+      muted: compiled.hex['muted-foreground'],
+      accent: compiled.hex.primary,
+      selection: compiled.hex.selection,
+      action: compiled.hex.action,
+      onAccent: compiled.hex['action-foreground'],
+      ...shared,
       ...status,
-      syntaxFunction: tokens['syntax-function'],
-      syntaxKeyword: tokens['syntax-keyword'],
+      syntaxFunction: compiled.hex['syntax-function'],
+      syntaxKeyword: compiled.hex['syntax-keyword'],
     }
   }
   return {
@@ -481,6 +95,7 @@ function createMobileColors(
     selection: tokens.selection,
     action: tokens.action,
     onAccent: tokens['action-foreground'],
+    ...shared,
     ...status,
     syntaxFunction: tokens['syntax-function'],
     syntaxKeyword: tokens['syntax-keyword'],
@@ -573,23 +188,19 @@ export function createMobileTheme(
         ...(customPalette.ring && !customPalette.action ? { accent: customPalette.ring } : {}),
       }
     : baseColors
+  const builtinSkinSpec =
+    skin !== 'none' && Object.hasOwn(characterSkinSpecs, skin)
+      ? characterSkinSpecs[skin as CharacterSkinId]
+      : undefined
   const skinUiFont: '' | 'rounded' | 'serif' | 'mono' | undefined = customSkin
     ? customSkin.typography === 'serif' ||
       customSkin.typography === 'mono' ||
       customSkin.typography === 'rounded'
       ? customSkin.typography
       : undefined
-    : skin === 'spring' ||
-        skin === 'autumn' ||
-        skin === 'paper' ||
-        skin === 'obsidian' ||
-        skin === 'warcraft'
-      ? 'serif'
-      : skin === 'terminal' || skin === 'blueprint' || skin === 'arcade'
-        ? 'mono'
-        : skin === 'oceanic'
-          ? 'rounded'
-          : undefined
+    : builtinSkinSpec && builtinSkinSpec.typography !== 'sans'
+      ? builtinSkinSpec.typography
+      : undefined
   const baseTypography = resolveMobileTypography({
     ...accessibility,
     skin,
@@ -661,6 +272,10 @@ function createStyles(
     : customSkin
       ? customSkin[mode].border
       : colors.border
+  const builtinSkinSpec =
+    skin !== 'none' && Object.hasOwn(characterSkinSpecs, skin)
+      ? characterSkinSpecs[skin as CharacterSkinId]
+      : undefined
   const cardRadius = customSkin?.surfaces?.radius
     ? customSkin.surfaces.radius === 'sharp'
       ? 4
@@ -669,17 +284,13 @@ function createStyles(
         : customSkin.surfaces.radius === 'pill'
           ? 22
           : designTokens.radius.card
-    : skin === 'terminal'
-      ? 3
-      : skin === 'call-of-duty' || customSkin?.chromeStyle === 'sharp'
-        ? 4
-        : skin === 'blueprint' || skin === 'arcade' || customSkin?.chromeStyle === 'retro'
-          ? 6
-          : skin === 'warcraft' || skin === 'synthwave' || skin === 'paper' || skin === 'obsidian'
-            ? 8
-            : skin === 'star-trek-tng'
-              ? 14
-              : designTokens.radius.card
+    : customSkin?.chromeStyle === 'sharp'
+      ? 4
+      : customSkin?.chromeStyle === 'retro'
+        ? 6
+        : builtinSkinSpec
+          ? Math.max(3, Math.round(designTokens.radius.card * builtinSkinSpec.radiusScalar))
+          : designTokens.radius.card
   const skinBorderWidth = highContrast
     ? 1
     : customSkin?.surfaces?.borderWidth === 'medium'

@@ -3,6 +3,7 @@ import { mkdir, writeFile, rename, rm, readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { a2uiMediaPolicy } from '../packages/studio-ui/mcp-apps/security.ts'
+import { compileEmbeddedTokensCss } from '../packages/design/dist/index.js'
 const base = new URL('../packages/studio-ui/mcp-apps/', import.meta.url)
 await mkdir(base, { recursive: true })
 // Typechecks and builds can read these assets while another workspace task regenerates them.
@@ -16,7 +17,7 @@ const publish = async (name, html) => {
     await rm(temporary, { force: true })
   }
 }
-const a2uiStyles = await readFile(new URL('../../a2ui/src/style.css', base), 'utf8')
+const a2uiStyles = `${compileEmbeddedTokensCss()}\n${await readFile(new URL('../../a2ui/src/style.css', base), 'utf8')}`
 const bundle = async (entry) =>
   (
     await build({

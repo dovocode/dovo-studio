@@ -1,5 +1,6 @@
+@layer reset, tokens, themes, skins, theme, base, layouts, components, primitives, patterns, utilities;
 @import 'tailwindcss';
-@import '@dovo/design/tokens.css';
+@import '@dovo/design/kernel.css';
 @import '@dovo/web-ui/theme.css';
 @import '@dovo/web-ui/markdown.css';
 @import './styles/base.css';
@@ -16,4 +17,4 @@
 @source '../../extension-runtime/src';
 @source '../../studio-shell/src';
 @source '../node_modules/streamdown/dist/*.js';
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *, [data-polarity='dark'] *, [data-polarity-base='dark'] *));

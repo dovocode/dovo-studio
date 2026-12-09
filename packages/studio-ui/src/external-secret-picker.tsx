@@ -172,7 +172,7 @@ export function ExternalSecretReferenceEditor({
             {testing ? 'Testing…' : 'Test resolution'}
           </Button>
           {testResult && (
-            <span className={testResult.ok ? 'text-emerald-600' : 'text-destructive'}>
+            <span className={testResult.ok ? 'text-status-success' : 'text-destructive'}>
               {testResult.ok
                 ? `Resolved (${testResult.hint}, ${testResult.length} chars)`
                 : testResult.error}

@@ -106,11 +106,19 @@ void test('mobile Action and SettingsAction rely on explicit destructive props r
 
 void test('shared web-ui primitives preserve aligned heights, card radius, dialog close shape and error contrast', () => {
   const select = readFileSync(join(root, 'packages/web-ui/src/select.tsx'), 'utf8')
-  assert.match(select, /\bh-8\b/, 'SelectTrigger should match Input/Button h-8 height')
+  assert.match(
+    select,
+    /data-slot="select-trigger"/,
+    'SelectTrigger should bind to @layer primitives control height',
+  )
   assert.doesNotMatch(select, /\bh-9\b/, 'SelectTrigger should not drift back to h-9')
 
   const card = readFileSync(join(root, 'packages/web-ui/src/card.tsx'), 'utf8')
-  assert.match(card, /\brounded-lg\b/, 'Card should use --dovo-radius-card (rounded-lg)')
+  assert.match(
+    card,
+    /moduleVariants/,
+    'Card should compose the closed Module primitive (--radius-card)',
+  )
 
   const textarea = readFileSync(join(root, 'packages/web-ui/src/textarea.tsx'), 'utf8')
   assert.doesNotMatch(textarea, /\bshadow-sm\b/, 'Textarea should match flat Input styling')
@@ -118,8 +126,13 @@ void test('shared web-ui primitives preserve aligned heights, card radius, dialo
   const theme = readFileSync(join(root, 'packages/web-ui/src/theme.css'), 'utf8')
   assert.match(
     theme,
-    /--destructive-foreground:\s*var\(--dovo-status-onError\)/,
-    'Light destructive buttons must use --dovo-status-onError for readable contrast',
+    /--color-destructive-foreground:\s*var\(--status-danger-on-solid\)/,
+    'Destructive buttons must use --status-danger-on-solid for contrast across all polarities',
+  )
+  assert.match(
+    theme,
+    /\[data-slot='select-trigger'\]:not\(\[data-size\]\)[\s\S]*?height:\s*var\(--control-h-md\)/,
+    'SelectTrigger must lock to --control-h-md alongside Button and Input',
   )
   assert.doesNotMatch(
     theme,
@@ -131,8 +144,21 @@ void test('shared web-ui primitives preserve aligned heights, card radius, dialo
 void test('embedded HTML surfaces align with canonical Dovo accent and semantic danger colors', () => {
   const a2ui = readFileSync(join(root, 'packages/a2ui/src/style.css'), 'utf8')
   assert.doesNotMatch(a2ui, /#d44b4b/i, 'A2UI alerts should use var(--danger)')
-  assert.match(a2ui, /--accent:\s*#3565a1/i)
-  assert.match(a2ui, /--accent:\s*#89bde3/i)
+  assert.match(
+    a2ui,
+    /--accent:\s*var\(--ink-accent\)/,
+    'A2UI accent must bind to Tier 2 --ink-accent',
+  )
+  assert.match(
+    a2ui,
+    /--danger:\s*var\(--status-danger-ink\)/,
+    'A2UI danger must bind to Tier 2 --status-danger-ink',
+  )
+  assert.doesNotMatch(
+    a2ui,
+    /#[0-9a-f]{3,8}\b/i,
+    'A2UI stylesheet must contain zero hardcoded hex literals',
+  )
 
   const imageEditor = readFileSync(
     join(root, 'packages/client-runtime/src/images/image-editor.ts'),
@@ -148,4 +174,32 @@ void test('embedded HTML surfaces align with canonical Dovo accent and semantic 
   assert.doesNotMatch(exportEditor, /#d75050/i, 'Export editor should use var(--error)')
   assert.match(exportEditor, /--focus:#89bde3/i)
   assert.match(exportEditor, /--focus:#3565a1/i)
+})
+
+void test('zero-entropy stylesheets contain zero hardcoded colors, !important, :root:root, or sRGB color-mix', () => {
+  const stylesheets = [
+    'packages/web-ui/src/styles.css',
+    'packages/web-ui/src/theme.css',
+    'packages/web-ui/src/markdown.css',
+    'packages/studio-ui/src/styles.css',
+    'packages/studio-ui/src/styles/base.css',
+    'packages/studio-ui/src/styles/shell-chrome.css',
+    'packages/studio-ui/src/styles/browser.css',
+    'packages/studio-ui/src/styles/workbench.css',
+    'packages/studio-ui/src/styles/settings-and-views.css',
+    'packages/studio-ui/src/styles/skins.css',
+    'packages/extension-tasks/src/styles.css',
+    'packages/a2ui/src/style.css',
+    'apps/site/src/app/site.css',
+  ]
+  const violations = []
+  for (const rel of stylesheets) {
+    const css = readFileSync(join(root, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    if (/#[0-9a-f]{3,8}\b/i.test(css)) violations.push(`${rel}: hardcoded #hex`)
+    if (/\brgba?\s*\(|\bhsla?\s*\(/i.test(css)) violations.push(`${rel}: hardcoded rgb/hsl`)
+    if (/!important\b/i.test(css)) violations.push(`${rel}: !important`)
+    if (/:root:root\b/.test(css)) violations.push(`${rel}: :root:root specificity hack`)
+    if (/color-mix\s*\(\s*in\s+srgb\b/i.test(css)) violations.push(`${rel}: sRGB color-mix`)
+  }
+  assert.deepEqual(violations, [], 'Core stylesheets must remain strictly zero-entropy OKLCH')
 })

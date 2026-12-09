@@ -11,7 +11,13 @@ import {
   type BrowserTerminalOptions,
 } from '@dovo/terminal'
 import { terminalFontSources } from '@dovo/studio-ui/terminal-fonts'
-import { responses, useWorkspace, useStudioTheme, useResolvedTheme } from '@dovo/studio-core'
+import {
+  responses,
+  statusColors,
+  useWorkspace,
+  useStudioTheme,
+  useResolvedTheme,
+} from '@dovo/studio-core'
 import { terminalSelection } from './terminal-selection'
 import { ContextMenu } from '@dovo/studio-ui'
 import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
@@ -19,7 +25,7 @@ import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clip
 import { useForegroundCompletion } from '../use-foreground-completion'
 
 const menuItem =
-  'cursor-default rounded px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50'
+  'cursor-default rounded-[var(--radius-inner)] px-2 py-1.5 text-xs text-ink-primary outline-none data-[highlighted]:bg-control-hover data-[disabled]:text-ink-disabled'
 export function TerminalSession({
   id,
   active,
@@ -87,9 +93,13 @@ export function TerminalSession({
       actionScope.current++
     }
   }, [id, connection, request, active, connected, readOnly])
-  const { terminalFontFamily, terminalFontSize } = useAppPreferences()
+  const { terminalFontFamily, terminalFontSize, colorVision, highContrast } = useAppPreferences()
   const colors = useStudioTheme()
   const mode = useResolvedTheme()
+  const status = useMemo(
+    () => statusColors(mode, colorVision, highContrast),
+    [mode, colorVision, highContrast],
+  )
   const background = inset ? colors.card : colors.background
   const terminalTheme = useMemo(
     () => ({
@@ -100,12 +110,12 @@ export function TerminalSession({
       selectionBackground: colors.selection,
       black: background,
       brightBlack: colors['muted-foreground'],
-      red: mode === 'dark' ? '#ff7e97' : '#ba2549',
-      brightRed: mode === 'dark' ? '#ff7e97' : '#ba2549',
-      green: mode === 'dark' ? '#4deb8c' : '#14753c',
-      brightGreen: mode === 'dark' ? '#4deb8c' : '#14753c',
-      yellow: mode === 'dark' ? '#ffd36a' : '#956100',
-      brightYellow: mode === 'dark' ? '#ffd36a' : '#956100',
+      red: status.error,
+      brightRed: status.error,
+      green: status.success,
+      brightGreen: status.success,
+      yellow: status.warning,
+      brightYellow: status.warning,
       blue: colors.primary,
       brightBlue: colors.primary,
       magenta: colors.pink,
@@ -115,7 +125,7 @@ export function TerminalSession({
       white: colors.foreground,
       brightWhite: colors.foreground,
     }),
-    [background, colors, mode],
+    [background, colors, status],
   )
   const terminalOptions = useMemo<BrowserTerminalOptions>(
     () => ({

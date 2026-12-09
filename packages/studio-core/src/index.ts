@@ -223,6 +223,17 @@ export {
 } from './preferences'
 export * from './themes'
 export * from './skins'
+export {
+  materialSkinIds,
+  materialSkins,
+  densityIds,
+  densityMatrix,
+  prePaintHydrationScript,
+  type MaterialSkinId,
+  type MaterialSkinPhysics,
+  type DensityId,
+  type DensityMetrics,
+} from '@dovo/design'
 export * from './skin-svg'
 export * from './skin-audio'
 

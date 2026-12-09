@@ -15,7 +15,7 @@ const Switch = React.forwardRef<
     )}
     ref={ref}
     className={cn(
-      'peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-action data-[state=unchecked]:bg-muted-foreground dark:data-[state=unchecked]:border-muted-foreground dark:data-[state=unchecked]:bg-muted',
+      'peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-[background-color,border-color] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed',
       className,
     )}
     {...props}
@@ -25,7 +25,7 @@ const Switch = React.forwardRef<
       render={(props, state) => (
         <span {...props} data-state={state.checked ? 'checked' : 'unchecked'} />
       )}
-      className="pointer-events-none block size-4 rounded-full border border-transparent bg-background shadow-sm transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0 dark:data-[state=unchecked]:border-muted-foreground dark:data-[state=unchecked]:bg-foreground forced-colors:border-[ButtonText] forced-colors:bg-[Canvas]"
+      className="pointer-events-none block size-4 rounded-full transition-transform duration-[var(--motion-instant)] ease-[var(--ease-tactile)] data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
     />
   </UiSwitch>
 ))

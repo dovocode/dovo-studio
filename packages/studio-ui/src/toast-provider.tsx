@@ -89,7 +89,7 @@ export function StudioToastProvider({ children }: { children: ReactNode }) {
         <div
           aria-live="polite"
           aria-atomic="false"
-          className="pointer-events-none fixed right-4 bottom-4 z-50 flex max-w-sm flex-col gap-2"
+          className="pointer-events-none fixed right-4 bottom-4 z-[var(--z-toast)] flex max-w-sm flex-col gap-2"
         >
           {toasts.map((toast) => (
             <ToastItem
@@ -135,8 +135,8 @@ function ToastItem({
       onFocusCapture={onPause}
       onBlurCapture={onResume}
       className={cn(
-        'pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-popover px-3 py-2.5 text-popover-foreground shadow-lg',
-        isError ? 'border-destructive/40' : 'border-border/80',
+        'studio-menu-surface pointer-events-auto flex items-start gap-2.5 rounded-[var(--radius-overlay)] border bg-[var(--surface-overlay-effective)] px-3 py-2.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]',
+        isError ? 'border-status-danger-border' : 'border-border-default',
       )}
     >
       {isError && <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />}

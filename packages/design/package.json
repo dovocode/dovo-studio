@@ -13,7 +13,10 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
-    "./tokens.css": "./dist/tokens.css"
+    "./tokens.css": "./dist/tokens.css",
+    "./themes.css": "./dist/themes.css",
+    "./skins.css": "./dist/skins.css",
+    "./kernel.css": "./dist/kernel.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node build-css.mjs",

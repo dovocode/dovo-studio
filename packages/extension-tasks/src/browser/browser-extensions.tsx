@@ -136,7 +136,7 @@ export function BrowserExtensions({
             label={extension.name}
             title={extension.title || extension.name}
             disabled={busy || !hasPage}
-            className="size-8 shrink-0"
+            className="shrink-0"
             onClick={(event) => launch(extension.id, event.currentTarget)}
           >
             {extension.icon ? (
@@ -169,7 +169,7 @@ export function BrowserExtensions({
         }}
       >
         <DropdownMenu.Trigger asChild>
-          <IconButton ref={trigger} label="Extensions" type="button" className="size-8 shrink-0">
+          <IconButton ref={trigger} label="Extensions" type="button" className="shrink-0">
             <Puzzle size={15} />
           </IconButton>
         </DropdownMenu.Trigger>

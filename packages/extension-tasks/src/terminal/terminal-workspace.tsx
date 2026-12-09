@@ -452,9 +452,6 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
   const [lifecycleError, setLifecycleError] = useState('')
   const preferences = useAppPreferences()
   const density = preferences.threadDensity ?? 'compact'
-  const [sectionFilter, setSectionFilter] = useState<
-    'all' | 'Active' | 'Working' | 'Snoozed' | 'Settled'
-  >('all')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000)
@@ -493,23 +490,6 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
       }),
     }))
     .filter((section) => section.entries.length > 0)
-  const filterableGroups = terminalGroups.filter(
-    (
-      section,
-    ): section is {
-      group: 'Active' | 'Working' | 'Snoozed' | 'Settled'
-      entries: typeof section.entries
-    } =>
-      section.group === 'Active' ||
-      section.group === 'Working' ||
-      section.group === 'Snoozed' ||
-      section.group === 'Settled',
-  )
-  const visibleGroups =
-    search.trim() || sectionFilter === 'all'
-      ? terminalGroups
-      : terminalGroups.filter((section) => section.group === sectionFilter)
-  const displayedGroups = visibleGroups.length ? visibleGroups : terminalGroups
   useEffect(() => {
     const next = readTerminalTarget(entityId)
     if (next) openTerminal(next)
@@ -560,53 +540,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
               </div>
             </div>
             <div className="studio-sidebar-list min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
-              {!search.trim() && filterableGroups.length > 1 && (
-                <div
-                  role="group"
-                  aria-label="Quick terminal filters"
-                  className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
-                >
-                  {(
-                    [
-                      { id: 'all' as const, label: 'All', count: matches.length },
-                      ...filterableGroups.map((section) => ({
-                        id: section.group,
-                        label: section.group,
-                        count: section.entries.length,
-                      })),
-                    ] satisfies {
-                      id: 'all' | 'Active' | 'Working' | 'Snoozed' | 'Settled'
-                      label: string
-                      count: number
-                    }[]
-                  ).map((pill) => {
-                    const active = sectionFilter === pill.id
-                    return (
-                      <button
-                        key={pill.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          const next =
-                            sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
-                          setSectionFilter(next)
-                          if (next !== 'all')
-                            setOpenSections((previous) => ({ ...previous, [next]: true }))
-                        }}
-                        className={`relative inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1 px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-                          active
-                            ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        <span>{pill.label}</span>
-                        <span className="tabular-nums opacity-55">{pill.count}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              {displayedGroups.map(({ group, entries }) => {
+              {terminalGroups.map(({ group, entries }) => {
                 return (
                   <details
                     key={group}

@@ -1,4 +1,9 @@
-import { semanticColors, colorVisionColors, highContrastStatusColors } from '@dovo/design'
+import {
+  compiledThemes,
+  semanticColors,
+  colorVisionColors,
+  highContrastStatusColors,
+} from '@dovo/design'
 import type { StudioThemeColors, StudioThemeMode } from './themes'
 
 /** Status colors are paired with icons/text, never used as the sole state indicator. */
@@ -15,27 +20,30 @@ export function statusColors(
   return { ...colors }
 }
 
-/** Neutral high-contrast surfaces keep code syntax colors independent. */
+/** Neutral high-contrast surfaces derived from `@dovo/design`, keeping code syntax colors independent. */
 export function accessibleThemeColors(
   colors: StudioThemeColors,
   mode: StudioThemeMode,
   highContrast: boolean,
 ): StudioThemeColors {
   if (!highContrast) return colors
-  const dark = mode === 'dark'
+  const hc =
+    mode === 'dark'
+      ? compiledThemes.dovo.highContrastDark.hex
+      : compiledThemes.dovo.highContrastLight.hex
   return {
     ...colors,
-    background: dark ? '#000000' : '#ffffff',
-    sidebar: dark ? '#080808' : '#f8f8f8',
-    card: dark ? '#101010' : '#ffffff',
-    popover: dark ? '#101010' : '#ffffff',
-    secondary: dark ? '#181818' : '#f0f0f0',
-    selection: dark ? '#181818' : '#f0f0f0',
-    foreground: dark ? '#ffffff' : '#000000',
-    'muted-foreground': dark ? '#cccccc' : '#404040',
-    border: dark ? '#888888' : '#777777',
-    primary: dark ? '#9bd4ff' : '#005a9c',
-    action: dark ? '#ffffff' : '#000000',
-    'action-foreground': dark ? '#000000' : '#ffffff',
+    background: hc.background,
+    sidebar: hc.sidebar,
+    card: hc.card,
+    popover: hc.popover,
+    secondary: hc.secondary,
+    selection: hc.selection,
+    foreground: hc.foreground,
+    'muted-foreground': hc['muted-foreground'],
+    border: hc.border,
+    primary: hc.primary,
+    action: hc.action,
+    'action-foreground': hc['action-foreground'],
   }
 }

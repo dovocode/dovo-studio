@@ -1,3 +1,4 @@
+import { compiledCharacterSkins } from '@dovo/design'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { botLayouts, isBotLayout, moveNavItem, orderNavItems } from '@dovo/protocol'
@@ -1082,7 +1083,9 @@ function SkinCardBanner({ id, colors }: { id: StudioSkinId; colors: StudioSkinPr
                 width: 14,
                 height: 7,
                 borderRadius: isSharp || isWarcraft ? 2 : 4,
-                backgroundColor: isWarcraft ? '#9b1c1c' : colors.accent,
+                backgroundColor: isWarcraft
+                  ? compiledCharacterSkins.warcraft.dark.hex.action
+                  : colors.accent,
               }}
             />
           </View>

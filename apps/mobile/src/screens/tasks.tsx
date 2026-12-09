@@ -147,9 +147,6 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   const [rowLayoutOpen, setRowLayoutOpen] = useApplicationState(false)
   const [organizing, setOrganizing] = useApplicationState(false)
   const [filtering, setFiltering] = useApplicationState(false)
-  const [sectionFilter, setSectionFilter] = useApplicationState<
-    'all' | 'active' | 'working' | 'waiting'
-  >('all')
   const filterSheet = useRef<SheetHandle>(null)
   const filtersActive = !!(search.trim() || project || (!archived && source !== 'all'))
   const [showAllSettled, setShowAllSettled] = useApplicationState(false)
@@ -577,50 +574,19 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     preferences.threadSectionOrder,
     uiText,
   ])
-  const sectionCounts = useMemo(() => {
-    let open = 0
-    let working = 0
-    let waiting = 0
-    for (const { task, needsInput } of tasks) {
-      if (task.archived || task.archivedAt || isSnoozed(task, now)) continue
-      if (preferences.workingSection && !task.pinned && !needsInput && taskIsWorking(task)) {
-        working++
-      } else if (!task.pinned && !needsInput && task.waitingForFeedback && !taskIsWorking(task)) {
-        waiting++
-      } else {
-        open++
-      }
-    }
-    return { total: open + working + waiting, open, working, waiting }
-  }, [tasks, now, preferences.workingSection])
-  const visibleListItems = useMemo(() => {
-    if (archived || car || query || sectionFilter === 'all') return listItems
-    const filtered: TaskListItem[] = []
-    let activeGroup: string | null = null
-    for (const item of listItems) {
-      if (item.kind === 'group') {
-        activeGroup = item.key
-        if (item.key === sectionFilter) filtered.push(item)
-      } else if (item.kind === 'task') {
-        const section = item.section ?? activeGroup
-        if (section === sectionFilter) filtered.push(item)
-      }
-    }
-    return filtered.length ? filtered : listItems
-  }, [listItems, archived, car, query, sectionFilter])
   const sectionKey = (key: string) =>
     ['settled', 'snoozed', 'working', 'waiting', 'needs-input', 'active'].includes(key)
       ? key
       : `${grouping}:${key}`
   // Only trailing collapsed sections can move to the bottom without changing their order.
-  let footerStart = visibleListItems.length
+  let footerStart = listItems.length
   while (footerStart > 0) {
-    const item = visibleListItems[footerStart - 1]
+    const item = listItems[footerStart - 1]
     if (item.kind !== 'group' || !collapsed.has(sectionKey(item.key))) break
     footerStart--
   }
-  const expandedItems = visibleListItems.slice(0, footerStart)
-  const collapsedHeaders = visibleListItems
+  const expandedItems = listItems.slice(0, footerStart)
+  const collapsedHeaders = listItems
     .slice(footerStart)
     .filter((item): item is Extract<TaskListItem, { kind: 'group' }> => item.kind === 'group')
   const sectionDotColor = (key: string) =>
@@ -1160,102 +1126,6 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 onOpen={(id, runtimeId) => navigate('tasks', id, runtimeId)}
               />
             )}
-            {!archived &&
-              !car &&
-              !query &&
-              [sectionCounts.open > 0, sectionCounts.working > 0, sectionCounts.waiting > 0].filter(
-                Boolean,
-              ).length > 1 && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 6, paddingBottom: 8, paddingHorizontal: 2 }}
-                >
-                  {(
-                    [
-                      { id: 'all', label: uiText('All'), count: sectionCounts.total },
-                      ...(sectionCounts.open > 0
-                        ? [
-                            {
-                              id: 'active' as const,
-                              label: uiText('Open'),
-                              count: sectionCounts.open,
-                            },
-                          ]
-                        : []),
-                      ...(sectionCounts.working > 0
-                        ? [
-                            {
-                              id: 'working' as const,
-                              label: uiText('Working'),
-                              count: sectionCounts.working,
-                            },
-                          ]
-                        : []),
-                      ...(sectionCounts.waiting > 0
-                        ? [
-                            {
-                              id: 'waiting' as const,
-                              label: uiText('Waiting'),
-                              count: sectionCounts.waiting,
-                            },
-                          ]
-                        : []),
-                    ] satisfies {
-                      id: 'all' | 'active' | 'working' | 'waiting'
-                      label: string
-                      count: number
-                    }[]
-                  ).map((pill) => {
-                    const active = sectionFilter === pill.id
-                    return (
-                      <Pressable
-                        key={pill.id}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => {
-                          const next =
-                            sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
-                          setSectionFilter(next)
-                          if (next !== 'all' && collapsed.has(next))
-                            setMobileThreadSectionCollapsed(next, false)
-                        }}
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 5,
-                          height: 30,
-                          paddingHorizontal: 11,
-                          borderRadius: 999,
-                          backgroundColor: active ? colors.selection : 'transparent',
-                          opacity: pressed ? 0.75 : 1,
-                        })}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: active ? '600' : '500',
-                            color: active ? colors.text : colors.muted,
-                          }}
-                        >
-                          {pill.label}
-                        </Text>
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            fontWeight: '600',
-                            fontVariant: ['tabular-nums'],
-                            color: active ? colors.text : colors.muted,
-                            opacity: active ? 0.75 : 0.65,
-                          }}
-                        >
-                          {pill.count}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
-                </ScrollView>
-              )}
             {!!refreshError && (
               <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 10 }]}>
                 {refreshError}
@@ -1562,7 +1432,7 @@ function Welcome() {
               borderRadius: 20,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: 'rgba(165, 180, 252, 0.14)',
+              backgroundColor: colors.selection,
             }}
           >
             <Icon name="device" size={30} color={colors.accent} />

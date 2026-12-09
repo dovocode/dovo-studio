@@ -68,6 +68,8 @@ provider setup, and feature manual. The guides below focus on particular workflo
 
 - [Contributing](../CONTRIBUTING.md): setup, verification, and code conventions.
 - [Architecture and ownership](architecture.md): package boundaries and where new code belongs.
+- [Design kernel and skin engine](design-kernel.md): four-axis OKLCH themes, physical material
+  skins, cascade layers, and authoring new themes or skins.
 - [Effect patterns](effect-patterns.md): typed failures, cancellation, and owned resources.
 
 ## Design notes and project history

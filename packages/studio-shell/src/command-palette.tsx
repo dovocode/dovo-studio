@@ -10,6 +10,8 @@ import {
   DialogDescription,
   Input,
   Button,
+  Badge,
+  Kbd,
 } from '@dovo/studio-ui'
 
 function optionId(id: string) {
@@ -95,27 +97,23 @@ const CommandOption = memo(function CommandOption({
       aria-selected={selected}
       onMouseMove={() => select(command.id)}
       variant="ghost"
-      className={`w-full justify-between gap-2 rounded-lg border px-2.5 text-xs ${selected ? 'border-primary/30 bg-[var(--studio-selected-fill)] text-foreground [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-transparent text-muted-foreground'}`}
+      className={`w-full justify-between gap-2 rounded-[var(--radius-inner)] border px-2.5 text-xs ${selected ? 'border-border-focus bg-[var(--studio-selected-fill)] text-ink-primary [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-transparent text-ink-secondary'}`}
       onClick={() => run(command)}
     >
       <span className="flex min-w-0 items-center gap-2 truncate">
         {command.category && (
-          <span className="shrink-0 rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
             {command.category}
-          </span>
+          </Badge>
         )}
         <span className="truncate">{command.title}</span>
         {command.subtitle && (
-          <span className="hidden truncate text-[11px] font-normal text-muted-foreground/80 sm:inline">
+          <span className="hidden truncate text-[11px] font-normal text-ink-tertiary sm:inline">
             {command.subtitle}
           </span>
         )}
       </span>
-      {command.shortcut && (
-        <kbd className="shrink-0 rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-          {command.shortcut}
-        </kbd>
-      )}
+      {command.shortcut && <Kbd className="shrink-0">{command.shortcut}</Kbd>}
     </Button>
   )
 })

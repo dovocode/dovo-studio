@@ -2,7 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
 import { CreateBot } from '../bots/bot-create'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, ScrollView, View } from 'react-native'
+import { FlatList, Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import {
   orderThreadSections,
@@ -64,7 +64,6 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const query = useDeferredValue(view.search.trim().toLowerCase())
   const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
   const [filtering, setFiltering] = useState(false)
-  const [sectionFilter, setSectionFilter] = useState<'all' | WorkspaceSection>('all')
   const listScroll = useListScroll<Row>(savedScroll, focused)
   const previousThreads = useRef<ReturnType<typeof taskListProjection>>(new Map())
   const [now, setNow] = useState(Date.now())
@@ -231,21 +230,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       members: items.filter((item) => item.section === section.id),
     }))
     .filter((section) => section.members.length > 0)
-  const filterPills = orderedSections.filter(
-    (section) =>
-      section.id === 'active' ||
-      section.id === 'working' ||
-      section.id === 'waiting' ||
-      section.id === 'snoozed' ||
-      section.id === 'settled',
-  )
-  const displayedSections =
-    query.trim() || sectionFilter === 'all'
-      ? orderedSections
-      : orderedSections.filter((section) => section.id === sectionFilter)
-  const sectionsToRender = displayedSections.length ? displayedSections : orderedSections
   const rows: Row[] = []
-  for (const section of sectionsToRender) {
+  for (const section of orderedSections) {
     rows.push({
       kind: 'section',
       id: section.id,
@@ -389,73 +375,6 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                     )
                   }
                 />
-              )}
-              {!query.trim() && filterPills.length > 1 && (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 6, paddingBottom: 8, paddingHorizontal: 2 }}
-                >
-                  {(
-                    [
-                      { id: 'all' as const, label: uiText('All'), count: items.length },
-                      ...filterPills.map((section) => ({
-                        id: section.id,
-                        label: section.title,
-                        count: section.members.length,
-                      })),
-                    ] satisfies { id: 'all' | WorkspaceSection; label: string; count: number }[]
-                  ).map((pill) => {
-                    const active = sectionFilter === pill.id
-                    return (
-                      <Pressable
-                        key={pill.id}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => {
-                          const next =
-                            sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
-                          setSectionFilter(next)
-                          if (next !== 'all' && preferences.collapsedThreadSections.includes(next))
-                            setMobileThreadSectionCollapsed(next, false)
-                        }}
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 5,
-                          height: 30,
-                          paddingHorizontal: 11,
-                          borderRadius: 999,
-                          borderWidth: 1,
-                          borderColor: active ? colors.border : 'transparent',
-                          backgroundColor: active ? colors.selection : colors.surface,
-                          opacity: pressed ? 0.75 : 1,
-                        })}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: active ? '600' : '500',
-                            color: active ? colors.text : colors.muted,
-                          }}
-                        >
-                          {pill.label}
-                        </Text>
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            fontWeight: '600',
-                            fontVariant: ['tabular-nums'],
-                            color: active ? colors.text : colors.muted,
-                            opacity: active ? 0.75 : 0.65,
-                          }}
-                        >
-                          {pill.count}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
-                </ScrollView>
               )}
             </View>
           }

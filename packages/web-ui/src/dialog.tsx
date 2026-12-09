@@ -20,7 +20,10 @@ const DialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn('dovo-dialog-overlay dovo-dialog-fade fixed inset-0 z-50', className)}
+    className={cn(
+      'dovo-dialog-overlay dovo-dialog-fade fixed inset-0 z-[var(--z-modal-backdrop)]',
+      className,
+    )}
     {...props}
   />
 ))
@@ -46,16 +49,16 @@ const DialogContent = React.forwardRef<
         }
       }}
       className={cn(
-        'dovo-dialog-content dovo-dialog-fade fixed left-[50%] top-[calc((100dvh+var(--studio-window-top-inset,0px))/2)] z-50 grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border bg-background p-6 shadow-lg transition-none',
+        'dovo-dialog-content dovo-dialog-fade fixed left-[50%] top-[calc((100dvh+var(--studio-window-top-inset,0px))/2)] grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 p-6 transition-none',
         className,
       )}
       {...props}
     >
       {children}
-      <div className="dovo-dialog-close-anchor pointer-events-none absolute inset-x-6 top-6 z-10 h-0">
+      <div className="dovo-dialog-close-anchor pointer-events-none z-10 h-0">
         <DialogPrimitive.Close
           data-dialog-close
-          className="pointer-events-auto bg-background absolute right-0 -top-1 flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none max-sm:size-11"
+          className="pointer-events-auto absolute right-0 -top-1 flex size-[var(--control-h-md)] items-center justify-center rounded-[var(--radius-control)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:pointer-events-none max-sm:size-11"
         >
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
@@ -91,7 +94,7 @@ const DialogTitle = React.forwardRef<
     ref={ref}
     data-slot="dialog-title"
     className={cn(
-      'pr-12 text-base font-semibold leading-snug tracking-tight max-sm:pr-12',
+      'pr-12 text-base font-semibold leading-snug tracking-tight text-ink-primary max-sm:pr-12',
       className,
     )}
     {...props}
@@ -106,7 +109,7 @@ const DialogDescription = React.forwardRef<
   <DialogPrimitive.Description
     ref={ref}
     data-slot="dialog-description"
-    className={cn('text-sm text-muted-foreground', className)}
+    className={cn('text-sm text-ink-secondary', className)}
     {...props}
   />
 ))

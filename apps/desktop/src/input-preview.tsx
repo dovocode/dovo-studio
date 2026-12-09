@@ -188,7 +188,7 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
               {busy ? (
                 <LoaderCircle size={13} className="shrink-0 animate-spin" />
               ) : state.connected ? (
-                <Wifi size={13} className="shrink-0 text-emerald-500" />
+                <Wifi size={13} className="shrink-0 text-status-success" />
               ) : (
                 <WifiOff size={13} className="shrink-0" />
               )}

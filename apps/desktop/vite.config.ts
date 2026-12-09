@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import electron from 'vite-plugin-electron/simple'
 import { defineConfig } from 'vite-plus'
 import { fileURLToPath } from 'node:url'
+import { prePaintHydrationScript } from '../../packages/design/dist/pre-paint.js'
 import { writeDesktopBuildStamp } from '../../scripts/packaging/desktop-build-stamp.mjs'
 import { rendererBuildIdentity } from '../../scripts/packaging/renderer-build-identity.mjs'
 
@@ -27,6 +28,12 @@ export default defineConfig({
       main: { entry: 'electron/main.ts' },
       preload: { input: 'electron/preload.ts' },
     }),
+    {
+      name: 'dovo-pre-paint-hydration',
+      transformIndexHtml(html) {
+        return html.replace('</head>', `    <script>${prePaintHydrationScript}</script>\n  </head>`)
+      },
+    },
     {
       name: 'dovo-desktop-build-stamp',
       apply: 'build',

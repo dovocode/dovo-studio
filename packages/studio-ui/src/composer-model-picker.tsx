@@ -542,7 +542,7 @@ export function ComposerModelPicker({
               ? { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[modelSelection]
               : undefined
           }
-          className="h-8 min-w-0 max-w-64 gap-1.5 rounded-lg px-2 text-xs font-normal"
+          className="h-8 min-w-0 shrink gap-1.5 rounded-lg px-2 text-xs font-normal"
         >
           {ModeIcon ? (
             <ModeIcon className="size-4 shrink-0" aria-hidden="true" />

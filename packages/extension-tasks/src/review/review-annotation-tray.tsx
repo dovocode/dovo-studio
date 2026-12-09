@@ -88,7 +88,7 @@ export function ReviewAnnotationTray({
                     {ann.endLine > ann.startLine ? `-L${ann.endLine}` : ''}
                   </span>
                   {ann.status === 'stale' && (
-                    <span className="rounded bg-amber-500/20 px-1 text-amber-700 dark:text-amber-300">
+                    <span className="rounded-[var(--dovo-radius-xs)] border border-status-warning-border bg-status-warning-soft px-1 text-status-warning">
                       {uiText('Line shifted')}
                     </span>
                   )}

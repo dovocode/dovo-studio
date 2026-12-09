@@ -437,12 +437,12 @@ function PreviewLifecycle({ onDeactivate }: { onDeactivate: () => void }) {
 function AttachmentMedia({ attachment, data }: { attachment: Attachment; data: string }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
   const [status, setStatus] = useApplicationState<'loading' | 'ready' | 'error'>('loading')
   const tag = attachment.mime.startsWith('video/') ? 'video' : 'audio'
   const encoded = JSON.stringify(data).replace(/</g, '\\u003c')
   const mime = JSON.stringify(attachment.mime).replace(/</g, '\\u003c')
-  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#111;display:flex;align-items:center;justify-content:center;height:100vh"><${tag} controls playsinline preload="metadata" aria-label="Media playback" style="width:100%;max-height:100%"></${tag}><script>
+  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:${colors.background};display:flex;align-items:center;justify-content:center;height:100vh"><${tag} controls playsinline preload="metadata" aria-label="Media playback" style="width:100%;max-height:100%"></${tag}><script>
 const media=document.querySelector('${tag}');
 const notify=state=>window.ReactNativeWebView.postMessage(state);
 let timer;

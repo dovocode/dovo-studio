@@ -263,7 +263,7 @@ export function BotHomePanel({
             )}
           </div>
           {item.waitState && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-soft px-2 py-0.5 text-[11px] font-medium text-status-warning">
               <Clock className="size-3" />
               {item.waitState.label}
             </span>
@@ -608,7 +608,7 @@ export function BotHomePanel({
           {grouped.waiting.length > 0 && (
             <div className="flex flex-col gap-2">
               <h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Clock className="size-3.5 text-amber-600" />
+                <Clock className="size-3.5 text-status-warning" />
                 {uiText('Waiting')} ({grouped.waiting.length})
               </h3>
               {grouped.waiting.map(renderItemCard)}

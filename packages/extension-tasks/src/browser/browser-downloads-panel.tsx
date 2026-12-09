@@ -85,7 +85,7 @@ export function BrowserDownloadsPanel({
       <IconButton
         type="button"
         label="Downloads"
-        className="size-8 shrink-0"
+        className="shrink-0"
         onClick={() => setOpen(true)}
       >
         <Download size={15} />

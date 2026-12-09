@@ -297,17 +297,39 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
             markerHeight="5"
             orient="auto"
           >
-            <path d="m2 2 6 3-6 3" stroke="#7cc9ff" />
+            <path d="m2 2 6 3-6 3" stroke="var(--site-accent)" />
           </marker>
         </defs>
-        <rect x="133" y="10" width="94" height="36" rx="7" fill="#102432" stroke="#7cc9ff77" />
+        <rect
+          x="133"
+          y="10"
+          width="94"
+          height="36"
+          rx="7"
+          fill="var(--site-accent-surface)"
+          stroke="var(--site-border-accent-strong)"
+        />
         <text x="180" y="33" textAnchor="middle" className="mobile-flow-you">
           YOU
         </text>
         {stage === 4 && (
           <g className="mobile-dovo-orchestrator">
-            <rect x="110" y="66" width="140" height="40" rx="8" fill="#19394d" stroke="#bcefff" />
-            <circle className="mobile-do-node orchestrator" cx="127" cy="86" r="5" fill="#bcefff" />
+            <rect
+              x="110"
+              y="66"
+              width="140"
+              height="40"
+              rx="8"
+              fill="var(--site-accent-surface-raised)"
+              stroke="var(--site-accent-bright)"
+            />
+            <circle
+              className="mobile-do-node orchestrator"
+              cx="127"
+              cy="86"
+              r="5"
+              fill="var(--site-accent-bright)"
+            />
             <text x="180" y="84" textAnchor="middle" className="mobile-flow-you">
               DO
             </text>
@@ -320,7 +342,7 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
           <g key={path}>
             <path d={path} className="fleet-link" markerEnd="url(#fleet-mobile-arrow)" />
             {running && (
-              <circle r="3" fill="#bcefff">
+              <circle r="3" fill="var(--site-accent-bright)">
                 <animateMotion
                   dur={`${1.2 + index * 0.15}s`}
                   repeatCount="indefinite"
@@ -342,13 +364,22 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
                 : ['API', 'Interface', 'Review', 'Delivery'][index]
           return (
             <g key={`${stage}-${index}`} transform={`translate(${x} ${y})`}>
-              <rect width={width} height="144" rx="9" fill="#101923" stroke="#7cc9ff44" />
+              <rect
+                width={width}
+                height="144"
+                rx="9"
+                fill="var(--surface-l1-shell)"
+                stroke="var(--site-border-accent)"
+              />
               <text x="12" y="23" className="mobile-flow-label">
                 {label}
               </text>
               {stage >= 3 ? (
                 <>
-                  <path d="M26 56V120M59 56V120M92 56V120M125 56V120" stroke="#7cc9ff33" />
+                  <path
+                    d="M26 56V120M59 56V120M92 56V120M125 56V120"
+                    stroke="var(--site-border-accent-subtle)"
+                  />
                   {Array.from({ length: stage === 4 ? 64 : 16 }, (_, node) => (
                     <circle
                       key={node}
@@ -378,7 +409,7 @@ function MobileFleet({ stage, beat, running }: { stage: number; beat: number; ru
                     <>
                       <path
                         d="M76 66V78M40 78H112M40 78V94M76 78V94M112 78V94"
-                        stroke="#7cc9ff55"
+                        stroke="var(--site-border-accent-strong)"
                       />
                       {[40, 76, 112].map((cx, node) => (
                         <circle
@@ -659,7 +690,7 @@ export function AgentFleet() {
                     markerHeight="5"
                     orient="auto-start-reverse"
                   >
-                    <path d="m2 2 6 3-6 3" fill="none" stroke="#7cc9ff" />
+                    <path d="m2 2 6 3-6 3" fill="none" stroke="var(--site-accent)" />
                   </marker>
                 </defs>
                 {[
@@ -679,14 +710,14 @@ export function AgentFleet() {
                     />
                     {running && !webglReady && (
                       <>
-                        <circle r="4" fill="#7cc9ff">
+                        <circle r="4" fill="var(--site-accent)">
                           <animateMotion
                             dur={`${1.6 + index * 0.25}s`}
                             repeatCount="indefinite"
                             path={path}
                           />
                         </circle>
-                        <circle r="2.5" fill="#ededed">
+                        <circle r="2.5" fill="var(--ink-primary)">
                           <animateMotion
                             dur={`${2.3 + index * 0.3}s`}
                             begin="-.9s"

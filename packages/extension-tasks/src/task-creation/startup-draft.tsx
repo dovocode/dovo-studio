@@ -504,7 +504,7 @@ function StartupComposer({
                 </button>
               </div>
               {noAvailableHarnesses && (
-                <div className="mt-2.5 space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+                <div className="mt-2.5 space-y-2 rounded-[var(--radius-control)] border border-status-warning-border bg-status-warning-soft px-3 py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-muted-foreground">
                       {uiText(

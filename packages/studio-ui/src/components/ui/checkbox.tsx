@@ -22,7 +22,7 @@ const Checkbox = React.forwardRef<
     )}
     ref={ref}
     className={cn(
-      'grid place-content-center peer h-4 w-4 shrink-0 rounded-sm border border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-action data-[state=checked]:text-action-foreground data-[state=indeterminate]:bg-action data-[state=indeterminate]:text-action-foreground',
+      'grid place-content-center peer h-4 w-4 shrink-0 rounded-[var(--dovo-radius-xs)] border border-border-interactive bg-surface-inset transition-[background-color,border-color,color] duration-[var(--motion-instant)] hover:border-border-strong focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed disabled:bg-control-disabled disabled:border-border-hairline disabled:text-ink-disabled data-[state=checked]:border-action data-[state=checked]:bg-action data-[state=checked]:text-action-foreground data-[state=indeterminate]:border-action data-[state=indeterminate]:bg-action data-[state=indeterminate]:text-action-foreground',
       className,
     )}
     {...props}
@@ -38,8 +38,8 @@ const Checkbox = React.forwardRef<
       )}
       className={cn('group/indicator grid place-content-center text-current')}
     >
-      <Check className="h-4 w-4 group-data-[state=indeterminate]/indicator:hidden" />
-      <Minus className="hidden h-4 w-4 group-data-[state=indeterminate]/indicator:block" />
+      <Check className="h-3.5 w-3.5 group-data-[state=indeterminate]/indicator:hidden" />
+      <Minus className="hidden h-3.5 w-3.5 group-data-[state=indeterminate]/indicator:block" />
     </CheckboxIndicator>
   </UiCheckbox>
 ))

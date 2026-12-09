@@ -249,9 +249,6 @@ export function TaskList({
   const sort = preferences.taskSort
   const grouping = preferences.taskGrouping
   const density = preferences.threadDensity
-  const [sectionFilter, setSectionFilter] = useApplicationState<
-    'all' | 'active' | 'working' | 'waiting'
-  >('all')
   const scroll = useRef<HTMLDivElement>(null)
   // Rows measure against the container after it commits; a ref is attached after their effects.
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null)
@@ -875,20 +872,8 @@ export function TaskList({
     preferences.taskSnoozeMinutes,
     preferences.taskSnoozeSchedule,
   ])
-  const triageCounts = useMemo(() => {
-    const countFor = (id: string) => groups.find((group) => group.id === id)?.tasks.length ?? 0
-    const open = countFor('active')
-    const working = countFor('working')
-    const waiting = countFor('waiting')
-    return { total: open + working + waiting, open, working, waiting }
-  }, [groups])
-  const visibleGroups = useMemo(() => {
-    if (query.trim() || sectionFilter === 'all') return groups
-    const filtered = groups.filter((group) => group.id === sectionFilter)
-    return filtered.length ? filtered : groups
-  }, [groups, query, sectionFilter])
   let bottomSectionIndex = 0
-  visibleGroups.forEach((group, index) => {
+  groups.forEach((group, index) => {
     if (group.open) bottomSectionIndex = index + 1
   })
   const appPreferences = useAppPreferences()
@@ -1094,80 +1079,12 @@ export function TaskList({
                 })
             }}
           />
-          {!query.trim() &&
-            [triageCounts.open > 0, triageCounts.working > 0, triageCounts.waiting > 0].filter(
-              Boolean,
-            ).length > 1 && (
-              <div
-                role="group"
-                aria-label={uiText('Quick thread filters')}
-                className="mb-1.5 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-foreground/[0.06] px-1"
-              >
-                {(
-                  [
-                    { id: 'all' as const, label: uiText('All'), count: triageCounts.total },
-                    ...(triageCounts.open > 0
-                      ? [{ id: 'active' as const, label: uiText('Open'), count: triageCounts.open }]
-                      : []),
-                    ...(triageCounts.working > 0
-                      ? [
-                          {
-                            id: 'working' as const,
-                            label: uiText('Working'),
-                            count: triageCounts.working,
-                          },
-                        ]
-                      : []),
-                    ...(triageCounts.waiting > 0
-                      ? [
-                          {
-                            id: 'waiting' as const,
-                            label: uiText('Waiting'),
-                            count: triageCounts.waiting,
-                          },
-                        ]
-                      : []),
-                  ] satisfies {
-                    id: 'all' | 'active' | 'working' | 'waiting'
-                    label: string
-                    count: number
-                  }[]
-                ).map((pill) => {
-                  const active = sectionFilter === pill.id
-                  return (
-                    <button
-                      key={pill.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        const next =
-                          sectionFilter === pill.id && pill.id !== 'all' ? 'all' : pill.id
-                        setSectionFilter(next)
-                        if (next !== 'all') {
-                          const collapsed = new Set(readAppPreferences().collapsedThreadSections)
-                          if (collapsed.delete(next))
-                            updateAppPreferences({ collapsedThreadSections: [...collapsed] })
-                        }
-                      }}
-                      className={`relative inline-flex h-7 flex-1 shrink-0 items-center justify-center gap-1 px-1.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring ${
-                        active
-                          ? 'text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-primary'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      <span>{pill.label}</span>
-                      <span className="tabular-nums opacity-55">{pill.count}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
           {search.loading && (
             <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
               Searching conversation history…
             </p>
           )}
-          {visibleGroups.map((group, index) => {
+          {groups.map((group, index) => {
             // Collapsed sections do not build rows; opening one renders its rows on demand.
             const rows =
               group.open &&
@@ -1212,7 +1129,7 @@ export function TaskList({
                   />
                 )
               })
-            if (visibleGroups[0]?.id === 'active' && group.id === 'active' && group.open)
+            if (groups[0]?.id === 'active' && group.id === 'active' && group.open)
               return (
                 <div
                   key={group.id}

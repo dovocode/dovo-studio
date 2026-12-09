@@ -1,6 +1,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
 import { registerCanvasStylesheetLoader } from '@dovo/studio-ui/canvas-styles'
-import { registerSkinsStylesheetLoader } from '@dovo/studio-shell'
+import { prePaintHydrationScript, registerSkinsStylesheetLoader } from '@dovo/studio-shell'
 
 import '../styles.css'
 
@@ -30,6 +30,7 @@ function RootDocument() {
     <html lang="en">
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: prePaintHydrationScript }} />
       </head>
       <body>
         <Outlet />

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import {
   useAppPreferences,
   useResolvedTheme,
@@ -6,7 +6,6 @@ import {
   fontStack,
   systemAppFont,
   systemMonoFont,
-  statusColors,
   resolveStudioSkin,
   resolveSkinWindowColors,
   type CustomSkinBodyLineHeight,
@@ -23,13 +22,13 @@ let skinsStylesheetLoader: (() => Promise<unknown>) | null = null
 let skinsStylesheetPromise: Promise<unknown> | null = null
 let skinsStylesheetRequested = false
 
-/** Register a Vite-bundled lazy CSS loader for skins without pulling CSS into esbuild test harnesses. */
+/** Register a Vite-bundled lazy CSS loader for decorative skin overlays without pulling CSS into esbuild test harnesses. */
 export function registerSkinsStylesheetLoader(loader: () => Promise<unknown>): void {
   skinsStylesheetLoader = loader
   if (skinsStylesheetRequested) ensureSkinsStylesheet()
 }
 
-/** Lazy-load the skins stylesheet only when a non-default skin is active or Skin Studio opens. */
+/** Lazy-load the decorative skin overlay stylesheet when a character or custom skin is active or Skin Studio opens. */
 export function ensureSkinsStylesheet(): void {
   skinsStylesheetRequested = true
   if (skinsStylesheetPromise || !skinsStylesheetLoader || typeof document === 'undefined') return
@@ -105,6 +104,32 @@ const customSkinRootVars = [
   '--skin-custom-composer-cap-height',
 ] as const
 
+const customPaletteRootVars = [
+  '--surface-l0-canvas',
+  '--surface-l1-shell',
+  '--surface-l2-module',
+  '--surface-l4-overlay',
+  '--surface-selection',
+  '--ink-primary',
+  '--ink-secondary',
+  '--ink-accent',
+  '--action-solid',
+  '--action-on-solid',
+  '--border-focus',
+  '--background',
+  '--sidebar',
+  '--card',
+  '--popover',
+  '--secondary',
+  '--selection',
+  '--foreground',
+  '--muted-foreground',
+  '--primary',
+  '--action',
+  '--action-foreground',
+  '--ring',
+] as const
+
 const customSkinDatasetKeys = [
   'skinId',
   'skinChrome',
@@ -136,11 +161,13 @@ const customSkinDatasetKeys = [
   'skinHasCodeBg',
 ] as const
 
-/** Applies Settings → Appearance to the document; "System" follows the OS live. The desktop
- * app receives the title bar palette so its native window controls follow the theme. */
+/** Applies the 4-Axis Appearance Matrix (Polarity × Chromatic Theme × Physical Material/Character Skin × Spatial Density)
+ * purely via root DOM attributes so `@dovo/design/kernel.css` owns all surface physics with zero inline token leaks. */
 export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown) {
   const {
     themePalette,
+    materialSkin,
+    density,
     skin,
     skinEffects,
     customSkins,
@@ -164,8 +191,9 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
         : resolveStudioSkin(skin, customSkins),
     [previewSkin, skin, customSkins],
   )
+  const lastAxisSignature = useRef<string | null>(null)
 
-  // Apply optional deep palette overrides from an active custom skin when High Contrast is off.
+  // Effective colors for Electron native window chrome and optional custom-skin deep palette overrides.
   const effectiveColors = useMemo<StudioThemeColors>(() => {
     if (highContrast || resolvedSkin.kind !== 'custom') return baseColors
     const palette = resolvedSkin.skin[mode]
@@ -264,31 +292,93 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     void Promise.resolve(onWindowColors?.(windowColors)).catch((error: unknown) =>
       console.warn('Could not update window colours', error),
     )
+    if (typeof document !== 'undefined') {
+      const meta =
+        document.querySelector('meta[name="theme-color"]:not([media])') ??
+        document.querySelector('meta[name="theme-color"]')
+      meta?.setAttribute('content', effectiveColors.background)
+    }
   }, [effectiveColors, highContrast, mode, onWindowColors, resolvedSkin.kind, skin])
+
   useLayoutEffect(() => {
     const root = document.documentElement
+    const axisSignature = `${highContrast ? 'hc' : mode}|${themePalette}|${materialSkin}|${resolvedSkin.id}|${density}`
+    const shouldSuppressTransition =
+      lastAxisSignature.current !== null && lastAxisSignature.current !== axisSignature
+    lastAxisSignature.current = axisSignature
+
+    let rafId1 = 0
+    let rafId2 = 0
+    if (shouldSuppressTransition) {
+      root.dataset.switchingTheme = 'true'
+      rafId1 = requestAnimationFrame(() => {
+        rafId2 = requestAnimationFrame(() => {
+          delete root.dataset.switchingTheme
+        })
+      })
+    }
+
     const baseAppStack = fontStack(appFontFamily, systemAppFont)
     const baseCodeStack = fontStack(codeFontFamily, systemMonoFont)
     const customFonts = resolvedSkin.kind === 'custom' ? resolvedSkin.skin.fonts : undefined
 
-    root.style.setProperty(
-      '--app-font-family',
-      customFonts?.app ? fontStack(customFonts.app, baseAppStack) : baseAppStack,
-    )
-    root.style.setProperty(
-      '--code-font-family',
-      customFonts?.code ? fontStack(customFonts.code, baseCodeStack) : baseCodeStack,
-    )
+    if (customFonts?.app || appFontFamily.trim()) {
+      root.style.setProperty(
+        '--app-font-family',
+        customFonts?.app ? fontStack(customFonts.app, baseAppStack) : baseAppStack,
+      )
+    } else {
+      root.style.removeProperty('--app-font-family')
+    }
+
+    if (customFonts?.code || codeFontFamily.trim()) {
+      root.style.setProperty(
+        '--code-font-family',
+        customFonts?.code ? fontStack(customFonts.code, baseCodeStack) : baseCodeStack,
+      )
+    } else {
+      root.style.removeProperty('--code-font-family')
+    }
+
+    // 4-Axis Orthogonal DOM Matrix
+    root.dataset.polarity = highContrast ? 'high-contrast' : mode
+    root.dataset.polarityBase = mode
+    root.dataset.theme = mode
+    root.dataset.themePalette = themePalette
+    root.dataset.material = materialSkin
+    root.dataset.density = density
+
+    const domSkin =
+      resolvedSkin.kind === 'custom'
+        ? 'custom'
+        : resolvedSkin.id === 'none'
+          ? materialSkin === 'solid'
+            ? 'none'
+            : materialSkin
+          : resolvedSkin.id
+    root.dataset.skin = domSkin
+
+    if (resolvedSkin.kind === 'builtin' && resolvedSkin.id !== 'none' && materialSkin !== 'solid') {
+      root.dataset.materialOverride = 'true'
+    } else {
+      delete root.dataset.materialOverride
+    }
+
     root.dataset.textSize = textSize
     root.dataset.motion = motion
     root.dataset.highContrast = String(highContrast)
     root.dataset.colorVision = colorVision
     root.dataset.chatWidth = chatWidth
-    root.dataset.theme = mode
-    root.dataset.themePalette = themePalette
-    root.dataset.skin = resolvedSkin.kind === 'custom' ? 'custom' : resolvedSkin.id
     root.dataset.skinEffects = skinEffects
+    root.dataset.themeGlow = String(themeGlow)
+    root.dataset.themeGradients = String(themeGradients)
+    root.style.setProperty('--studio-glow-strength', String(themeGlow))
+    root.classList.toggle('dark', mode === 'dark')
+
     if (resolvedSkin.id !== 'none') ensureSkinsStylesheet()
+
+    // Clear any previous custom palette overrides first so built-in layered CSS is authoritative.
+    for (const prop of customPaletteRootVars) root.style.removeProperty(prop)
 
     if (resolvedSkin.kind === 'custom') {
       const customSkin = resolvedSkin.skin
@@ -447,6 +537,54 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
       root.style.setProperty('--skin-custom-border', customPalette.border)
       root.style.setProperty('--skin-custom-particle', customPalette.particle)
       root.style.setProperty('--skin-custom-rim', customPalette.rim)
+
+      // Apply optional deep palette overrides from a custom skin when High Contrast is off.
+      if (!highContrast) {
+        if (customPalette.background) {
+          root.style.setProperty('--surface-l0-canvas', customPalette.background)
+          root.style.setProperty('--background', customPalette.background)
+        }
+        if (customPalette.sidebar) {
+          root.style.setProperty('--surface-l1-shell', customPalette.sidebar)
+          root.style.setProperty('--sidebar', customPalette.sidebar)
+        }
+        if (customPalette.card) {
+          root.style.setProperty('--surface-l2-module', customPalette.card)
+          root.style.setProperty('--surface-l4-overlay', customPalette.card)
+          root.style.setProperty('--card', customPalette.card)
+          root.style.setProperty('--popover', customPalette.card)
+        }
+        if (customPalette.foreground) {
+          root.style.setProperty('--ink-primary', customPalette.foreground)
+          root.style.setProperty('--foreground', customPalette.foreground)
+        }
+        if (customPalette.mutedForeground) {
+          root.style.setProperty('--ink-secondary', customPalette.mutedForeground)
+          root.style.setProperty('--muted-foreground', customPalette.mutedForeground)
+        }
+        if (customPalette.action) {
+          root.style.setProperty('--action-solid', customPalette.action)
+          root.style.setProperty('--action', customPalette.action)
+          root.style.setProperty('--ink-accent', customPalette.action)
+          root.style.setProperty('--primary', customPalette.action)
+        }
+        if (customPalette.actionForeground) {
+          root.style.setProperty('--action-on-solid', customPalette.actionForeground)
+          root.style.setProperty('--action-foreground', customPalette.actionForeground)
+        }
+        if (customPalette.selection) {
+          root.style.setProperty('--surface-selection', customPalette.selection)
+          root.style.setProperty('--selection', customPalette.selection)
+          root.style.setProperty('--secondary', customPalette.selection)
+        }
+        if (customPalette.ring) {
+          root.style.setProperty('--border-focus', customPalette.ring)
+          root.style.setProperty('--ring', customPalette.ring)
+          root.style.setProperty('--ink-accent', customPalette.ring)
+          root.style.setProperty('--primary', customPalette.ring)
+        }
+      }
+
       if (!highContrast && customPalette.selection) {
         root.dataset.skinHasSelection = 'true'
       } else {
@@ -496,34 +634,19 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
       for (const prop of customSkinRootVars) root.style.removeProperty(prop)
     }
 
-    root.dataset.themeGlow = String(themeGlow)
-    root.dataset.themeGradients = String(themeGradients)
-    root.style.setProperty('--studio-glow-strength', String(themeGlow))
-    root.classList.toggle('dark', mode === 'dark')
-    for (const [name, value] of Object.entries(effectiveColors)) {
-      root.style.setProperty(`--${name}`, value)
+    return () => {
+      if (rafId1) cancelAnimationFrame(rafId1)
+      if (rafId2) cancelAnimationFrame(rafId2)
     }
-    root.style.setProperty(
-      '--primary-foreground',
-      mode === 'dark' ? effectiveColors.background : '#ffffff',
-    )
-    root.style.setProperty('--muted', effectiveColors.card)
-    root.style.setProperty('--accent', effectiveColors.selection)
-    root.style.setProperty('--ring', effectiveColors.primary)
-    const status = statusColors(mode, colorVision, highContrast)
-    for (const name of ['success', 'error', 'warning', 'done'] as const) {
-      root.style.setProperty(`--status-${name}`, status[name])
-    }
-    root.style.setProperty('--destructive', status.error)
-    root.style.setProperty('--destructive-foreground', status.onError)
   }, [
     mode,
     themePalette,
+    materialSkin,
+    density,
     resolvedSkin,
     skinEffects,
     themeGlow,
     themeGradients,
-    effectiveColors,
     textSize,
     motion,
     chatWidth,

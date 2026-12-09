@@ -187,7 +187,7 @@ export function InAppInputNotifications() {
             borderWidth: highContrast ? 2 : 1,
             borderColor: colors.accent,
             backgroundColor: colors.elevated,
-            boxShadow: '0 4px 16px #00000030',
+            boxShadow: `0 4px 16px ${colors.shadow}`,
           }}
         >
           <Pressable

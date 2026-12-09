@@ -15,14 +15,14 @@ export function PipelineState({ status, plain = false }: { status: string; plain
     success: 'text-status-success',
     danger: 'text-destructive',
     warning: 'text-status-warning',
-    info: 'text-blue-700 dark:text-blue-400',
+    info: 'text-status-info',
     neutral: 'text-muted-foreground',
   }[signal.tone]
   const background = {
-    success: 'bg-status-success/10',
-    danger: 'bg-destructive/10',
-    warning: 'bg-status-warning/10',
-    info: 'bg-blue-500/10',
+    success: 'bg-status-success-soft',
+    danger: 'bg-status-danger-soft',
+    warning: 'bg-status-warning-soft',
+    info: 'bg-status-info-soft',
     neutral: 'bg-muted',
   }[signal.tone]
   return (

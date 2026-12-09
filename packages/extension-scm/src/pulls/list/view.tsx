@@ -900,7 +900,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                   </p>
                 )}
                 {!!marked.length && (
-                  <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-sidebar px-3 py-2 text-xs dark:bg-[color-mix(in_srgb,var(--sidebar)_55%,#050709)]">
+                  <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-surface-l1 px-3 py-2 text-xs">
                     <span>{marked.length} PRs selected</span>
                     <Button size="sm" variant="ghost" onClick={() => setMarked([])}>
                       Clear selection

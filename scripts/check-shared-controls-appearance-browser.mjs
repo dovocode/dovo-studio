@@ -94,17 +94,16 @@ try {
     await page.evaluate(
       ({ palette, mode, effects, highContrast }) => {
         const root = document.documentElement
+        root.dataset.polarity = highContrast ? 'high-contrast' : mode
+        root.dataset.polarityBase = mode
         root.dataset.theme = mode
+        root.dataset.themePalette = palette
         root.dataset.highContrast = String(highContrast)
         root.dataset.motion = 'system'
         root.dataset.themeGradients = String(effects)
         root.dataset.themeGlow = effects ? '1' : '0'
         root.style.setProperty('--studio-glow-strength', effects ? '1' : '0')
         root.classList.toggle('dark', mode === 'dark')
-        for (const [name, value] of Object.entries(
-          window.colors(window.palettes[palette][mode], mode, highContrast),
-        ))
-          root.style.setProperty('--' + name, value)
       },
       { palette, mode, effects, highContrast },
     )
@@ -159,24 +158,36 @@ try {
         const css = getComputedStyle(node)
         return {
           fill: css.backgroundColor,
+          color: css.color,
           image: css.backgroundImage,
           opacity: css.opacity,
+          cursor: css.cursor,
           border: css.borderTopWidth,
           shadow: css.boxShadow,
         }
       })
       assert.equal(
         unavailable.opacity,
-        '0.5',
-        `${name}: visibly unavailable, like secondary actions`,
+        '1',
+        `${name}: opaque perceptual disabled state (no naive opacity bleed)`,
       )
+      assert.equal(unavailable.cursor, 'not-allowed', `${name}: disabled cursor`)
       assert.equal(unavailable.image, 'none')
       assert.equal(unavailable.shadow, 'none')
       assert.equal(unavailable.border, '1px')
+      const enabledStyle = await enabled.evaluate((node) => {
+        const css = getComputedStyle(node)
+        return { fill: css.backgroundColor, color: css.color }
+      })
       assert.notEqual(
         unavailable.fill,
-        await enabled.evaluate((node) => getComputedStyle(node).backgroundColor),
+        enabledStyle.fill,
         `${name}: unavailable surface differs from primary`,
+      )
+      assert.notEqual(
+        unavailable.color,
+        enabledStyle.color,
+        `${name}: unavailable ink differs from enabled control`,
       )
     }
     await assertUnavailable('Disabled', 'Save')
@@ -314,11 +325,13 @@ try {
       Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished)),
     )
     const offContrast = await toggle.evaluate((element, checkedFill) => {
+      const context = document.createElement('canvas').getContext('2d')
       const luminance = (color) => {
-        const channels = color
-          .match(/[\d.]+/g)
+        context.clearRect(0, 0, 1, 1)
+        context.fillStyle = color
+        context.fillRect(0, 0, 1, 1)
+        const channels = Array.from(context.getImageData(0, 0, 1, 1).data)
           .slice(0, 3)
-          .map(Number)
           .map((value) => {
             const channel = value / 255
             return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
@@ -391,9 +404,26 @@ try {
         document.body.append(probe)
         const paletteEdge = getComputedStyle(probe).color
         probe.remove()
-        return { actual: getComputedStyle(node).borderTopColor, paletteEdge }
+        const ctx = document.createElement('canvas').getContext('2d')
+        const toRgb = (color) => {
+          ctx.clearRect(0, 0, 1, 1)
+          ctx.fillStyle = color
+          ctx.fillRect(0, 0, 1, 1)
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3)
+        }
+        return {
+          actual: getComputedStyle(node).borderTopColor,
+          paletteEdge,
+          actualRgb: toRgb(getComputedStyle(node).borderTopColor),
+          paletteRgb: toRgb(paletteEdge),
+        }
       })
-      assert.equal(edge.actual, edge.paletteEdge, `${mode}: high contrast menu uses palette edge`)
+      for (let i = 0; i < 3; i++) {
+        assert.ok(
+          Math.abs(edge.actualRgb[i] - edge.paletteRgb[i]) <= 3,
+          `${mode}: high contrast menu uses palette edge (${edge.actual} vs ${edge.paletteEdge})`,
+        )
+      }
     }
     assert.equal(
       await style('[data-slot="select-item"][data-state="checked"]', 'backgroundImage'),
@@ -419,9 +449,13 @@ try {
   const media = await page.context().newCDPSession(page)
   for (const mode of ['light', 'dark']) {
     await page.evaluate((mode) => {
+      document.documentElement.dataset.polarity = mode
+      document.documentElement.dataset.polarityBase = mode
       document.documentElement.dataset.theme = mode
+      document.documentElement.dataset.themePalette = 'dovo'
       document.documentElement.dataset.highContrast = 'false'
       document.documentElement.dataset.themeGradients = 'true'
+      document.documentElement.classList.toggle('dark', mode === 'dark')
     }, mode)
     await media.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],

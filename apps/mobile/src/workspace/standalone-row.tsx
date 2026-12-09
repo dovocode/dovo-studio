@@ -91,7 +91,9 @@ export function StandaloneRow({
             {site.slice(0, 2).toUpperCase()}
           </Text>
         ) : repository ? (
-          <Text style={{ color: '#fff', fontSize: minimal ? 9 : 11, fontWeight: '700' }}>
+          <Text
+            style={{ color: colors.onSaturated, fontSize: minimal ? 9 : 11, fontWeight: '700' }}
+          >
             {projectIconInitials(repository)}
           </Text>
         ) : (

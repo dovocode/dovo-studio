@@ -190,32 +190,21 @@ export function ComposerSurface({
       ref={surface}
       data-idle={compact || undefined}
       className={cn(
-        'studio-composer relative z-10 mx-auto overflow-visible max-w-[var(--chat-max)] rounded-xl border-border/70 bg-card shadow-none',
+        'studio-composer relative z-10 mx-auto max-w-[var(--chat-max)]',
         collapsed && 'max-h-12 overflow-hidden',
         className,
       )}
       {...props}
     >
       {children}
-      <PromptInputFooter
-        data-composer-footer=""
-        className="flex-wrap items-center gap-1.5 px-2.5 pb-2 pt-1"
-      >
+      <PromptInputFooter data-composer-footer="">
         {leadingActions && (
           <div data-composer-leading="" className="flex shrink-0 items-center gap-1">
             {leadingActions}
           </div>
         )}
-        <PromptInputTools
-          data-composer-controls=""
-          className="min-w-[min(100%,18rem)] flex-1 flex-wrap gap-0.5"
-        >
-          {controls}
-        </PromptInputTools>
-        <div
-          data-composer-actions=""
-          className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2"
-        >
+        <PromptInputTools data-composer-controls="">{controls}</PromptInputTools>
+        <div data-composer-actions="" className="flex max-w-full shrink-0 items-center justify-end">
           {actions}
         </div>
       </PromptInputFooter>
@@ -250,11 +239,7 @@ export function ComposerTextarea({
           <MessageResponse>{value}</MessageResponse>
         </div>
       )}
-      <PromptInputTextarea
-        className={cn('min-h-24 max-h-64 px-4 pt-4 pb-2', hidden && 'hidden', className)}
-        value={value}
-        {...props}
-      />
+      <PromptInputTextarea className={cn(hidden && 'hidden', className)} value={value} {...props} />
     </>
   )
 }

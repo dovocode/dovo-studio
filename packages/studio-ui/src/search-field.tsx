@@ -39,14 +39,14 @@ export function SearchField({
         readOnly={readOnly}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
-        className={cn('h-9 pl-9 pr-10 text-sm pointer-coarse:pr-12', className)}
+        className={cn('pl-9 pr-10 pointer-coarse:pr-12', className)}
       />
       {clearable && (
         <Button
           type="button"
-          size="icon"
+          size="icon-xs"
           variant="ghost"
-          className="absolute right-0.5 top-1/2 size-8 -translate-y-1/2"
+          className="absolute right-1 top-1/2 -translate-y-1/2"
           aria-label={clearLabel}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {

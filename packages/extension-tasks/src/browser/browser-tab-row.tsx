@@ -172,16 +172,11 @@ export function BrowserTabRow({
   const source = (
     <span
       className={cn(
-        'studio-browser-tab-source relative inline-flex shrink-0 justify-center',
-        pinnedTile ? 'h-10 w-8 items-start' : 'size-6 items-center',
+        'studio-browser-tab-source inline-flex shrink-0 justify-center',
+        pinnedTile ? 'items-start' : 'relative size-6 items-center',
       )}
     >
-      <span
-        className={cn(
-          'studio-browser-tab-favicon relative inline-flex items-center justify-center',
-          pinnedTile ? 'size-8' : 'size-6',
-        )}
-      >
+      <span className="studio-browser-tab-favicon relative inline-flex items-center justify-center">
         <BrowserFavicon tab={tab} />
         {workspaceType && <WorkspaceTypeBadge kind="browser" />}
         {badge !== undefined && (
@@ -247,8 +242,7 @@ export function BrowserTabRow({
             if (!disabled) onSelect()
           }}
           className={cn(
-            'studio-browser-tab group relative flex cursor-pointer min-w-0 items-center rounded-lg transition-colors',
-            pinnedTile && 'flex-col',
+            'studio-browser-tab group relative cursor-pointer min-w-0 items-center transition-colors',
             reorder?.dragging && 'opacity-40',
             reorder?.edge &&
               (pinnedTile
@@ -261,7 +255,7 @@ export function BrowserTabRow({
 
             pinnedTile
               ? cn(
-                  'overflow-hidden rounded-xl border',
+                  'overflow-hidden border',
                   active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
                 )
               : active
@@ -294,7 +288,7 @@ export function BrowserTabRow({
             aria-label={`${title} ${tab.kind === 'web' ? 'Local' : 'Remote'} · ${computer} · ${profile}${projectName ? ` · ${projectName}` : ''}${tab.detached ? ' · Open in detached window' : ''}`}
             onClick={onSelect}
             title={`${title}\n${tab.url}\n${computer} · ${profile}${tab.detached ? '\nOpen in detached window' : ''}${studioId ? `\nStudio ID: ${studioId}` : ''}${tab.snoozedUntil && category === 'snoozed' ? `\nWakes ${new Date(tab.snoozedUntil).toLocaleString()}` : ''}`}
-            className={`studio-browser-tab-select min-w-0 text-left text-xs ${pinnedTile ? 'flex h-14 w-full flex-none items-center justify-center px-2 py-2' : ''}`}
+            className={`studio-browser-tab-select min-w-0 text-left text-xs ${pinnedTile ? 'flex w-full flex-none items-center justify-center' : ''}`}
           >
             {pinnedTile && (
               <span
@@ -382,7 +376,7 @@ export function BrowserTabRow({
           )}
           <BrowserTabActivity state={state} title={title} pinned={pinnedTile} onMute={onMute} />
           {!tab.pinned && !pinnedTile && (
-            <div className="studio-browser-tab-actions flex shrink-0 items-center gap-0.5 rounded opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+            <div className="studio-browser-tab-actions shrink-0 items-center gap-0.5 rounded opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
               {category === 'active' && (
                 <IconButton
                   type="button"

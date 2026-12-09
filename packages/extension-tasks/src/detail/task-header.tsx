@@ -465,7 +465,7 @@ export function TaskHeader({
             data-window-right-edge={windowRightEdge || undefined}
           >
             {!task.bot && <ProjectIcon repository={displayProject} className="size-4" />}
-            <nav className="studio-titlebar-heading min-w-0 flex-1" aria-label="Thread breadcrumb">
+            <nav className="studio-titlebar-heading min-w-0" aria-label="Thread breadcrumb">
               {!task.bot && (
                 <span className="studio-titlebar-project" data-thread-project>
                   {projectName}

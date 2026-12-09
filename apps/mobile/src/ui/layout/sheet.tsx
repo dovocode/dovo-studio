@@ -166,7 +166,7 @@ export function Sheet({
             accessibilityRole="button"
             disabled={busy}
             onPress={close}
-            style={{ position: 'absolute', inset: 0, backgroundColor: '#00000080' }}
+            style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }}
           />
           <Surface
             role="dialog"

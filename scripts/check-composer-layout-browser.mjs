@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { designTokens } from '../packages/design/src/tokens.ts'
+import { designTokens } from '../packages/design/dist/tokens.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const screenshots = process.env.DOVO_COMPOSER_SCREENSHOTS

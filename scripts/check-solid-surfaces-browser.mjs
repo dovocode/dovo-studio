@@ -46,7 +46,7 @@ const app=createRoot(document.getElementById('app'));window.unmountApp=()=>app.u
   [
     {
       path: '@dovo/studio-ui',
-      contents: `export * from './src/components/ui/dialog';export {Input} from './src/components/ui/input';export {Button} from './src/components/ui/button';`,
+      contents: `export * from './src/components/ui/dialog';export {Input} from './src/components/ui/input';export {Button} from './src/components/ui/button';export {Badge} from './src/components/ui/badge';export {Kbd} from '@dovo/web-ui/primitives';`,
     },
   ],
 )
@@ -141,13 +141,13 @@ try {
 
   await page.getByRole('button', { name: 'Open image', exact: true }).click()
   const imageDialog = page.getByRole('dialog', { name: 'Image preview' })
-  await solid(imageDialog, 'card')
+  await solid(imageDialog, 'popover')
   await solid(page.locator('.dovo-dialog-overlay'))
   await imageDialog.getByRole('button', { name: 'Actual size', exact: true }).click()
   await imageDialog.getByRole('button', { name: 'Close', exact: true }).click()
 
   await page.getByRole('button', { name: 'Open commands', exact: true }).click()
-  await solid(page.getByRole('dialog'), 'card')
+  await solid(page.getByRole('dialog'), 'popover')
   await page.getByRole('combobox', { name: 'Search commands' }).fill('settings')
   assert.equal(await page.getByRole('option').count(), 1)
   await page.keyboard.press('Escape')

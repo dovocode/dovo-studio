@@ -490,7 +490,7 @@ export function SettingsNav({
           style={{
             scrollbarWidth: 'thin',
             maskImage:
-              'linear-gradient(transparent, #000 var(--settings-nav-fade-top, 0px), #000 calc(100% - var(--settings-nav-fade-bottom, 18px)), transparent)',
+              'linear-gradient(transparent, currentColor var(--settings-nav-fade-top, 0px), currentColor calc(100% - var(--settings-nav-fade-bottom, 18px)), transparent)',
             paddingBottom: 20,
           }}
           tabIndex={0}

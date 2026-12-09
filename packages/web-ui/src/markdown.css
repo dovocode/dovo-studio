@@ -1,222 +1,250 @@
-.studio-markdown {
-  width: 100%;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-.studio-markdown > :first-child {
-  margin-top: 0;
-}
-.studio-markdown > :last-child {
-  margin-bottom: 0;
-}
-.studio-markdown p,
-.studio-markdown ul,
-.studio-markdown ol,
-.studio-markdown blockquote,
-.studio-markdown [data-streamdown='code-block'],
-.studio-markdown [data-streamdown='table-wrapper'] {
-  margin-block: 0.85em;
-}
-.studio-markdown :is(h1, h2, h3, h4, h5, h6) {
-  margin-top: 1.5em;
-  margin-bottom: 0.6em;
-  font-weight: 600;
-  line-height: 1.35;
-  text-wrap: balance;
-}
-.studio-markdown h1 {
-  font-size: 1.5em;
-}
-.studio-markdown h2 {
-  font-size: 1.3em;
-}
-.studio-markdown h3 {
-  font-size: 1.15em;
-}
-.studio-markdown :is(h4, h5, h6) {
-  font-size: 1em;
-}
-.studio-markdown :is(ul, ol) {
-  padding-left: 1.6em;
-  list-style-position: outside;
-}
-.studio-markdown li + li {
-  margin-top: 0.3em;
-}
-.studio-markdown li :is(ul, ol) {
-  margin-block: 0.4em;
-}
-.studio-markdown li > p {
-  margin-block: 0.4em;
-}
-.studio-markdown .contains-task-list {
-  list-style: none;
-}
-.studio-markdown li:has(> input[type='checkbox']),
-.studio-markdown li:has(> p:first-child > input[type='checkbox']) {
-  position: relative;
-  padding-inline-start: 1.325rem;
-}
-.studio-markdown li > input[type='checkbox'],
-.studio-markdown li > p:first-child > input[type='checkbox'] {
-  position: absolute;
-  inset-inline-start: 0;
-  top: 0.3em;
-  margin-right: 0;
-}
-.studio-markdown input[type='checkbox'] {
-  margin-right: 0.45em;
-  appearance: none;
-  display: inline-grid;
-  width: 0.875rem;
-  height: 0.875rem;
-  vertical-align: -0.125em;
-  place-content: center;
-  border: 1px solid var(--muted-foreground);
-  border-radius: 3px;
-  background: var(--background);
-  opacity: 1;
-}
-.studio-markdown input[type='checkbox']:checked {
-  background: var(--action);
-  border-color: var(--action);
-  color: var(--action-foreground);
-}
-.studio-markdown input[type='checkbox']:checked::after {
-  content: '';
-  width: 0.45rem;
-  height: 0.25rem;
-  border: solid currentColor;
-  border-width: 0 0 2px 2px;
-  transform: translateY(-1px) rotate(-45deg);
-}
-@media (forced-colors: active) {
+/* Tokenized Markdown & Rich Prose Styles — strictly layered in @layer patterns. */
+
+@layer patterns {
+  .studio-markdown {
+    width: 100%;
+    font-size: var(--type-body-prose-size);
+    line-height: var(--type-body-prose-line);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .studio-markdown > :first-child {
+    margin-top: 0;
+  }
+  .studio-markdown > :last-child {
+    margin-bottom: 0;
+  }
+  .studio-markdown p,
+  .studio-markdown ul,
+  .studio-markdown ol,
+  .studio-markdown blockquote,
+  .studio-markdown [data-streamdown='code-block'],
+  .studio-markdown [data-streamdown='table-wrapper'] {
+    margin-block: 0.75em;
+  }
+  .studio-markdown :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 1.5em;
+    margin-bottom: 0.5em;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  .studio-markdown h1 {
+    font-size: 1.4em;
+  }
+  .studio-markdown h2 {
+    font-size: 1.25em;
+  }
+  .studio-markdown h3 {
+    font-size: 1.1em;
+  }
+  .studio-markdown :is(h4, h5, h6) {
+    font-size: 1em;
+  }
+  .studio-markdown :is(ul, ol) {
+    padding-left: 1.5em;
+    list-style-position: outside;
+  }
+  .studio-markdown li + li {
+    margin-top: 0.25em;
+  }
+  .studio-markdown li :is(ul, ol),
+  .studio-markdown li > p {
+    margin-block: 0.375em;
+  }
+  .studio-markdown .contains-task-list {
+    list-style: none;
+    padding-left: 0;
+  }
+  .studio-markdown li:has(> input[type='checkbox']),
+  .studio-markdown li:has(> p:first-child > input[type='checkbox']) {
+    position: relative;
+    padding-inline-start: 1.5rem;
+  }
+  .studio-markdown li > input[type='checkbox'],
+  .studio-markdown li > p:first-child > input[type='checkbox'] {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0.35em;
+    margin-right: 0;
+  }
   .studio-markdown input[type='checkbox'] {
-    appearance: auto;
+    margin-right: 0.5em;
+    appearance: none;
+    display: inline-grid;
+    width: 1rem;
+    height: 1rem;
+    vertical-align: -0.125em;
+    place-content: center;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-xs);
+    background: var(--surface-l0-canvas);
+    opacity: 1;
   }
-  .studio-markdown input[type='checkbox']::after {
-    content: none;
+  .studio-markdown input[type='checkbox']:checked {
+    background: var(--action-solid);
+    border-color: var(--action-solid);
+    color: var(--action-on-solid);
   }
-}
-.studio-markdown :is(a, [data-streamdown='link']) {
-  color: var(--primary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.studio-markdown :is(a, [data-streamdown='link']):hover {
-  color: color-mix(in srgb, var(--primary) 80%, var(--foreground));
-}
-.studio-markdown blockquote {
-  border-left: 3px solid var(--ring);
-  padding: 0.15em 1em;
-  color: var(--muted-foreground);
-}
-.studio-markdown [data-streamdown='inline-code'] {
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.1em 0.35em;
-  background: var(--secondary);
-  font-size: 0.9em;
-  white-space: break-spaces;
-}
-.studio-markdown :is([data-streamdown='code-block'], [data-streamdown='table-wrapper']) {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0;
-  gap: 0;
-}
-.studio-markdown [data-streamdown='code-block'] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.studio-markdown [data-streamdown='code-block-header'] {
-  min-width: 0;
-  min-height: 36px;
-  height: auto;
-  flex-wrap: wrap;
-  gap: 8px;
-  border-bottom: 1px solid var(--border);
-  padding: 4px 12px;
-  background: var(--muted);
-  font-size: 11px;
-}
-.studio-markdown
-  [data-streamdown='code-block']
-  > div:has(> [data-streamdown='code-block-actions']) {
-  position: static;
-  height: auto;
-  margin: 0;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--muted);
-}
-.studio-markdown [data-streamdown='code-block-actions'] {
-  flex-shrink: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-}
-.studio-markdown [data-streamdown='code-block-body'] {
-  grid-column: 1 / -1;
-  min-width: 0;
-  border: 0;
-  border-radius: 0;
-}
-.studio-markdown [data-streamdown='table-wrapper'] > div {
-  border: 0;
-  border-radius: 0;
-}
-.studio-markdown [data-streamdown='code-block-actions'] button {
-  display: inline-flex;
-  min-width: 28px;
-  min-height: 28px;
-  align-items: center;
-  justify-content: center;
-}
-.studio-markdown pre {
-  max-width: 100%;
-  font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: normal;
-  white-space: pre;
-}
-.studio-markdown :is(th, td) {
-  min-width: 7rem;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.95em;
-  line-height: 1.5;
-}
-.studio-markdown th {
-  background: var(--secondary);
-  font-weight: 600;
-}
-.studio-markdown tbody tr:nth-child(even) {
-  background: var(--muted);
-}
-.studio-markdown img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-}
-.studio-markdown hr {
-  margin-block: 1.5em;
-}
-.studio-markdown summary {
-  cursor: pointer;
-  padding-block: 0.4em;
-  font-weight: 500;
+  .studio-markdown input[type='checkbox']:checked::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.25rem;
+    border: solid currentColor;
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+  @media (forced-colors: active) {
+    .studio-markdown input[type='checkbox'] {
+      appearance: auto;
+    }
+    .studio-markdown input[type='checkbox']::after {
+      content: none;
+    }
+  }
+  .studio-markdown :is(a, [data-streamdown='link']) {
+    color: var(--ink-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .studio-markdown :is(a, [data-streamdown='link']):hover {
+    color: color-mix(in oklch, var(--ink-accent) 82%, var(--ink-primary));
+  }
+  .studio-markdown blockquote {
+    border-left: 2px solid var(--border-focus);
+    padding: var(--space-1) var(--space-4);
+    color: var(--ink-secondary);
+  }
+  .studio-markdown [data-streamdown='inline-code'] {
+    border: 1px solid transparent;
+    border-radius: var(--dovo-radius-xs);
+    padding: 0.1em 0.38em;
+    background: color-mix(in oklch, var(--ink-primary) 7.5%, transparent);
+    font-family: var(--code-font-family);
+    font-size: 0.9em;
+    white-space: break-spaces;
+  }
+  .studio-markdown :is([data-streamdown='code-block'], [data-streamdown='table-wrapper']) {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-hairline);
+    border-radius: var(--radius-card);
+    background: color-mix(in oklch, var(--surface-inset) 65%, var(--surface-l2-module));
+    padding: 0;
+    gap: 0;
+  }
+  .studio-markdown [data-streamdown='code-block'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .studio-markdown [data-streamdown='code-block-header'] {
+    min-width: 0;
+    min-height: var(--control-h-md);
+    height: auto;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    border-bottom: 1px solid var(--border-hairline);
+    padding: var(--space-1) var(--space-3);
+    background: color-mix(in oklch, var(--ink-primary) 3.5%, transparent);
+    color: var(--ink-secondary);
+    font-size: var(--type-caption-meta-size);
+  }
+  .studio-markdown
+    [data-streamdown='code-block']
+    > div:has(> [data-streamdown='code-block-actions']) {
+    position: static;
+    height: auto;
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--border-hairline);
+    background: color-mix(in oklch, var(--ink-primary) 3.5%, transparent);
+  }
+  .studio-markdown [data-streamdown='code-block-actions'] {
+    flex-shrink: 0;
+    border: 0;
+    padding: 0;
+    background: transparent;
+  }
+  .studio-markdown [data-streamdown='code-block-body'] {
+    grid-column: 1 / -1;
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .studio-markdown [data-streamdown='table-wrapper'] > div {
+    border: 0;
+    border-radius: 0;
+  }
+  .studio-markdown [data-streamdown='code-block-actions'] button {
+    display: inline-flex;
+    min-width: var(--control-h-sm);
+    min-height: var(--control-h-sm);
+    align-items: center;
+    justify-content: center;
+  }
+  .studio-markdown pre {
+    max-width: 100%;
+    font-family: var(--code-font-family);
+    font-size: var(--type-code-block-size);
+    line-height: var(--type-code-block-line);
+    overflow-wrap: normal;
+    white-space: pre;
+  }
+  .studio-markdown :is(th, td) {
+    min-width: 7rem;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border-hairline);
+    font-size: var(--type-body-ui-size);
+    line-height: var(--type-body-ui-line);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  .studio-markdown tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .studio-markdown th {
+    background: color-mix(in oklch, var(--ink-primary) 3.5%, transparent);
+    color: var(--ink-secondary);
+    font-weight: 500;
+  }
+  .studio-markdown img {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--radius-sm);
+    outline: 1px solid var(--border-hairline);
+    outline-offset: -1px;
+  }
+  .studio-markdown hr {
+    margin-block: 1.5em;
+    border-color: var(--border-hairline);
+  }
+  .studio-markdown summary {
+    cursor: pointer;
+    padding-block: var(--space-1);
+    font-weight: 500;
+  }
+
+  /* Pierre palettes retain font styles independently in each color mode */
+  .studio-markdown code span[style] {
+    font-style: var(--shiki-light-font-style, normal);
+    font-weight: var(--shiki-light-font-weight, 400);
+  }
+  .dark .studio-markdown code span[style] {
+    font-style: var(--shiki-dark-font-style, var(--shiki-light-font-style, normal));
+    font-weight: var(--shiki-dark-font-weight, var(--shiki-light-font-weight, 400));
+  }
 }
 
-/* Pierre palettes retain font styles independently in each color mode. */
-.studio-markdown code span[style] {
-  font-style: var(--shiki-light-font-style, normal);
-  font-weight: var(--shiki-light-font-weight, 400);
-}
-.dark .studio-markdown code span[style] {
-  font-style: var(--shiki-dark-font-style, var(--shiki-light-font-style, normal));
-  font-weight: var(--shiki-dark-font-weight, var(--shiki-light-font-weight, 400));
+@layer utilities {
+  /* Streamdown applies Tailwind `list-disc` on markdown <ul>; suppress bullets on task checklists without !important. */
+  .studio-markdown
+    :is(
+      .contains-task-list,
+      ul:has(> li > input[type='checkbox']),
+      ul:has(> li > p:first-child > input[type='checkbox'])
+    ) {
+    list-style-type: none;
+    padding-inline-start: 0;
+  }
 }

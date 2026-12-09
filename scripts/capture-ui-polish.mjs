@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { dovoColors } from '../packages/design/src/tokens.ts'
+import { dovoColors } from '../packages/design/dist/tokens.js'
 import { captureFollowUpDialogs } from './ui-polish-dialogs.mjs'
 import { build } from 'esbuild'
 import { createServer } from 'vite-plus'

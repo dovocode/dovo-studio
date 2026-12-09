@@ -1416,7 +1416,7 @@ function WarcraftCornerClasp({ className }: { className: string }) {
       <path d="M46 3l-4 4M3 46l4-4" stroke="currentColor" strokeWidth="1.4" opacity="0.75" />
       {/* Corner arcane sapphire gemstone inlaid in gold setting */}
       <polygon points="10,4 16,10 10,16 4,10" fill="currentColor" opacity="0.92" />
-      <polygon points="10,6.4 13.6,10 10,13.6 6.4,10" fill="#38bdf8" />
+      <polygon points="10,6.4 13.6,10 10,13.6 6.4,10" fill="var(--skin-wc-arcane)" />
       {/* Forged rivets */}
       <circle cx="28" cy="3.5" r="1.6" fill="currentColor" opacity="0.9" />
       <circle cx="42" cy="3.5" r="1.4" fill="currentColor" opacity="0.8" />
@@ -1437,7 +1437,7 @@ function CodCornerReticle({ className }: { className: string }) {
         opacity="0.65"
       />
       <rect x="5" y="5" width="3.5" height="3.5" fill="currentColor" opacity="0.9" />
-      <path d="M12 12h5v5" stroke="#84cc16" strokeWidth="1.1" opacity="0.72" />
+      <path d="M12 12h5v5" stroke="var(--skin-cod-nvg)" strokeWidth="1.1" opacity="0.72" />
     </svg>
   )
 }
@@ -1458,8 +1458,14 @@ function CodTacticalRadarSvg() {
         />
         <circle cx="70" cy="70" r="22" stroke="currentColor" strokeWidth="0.9" opacity="0.22" />
         <path d="M70 8v124M8 70h124" stroke="currentColor" strokeWidth="0.8" opacity="0.2" />
-        <circle cx="94" cy="44" r="2.6" fill="#f59e0b" className="studio-flyer-strobe" />
-        <circle cx="46" cy="86" r="2.1" fill="#84cc16" opacity="0.8" />
+        <circle
+          cx="94"
+          cy="44"
+          r="2.6"
+          fill="var(--skin-cod-amber)"
+          className="studio-flyer-strobe"
+        />
+        <circle cx="46" cy="86" r="2.1" fill="var(--skin-cod-nvg)" opacity="0.8" />
       </svg>
       <div className="studio-cod-radar-beam" />
     </div>
@@ -1558,41 +1564,66 @@ function StarfleetGalaxyShipSvg() {
       {/* Warp plasma trail */}
       <path
         d="M0 13h44M4 37h40"
-        stroke="#9999ff"
+        stroke="var(--skin-lcars-lilac)"
         strokeWidth="1.6"
         strokeLinecap="round"
         opacity="0.48"
       />
       <path
         d="M18 13h26M18 37h26"
-        stroke="#38bdf8"
+        stroke="var(--skin-lcars-periwinkle)"
         strokeWidth="2.4"
         strokeLinecap="round"
         opacity="0.72"
       />
       {/* Twin warp nacelles */}
-      <rect x="38" y="10" width="38" height="5.5" rx="2.7" fill="#cbd5e1" opacity="0.92" />
-      <rect x="40" y="11.5" width="24" height="2.4" rx="1.2" fill="#38bdf8" />
-      <circle cx="74" cy="12.7" r="2.2" fill="#ff6644" />
-      <rect x="38" y="34.5" width="38" height="5.5" rx="2.7" fill="#cbd5e1" opacity="0.92" />
-      <rect x="40" y="36" width="24" height="2.4" rx="1.2" fill="#38bdf8" />
-      <circle cx="74" cy="37.2" r="2.2" fill="#ff6644" />
+      <rect
+        x="38"
+        y="10"
+        width="38"
+        height="5.5"
+        rx="2.7"
+        fill="var(--ink-secondary)"
+        opacity="0.92"
+      />
+      <rect x="40" y="11.5" width="24" height="2.4" rx="1.2" fill="var(--skin-lcars-periwinkle)" />
+      <circle cx="74" cy="12.7" r="2.2" fill="var(--skin-lcars-coral)" />
+      <rect
+        x="38"
+        y="34.5"
+        width="38"
+        height="5.5"
+        rx="2.7"
+        fill="var(--ink-secondary)"
+        opacity="0.92"
+      />
+      <rect x="40" y="36" width="24" height="2.4" rx="1.2" fill="var(--skin-lcars-periwinkle)" />
+      <circle cx="74" cy="37.2" r="2.2" fill="var(--skin-lcars-coral)" />
       {/* Swept pylons + engineering hull */}
-      <path d="M58 15L74 23M58 35L74 27" stroke="#94a3b8" strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M54 25c0-3 12-5 28-5h14v10H82c-16 0-28-2-28-5Z" fill="#e2e8f0" opacity="0.9" />
-      <circle cx="94" cy="25" r="2.2" fill="#ff9933" />
+      <path
+        d="M58 15L74 23M58 35L74 27"
+        stroke="var(--ink-tertiary)"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M54 25c0-3 12-5 28-5h14v10H82c-16 0-28-2-28-5Z"
+        fill="var(--ink-primary)"
+        opacity="0.88"
+      />
+      <circle cx="94" cy="25" r="2.2" fill="var(--skin-lcars-amber)" />
       {/* Iconic Galaxy-class oval saucer */}
-      <ellipse cx="108" cy="25" rx="27" ry="11.5" fill="#f1f5f9" opacity="0.95" />
+      <ellipse cx="108" cy="25" rx="27" ry="11.5" fill="var(--ink-primary)" opacity="0.95" />
       <ellipse
         cx="108"
         cy="25"
         rx="20"
         ry="7.5"
-        stroke="#94a3b8"
+        stroke="var(--ink-tertiary)"
         strokeWidth="0.9"
         opacity="0.55"
       />
-      <ellipse cx="111" cy="25" rx="5.5" ry="2.4" fill="#ff9933" opacity="0.88" />
+      <ellipse cx="111" cy="25" rx="5.5" ry="2.4" fill="var(--skin-lcars-amber)" opacity="0.88" />
     </svg>
   )
 }
@@ -1600,13 +1631,19 @@ function StarfleetGalaxyShipSvg() {
 function StarfleetShuttleSvg() {
   return (
     <svg viewBox="0 0 72 28" fill="none" aria-hidden="true" focusable="false">
-      <path d="M0 14h22" stroke="#ffcc99" strokeWidth="1.6" strokeLinecap="round" opacity="0.55" />
-      <rect x="18" y="6" width="22" height="3.2" rx="1.6" fill="#94a3b8" />
-      <rect x="20" y="7" width="12" height="1.4" rx="0.7" fill="#38bdf8" />
-      <rect x="18" y="18.8" width="22" height="3.2" rx="1.6" fill="#94a3b8" />
-      <rect x="20" y="19.8" width="12" height="1.4" rx="0.7" fill="#38bdf8" />
-      <path d="M22 10h26l14 4-14 4H22v-8Z" fill="#e2e8f0" opacity="0.92" />
-      <path d="M46 11.5l10 2.5-10 2.5v-5Z" fill="#ff9933" opacity="0.88" />
+      <path
+        d="M0 14h22"
+        stroke="var(--skin-lcars-peach)"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        opacity="0.55"
+      />
+      <rect x="18" y="6" width="22" height="3.2" rx="1.6" fill="var(--ink-tertiary)" />
+      <rect x="20" y="7" width="12" height="1.4" rx="0.7" fill="var(--skin-lcars-periwinkle)" />
+      <rect x="18" y="18.8" width="22" height="3.2" rx="1.6" fill="var(--ink-tertiary)" />
+      <rect x="20" y="19.8" width="12" height="1.4" rx="0.7" fill="var(--skin-lcars-periwinkle)" />
+      <path d="M22 10h26l14 4-14 4H22v-8Z" fill="var(--ink-primary)" opacity="0.92" />
+      <path d="M46 11.5l10 2.5-10 2.5v-5Z" fill="var(--skin-lcars-amber)" opacity="0.88" />
     </svg>
   )
 }
@@ -1625,7 +1662,7 @@ function WarcraftGryphonSvg() {
       />
       {/* Swept lower wing tip */}
       <path d="M54 27C46 34 36 39 24 42C34 36 42 32 48 27H54Z" fill="currentColor" opacity="0.72" />
-      <circle cx="89" cy="19.5" r="1.4" fill="#38bdf8" />
+      <circle cx="89" cy="19.5" r="1.4" fill="var(--skin-wc-arcane)" />
     </svg>
   )
 }
@@ -1636,7 +1673,7 @@ function CodReconDroneSvg() {
       <path d="M8 18h64l14 0-14 2H18l-10-2Z" fill="currentColor" opacity="0.88" />
       <path d="M42 18L28 3h5l22 15-22 15h-5l14-15Z" fill="currentColor" opacity="0.82" />
       <path d="M18 18L10 10h4l10 8-10 8h-4l8-8Z" fill="currentColor" opacity="0.78" />
-      <circle cx="72" cy="18" r="2" fill="#84cc16" className="studio-flyer-strobe" />
+      <circle cx="72" cy="18" r="2" fill="var(--skin-cod-nvg)" className="studio-flyer-strobe" />
     </svg>
   )
 }
@@ -1645,19 +1682,25 @@ function Gta6ChopperSvg() {
   return (
     <svg viewBox="0 0 112 52" fill="none" aria-hidden="true" focusable="false">
       {/* Vice searchlight cone */}
-      <path d="M74 25L108 52H68L74 25Z" fill="#22d3ee" opacity="0.18" />
+      <path d="M74 25L108 52H68L74 25Z" fill="var(--skin-gta-cyan)" opacity="0.18" />
       <rect x="24" y="6" width="66" height="1.8" rx="0.9" fill="currentColor" opacity="0.78" />
       <rect x="55" y="7" width="3" height="6" fill="currentColor" />
       <path d="M42 13h26c10 0 18 5 20 11H44l-6-4H14l-6-4h4l5 3h21l4-6Z" fill="currentColor" />
-      <path d="M62 15h10c5 0 9 3 11 6H62v-6Z" fill="#22d3ee" opacity="0.78" />
+      <path d="M62 15h10c5 0 9 3 11 6H62v-6Z" fill="var(--skin-gta-cyan)" opacity="0.78" />
       <path
         d="M42 27h34M48 24v3M68 24v3"
         stroke="currentColor"
         strokeWidth="1.6"
         strokeLinecap="round"
       />
-      <circle cx="10" cy="17" r="2" fill="#ff2e97" className="studio-flyer-strobe" />
-      <circle cx="74" cy="25" r="1.8" fill="#22d3ee" />
+      <circle
+        cx="10"
+        cy="17"
+        r="2"
+        fill="var(--skin-gta-magenta)"
+        className="studio-flyer-strobe"
+      />
+      <circle cx="74" cy="25" r="1.8" fill="var(--skin-gta-cyan)" />
     </svg>
   )
 }
@@ -1965,11 +2008,11 @@ function SynthwaveGridSvg() {
             />
           </linearGradient>
           <mask id="studio-synth-sun-slices">
-            <rect width="180" height="90" fill="#ffffff" />
-            <rect y="52" width="180" height="3" fill="#000000" />
-            <rect y="62" width="180" height="4" fill="#000000" />
-            <rect y="73" width="180" height="5" fill="#000000" />
-            <rect y="83" width="180" height="6" fill="#000000" />
+            <rect width="180" height="90" fill="white" />
+            <rect y="52" width="180" height="3" fill="black" />
+            <rect y="62" width="180" height="4" fill="black" />
+            <rect y="73" width="180" height="5" fill="black" />
+            <rect y="83" width="180" height="6" fill="black" />
           </mask>
         </defs>
         <circle
@@ -2200,7 +2243,7 @@ function BlueprintOverlay({ skinEffects }: { skinEffects: StudioSkinEffects }) {
               '--glyph-delay': `${item.delay}s`,
               '--glyph-opacity': String(item.opacity),
               color: 'var(--skin-bp-cyan)',
-              textShadow: '0 0 6px rgb(56 189 248 / 0.45)',
+              textShadow: '0 0 6px color-mix(in oklch, var(--skin-bp-cyan) 45%, transparent)',
             } as CSSProperties
             return (
               <span key={index} className="studio-terminal-glyph" style={style}>

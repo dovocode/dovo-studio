@@ -20,7 +20,7 @@ export function ProjectIcon({
           ? undefined
           : {
               backgroundColor: projectIconColor(repository),
-              color: '#fff',
+              color: 'var(--ink-on-saturated)',
             }
       }
       aria-hidden="true"

@@ -1,3 +1,4 @@
+import { studioThemes } from '@dovo/studio-core'
 import {
   customSkinAssistantStyles,
   customSkinBackdrops,
@@ -596,7 +597,8 @@ export function SkinStudioEditor({
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {coreColorFields.map(({ key, label }) => {
-              const value = currentPalette[key] ?? '#60a5fa'
+              const fallbackHex = studioThemes.dovo[paletteMode].primary
+              const value = currentPalette[key] ?? fallbackHex
               return (
                 <label
                   key={key}
@@ -607,7 +609,7 @@ export function SkinStudioEditor({
                     <input
                       type="color"
                       aria-label={`${paletteMode} ${label} color`}
-                      value={/^#[\da-f]{6}$/i.test(value) ? value : '#60a5fa'}
+                      value={/^#[\da-f]{6}$/i.test(value) ? value : fallbackHex}
                       onChange={(event) => updatePaletteField(paletteMode, key, event.target.value)}
                       className="size-5 cursor-pointer rounded border-0 bg-transparent p-0"
                     />
@@ -655,9 +657,7 @@ export function SkinStudioEditor({
                         value={
                           value && /^#[\da-f]{6}$/i.test(value)
                             ? value
-                            : paletteMode === 'dark'
-                              ? '#0f1218'
-                              : '#ffffff'
+                            : studioThemes.dovo[paletteMode].background
                         }
                         onChange={(event) =>
                           updatePaletteField(paletteMode, key, event.target.value)

@@ -1,431 +1,1079 @@
+/* Tier 2–3 Tailwind v4 Contract & Closed Primitive Surface/Optics Layer.
+ * Zero hardcoded #hex, rgb(), !important, or :root:root overrides.
+ * All tokens resolve through @dovo/design/kernel.css (@layer tokens, themes, skins). */
+
 @theme inline {
   --font-sans: var(--app-font-family);
   --font-mono: var(--code-font-family);
-  --color-status-done: var(--status-done);
-  --color-status-success: var(--status-success);
-  --color-status-error: var(--status-error);
-  --color-status-warning: var(--status-warning);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-action: var(--action);
-  --color-action-foreground: var(--action-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-border: var(--border);
-  --color-input: var(--border);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --radius-lg: var(--dovo-radius-card);
-  --radius-md: var(--dovo-radius-control);
-  --radius-sm: 4px;
-}
-/* Dialogs fade in place; shared by Studio and web surfaces without animation plugins. */
-@keyframes dovo-dialog-enter {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes dovo-dialog-exit {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion='reduce']) .dovo-dialog-fade[data-state='open'] {
-    animation: dovo-dialog-enter 120ms ease-out both;
-  }
-  :root:not([data-motion='reduce']) .dovo-dialog-fade[data-state='closed'] {
-    animation: dovo-dialog-exit 80ms ease-in both;
-  }
-}
-:root {
-  --studio-glow-strength: 0.5;
-  --studio-surface-sheen: none;
-  --studio-surface-rim: inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent);
-  --studio-surface-shadow: 0 8px 24px -10px #00000045;
-  --studio-floating-fill: var(--popover);
-  --studio-navigation-light: radial-gradient(
-    ellipse at 12% 0%,
-    color-mix(in srgb, var(--primary) calc(12% * var(--studio-glow-strength)), transparent),
-    transparent 60%
-  );
-  --studio-page-background: var(--studio-navigation-light) 0 0 / 100vw 100vh no-repeat fixed
-    var(--background);
-  --studio-control-rim: none;
-  --studio-inset-fill: color-mix(in srgb, var(--background) 70%, var(--card));
-  --studio-inset-shadow: none;
-  --studio-capsule-fill: color-mix(in srgb, var(--primary) 8%, var(--card));
-  --studio-capsule-shadow: none;
-  color-scheme: dark;
-  --background: var(--dovo-background);
-  --foreground: var(--dovo-foreground);
-  --card: var(--dovo-card);
-  --popover: var(--dovo-popover);
-  --primary: var(--dovo-primary);
-  --primary-foreground: var(--dovo-primary-foreground);
-  --secondary: var(--dovo-secondary);
-  --muted-foreground: var(--dovo-muted-foreground);
-  --border: var(--dovo-border);
-  --sidebar: var(--dovo-sidebar);
-  --muted: var(--dovo-card);
-  --accent: var(--dovo-secondary);
-  --ring: var(--dovo-primary);
-  --action: var(--dovo-action);
-  --action-foreground: var(--dovo-action-foreground);
-  --selection: var(--dovo-selection);
-  --signal: var(--dovo-signal);
-  --pink: var(--dovo-pink);
-  --status-done: var(--dovo-status-done);
-  --status-success: var(--dovo-status-success);
-  --status-error: var(--dovo-status-error);
-  --status-warning: var(--dovo-status-warning);
-  --destructive: var(--dovo-status-error);
-  --destructive-foreground: var(--dovo-status-onError);
-  --app-font-family: var(--dovo-font-sans);
-  --code-font-family: var(--dovo-font-mono);
-  font-family: var(--app-font-family);
-  font-synthesis: none;
-  -webkit-font-smoothing: antialiased;
-}
-/* Dovo fallback before React mounts; Appearance applies the selected palette before paint. */
-:root[data-theme='light'] {
-  --studio-surface-rim: inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent);
-  --studio-surface-shadow: 0 8px 24px -10px #35446424;
 
-  color-scheme: light;
-  --background: var(--dovo-background);
-  --foreground: var(--dovo-foreground);
-  --card: var(--dovo-card);
-  --popover: var(--dovo-popover);
-  --primary: var(--dovo-primary);
-  --primary-foreground: var(--dovo-primary-foreground);
-  --secondary: var(--dovo-secondary);
-  --muted-foreground: var(--dovo-muted-foreground);
-  --border: var(--dovo-border);
-  --sidebar: var(--dovo-sidebar);
-  --muted: var(--dovo-card);
-  --accent: var(--dovo-secondary);
-  --ring: var(--dovo-primary);
-  --action: var(--dovo-action);
-  --action-foreground: var(--dovo-action-foreground);
-  --selection: var(--dovo-selection);
-  --signal: var(--dovo-signal);
-  --pink: var(--dovo-pink);
-  --status-done: var(--dovo-status-done);
-  --status-success: var(--dovo-status-success);
-  --status-error: var(--dovo-status-error);
-  --status-warning: var(--dovo-status-warning);
-  --destructive: var(--dovo-status-error);
-  --destructive-foreground: var(--dovo-status-onError);
+  /* Tier 2 5-Tier Z-Stratified Surfaces */
+  --color-surface-l0: var(--surface-l0-canvas);
+  --color-surface-l1: var(--surface-l1-shell);
+  --color-surface-l2: var(--surface-l2-module);
+  --color-surface-l3: var(--surface-l3-raised);
+  --color-surface-l4: var(--surface-l4-overlay);
+  --color-surface-inset: var(--surface-inset);
+  --color-surface-selection: var(--surface-selection);
+
+  /* Tier 2 Interactive Controls */
+  --color-control-bg: var(--control-bg);
+  --color-control-hover: var(--control-bg-hover);
+  --color-control-active: var(--control-bg-active);
+  --color-control-selected: var(--control-bg-selected);
+  --color-control-disabled: var(--control-bg-disabled);
+
+  /* Tier 2 Ink Roles */
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-tertiary: var(--ink-tertiary);
+  --color-ink-disabled: var(--ink-disabled);
+  --color-ink-accent: var(--ink-accent);
+  --color-ink-on-accent: var(--ink-on-accent);
+  --color-ink-inverse: var(--ink-inverse);
+
+  /* Tier 2 Perimeter Roles */
+  --color-border-hairline: var(--border-hairline);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
+  --color-border-interactive: var(--border-interactive);
+  --color-border-focus: var(--border-focus);
+
+  /* Tier 2 Semantic Status Matrix */
+  --color-status-info: var(--status-info-ink);
+  --color-status-info-soft: var(--status-info-surface-soft);
+  --color-status-info-solid: var(--status-info-surface-solid);
+  --color-status-info-border: var(--status-info-border);
+  --color-status-success: var(--status-success-ink);
+  --color-status-success-soft: var(--status-success-surface-soft);
+  --color-status-success-solid: var(--status-success-surface-solid);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-warning: var(--status-warning-ink);
+  --color-status-warning-soft: var(--status-warning-surface-soft);
+  --color-status-warning-solid: var(--status-warning-surface-solid);
+  --color-status-warning-border: var(--status-warning-border);
+  --color-status-danger: var(--status-danger-ink);
+  --color-status-danger-soft: var(--status-danger-surface-soft);
+  --color-status-danger-solid: var(--status-danger-surface-solid);
+  --color-status-danger-border: var(--status-danger-border);
+  --color-status-error: var(--status-danger-ink);
+  --color-status-done: var(--status-done-ink);
+  --color-status-done-soft: var(--status-done-surface-soft);
+  --color-status-done-border: var(--status-done-border);
+
+  /* Tier 2 Chart Series */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  /* Legacy Studio Tailwind Aliases (mapped cleanly to Tier 2 semantic invariants) */
+  --color-background: var(--surface-l0-canvas);
+  --color-foreground: var(--ink-primary);
+  --color-card: var(--surface-l2-module);
+  --color-card-foreground: var(--ink-primary);
+  --color-popover: var(--surface-l4-overlay);
+  --color-popover-foreground: var(--ink-primary);
+  --color-primary: var(--ink-accent);
+  --color-primary-foreground: var(--ink-on-accent);
+  --color-action: var(--action-solid);
+  --color-action-foreground: var(--action-on-solid);
+  --color-secondary: var(--surface-selection);
+  --color-secondary-foreground: var(--ink-primary);
+  --color-muted: var(--surface-l3-raised);
+  --color-muted-foreground: var(--ink-secondary);
+  --color-accent: var(--control-bg-hover);
+  --color-accent-foreground: var(--ink-primary);
+  --color-destructive: var(--status-danger-surface-solid);
+  --color-destructive-foreground: var(--status-danger-on-solid);
+  --color-border: var(--border-default);
+  --color-input: var(--border-interactive);
+  --color-ring: var(--border-focus);
+  --color-sidebar: var(--surface-l1-shell);
+  --color-sidebar-foreground: var(--ink-primary);
+
+  /* Monotonic, Skin-Scaled Radius Scale (xs < sm < md < lg < xl < 2xl < 3xl) */
+  --radius-xs: var(--dovo-radius-xs);
+  --radius-sm: var(--dovo-radius-sm);
+  --radius-md: var(--dovo-radius-md);
+  --radius-lg: var(--dovo-radius-lg);
+  --radius-xl: var(--dovo-radius-xl);
+  --radius-2xl: var(--dovo-radius-2xl);
+  --radius-3xl: var(--dovo-radius-3xl);
 }
 
-/* Destructive actions reuse the palette effects with a red accent. */
-.studio-destructive-accent {
-  --primary: var(--destructive);
-  --primary-foreground: var(--destructive-foreground);
-}
-/* Resolve effects locally when an action overrides the inherited palette accent. */
-:root,
-.studio-destructive-accent {
-  --studio-selected-fill: color-mix(in srgb, var(--primary) 14%, var(--sidebar));
-  --studio-selected-gradient: none;
-  --studio-glow: 0 0 calc(14px * var(--studio-glow-strength))
-    color-mix(in srgb, var(--primary) calc(16% * var(--studio-glow-strength)), transparent);
-  --studio-glow-strong: 0 0 calc(20px * var(--studio-glow-strength))
-    color-mix(in srgb, var(--primary) calc(24% * var(--studio-glow-strength)), transparent);
-  --studio-glow-wide: 0 0 calc(36px * var(--studio-glow-strength))
-    color-mix(in srgb, var(--primary) calc(5% * var(--studio-glow-strength)), transparent);
-  --studio-icon-glow: drop-shadow(
-    0 0 calc(5px * var(--studio-glow-strength))
-      color-mix(in srgb, var(--primary) calc(20% * var(--studio-glow-strength)), transparent)
-  );
-}
-/* Light selections leave room for both accent text and secondary labels to stay readable. */
-:root[data-theme='light'],
-:root[data-theme='light'] .studio-destructive-accent {
-  --studio-selected-fill: color-mix(in srgb, var(--primary) 8%, var(--sidebar));
-  --studio-selected-gradient: none;
-}
-:root[data-theme-gradients='false'],
-:root[data-theme-gradients='false'] .studio-destructive-accent {
-  --studio-selected-gradient: none;
-  --studio-surface-sheen: none;
-  --studio-navigation-light: none;
-}
-:root[data-theme-glow='0'],
-:root[data-theme-glow='0'] .studio-destructive-accent {
-  --studio-glow: 0 0 0 transparent;
-  --studio-glow-strong: 0 0 0 transparent;
-  --studio-glow-wide: 0 0 0 transparent;
-  --studio-icon-glow: none;
-  --studio-capsule-shadow: none;
-  --studio-navigation-light: none;
-}
-
-:root[data-high-contrast='true'] {
-  --studio-surface-sheen: none;
-  --studio-surface-rim: 0 0 0 transparent;
-  --studio-navigation-light: none;
-  --studio-control-rim: none;
-  --studio-inset-shadow: none;
-  --studio-capsule-shadow: none;
-}
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  :root:root {
-    --studio-surface-sheen: none;
-    --studio-surface-rim: 0 0 0 transparent;
-    --studio-navigation-light: none;
-    --studio-control-rim: none;
-    --studio-inset-shadow: none;
-    --studio-capsule-shadow: none;
-  }
-}
-
-/* Keep a single scrim when a confirmation opens above an existing editor. */
-.dovo-dialog-overlay {
-  background-color: rgb(0 0 0 / 0.18);
-  backdrop-filter: none;
-}
-:is(.dark, [data-theme='dark']) .dovo-dialog-overlay {
-  background-color: rgb(0 0 0 / 0.32);
-}
-.dovo-dialog-overlay:has(~ .dovo-dialog-overlay[data-state='open']) {
-  background-color: transparent;
-  backdrop-filter: none;
-}
-
-/* Shared modal surfaces keep the app's compact type and control sizes. */
-.dovo-dialog-content {
-  --dialog-field: var(--card);
-  --dialog-inset: color-mix(in srgb, var(--card) 95%, var(--foreground) 5%);
-  border-radius: var(--dovo-radius-overlay);
-  border-color: var(--border);
-  background-color: var(--card);
-  background-image: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: var(--studio-surface-shadow);
-}
-.dovo-dialog-content [data-slot='dialog-title']:not(.sr-only) {
-  font-size: 1rem;
-  line-height: 1.4;
-}
-.dovo-dialog-content [data-slot='dialog-description']:not(.sr-only) {
-  font-size: 0.8125rem;
-  line-height: 1.6;
-}
-.dovo-dialog-content [data-dialog-close] {
-  border: 1px solid transparent;
-  background: transparent;
-}
-.dovo-dialog-content [data-dialog-close]:hover {
-  background: color-mix(in srgb, var(--foreground) 12%, var(--card));
-}
-.dovo-dialog-content
-  :where(
-    input:not(
-      [type='checkbox'],
-      [type='radio'],
-      [type='range'],
-      [type='file'],
-      [type='hidden'],
-      [type='color']
-    ),
-    textarea,
-    select,
-    button[role='combobox']
-  ) {
-  background-color: var(--dialog-field);
-  color: var(--foreground);
-  box-shadow: inset 0 1px 2px #0000000a;
-}
-.dovo-dialog-content
-  :where(input, textarea, select, button[role='combobox']):not([aria-invalid='true']) {
-  border-color: var(--control-edge);
-}
-.dovo-dialog-content textarea {
-  font-size: 0.8125rem;
-  resize: none;
-  border-radius: var(--dovo-radius-control);
-}
-.dovo-dialog-content input[type='checkbox'],
-.dovo-dialog-content input[type='radio'] {
-  accent-color: var(--primary);
-}
-.dovo-dialog-content [data-slot='button'][data-variant='default'] {
-  border: 1px solid color-mix(in srgb, var(--action) 65%, var(--primary));
-  background-color: var(--action);
-  background-image: none;
-  color: var(--action-foreground);
-  box-shadow: none;
-}
-.dovo-dialog-content [data-slot='button'][data-variant='default']:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--action) 96%, #000);
-  box-shadow: none;
-}
-:is(
-  [data-slot='button'][data-variant='default']:disabled,
-  .dovo-dialog-content [data-slot='button'][data-variant='default']:disabled
-) {
-  border: 1px solid transparent;
-  background-color: color-mix(in srgb, var(--action) 75%, var(--card));
-  background-image: none;
-  color: var(--action-foreground);
-  box-shadow: none;
-  opacity: 0.5;
-}
-:root[data-theme-gradients='false']
-  :is(.dovo-dialog-content, .dovo-dialog-content [data-slot='button'][data-variant='default']) {
-  background-image: none;
-}
-@media (forced-colors: active) {
-  .dovo-dialog-content,
-  .dovo-dialog-content [data-dialog-close],
-  .dovo-dialog-content [data-slot='button'][data-variant='default'] {
-    border-color: ButtonText;
-    background: Canvas;
-    color: CanvasText;
-    box-shadow: none;
-  }
-  :is(
-    [data-slot='button'][data-variant='default']:disabled,
-    .dovo-dialog-content [data-slot='button'][data-variant='default']:disabled
-  ) {
-    border-color: GrayText;
-    background: Canvas;
-    color: GrayText;
-    opacity: 1;
-  }
-}
-
-/* Shared controls use palette-derived layers; caller utilities can still override them. */
-.dovo-dialog-content > [data-slot='dialog-title']:not(.sr-only) + [data-slot='dialog-description'] {
-  margin-top: 0;
-}
-.dovo-dialog-content :is([data-choice-picker], [data-slot='select-trigger']) {
-  background-color: var(--dialog-field);
-  color: var(--foreground);
-  border-radius: var(--dovo-radius-control);
-  padding-inline: 12px;
-  font-size: 0.8125rem;
-}
 @layer base {
-  :where(input, textarea, button):is(
-    [data-slot='input'],
-    [data-slot='textarea'],
-    [data-slot='select-trigger']
-  ) {
-    background-color: var(--card);
-    box-shadow: var(--studio-control-rim);
+  :root {
+    --studio-glow-strength: 0;
+    --studio-navigation-light: none;
+    --studio-page-background: var(--studio-navigation-light) 0 0 / 100vw 100vh no-repeat fixed
+      var(--surface-l0-canvas);
+    --studio-control-rim: none;
+    --studio-inset-fill: var(--surface-inset);
+    --studio-inset-shadow: none;
+    --studio-capsule-fill: var(--surface-l3-raised);
+    --studio-capsule-shadow: var(--skin-shadow-elevation-1);
+    --studio-selected-fill: var(--surface-selection);
+    --studio-selected-gradient: none;
+    --studio-glow: 0 0 calc(14px * var(--studio-glow-strength))
+      color-mix(in oklch, var(--ink-accent) calc(16% * var(--studio-glow-strength)), transparent);
+    --studio-glow-strong: 0 0 calc(20px * var(--studio-glow-strength))
+      color-mix(in oklch, var(--ink-accent) calc(24% * var(--studio-glow-strength)), transparent);
+    --studio-glow-wide: 0 0 calc(36px * var(--studio-glow-strength))
+      color-mix(in oklch, var(--ink-accent) calc(6% * var(--studio-glow-strength)), transparent);
+    --studio-icon-glow: drop-shadow(
+      0 0 calc(5px * var(--studio-glow-strength))
+        color-mix(in oklch, var(--ink-accent) calc(20% * var(--studio-glow-strength)), transparent)
+    );
+    font-family: var(--app-font-family);
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
-  :where([data-slot='card']) {
-    background-image: none;
-    box-shadow: none;
-  }
-  :where(.studio-menu-surface) {
-    border-radius: var(--dovo-radius-overlay);
-    background-color: var(--popover);
-    color: var(--foreground);
 
-    border-color: var(--border);
-    background-image: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: var(--studio-surface-shadow);
+  :root[data-theme-gradients='true']:not([data-theme-glow='0']):not(
+      [data-polarity='high-contrast']
+    ):not([data-high-contrast='true']) {
+    --studio-navigation-light: radial-gradient(
+      ellipse at 12% 0%,
+      color-mix(in oklch, var(--ink-accent) calc(10% * var(--studio-glow-strength)), transparent),
+      transparent 60%
+    );
   }
-  :where(
-    [data-slot='select-item'][data-highlighted],
-    [data-slot='select-item'][data-state='checked']
-  ) {
-    background-color: var(--studio-selected-fill);
-    color: var(--foreground);
+
+  :root[data-theme-gradients='false'],
+  :root[data-polarity='high-contrast'],
+  :root[data-high-contrast='true'] {
+    --studio-selected-gradient: none;
+    --studio-navigation-light: none;
+    --skin-surface-gradient: none;
+    --skin-control-gradient: none;
+    --skin-well-gradient: none;
+    --skin-overlay-gradient: none;
+    --skin-composer-gradient: none;
+    --skin-row-selected-gradient: none;
+    --skin-kbd-gradient: none;
   }
-  :where(select option, select optgroup) {
-    background-color: var(--popover);
-    color: var(--foreground);
+
+  :root[data-theme-glow='0'],
+  :root[data-polarity='high-contrast'],
+  :root[data-high-contrast='true'] {
+    --studio-glow: 0 0 0 transparent;
+    --studio-glow-strong: 0 0 0 transparent;
+    --studio-glow-wide: 0 0 0 transparent;
+    --studio-icon-glow: none;
+    --studio-capsule-shadow: none;
+    --studio-navigation-light: none;
   }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--border-default);
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  /* Headings & prose optical wrapping */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Global tabular lining numerals on metrics, tables, timestamps, badges, counters */
+  table,
+  output,
+  time,
+  kbd,
+  [data-tabular],
+  [data-slot='badge'] {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* Deterministic dual-ring focus indicator visible on any surface color */
+  :focus-visible {
+    outline: var(--focus-ring-width, 2px) solid var(--border-focus);
+    outline-offset: 2px;
+  }
+
+  :root[data-polarity='high-contrast'] :focus-visible,
+  :root[data-high-contrast='true'] :focus-visible {
+    outline: 3px solid var(--border-focus);
+    outline-offset: 2px;
+  }
+
   @media (forced-colors: active) {
-    :where(
-      [data-slot='select-item'][data-highlighted],
-      [data-slot='select-item'][data-state='checked']
-    ) {
-      background: Highlight;
-      color: HighlightText;
+    :focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
     }
   }
 }
 
-.is-user .dovo-message-content {
-  background-color: color-mix(in srgb, var(--foreground) 5%, var(--background));
-}
+/* Closed Semantic Typography Role Helpers */
+@layer primitives {
+  .type-display {
+    font-size: var(--type-display-size);
+    line-height: var(--type-display-line);
+    font-weight: var(--type-display-weight);
+    letter-spacing: var(--type-display-tracking);
+    text-wrap: balance;
+  }
+  .type-title-page {
+    font-size: var(--type-title-page-size);
+    line-height: var(--type-title-page-line);
+    font-weight: var(--type-title-page-weight);
+    letter-spacing: var(--type-title-page-tracking);
+    text-wrap: balance;
+  }
+  .type-title-section {
+    font-size: var(--type-title-section-size);
+    line-height: var(--type-title-section-line);
+    font-weight: var(--type-title-section-weight);
+    letter-spacing: var(--type-title-section-tracking);
+    text-wrap: balance;
+  }
+  .type-title-module {
+    font-size: var(--type-title-module-size);
+    line-height: var(--type-title-module-line);
+    font-weight: var(--type-title-module-weight);
+    letter-spacing: var(--type-title-module-tracking);
+  }
+  .type-body-prose {
+    font-size: var(--type-body-prose-size);
+    line-height: var(--type-body-prose-line);
+    font-weight: var(--type-body-prose-weight);
+    letter-spacing: var(--type-body-prose-tracking);
+    text-wrap: pretty;
+  }
+  .type-body-ui {
+    font-size: var(--type-body-ui-size);
+    line-height: var(--type-body-ui-line);
+    font-weight: var(--type-body-ui-weight);
+    letter-spacing: var(--type-body-ui-tracking);
+  }
+  .type-label-control {
+    font-size: var(--type-label-control-size);
+    line-height: var(--type-label-control-line);
+    font-weight: var(--type-label-control-weight);
+    letter-spacing: var(--type-label-control-tracking);
+  }
+  .type-caption-meta {
+    font-size: var(--type-caption-meta-size);
+    line-height: var(--type-caption-meta-line);
+    font-weight: var(--type-caption-meta-weight);
+    letter-spacing: var(--type-caption-meta-tracking);
+    color: var(--ink-secondary);
+  }
+  .type-overline-micro {
+    font-size: var(--type-overline-micro-size);
+    line-height: var(--type-overline-micro-line);
+    font-weight: var(--type-overline-micro-weight);
+    letter-spacing: var(--type-overline-micro-tracking);
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
+  }
+  .type-code-inline {
+    font-family: var(--code-font-family);
+    font-size: var(--type-code-inline-size);
+    line-height: var(--type-code-inline-line);
+    font-weight: var(--type-code-inline-weight);
+    letter-spacing: var(--type-code-inline-tracking);
+  }
+  .type-code-block {
+    font-family: var(--code-font-family);
+    font-size: var(--type-code-block-size);
+    line-height: var(--type-code-block-line);
+    font-weight: var(--type-code-block-weight);
+    letter-spacing: var(--type-code-block-tracking);
+  }
 
-.dovo-dialog-content
-  :is([data-choice-picker], [data-slot='select-trigger']):not([aria-invalid='true']) {
-  border-color: var(--control-edge);
-}
+  /* ==========================================================================
+   * CONCENTRIC CORNER CALCULUS & MATERIAL SURFACE PHYSICS
+   * R_inner = max(R_floor * min(1, scalar), R_outer - P_gap)
+   * ========================================================================== */
+  [data-slot='module'],
+  [data-slot='card'],
+  [data-slot='dialog-content'],
+  [data-slot='drawer-content'],
+  [data-slot='menu-content'],
+  [data-slot='select-content'],
+  [data-slot='popover-content'] {
+    --concentric-outer: var(--container-radius, var(--radius-card));
+    --concentric-pad: var(--container-pad, var(--space-module-pad));
+    --concentric-inner: max(
+      calc(var(--radius-floor) * min(1, var(--skin-radius-scalar))),
+      calc(var(--concentric-outer) - var(--concentric-pad))
+    );
+    position: relative;
+    isolation: isolate;
+    border-radius: var(--concentric-outer);
+  }
 
-/* Share the title's grid cell so a sticky close control adds no row or gap. */
-.dovo-dialog-content:not(.flex):not(:has(> [data-slot='dialog-title'].sr-only)) > :first-child {
-  grid-area: 1 / 1;
-}
-.dovo-dialog-content:not(.flex):not(:has(> [data-slot='dialog-title'].sr-only))
-  > .dovo-dialog-close-anchor {
-  position: sticky;
-  top: 4px;
-  grid-area: 1 / 1;
-  inset-inline: 0;
-  align-self: start;
-}
-.dovo-dialog-content > [data-slot='dialog-header'] > [data-slot='dialog-title']:not(.sr-only) {
-  min-height: 2rem;
-}
-@media (width < 640px) {
-  /* Leave room for the 44px close target and its keyboard outline. */
-  .dovo-dialog-content > [data-slot='dialog-title']:not(.sr-only) {
-    min-height: 2.25rem;
+  [data-concentric='true'] {
+    border-radius: var(--concentric-inner, var(--radius-control));
+  }
+
+  /* Canonical Module / Card surface variants */
+  /* Local concentric radius evaluation (evaluated on each container so CSS inheritance never freezes :root's 2px floor) */
+  [data-slot='module'],
+  [data-slot='card'] {
+    --radius-outer: var(--radius-card);
+    --pad-container: var(--module-pad);
+    --radius-inner: max(
+      calc(var(--radius-control) * 0.8),
+      calc(var(--radius-outer) - var(--pad-container))
+    );
+    container-type: inline-size;
+    border: var(--skin-border-width) var(--skin-border-style) var(--skin-border-color);
+    border-radius: var(--radius-outer);
+    background-color: var(--surface-module-effective);
+    background-image: var(--skin-surface-gradient);
+    -webkit-backdrop-filter: var(--skin-backdrop-filter);
+    backdrop-filter: var(--skin-backdrop-filter);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-2);
+  }
+
+  [data-slot='segmented-control'] {
+    --radius-outer: var(--radius-control);
+    --pad-container: 2px;
+    --radius-inner: max(
+      calc(var(--radius-floor) * min(var(--skin-radius-scalar, 1), 1)),
+      calc(var(--radius-outer) - var(--pad-container))
+    );
+  }
+
+  [data-slot='module'][data-variant='inset'] {
+    background-color: var(--surface-inset);
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    border-color: var(--border-hairline);
+  }
+
+  [data-slot='module'][data-variant='elevated'] {
+    background-color: var(--surface-raised-effective);
+    box-shadow: var(--skin-shadow-elevation-3);
+  }
+
+  [data-slot='module'][data-variant='ghost'] {
+    border-color: transparent;
+    background-color: transparent;
+    background-image: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  [data-slot='module'][data-variant='interactive'] {
+    cursor: pointer;
+    transition:
+      background-color var(--motion-instant) var(--ease-tactile),
+      border-color var(--motion-instant) var(--ease-tactile),
+      transform var(--motion-instant) var(--ease-tactile);
+  }
+  [data-slot='module'][data-variant='interactive']:hover {
+    border-color: var(--border-interactive);
+    background-color: var(--control-bg-hover);
+  }
+  [data-slot='module'][data-variant='interactive']:active {
+    transform: scale(var(--skin-press-scale));
+  }
+
+  /* Subtle grain overlay on skins with --skin-grain-opacity > 0 (e.g. liquid-glass, machined) */
+  :root:is([data-material='liquid-glass'], [data-material='machined']):not(
+      [data-polarity='high-contrast']
+    ):not([data-high-contrast='true'])
+    :is(
+      [data-slot='module']:not([data-variant='ghost']):not([data-variant='inset']),
+      .dovo-dialog-content,
+      .studio-menu-surface
+    )::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-image: var(--skin-grain-image);
+    background-size: 128px 128px;
+    opacity: var(--skin-grain-opacity);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* L4 Overlay & Menu Surface Physics */
+  .studio-menu-surface,
+  [data-slot='menu-content'],
+  [data-slot='select-content'],
+  [data-slot='popover-content'],
+  [data-slot='appearance-switcher'] {
+    --radius-outer: var(--radius-overlay);
+    --pad-container: var(--space-1);
+    --radius-inner: min(
+      var(--radius-control),
+      max(
+        calc(var(--radius-floor) * min(var(--skin-radius-scalar, 1), 1)),
+        calc(var(--radius-outer) - var(--pad-container))
+      )
+    );
+    z-index: var(--z-popover);
+    border: var(--skin-border-width) var(--skin-border-style) var(--skin-border-color);
+    border-radius: var(--radius-outer);
+    background-color: var(--surface-overlay-effective);
+    background-image: var(--skin-overlay-gradient);
+    -webkit-backdrop-filter: var(--skin-backdrop-filter);
+    backdrop-filter: var(--skin-backdrop-filter);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-4);
+  }
+
+  /* Concentric menu & select items inherit locally-computed R_inner */
+  [data-slot='select-item'],
+  [data-slot='menu-item'] {
+    border-radius: var(--radius-inner);
+  }
+
+  [data-slot='select-item'][data-highlighted],
+  [data-slot='select-item'][data-state='checked'],
+  [data-slot='menu-item']:focus,
+  [data-slot='menu-item'][data-highlighted] {
+    background-color: var(--control-bg-selected);
+    color: var(--ink-primary);
+  }
+
+  select option,
+  select optgroup {
+    background-color: var(--surface-l4-overlay);
+    color: var(--ink-primary);
+  }
+
+  /* Dialog Scrim & L4 Modal Content */
+  .dovo-dialog-overlay {
+    z-index: var(--z-modal);
+    background-color: color-mix(in oklch, var(--surface-l0-canvas) 62%, transparent);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root[data-material='liquid-glass']:not([data-polarity='high-contrast']):not(
+      [data-high-contrast='true']
+    )
+    .dovo-dialog-overlay {
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+  .dovo-dialog-overlay:has(~ .dovo-dialog-overlay[data-state='open']) {
+    background-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .dovo-dialog-content {
+    --radius-outer: var(--radius-overlay);
+    --pad-container: var(--space-6);
+    --radius-inner: max(var(--radius-control), calc(var(--radius-outer) - var(--pad-container)));
+    --dialog-field: var(--control-bg);
+    --dialog-inset: var(--surface-inset);
+    z-index: var(--z-modal);
+    border: var(--skin-border-width) var(--skin-border-style) var(--skin-border-color);
+    border-radius: var(--radius-outer);
+    background-color: var(--surface-overlay-effective);
+    background-image: var(--skin-overlay-gradient);
+    -webkit-backdrop-filter: var(--skin-backdrop-filter);
+    backdrop-filter: var(--skin-backdrop-filter);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-4);
+  }
+
+  .dovo-dialog-content [data-slot='dialog-title']:not(.sr-only) {
+    font-size: var(--type-title-section-size);
+    line-height: var(--type-title-section-line);
+    font-weight: var(--type-title-section-weight);
+    letter-spacing: var(--type-title-section-tracking);
+  }
+
+  .dovo-dialog-content [data-slot='dialog-description']:not(.sr-only) {
+    font-size: var(--type-body-ui-size);
+    line-height: var(--type-body-ui-line);
+    color: var(--ink-secondary);
+  }
+
+  .dovo-dialog-content
+    > [data-slot='dialog-title']:not(.sr-only)
+    + [data-slot='dialog-description'] {
+    margin-top: 0;
+  }
+
+  .dovo-dialog-content [data-dialog-close] {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-secondary);
+  }
+  .dovo-dialog-content [data-dialog-close]:hover {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+
+  /* Default close anchor position for flex/sr-only-title dialogs; sticky override below wins cleanly inside @layer primitives */
+  .dovo-dialog-close-anchor {
+    position: absolute;
+    inset-inline: var(--space-6);
+    top: var(--space-6);
+  }
+
+  /* Share the title's grid cell so a sticky close control adds no row or gap */
+  .dovo-dialog-content:not(.flex):not(:has(> [data-slot='dialog-title'].sr-only)) > :first-child {
+    grid-area: 1 / 1;
+  }
+  .dovo-dialog-content:not(.flex):not(:has(> [data-slot='dialog-title'].sr-only))
+    > .dovo-dialog-close-anchor {
+    position: sticky;
+    top: var(--space-1);
+    grid-area: 1 / 1;
+    inset-inline: 0;
+    align-self: start;
   }
   .dovo-dialog-content > [data-slot='dialog-header'] > [data-slot='dialog-title']:not(.sr-only) {
-    min-height: 2.75rem;
+    min-height: var(--control-h-md);
+  }
+  @media (width < 640px) {
+    /* Leave room for the 44px close target and its keyboard outline. */
+    .dovo-dialog-content > [data-slot='dialog-title']:not(.sr-only) {
+      min-height: 2.25rem;
+    }
+    .dovo-dialog-content > [data-slot='dialog-header'] > [data-slot='dialog-title']:not(.sr-only) {
+      min-height: var(--touch-target);
+    }
+  }
+
+  [data-slot='button'] {
+    position: relative;
+    justify-content: center;
+    gap: var(--space-2);
+    font-weight: 500;
+  }
+
+  /* Locked Horizontal Inline Control Heights & 8-State Matrix */
+  [data-slot='button'],
+  [data-slot='input'],
+  [data-slot='select-trigger'],
+  [data-choice-picker] {
+    border-radius: var(--radius-control);
+    font-size: var(--type-label-control-size);
+    line-height: var(--type-label-control-line);
+    transition:
+      background-color var(--motion-instant) var(--ease-tactile),
+      border-color var(--motion-instant) var(--ease-tactile),
+      color var(--motion-instant) var(--ease-tactile),
+      transform var(--motion-instant) var(--ease-tactile);
+  }
+
+  [data-slot='button'][data-size='xs'],
+  [data-slot='input'][data-size='xs'],
+  [data-slot='select-trigger'][data-size='xs'] {
+    height: var(--control-h-xs);
+  }
+  [data-slot='button'][data-size='sm'],
+  [data-slot='input'][data-size='sm'],
+  [data-slot='select-trigger'][data-size='sm'] {
+    height: var(--control-h-sm);
+  }
+  [data-slot='button'][data-size='default'],
+  [data-slot='button'][data-size='md'],
+  [data-slot='input']:not([data-size]),
+  [data-slot='input'][data-size='md'],
+  [data-slot='select-trigger']:not([data-size]),
+  [data-slot='select-trigger'][data-size='md'],
+  [data-choice-picker] {
+    height: var(--control-h-md);
+  }
+  [data-slot='button'][data-size='lg'],
+  [data-slot='input'][data-size='lg'],
+  [data-slot='select-trigger'][data-size='lg'] {
+    height: var(--control-h-lg);
+  }
+  [data-slot='button'][data-size='xl'],
+  [data-slot='input'][data-size='xl'],
+  [data-slot='select-trigger'][data-size='xl'] {
+    height: var(--control-h-xl);
+  }
+  [data-slot='button'][data-size='xs'] {
+    padding-inline: var(--space-2);
+    gap: var(--space-1_5);
+    font-size: var(--type-caption-meta-size);
+  }
+  [data-slot='button'][data-size='sm'] {
+    padding-inline: 0.625rem;
+    gap: var(--space-1_5);
+    font-size: var(--type-caption-meta-size);
+  }
+  [data-slot='button'][data-size='default'],
+  [data-slot='button'][data-size='md'] {
+    padding-inline: var(--space-3);
+  }
+  [data-slot='button'][data-size='lg'] {
+    padding-inline: var(--space-4);
+    font-size: var(--type-body-prose-size);
+  }
+  [data-slot='button'][data-size='xl'] {
+    padding-inline: var(--space-5);
+    font-size: var(--type-body-prose-size);
+  }
+  [data-slot='button'][data-size='touch'] {
+    min-height: var(--touch-target);
+    min-width: var(--touch-target);
+    white-space: normal;
+    padding: var(--space-2) var(--space-4);
+    font-size: var(--type-body-prose-size);
+  }
+  [data-slot='button'][data-size='icon'] {
+    width: var(--control-h-md);
+    height: var(--control-h-md);
+    padding: 0;
+  }
+  [data-slot='button'][data-size='icon-sm'] {
+    width: var(--control-h-sm);
+    height: var(--control-h-sm);
+    padding: 0;
+  }
+  [data-slot='button'][data-size='icon-xs'] {
+    width: var(--control-h-xs);
+    height: var(--control-h-xs);
+    padding: 0;
+  }
+  [data-slot='input'][data-size='xs'] {
+    padding-inline: var(--space-2);
+  }
+  [data-slot='input'][data-size='sm'] {
+    padding-inline: 0.625rem;
+  }
+  [data-slot='input']:not([data-size]),
+  [data-slot='input'][data-size='md'] {
+    padding-inline: var(--space-3);
+  }
+  [data-slot='input'][data-size='lg'] {
+    padding-inline: 0.875rem;
+  }
+  [data-slot='select-trigger'] {
+    padding: var(--space-1) var(--space-3);
+  }
+
+  /* Optical icon-to-text edge compensation inside buttons */
+  [data-slot='button'][data-has-leading-icon='true'] {
+    padding-inline-start: calc(var(--space-3) - 2px);
+  }
+  [data-slot='button'][data-has-trailing-icon='true'] {
+    padding-inline-end: calc(var(--space-3) - 2px);
+  }
+
+  /* Tactile active press scale (GPU-only transform) */
+  [data-slot='button']:not(:disabled):active {
+    transform: scale(var(--skin-press-scale));
+  }
+
+  /* Button Variants mapped strictly to Tier 2 tokens — zero opacity hacks on disabled */
+  [data-slot='button'][data-variant='default'] {
+    border: var(--skin-border-width) var(--skin-border-style) transparent;
+    background-color: var(--action-solid);
+    background-image: none;
+    color: var(--action-on-solid);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+  [data-slot='button'][data-variant='default']:hover:not(:disabled) {
+    background-color: var(--action-solid-hover);
+  }
+  [data-slot='button'][data-variant='default']:active:not(:disabled) {
+    background-color: var(--action-solid-active);
+  }
+
+  [data-slot='button'][data-variant='outline'] {
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
+    background-color: var(--control-bg);
+    background-image: var(--skin-control-gradient);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+  [data-slot='button'][data-variant='outline']:hover:not(:disabled) {
+    border-color: var(--border-interactive);
+    background-color: var(--control-bg-hover);
+  }
+  [data-slot='button'][data-variant='outline']:active:not(:disabled) {
+    background-color: var(--control-bg-active);
+  }
+
+  [data-slot='button'][data-variant='secondary'] {
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-hairline);
+    background-color: var(--surface-l3-raised);
+    background-image: var(--skin-control-gradient);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+  [data-slot='button'][data-variant='secondary']:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+  }
+
+  [data-slot='button'][data-variant='subtle'] {
+    border: 1px solid transparent;
+    background-color: var(--surface-l3-raised);
+    color: var(--ink-primary);
+  }
+  [data-slot='button'][data-variant='subtle']:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+  }
+
+  [data-slot='button'][data-variant='ghost'] {
+    border: 0 solid transparent;
+    background-color: transparent;
+    background-image: none;
+    color: var(--ink-primary);
+    box-shadow: none;
+  }
+  [data-slot='button'][data-variant='ghost']:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+  [data-slot='button'][data-variant='ghost']:active:not(:disabled) {
+    background-color: var(--control-bg-active);
+  }
+
+  [data-slot='button'][data-variant='link'] {
+    border: 0 solid transparent;
+    background-color: transparent;
+    background-image: none;
+    color: var(--ink-accent);
+    box-shadow: none;
+    text-underline-offset: 4px;
+  }
+  [data-slot='button'][data-variant='link']:hover:not(:disabled) {
+    text-decoration: underline;
+  }
+
+  [data-slot='button'][data-variant='destructive'] {
+    border: var(--skin-border-width) var(--skin-border-style) transparent;
+    background-color: var(--status-danger-surface-solid);
+    background-image: var(--skin-control-gradient);
+    color: var(--status-danger-on-solid);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+  [data-slot='button'][data-variant='destructive']:hover:not(:disabled) {
+    background-color: color-mix(
+      in oklch,
+      var(--status-danger-surface-solid) 88%,
+      var(--ink-primary)
+    );
+  }
+
+  /* Icon-sized controls keep flat fills with no gradient wash */
+  [data-slot='button']:is([data-size='icon'], [data-size='icon-sm'], [data-size='icon-xs']) {
+    background-image: none;
+  }
+
+  [data-slot='button']:focus-visible,
+  [data-slot='input']:focus-visible,
+  [data-slot='textarea']:focus-visible,
+  [data-slot='select-trigger']:focus-visible,
+  [data-choice-picker]:focus-visible {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--border-focus) 24%, transparent);
+  }
+
+  [data-slot='button'][data-selected='true'],
+  [data-slot='button'][aria-pressed='true']:not([data-variant='default']) {
+    border-color: color-mix(in oklch, var(--ink-accent) 42%, var(--border-default));
+    background-color: var(--control-bg-selected);
+    background-image: none;
+    color: var(--ink-primary);
+    box-shadow: none;
+  }
+
+  /* Opaque perceptual disabled state (never bleeds background noise) */
+  [data-slot='button']:disabled,
+  [data-slot='input']:disabled,
+  [data-slot='textarea']:disabled,
+  [data-slot='select-trigger']:disabled {
+    border-color: var(--border-hairline);
+    background-color: var(--control-bg-disabled);
+    background-image: none;
+    color: var(--ink-disabled);
+    box-shadow: none;
+    cursor: not-allowed;
+    opacity: 1;
+  }
+  [data-slot='button'][data-variant='ghost']:disabled,
+  [data-slot='button'][data-variant='link']:disabled {
+    border-color: transparent;
+    background-color: transparent;
+  }
+
+  /* Field Surfaces: Carved Sunken Wells (Input, Textarea) & Top-Lit Raised Trigger (Select) */
+  [data-slot='input'],
+  [data-slot='textarea'] {
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-interactive);
+    background-color: var(--surface-inset);
+    background-image: var(--skin-well-gradient);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-well);
+  }
+  [data-slot='select-trigger'] {
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
+    background-color: var(--control-bg);
+    background-image: var(--skin-control-gradient);
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+  [data-slot='input']::placeholder,
+  [data-slot='textarea']::placeholder {
+    color: var(--ink-tertiary);
+  }
+  [data-slot='input']:hover:not(:disabled),
+  [data-slot='textarea']:hover:not(:disabled),
+  [data-slot='select-trigger']:hover:not(:disabled) {
+    border-color: var(--border-interactive);
+  }
+  [data-slot='select-trigger']:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+  }
+  [data-slot='input'][aria-invalid='true'],
+  [data-slot='textarea'][aria-invalid='true'],
+  [data-slot='select-trigger'][aria-invalid='true'] {
+    border-color: var(--status-danger-border);
+    box-shadow: 0 0 0 2px var(--status-danger-surface-soft);
+  }
+
+  /* Tactile Keycap Primitive (0 specificity via :where so component overrides win cleanly) */
+  :where(kbd) {
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--dovo-radius-xs);
+    background-color: var(--surface-l3-raised);
+    background-image: var(--skin-kbd-gradient);
+    box-shadow: var(--skin-shadow-kbd);
+  }
+
+  [data-slot='textarea'] {
+    min-height: 60px;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+    font-size: var(--type-body-ui-size);
+    line-height: var(--type-body-ui-line);
+  }
+
+  /* Closed Switch Primitive — WCAG 1.4.11 >= 3:1 track & thumb contrast across all polarities */
+  [data-slot='switch'] {
+    border: 2px solid transparent;
+    background-color: var(--ink-secondary);
+  }
+  [data-slot='switch'][data-state='checked'] {
+    border-color: transparent;
+    background-color: var(--action-solid);
+  }
+  :root:is(.dark, [data-polarity='dark'], [data-polarity-base='dark'])
+    [data-slot='switch'][data-state='unchecked'] {
+    border-color: var(--ink-secondary);
+    background-color: var(--surface-l3-raised);
+  }
+  [data-slot='switch']:disabled {
+    border-color: var(--border-hairline);
+    background-color: var(--control-bg-disabled);
+  }
+  [data-slot='switch-thumb'] {
+    border: 1px solid transparent;
+    background-color: var(--surface-l2-module);
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+  :root:is(.dark, [data-polarity='dark'], [data-polarity-base='dark']) [data-slot='switch-thumb'] {
+    background-color: var(--surface-l0-canvas);
+  }
+  :root:is(.dark, [data-polarity='dark'], [data-polarity-base='dark'])
+    [data-slot='switch'][data-state='unchecked']
+    [data-slot='switch-thumb'] {
+    border-color: var(--ink-secondary);
+    background-color: var(--ink-primary);
+  }
+
+  /* Destructive local accent context */
+  .studio-destructive-accent {
+    --ink-accent: var(--status-danger-ink);
+    --primary: var(--status-danger-ink);
+    --primary-foreground: var(--status-danger-on-solid);
+    --studio-selected-fill: var(--status-danger-surface-soft);
+  }
+
+  /* Message bubble surface */
+  .is-user .dovo-message-content {
+    background-color: var(--surface-l3-raised);
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-hairline);
+  }
+
+  /* Inset hairline contrast ring on avatars & media thumbnails */
+  [data-slot='avatar'],
+  [data-framed-media='true'] {
+    position: relative;
+    overflow: hidden;
+  }
+  [data-slot='avatar']::after,
+  [data-framed-media='true']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--border-hairline);
+    pointer-events: none;
+  }
+
+  /* Skin-aware Kbd keycap */
+  [data-slot='kbd'] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.375rem;
+    height: 1.25rem;
+    padding-inline: 5px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-xs);
+    background-color: var(--surface-l3-raised);
+    box-shadow: inset 0 -1px 0 var(--border-strong);
+    color: var(--ink-secondary);
+    font-family: var(--code-font-family);
+    font-size: var(--type-overline-micro-size);
+    line-height: 1;
+    font-weight: 500;
+  }
+
+  /* Skin-aware directional Skeleton shimmer (compositor-only transform) */
+  @keyframes dovo-skeleton-shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+  [data-slot='skeleton'] {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--concentric-inner, var(--radius-control));
+    background-color: var(--surface-l3-raised);
+  }
+  [data-slot='skeleton']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklch, var(--ink-primary) 7%, transparent) 50%,
+      transparent 100%
+    );
+    animation: dovo-skeleton-shimmer 1.6s var(--ease-structural) infinite;
+  }
+
+  /* Dialogs fade in place without moving controls; asymmetric exit (~30% faster). */
+  @keyframes dovo-dialog-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes dovo-dialog-exit {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion='reduce']) .dovo-dialog-fade[data-state='open'] {
+      animation: dovo-dialog-enter var(--motion-fast) var(--ease-fast) both;
+    }
+    :root:not([data-motion='reduce']) .dovo-dialog-fade[data-state='closed'] {
+      animation: dovo-dialog-exit var(--motion-fast-exit) var(--ease-exit) both;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot='skeleton']::after {
+      animation: none;
+    }
+  }
+  :root[data-motion='reduce'] [data-slot='skeleton']::after {
+    animation: none;
+  }
+
+  /* Coarse pointer touch target compliance (44px minimum) */
+  @media (pointer: coarse) {
+    [data-slot='button']:not([data-touch-exempt='true']),
+    [data-slot='input'],
+    [data-slot='select-trigger'],
+    [data-choice-picker] {
+      min-height: var(--touch-target);
+    }
+  }
+
+  @media (width < 640px) {
+    .dovo-dialog-content > [data-slot='dialog-title']:not(.sr-only) {
+      min-height: var(--control-h-lg);
+    }
+    .dovo-dialog-content > [data-slot='dialog-header'] > [data-slot='dialog-title']:not(.sr-only) {
+      min-height: var(--touch-target);
+    }
   }
 }
 
-/* Quiet field edges by default; high-contrast mode keeps stronger boundaries. */
-:root {
-  --control-edge: color-mix(in srgb, var(--foreground) 32%, var(--card));
-}
-.dark,
-[data-theme='dark'] {
-  --control-edge: color-mix(in srgb, var(--foreground) 24%, var(--card));
-}
-[data-high-contrast='true'] {
-  --control-edge: color-mix(in srgb, var(--foreground) 56%, var(--card));
-}
-:is(.dark, [data-theme='dark'])[data-high-contrast='true'] {
-  --control-edge: color-mix(in srgb, var(--foreground) 42%, var(--card));
-}
-:is(
-  [data-slot='input'],
-  [data-slot='textarea'],
-  [data-choice-picker],
-  [data-slot='select-trigger']
-):not([aria-invalid='true']) {
-  border-color: var(--control-edge);
+@layer utilities {
+  /* Zero-lag axis switching: suppresses child color/surface transitions during root attribute swaps */
+  :root[data-switching-theme='true'] :is(*, *::before, *::after) {
+    transition-duration: 0ms;
+    transition-delay: 0ms;
+  }
+
+  /* Forced Colors (Windows High Contrast) invariant — lives in @layer utilities so system
+     accessibility semantics override component utility classes with zero !important. */
+  @media (forced-colors: active) {
+    [data-slot='module'],
+    [data-slot='card'],
+    .dovo-dialog-content,
+    .studio-menu-surface,
+    [data-slot='button'],
+    [data-slot='switch'] {
+      border-width: 1px;
+      border-style: solid;
+      border-color: ButtonText;
+      background: Canvas;
+      color: CanvasText;
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+    [data-slot='switch'][data-state='checked'] {
+      border-color: ButtonText;
+      background: Highlight;
+    }
+    [data-slot='switch-thumb'] {
+      border-color: ButtonText;
+      background: Canvas;
+    }
+    [data-slot='button']:disabled {
+      border-color: GrayText;
+      color: GrayText;
+    }
+    [data-slot='select-item'][data-highlighted],
+    [data-slot='select-item'][data-state='checked'],
+    [data-slot='menu-item']:focus {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
 }

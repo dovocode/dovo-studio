@@ -1,150 +1,260 @@
-/** Canonical Dovo palette. Other Studio themes remain user choices. */
+/**
+ * Public Design Token Exports compiled from the OKLCH Psychophysical Kernel.
+ * Retains backward-compatible export names while deriving every color mathematically.
+ */
+
+import {
+  BASE_RADII_PX,
+  FOCUS_RING_WIDTH_PX,
+  FONT_STACKS,
+  SPACING_STEPS,
+  TOUCH_TARGET_MIN_PX,
+  TYPOGRAPHY_ROLES,
+} from './kernel/constants.js'
+import { compileFullKernelCss, compileTokensCss } from './kernel/compile-css.js'
+import { compileStatusMatrix, compiledThemes } from './kernel/themes.js'
+
+const dovoDark = compiledThemes.dovo.dark
+const dovoLight = compiledThemes.dovo.light
+
+/** Canonical Dovo palette (OKLCH-compiled sRGB projections). */
 export const dovoColors = {
   dark: {
-    background: '#0c0c0e',
-    foreground: '#d4d7dd',
-    sidebar: '#101012',
-    card: '#171719',
-    popover: '#171719',
-    secondary: '#202024',
-    'muted-foreground': '#a1a7b2',
-    border: '#2b2b30',
-    primary: '#89bde3',
-    'primary-foreground': '#0c0c0e',
-    selection: '#1e252e',
-    action: '#89bde3',
-    'action-foreground': '#0c0c0e',
-    signal: '#b4dcef',
-    pink: '#89bde3',
-    'syntax-function': '#89bde3',
-    'syntax-keyword': '#89bde3',
+    background: dovoDark.hex.background,
+    foreground: dovoDark.hex.foreground,
+    sidebar: dovoDark.hex.sidebar,
+    card: dovoDark.hex.card,
+    popover: dovoDark.hex.popover,
+    secondary: dovoDark.hex.secondary,
+    'muted-foreground': dovoDark.hex['muted-foreground'],
+    border: dovoDark.hex.border,
+    primary: dovoDark.hex.primary,
+    'primary-foreground': dovoDark.hex['primary-foreground'],
+    selection: dovoDark.hex.selection,
+    action: dovoDark.hex.action,
+    'action-foreground': dovoDark.hex['action-foreground'],
+    signal: dovoDark.hex.signal,
+    pink: dovoDark.hex.pink,
+    'syntax-function': dovoDark.hex['syntax-function'],
+    'syntax-keyword': dovoDark.hex['syntax-keyword'],
   },
   light: {
-    background: '#f5f6f8',
-    foreground: '#363d48',
-    sidebar: '#edf0f4',
-    card: '#fbfcfd',
-    popover: '#fbfcfd',
-    secondary: '#e7edf5',
-    'muted-foreground': '#596371',
-    border: '#dde2e8',
-    primary: '#3565a1',
-    'primary-foreground': '#ffffff',
-    selection: '#e7edf5',
-    action: '#3565a1',
-    'action-foreground': '#ffffff',
-    signal: '#275e80',
-    pink: '#3565a1',
-    'syntax-function': '#3565a1',
-    'syntax-keyword': '#3565a1',
+    background: dovoLight.hex.background,
+    foreground: dovoLight.hex.foreground,
+    sidebar: dovoLight.hex.sidebar,
+    card: dovoLight.hex.card,
+    popover: dovoLight.hex.popover,
+    secondary: dovoLight.hex.secondary,
+    'muted-foreground': dovoLight.hex['muted-foreground'],
+    border: dovoLight.hex.border,
+    primary: dovoLight.hex.primary,
+    'primary-foreground': dovoLight.hex['primary-foreground'],
+    selection: dovoLight.hex.selection,
+    action: dovoLight.hex.action,
+    'action-foreground': dovoLight.hex['action-foreground'],
+    signal: dovoLight.hex.signal,
+    pink: dovoLight.hex.pink,
+    'syntax-function': dovoLight.hex['syntax-function'],
+    'syntax-keyword': dovoLight.hex['syntax-keyword'],
   },
 } as const
 
-/** Normal status palette. States also retain their icons and text. */
+const statusDefaultDark = compileStatusMatrix(
+  'dark',
+  'default',
+  false,
+  dovoDark.hex.card,
+  dovoDark.neutralHue,
+)
+const statusDefaultLight = compileStatusMatrix(
+  'light',
+  'default',
+  false,
+  dovoLight.hex.card,
+  dovoLight.neutralHue,
+)
+const statusBlueOrangeDark = compileStatusMatrix(
+  'dark',
+  'blue-orange',
+  false,
+  dovoDark.hex.card,
+  dovoDark.neutralHue,
+)
+const statusBlueOrangeLight = compileStatusMatrix(
+  'light',
+  'blue-orange',
+  false,
+  dovoLight.hex.card,
+  dovoLight.neutralHue,
+)
+const statusHcDefaultDark = compileStatusMatrix(
+  'dark',
+  'default',
+  true,
+  compiledThemes.dovo.highContrastDark.hex.card,
+  dovoDark.neutralHue,
+)
+const statusHcDefaultLight = compileStatusMatrix(
+  'light',
+  'default',
+  true,
+  compiledThemes.dovo.highContrastLight.hex.card,
+  dovoLight.neutralHue,
+)
+const statusHcBlueOrangeDark = compileStatusMatrix(
+  'dark',
+  'blue-orange',
+  true,
+  compiledThemes.dovo.highContrastDark.hex.card,
+  dovoDark.neutralHue,
+)
+const statusHcBlueOrangeLight = compileStatusMatrix(
+  'light',
+  'blue-orange',
+  true,
+  compiledThemes.dovo.highContrastLight.hex.card,
+  dovoLight.neutralHue,
+)
+
+/** Normal status palette (OKLCH-compiled). States always retain icons and text. */
 export const semanticColors = {
   dark: {
-    success: '#8ad5b0',
-    error: '#ff7e97',
-    warning: '#e7c681',
-    done: '#b79bf5',
-    onError: '#341520',
+    success: statusDefaultDark.success.hex,
+    error: statusDefaultDark.danger.hex,
+    warning: statusDefaultDark.warning.hex,
+    done: statusDefaultDark.done.hex,
+    onError: statusDefaultDark.danger.onSolidHex,
   },
   light: {
-    success: '#08734f',
-    error: '#ba2549',
-    warning: '#855700',
-    done: '#7046b5',
-    onError: '#ffffff',
+    success: statusDefaultLight.success.hex,
+    error: statusDefaultLight.danger.hex,
+    warning: statusDefaultLight.warning.hex,
+    done: statusDefaultLight.done.hex,
+    onError: statusDefaultLight.danger.onSolidHex,
   },
 } as const
 
-/** GitHub / Primer blue-orange colorblind palette, with readable light-mode accent shades. */
+/** Colorblind-safe blue-orange status palette (OKLCH-compiled). */
 export const colorVisionColors = {
   dark: {
-    success: '#58a6ff',
-    error: '#f0883e',
-    warning: '#d29922',
-    done: '#b7bdc8',
-    onError: '#241000',
+    success: statusBlueOrangeDark.success.hex,
+    error: statusBlueOrangeDark.danger.hex,
+    warning: statusBlueOrangeDark.warning.hex,
+    done: statusBlueOrangeDark.done.hex,
+    onError: statusBlueOrangeDark.danger.onSolidHex,
   },
   light: {
-    success: '#0550ae',
-    error: '#953800',
-    warning: '#7d4e00',
-    done: '#6639ba',
-    onError: '#ffffff',
+    success: statusBlueOrangeLight.success.hex,
+    error: statusBlueOrangeLight.danger.hex,
+    warning: statusBlueOrangeLight.warning.hex,
+    done: statusBlueOrangeLight.done.hex,
+    onError: statusBlueOrangeLight.danger.onSolidHex,
   },
 } as const
 
-/** Stronger status colors are enabled only by the Higher contrast preference. */
+/** High-contrast status palette enabled only under High Contrast polarity. */
 export const highContrastStatusColors = {
   default: {
     dark: {
-      success: '#ace8c6',
-      error: '#ffb3c3',
-      warning: '#ffe09c',
-      done: '#d3abff',
-      onError: '#341520',
+      success: statusHcDefaultDark.success.hex,
+      error: statusHcDefaultDark.danger.hex,
+      warning: statusHcDefaultDark.warning.hex,
+      done: statusHcDefaultDark.done.hex,
+      onError: statusHcDefaultDark.danger.onSolidHex,
     },
     light: {
-      success: '#005638',
-      error: '#8a1734',
-      warning: '#603700',
-      done: '#512598',
-      onError: '#ffffff',
+      success: statusHcDefaultLight.success.hex,
+      error: statusHcDefaultLight.danger.hex,
+      warning: statusHcDefaultLight.warning.hex,
+      done: statusHcDefaultLight.done.hex,
+      onError: statusHcDefaultLight.danger.onSolidHex,
     },
   },
   'blue-orange': {
     dark: {
-      success: '#addcff',
-      error: '#ffb757',
-      warning: '#f0b72f',
-      done: '#d3abff',
-      onError: '#241000',
+      success: statusHcBlueOrangeDark.success.hex,
+      error: statusHcBlueOrangeDark.danger.hex,
+      warning: statusHcBlueOrangeDark.warning.hex,
+      done: statusHcBlueOrangeDark.done.hex,
+      onError: statusHcBlueOrangeDark.danger.onSolidHex,
     },
     light: {
-      success: '#023b95',
-      error: '#702c00',
-      warning: '#603700',
-      done: '#512598',
-      onError: '#ffffff',
+      success: statusHcBlueOrangeLight.success.hex,
+      error: statusHcBlueOrangeLight.danger.hex,
+      warning: statusHcBlueOrangeLight.warning.hex,
+      done: statusHcBlueOrangeLight.done.hex,
+      onError: statusHcBlueOrangeLight.danger.onSolidHex,
     },
   },
 } as const
 
 export const categoryColors = {
   dark: {
-    normal: '#38bdf8',
-    tests: '#c084fc',
-    mocks: '#fb923c',
-    docs: '#34d399',
-    generated: '#c5a052',
+    normal: dovoDark.hex.primary,
+    tests: statusDefaultDark.done.hex,
+    mocks: statusBlueOrangeDark.danger.hex,
+    docs: statusDefaultDark.success.hex,
+    generated: statusDefaultDark.warning.hex,
   },
   light: {
-    normal: '#0369a1',
-    tests: '#7e22ce',
-    mocks: '#c2410c',
-    docs: '#047857',
-    generated: '#946200',
+    normal: dovoLight.hex.primary,
+    tests: statusDefaultLight.done.hex,
+    mocks: statusBlueOrangeLight.danger.hex,
+    docs: statusDefaultLight.success.hex,
+    generated: statusDefaultLight.warning.hex,
   },
 } as const
 
 export const designTokens = {
   font: {
-    sans: "Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-    mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    sans: FONT_STACKS.sans,
+    mono: FONT_STACKS.mono,
+    serif: FONT_STACKS.serif,
+    rounded: FONT_STACKS.rounded,
   },
   typography: {
-    page: { size: 20, line: 28, weight: 600 },
-    section: { size: 14, line: 20, weight: 600 },
-    row: { size: 13, line: 18, weight: 500 },
-    meta: { size: 12, line: 16, weight: 400 },
-    machine: { size: 12, line: 16, weight: 400 },
+    page: {
+      size: TYPOGRAPHY_ROLES['title-page'].sizePx,
+      line: TYPOGRAPHY_ROLES['title-page'].linePx,
+      weight: TYPOGRAPHY_ROLES['title-page'].weight,
+    },
+    section: {
+      size: TYPOGRAPHY_ROLES['title-section'].sizePx,
+      line: TYPOGRAPHY_ROLES['title-section'].linePx,
+      weight: TYPOGRAPHY_ROLES['title-section'].weight,
+    },
+    row: {
+      size: TYPOGRAPHY_ROLES['label-control'].sizePx,
+      line: 18,
+      weight: TYPOGRAPHY_ROLES['label-control'].weight,
+    },
+    meta: {
+      size: TYPOGRAPHY_ROLES['caption-meta'].sizePx,
+      line: TYPOGRAPHY_ROLES['caption-meta'].linePx,
+      weight: TYPOGRAPHY_ROLES['caption-meta'].weight,
+    },
+    machine: {
+      size: TYPOGRAPHY_ROLES['code-inline'].sizePx,
+      line: TYPOGRAPHY_ROLES['code-inline'].linePx,
+      weight: 400,
+    },
   },
-  radius: { control: 10, card: 16, composer: 22, overlay: 20 },
-  spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, section: 32 },
-  touchTarget: 44,
-  focusWidth: 2,
+  radius: {
+    control: BASE_RADII_PX.control,
+    card: BASE_RADII_PX.card,
+    composer: BASE_RADII_PX.composer,
+    overlay: BASE_RADII_PX.overlay,
+  },
+  spacing: {
+    xs: SPACING_STEPS[1],
+    sm: SPACING_STEPS[2],
+    md: SPACING_STEPS[3],
+    lg: SPACING_STEPS[4],
+    xl: SPACING_STEPS[6],
+    section: SPACING_STEPS[8],
+  },
+  touchTarget: TOUCH_TARGET_MIN_PX,
+  focusWidth: FOCUS_RING_WIDTH_PX,
 } as const
 
 export function cssVariables(mode: keyof typeof dovoColors) {
@@ -174,5 +284,9 @@ export function cssVariables(mode: keyof typeof dovoColors) {
       .join('')
   )
 }
-export const tokenStyles =
-  ':root{' + cssVariables('dark') + '}\n:root[data-theme="light"]{' + cssVariables('light') + '}'
+
+/** Layered Tier 2 base tokens CSS (used by standalone hosted services and site). */
+export const tokenStyles = compileTokensCss()
+
+/** Complete 4-Axis layered kernel CSS (`@layer reset..utilities` + tokens + themes + skins). */
+export const kernelStyles = compileFullKernelCss()

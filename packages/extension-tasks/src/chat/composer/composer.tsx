@@ -1816,7 +1816,7 @@ export function Composer({
                 variant="outline"
                 data-composer-stop=""
                 data-labeled=""
-                className="studio-destructive-accent h-8 w-8 rounded-full border border-border bg-transparent p-0 text-xs text-foreground shadow-none hover:bg-muted"
+                className="studio-destructive-accent h-8 w-8 rounded-full border border-border bg-transparent p-0 text-xs text-foreground hover:bg-muted"
                 aria-label={uiText('Stop')}
                 aria-busy={stopping}
                 title="Stop the agent and pause queued messages"

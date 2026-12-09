@@ -24,7 +24,7 @@ import { Sheet } from '../../ui/layout/sheet'
 export function ProjectIconSettings({ repository }: { repository: Repository }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
 
   const { call, refresh, connected } = useRuntime()
   const { busy, error, act } = useAction()
@@ -125,7 +125,7 @@ export function ProjectIconSettings({ repository }: { repository: Repository }) 
               justifyContent: 'center',
             }}
           >
-            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>
+            <Text style={{ color: colors.onSaturated, fontSize: 13, fontWeight: '700' }}>
               {projectIconInitials(repository)}
             </Text>
           </View>

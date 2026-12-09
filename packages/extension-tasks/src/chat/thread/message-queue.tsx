@@ -552,7 +552,7 @@ export function MessageQueue({
                 )}
                 <div
                   data-queue-actions
-                  className={`pointer-events-none relative z-10 flex shrink-0 flex-wrap justify-end items-center gap-0.5 rounded-md bg-muted p-0.5 group-hover/queue-row:pointer-events-auto group-focus-within/queue-row:pointer-events-auto [@media(hover:none)]:order-last [@media(hover:none)]:basis-full [@media(hover:none)]:pointer-events-auto ${rowActionClass}`}
+                  className={`pointer-events-none z-10 flex shrink-0 flex-wrap justify-end items-center gap-0.5 rounded-md p-0.5 group-hover/queue-row:pointer-events-auto group-focus-within/queue-row:pointer-events-auto [@media(hover:none)]:order-last [@media(hover:none)]:basis-full [@media(hover:none)]:pointer-events-auto ${rowActionClass}`}
                 >
                   <IconButton
                     label={`Edit queued message ${index + 1}`}

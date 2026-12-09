@@ -506,11 +506,7 @@ export function TaskConversation({
               )}
               <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
-              <ActiveSubagentsStrip
-                task={task}
-                onOpenAgents={onOpenAgents}
-                onInsertResult={useTemplate}
-              />
+              <ActiveSubagentsStrip task={task} onOpenAgents={onOpenAgents} />
               <BotMentionsStrip task={task} />
             </>
           )}

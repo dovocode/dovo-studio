@@ -37,6 +37,22 @@
       "types": "./src/card.tsx",
       "import": "./dist/card.js"
     },
+    "./module": {
+      "types": "./src/module.tsx",
+      "import": "./dist/module.js"
+    },
+    "./drawer": {
+      "types": "./src/drawer.tsx",
+      "import": "./dist/drawer.js"
+    },
+    "./primitives": {
+      "types": "./src/primitives.tsx",
+      "import": "./dist/primitives.js"
+    },
+    "./data-table": {
+      "types": "./src/data-table.tsx",
+      "import": "./dist/data-table.js"
+    },
     "./server": {
       "types": "./src/server.ts",
       "import": "./dist/server.js"

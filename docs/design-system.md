@@ -107,15 +107,14 @@ node scripts/check-desktop-audit-layout-browser.mjs
 Pinned browser tabs use 40px tiles and a centered 24px favicon on desktop and web, framed inside a
 compact Opaline pin tray. Status and activity stay in the corners. Regular browser tab sections
 (`Open`, `Snoozed`, and `Settled`) and Terminal / Unified workspace sections (`Open`, `Working`,
-`Snoozed`, and `Settled`) use grouped Opaline cards with quick lifecycle filter pills and follow the
-same `Minimal`, `Compact`, and `Comfortable` density modes as Threads on desktop, web, and mobile.
-Regular tabs show the title above the site and linked project or profile in `Compact` and
-`Comfortable` modes, and a single-line title in `Minimal` mode. Terminals show a neutral
-rounded-square terminal badge, single-line summary in `Minimal` mode, two-line summary in `Compact`
-mode, and a two-line title with tinted status capsules in `Comfortable` mode. Computer and session
-details stay available in the accessible name and item details. Reserve a fixed slot for tab actions
-so the text does not move on hover or focus. Touch devices keep those actions visible. The desktop
-activity bar has a 6px left inset.
+`Snoozed`, and `Settled`) use grouped Opaline cards and follow the same `Minimal`, `Compact`, and
+`Comfortable` density modes as Threads on desktop, web, and mobile. Regular tabs show the title
+above the site and linked project or profile in `Compact` and `Comfortable` modes, and a single-line
+title in `Minimal` mode. Terminals show a neutral rounded-square terminal badge, single-line summary
+in `Minimal` mode, two-line summary in `Compact` mode, and a two-line title with tinted status
+capsules in `Comfortable` mode. Computer and session details stay available in the accessible name
+and item details. Reserve a fixed slot for tab actions so the text does not move on hover or focus.
+Touch devices keep those actions visible. The desktop activity bar has a 6px left inset.
 
 Work areas use the palette's solid background. Give titles, body text and metadata distinct weights.
 Use spacing between groups and inset dividers within related rows. Keep icons compact and provide a

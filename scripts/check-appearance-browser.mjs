@@ -328,6 +328,12 @@ try {
   assert.equal(await glow.getAttribute('aria-valuetext'), '50 percent')
   assert.equal(await glow.locator('..').locator('output').textContent(), '50%')
   await gradients.click()
+  const hexClose = (a, b) => {
+    const parse = (h) => [1, 3, 5].map((p) => parseInt(h.slice(p, p + 2), 16))
+    const pa = parse(a),
+      pb = parse(b)
+    return pa.every((v, i) => Math.abs(v - pb[i]) <= 2)
+  }
   const ids = await page.evaluate(() => window.paletteIds)
   for (const id of ids) {
     const palette = await page.evaluate((id) => window.palettes[id], id)
@@ -361,8 +367,20 @@ try {
         return settled
       })
       const effects = await page.evaluate((primary) => {
+        const toHex = (value) => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 1
+          canvas.height = 1
+          const ctx = canvas.getContext('2d')
+          ctx.fillStyle = '#000000'
+          ctx.clearRect(0, 0, 1, 1)
+          ctx.fillStyle = value
+          ctx.fillRect(0, 0, 1, 1)
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+          return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')
+        }
         const probe = document.createElement('span')
-        probe.style.color = 'color-mix(in srgb, ' + primary + ' 8%, transparent)'
+        probe.style.color = 'color-mix(in oklch, var(--ink-accent) 8%, transparent)'
         document.body.append(probe)
         const glow = getComputedStyle(probe).color
         probe.style.boxShadow = 'var(--studio-glow)'
@@ -371,11 +389,13 @@ try {
         const style = (selector) =>
           getComputedStyle(document.querySelector('[data-testid=effects] ' + selector))
         return {
-          stopAccent: style('[data-composer-stop]').getPropertyValue('--primary').trim(),
-          stopError: style('[data-composer-stop]').getPropertyValue('--destructive').trim(),
+          stopAccent: toHex(style('[data-composer-stop]').getPropertyValue('--primary').trim()),
+          stopError: toHex(style('[data-composer-stop]').getPropertyValue('--destructive').trim()),
           intensity: document.documentElement.dataset.themeGlow,
           gradients: document.documentElement.dataset.themeGradients,
-          primary: getComputedStyle(document.documentElement).getPropertyValue('--primary').trim(),
+          primary: toHex(
+            getComputedStyle(document.documentElement).getPropertyValue('--primary').trim(),
+          ),
           tab: style('.studio-browser-tab').backgroundImage,
           tabShadow: style('.studio-browser-tab').boxShadow,
           rails: [
@@ -387,19 +407,13 @@ try {
               background: selected.backgroundColor,
               image: selected.backgroundImage,
               shadow: selected.boxShadow,
-              marker: marker.backgroundColor,
+              marker: toHex(marker.backgroundColor),
               markerWidth: marker.width,
               markerHeight: marker.height,
               markerContent: marker.content,
             }
           }),
-          accent: (() => {
-            probe.style.color = primary
-            document.body.append(probe)
-            const accent = getComputedStyle(probe).color
-            probe.remove()
-            return accent
-          })(),
+          accent: toHex(primary),
           threadEdgeWidth: style('.studio-thread-card').borderLeftWidth,
           navigationMarkers: [
             ...document.querySelectorAll(
@@ -408,7 +422,7 @@ try {
           ].map((el) => {
             const marker = getComputedStyle(el, '::before')
             return {
-              color: marker.backgroundColor,
+              color: toHex(marker.backgroundColor),
               width: marker.width,
               height: marker.height,
               content: marker.content,
@@ -441,7 +455,10 @@ try {
       )
       assert.equal(effects.intensity, '0.5')
       assert.equal(effects.gradients, 'true')
-      assert.equal(effects.primary, expected.primary)
+      assert.ok(
+        hexClose(effects.primary, expected.primary),
+        `${id} ${scheme} primary ${effects.primary} ~= ${expected.primary}`,
+      )
       assert.equal(effects.tab, 'none', 'Selected tabs use a solid fill')
       assert.equal(effects.tabShadow, 'none', 'Selected tabs have no glass rim')
       assert.ok(
@@ -455,7 +472,7 @@ try {
               rail.background !== 'rgba(0, 0, 0, 0)' &&
               rail.image === 'none' &&
               rail.shadow === 'none' &&
-              rail.marker === effects.accent &&
+              hexClose(rail.marker, effects.accent) &&
               rail.markerWidth === '2px' &&
               rail.markerHeight === '16px' &&
               rail.markerContent === '""',
@@ -471,7 +488,7 @@ try {
         effects.navigationMarkers.length === 4 &&
           effects.navigationMarkers.every(
             (marker) =>
-              marker.color === effects.accent &&
+              hexClose(marker.color, effects.accent) &&
               marker.width === '2px' &&
               marker.height === '16px' &&
               marker.content === '""',
@@ -485,29 +502,32 @@ try {
       assert.ok(effects.sectionsMatch, id + ' ' + scheme + ' browser sections match threads')
       assert.equal(effects.dialog, 'none', 'Dialogs use a solid fill')
       const actual = await page.evaluate(() => {
-        const color = (value) => {
-          const div = document.createElement('div')
-          div.style.color = value
-          document.body.append(div)
-          const c = getComputedStyle(div).color
-          div.remove()
-          return c
+        const toHex = (value) => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 1
+          canvas.height = 1
+          const ctx = canvas.getContext('2d')
+          ctx.clearRect(0, 0, 1, 1)
+          ctx.fillStyle = value
+          ctx.fillRect(0, 0, 1, 1)
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+          return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')
         }
         const root = getComputedStyle(document.documentElement)
         const user = document.querySelector('.is-user .dovo-message-content')
         const terminal = window.terminals[0]
         return {
-          background: root.getPropertyValue('--background').trim(),
-          border: root.getPropertyValue('--border').trim(),
+          background: toHex(root.getPropertyValue('--background').trim()),
+          border: toHex(root.getPropertyValue('--border').trim()),
           statuses: ['success', 'error', 'done'].map((name) =>
-            root.getPropertyValue('--status-' + name).trim(),
+            toHex(root.getPropertyValue('--status-' + name).trim()),
           ),
-          icons: [...document.querySelector('[data-testid="pull-states"]').children].map(
-            (el) => getComputedStyle(el).color,
+          icons: [...document.querySelector('[data-testid="pull-states"]').children].map((el) =>
+            toHex(getComputedStyle(el).color),
           ),
-          user: color(getComputedStyle(user).backgroundColor),
-          neutralUser: color('color-mix(in srgb, var(--foreground) 5%, var(--background))'),
-          userText: color(getComputedStyle(user).color),
+          user: toHex(getComputedStyle(user).backgroundColor),
+          neutralUser: toHex(root.getPropertyValue('--surface-l3-raised').trim()),
+          userText: toHex(getComputedStyle(user).color),
           terminal: terminal.options.theme,
           buffer: terminal.viewport.lines.map((line) => line.text).join('\n'),
           sessions: window.sockets.length,
@@ -516,29 +536,60 @@ try {
       })
       const rgb = (hex) =>
         `rgb(${[1, 3, 5].map((pos) => parseInt(hex.slice(pos, pos + 2), 16)).join(', ')})`
-      assert.equal(actual.background, expected.background, id + ' ' + scheme)
-      assert.equal(actual.border, expected.border)
-      assert.deepEqual(
-        actual.icons,
-        actual.statuses.map(rgb),
-        'PR icons follow the selected status tokens',
+      assert.ok(
+        hexClose(actual.background, expected.background),
+        `${id} ${scheme} background ${actual.background} ~= ${expected.background}`,
       )
+      assert.ok(
+        hexClose(actual.border, expected.border),
+        `${id} ${scheme} border ${actual.border} ~= ${expected.border}`,
+      )
+      assert.deepEqual(actual.icons, actual.statuses, 'PR icons follow the selected status tokens')
       // Button transitions settle before comparing the final filled color.
       await page.waitForFunction(
         ({ background, foreground }) => {
+          const toHex = (value) => {
+            const canvas = document.createElement('canvas')
+            canvas.width = 1
+            canvas.height = 1
+            const ctx = canvas.getContext('2d')
+            ctx.fillStyle = value
+            ctx.fillRect(0, 0, 1, 1)
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+            return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')
+          }
+          const close = (a, b) =>
+            [1, 3, 5].every(
+              (p) =>
+                Math.abs(parseInt(a.slice(p, p + 2), 16) - parseInt(b.slice(p, p + 2), 16)) <= 2,
+            )
           const button = getComputedStyle(document.querySelector('aside button'))
-          return button.backgroundColor === background && button.color === foreground
+          return (
+            close(toHex(button.backgroundColor), background) &&
+            close(toHex(button.color), foreground)
+          )
         },
-        { background: rgb(expected.action), foreground: rgb(expected['action-foreground']) },
+        { background: expected.action, foreground: expected['action-foreground'] },
       )
-      assert.equal(
-        await page
-          .getByRole('button', { name: 'Start thread', exact: true })
-          .evaluate((button) => getComputedStyle(button).color),
-        rgb(expected['action-foreground']),
+      assert.ok(
+        hexClose(
+          await page
+            .getByRole('button', { name: 'Start thread', exact: true })
+            .evaluate((button) => {
+              const canvas = document.createElement('canvas')
+              canvas.width = 1
+              canvas.height = 1
+              const ctx = canvas.getContext('2d')
+              ctx.fillStyle = getComputedStyle(button).color
+              ctx.fillRect(0, 0, 1, 1)
+              const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+              return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')
+            }),
+          expected['action-foreground'],
+        ),
       )
       assert.equal(actual.user, actual.neutralUser, 'User messages use a neutral raised surface')
-      assert.equal(actual.userText, rgb(expected.foreground))
+      assert.ok(hexClose(actual.userText, expected.foreground))
       assert.equal(
         actual.terminal.background,
         expected.background,
@@ -564,13 +615,31 @@ try {
       await page.waitForFunction(() => {
         const host = document.querySelector('[data-testid=diff] diffs-container')
         if (!host) return false
+        const toHex = (value) => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 1
+          canvas.height = 1
+          const ctx = canvas.getContext('2d')
+          ctx.fillStyle = value
+          ctx.fillRect(0, 0, 1, 1)
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+          return '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')
+        }
+        const close = (a, b) =>
+          [1, 3, 5].every(
+            (p) => Math.abs(parseInt(a.slice(p, p + 2), 16) - parseInt(b.slice(p, p + 2), 16)) <= 2,
+          )
         const diff = getComputedStyle(host),
           root = getComputedStyle(document.documentElement)
         return (
-          diff.getPropertyValue('--diffs-addition-color-override').trim() ===
-            root.getPropertyValue('--status-success').trim() &&
-          diff.getPropertyValue('--diffs-deletion-color-override').trim() ===
-            root.getPropertyValue('--status-error').trim()
+          close(
+            toHex(diff.getPropertyValue('--diffs-addition-color-override').trim()),
+            toHex(root.getPropertyValue('--status-success').trim()),
+          ) &&
+          close(
+            toHex(diff.getPropertyValue('--diffs-deletion-color-override').trim()),
+            toHex(root.getPropertyValue('--status-error').trim()),
+          )
         )
       })
       if (

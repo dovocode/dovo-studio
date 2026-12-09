@@ -149,7 +149,7 @@ export function InlineArtifact({
           </>
         )}
       </FloatingPreview>
-      <div className="rounded-b-xl border-t bg-sidebar px-3 py-1 text-[0.625rem] text-muted-foreground dark:bg-[color-mix(in_srgb,var(--sidebar)_55%,#050709)]">
+      <div className="rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-l1 px-3 py-1 text-[0.625rem] text-ink-secondary">
         {reference.fileCount ? `${reference.fileCount} files · ` : ''}Version {reference.revision}
       </div>
     </div>

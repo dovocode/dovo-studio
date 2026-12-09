@@ -384,7 +384,7 @@ export function ArtifactBrowser({
       {!artifactId && (
         <header
           className={cn(
-            'flex shrink-0 items-center gap-2 border-b bg-sidebar px-3 py-2 dark:bg-[color-mix(in_srgb,var(--sidebar)_55%,#050709)]',
+            'flex shrink-0 items-center gap-2 border-b border-border-hairline bg-surface-l1 px-3 py-2',
             embedded && !expanded && 'studio-thread-tools-header',
             (!embedded || expanded) && 'pr-14',
           )}
@@ -446,7 +446,7 @@ export function ArtifactBrowser({
       {!link && id && (
         <div
           className={cn(
-            'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-sidebar/60 px-3 py-1.5 dark:bg-[color-mix(in_srgb,var(--sidebar)_70%,#050709)]',
+            'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l1 px-3 py-1.5',
             artifactId && expanded && 'pr-14',
           )}
         >
@@ -537,7 +537,7 @@ export function ArtifactBrowser({
         </div>
       )}
       {artifact?.files && (
-        <div className="flex shrink-0 items-center gap-2 border-b bg-sidebar/60 px-4 py-2 text-xs dark:bg-[color-mix(in_srgb,var(--sidebar)_70%,#050709)]">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border-hairline bg-surface-l1 px-4 py-2 text-xs">
           <span className="shrink-0 text-muted-foreground">{uiText('Files')}</span>
           <Select
             value={selectedFile?.path ?? ''}
@@ -618,7 +618,7 @@ export function ArtifactBrowser({
         </div>
       )}
       {artifact && !link && (exportOptions || draftHtml !== undefined) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar/60 px-4 py-2 text-xs dark:bg-[color-mix(in_srgb,var(--sidebar)_70%,#050709)]">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-l1 px-4 py-2 text-xs">
           <Button
             size="sm"
             variant="outline"
@@ -761,7 +761,7 @@ export function ArtifactBrowser({
         )}
       </div>
       {artifact && (
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t bg-sidebar/60 px-4 py-2 text-[0.6875rem] text-muted-foreground dark:bg-[color-mix(in_srgb,var(--sidebar)_70%,#050709)]">
+        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border-hairline bg-surface-l1 px-4 py-2 text-[0.6875rem] text-ink-secondary">
           <span>
             {artifact.language || artifactLabel(artifact)} · Version {artifact.revision}
             {revision === undefined && ' · Latest'}
