@@ -266,9 +266,10 @@ try {
     'Entered single line breaks remain visible in sent messages',
   )
   await page.waitForFunction(() =>
-    window.terminals?.[0]?.viewport?.lines.some((line) =>
-      line.text.includes('theme session preserved'),
-    ),
+    (window.terminals?.[0]?.viewport?.lines ?? [])
+      .map((line) => (line.wrapped ? line.text : `${line.text}\n`))
+      .join('')
+      .includes('theme session preserved'),
   )
   await page.waitForFunction(() =>
     document
@@ -538,7 +539,9 @@ try {
           neutralUser: toHex(root.getPropertyValue('--surface-l3-raised').trim()),
           userText: toHex(getComputedStyle(user).color),
           terminal: terminal.options.theme,
-          buffer: terminal.viewport.lines.map((line) => line.text).join('\n'),
+          buffer: terminal.viewport.lines
+            .map((line) => (line.wrapped ? line.text : `${line.text}\n`))
+            .join(''),
           sessions: window.sockets.length,
           dark: document.documentElement.classList.contains('dark'),
         }
@@ -985,7 +988,9 @@ try {
       widths: ['M', '\ue0a0', '\uf07b', '\uf121', '\u{f0001}'].map(
         (glyph) => canvas.measureText(glyph).width,
       ),
-      buffer: window.terminals[0].viewport.lines.map((line) => line.text).join('\n'),
+      buffer: window.terminals[0].viewport.lines
+        .map((line) => (line.wrapped ? line.text : `${line.text}\n`))
+        .join(''),
       sockets: window.sockets.length,
     }
   })
