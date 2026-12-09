@@ -110,6 +110,7 @@ try {
   await page
     .getByText('Close settled tabs manually on computers running an older Dovo runtime.')
     .waitFor()
+  await page.getByRole('button', { name: 'Configure profile Local Default', exact: true }).click()
   const draftName = page.getByRole('textbox', { name: 'Name for Local Default', exact: true })
   await draftName.fill('Unsaved local name')
   await page.evaluate(() => {
@@ -330,6 +331,7 @@ try {
     0,
     'Rules belong to local desktop profiles',
   )
+  await local.getByRole('button', { name: 'Configure profile Local Default', exact: true }).click()
   await local
     .getByRole('textbox', { name: 'Link domains for Local Default' })
     .fill('teams.microsoft.com')
@@ -356,6 +358,9 @@ try {
     .click()
   assert.equal(await local.getByRole('alert').count(), 0)
 
+  await remote
+    .getByRole('button', { name: 'Configure profile Remote Default', exact: true })
+    .click()
   await remote.getByRole('textbox', { name: 'Name for Remote Default' }).waitFor()
   await remote.getByRole('textbox', { name: 'New profile name' }).fill('Remote Work')
   await remote.getByRole('button', { name: 'Add profile', exact: true }).click()
@@ -521,6 +526,9 @@ try {
   )
   await remote.getByRole('button', { name: 'Computer for browser profiles' }).click()
   await page.getByRole('option', { name: 'Server', exact: true }).click()
+  await remote
+    .getByRole('button', { name: 'Configure profile Server Default', exact: true })
+    .click()
   await remote.getByRole('textbox', { name: 'Name for Server Default' }).waitFor()
   assert.equal(
     await remote
@@ -531,15 +539,25 @@ try {
   await remote
     .getByText('Update this runtime to set a browser time zone.', { exact: true })
     .waitFor()
-  if (await remote.getByRole('textbox', { name: 'Name for Remote Default' }).count())
+  if (
+    await remote
+      .getByRole('button', { name: 'Configure profile Remote Default', exact: true })
+      .count()
+  )
     throw new Error('Profiles leaked between runtimes')
-  if (!(await local.getByRole('textbox', { name: 'Name for Local Work' }).count()))
+  if (
+    !(await local
+      .getByRole('button', { name: 'Configure profile Local Work', exact: true })
+      .count())
+  )
     throw new Error('Local profiles changed with remote profiles')
   const calls = await page.evaluate(() => window.calls)
   if (calls.filter((c) => c.path.endsWith('/save')).some((c) => c.id !== 'one') || errors.length)
     throw new Error(JSON.stringify({ calls, errors }))
   await page.evaluate(() => window.setRuntimeCount(1))
-  await remote.getByRole('textbox', { name: 'Name for Remote Default' }).waitFor()
+  await remote
+    .getByRole('button', { name: 'Configure profile Remote Default', exact: true })
+    .waitFor()
   assert.equal(
     await remote.getByRole('button', { name: 'Computer for browser profiles' }).count(),
     0,

@@ -191,11 +191,11 @@ export function ScopedAgents({
             <div className="relative">
               <Search
                 aria-hidden="true"
-                className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground"
+                className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 aria-label="Search agent profiles"
-                className="h-9 pl-8 text-xs"
+                className="pl-8"
                 placeholder="Find an agent…"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}

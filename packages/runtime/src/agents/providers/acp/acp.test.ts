@@ -104,11 +104,18 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (input.method === 'session/prompt' && process.env.TEST_ACP_NATIVE_OUTCOME) {
     const fixture = process.env.TEST_ACP_NATIVE_OUTCOME;
-    if (fixture === 'corrupt-history' || fixture === 'corrupt-history-text-only') {
-      const errorText = '⚠ agent executor error: generating and executing: Error 0, Message: antigravity executor: invalid Gemini function call history: request.contents[147]: functionCall appears before 2 pending functionResponse part(s), Status: , Details: []';
+    if (
+      fixture === 'corrupt-history' ||
+      fixture === 'corrupt-history-text-only' ||
+      fixture === 'corrupt-tool-step' ||
+      fixture === 'corrupt-tool-step-text-only'
+    ) {
+      const errorText = fixture.startsWith('corrupt-tool-step')
+        ? '⚠ agent executor error: expected pending tool step at index 3533, got status CORTEX_STEP_STATUS_CANCELED--'
+        : '⚠ agent executor error: generating and executing: Error 0, Message: antigravity executor: invalid Gemini function call history: request.contents[147]: functionCall appears before 2 pending functionResponse part(s), Status: , Details: []';
       const sendChunk = (text) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: input.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } }) + '\\n');
       if (input.params.sessionId === 'corrupted-session') {
-        if (fixture === 'corrupt-history') {
+        if (fixture === 'corrupt-history' || fixture === 'corrupt-tool-step') {
           const { DatabaseSync } = require('node:sqlite');
           const db = new DatabaseSync(require('node:path').join(process.env.GEMINI_HOME, 'antigravity-acp', 'conversations', input.params.sessionId + '.db'));
           db.prepare('INSERT INTO steps VALUES (?, ?, ?)').run(2, 17, Buffer.from(errorText));
@@ -120,6 +127,18 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         return;
       }
       sendChunk('Recovered cleanly');
+      respond(input.id, { stopReason: 'end_turn' });
+      return;
+    }
+    if (fixture === 'mid-turn-tool-step-recovered' || fixture === 'mid-turn-tool-step-terminal') {
+      const sendUpdate = (updatePayload) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: input.params.sessionId, update: updatePayload } }) + '\\n');
+      sendUpdate({ sessionUpdate: 'tool_call', toolCallId: 'tool-3533', title: 'Read file', status: 'in_progress' });
+      sendUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 'tool-3533', status: 'failed' });
+      sendUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '⚠ agent executor error: expected pending tool step at index 3533, got status CORTEX_STEP_STATUS_CANCELED--' } });
+      if (fixture === 'mid-turn-tool-step-recovered') {
+        sendUpdate({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Continuing after server restart' } });
+        sendUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Finished cleanly after recovery.' } });
+      }
       respond(input.id, { stopReason: 'end_turn' });
       return;
     }
@@ -491,6 +510,10 @@ async function antigravityFailureFixture(
     | 'quota'
     | 'corrupt-history'
     | 'corrupt-history-text-only'
+    | 'corrupt-tool-step'
+    | 'corrupt-tool-step-text-only'
+    | 'mid-turn-tool-step-recovered'
+    | 'mid-turn-tool-step-terminal'
     | 'benign-warning',
   overrides: Partial<AgentRun> = {},
 ) {
@@ -550,8 +573,13 @@ it('captures the reset time from an owned Antigravity terminal quota failure', a
   expect(quotaResetAt).toBeLessThanOrEqual(Date.now() + 282000)
 })
 
-it.each(['corrupt-history', 'corrupt-history-text-only'] as const)(
-  'recovers a corrupted Antigravity Gemini function call history (%s) into a fresh session without polluting output',
+it.each([
+  'corrupt-history',
+  'corrupt-history-text-only',
+  'corrupt-tool-step',
+  'corrupt-tool-step-text-only',
+] as const)(
+  'recovers a corrupted Antigravity history (%s) into a fresh session without polluting output',
   async (mode) => {
     const input = await antigravityFailureFixture(mode, { sessionId: 'corrupted-session' })
     const acceptedCalls = vi.fn<() => void>()
@@ -569,6 +597,23 @@ it.each(['corrupt-history', 'corrupt-history-text-only'] as const)(
     expect(input.output.join('')).not.toContain('agent executor error')
   },
 )
+
+it('routes a mid-turn recovered Antigravity tool-step error banner to activity instead of assistant output', async () => {
+  const activities: string[] = []
+  const input = await antigravityFailureFixture('mid-turn-tool-step-recovered', {
+    onActivity: (text) => activities.push(text),
+  })
+  await acpAdapter.run(input.run)
+  expect(input.output.join('')).toBe('Finished cleanly after recovery.')
+  expect(input.output.join('')).not.toContain('agent executor error')
+  expect(activities.some((entry) => entry.includes('CORTEX_STEP_STATUS_CANCELED'))).toBe(true)
+})
+
+it('fails a mid-turn terminal Antigravity tool-step error instead of leaking raw banner text as a reply', async () => {
+  const input = await antigravityFailureFixture('mid-turn-tool-step-terminal')
+  await expect(acpAdapter.run(input.run)).rejects.toThrow(/CORTEX_STEP_STATUS_CANCELED/)
+  expect(input.output.join('')).toBe('')
+})
 
 it('flushes normal Antigravity replies that start with a warning symbol', async () => {
   const input = await antigravityFailureFixture('benign-warning')

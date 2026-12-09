@@ -203,3 +203,37 @@ void test('zero-entropy stylesheets contain zero hardcoded colors, !important, :
   }
   assert.deepEqual(violations, [], 'Core stylesheets must remain strictly zero-entropy OKLCH')
 })
+
+void test('Tailwind v4 arbitrary var() size and width utilities include explicit length hints', () => {
+  const violations = []
+  for (const dir of [...desktopUiRoots, 'packages/web-ui/src']) {
+    for (const { full, rel } of walkFiles(join(root, dir), ['.ts', '.tsx'], [testFilePattern])) {
+      const source = readFileSync(full, 'utf8')
+      if (/\btext-\[var\(--type-[^\]]*-size\)\]/.test(source))
+        violations.push(`${rel}: untyped text-[var(--type-*-size)] compiles to color`)
+      if (/\b(?:outline|border)-\[var\(--[^\]]*-width\)\]/.test(source))
+        violations.push(`${rel}: untyped outline/border-[var(--*-width)] compiles to color`)
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'Use text-[length:var(--...)] and outline-[length:var(--...)] so Tailwind v4 emits font-size / outline-width instead of color',
+  )
+})
+
+void test('desktop workspace sidebars avoid Tailwind bg-background utilities that override @layer layouts', () => {
+  const violations = []
+  for (const dir of desktopUiRoots) {
+    for (const { full, rel } of walkFiles(join(root, dir), ['.tsx'], [testFilePattern])) {
+      const source = readFileSync(full, 'utf8')
+      if (/\bstudio-(?:task|navigation)-sidebar\b[^'"`\n]*\bbg-background\b/.test(source))
+        violations.push(`${rel}: bg-background on desktop sidebar overrides recessed tray canvas`)
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    'Let @layer layouts own sidebar backgrounds so the top chrome stays continuous across traffic lights',
+  )
+})

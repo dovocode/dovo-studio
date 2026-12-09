@@ -47,7 +47,7 @@ export default function GeneralSettings() {
       title={uiText('General')}
       description="Navigation, date and time, and everyday app behavior on this device."
     >
-      <SettingsGroup title={uiText('Interface language')}>
+      <SettingsGroup title="Language & accessibility">
         <SettingRow
           label={uiText('Interface language')}
           description="Language for navigation, settings labels, and common controls. Other copy falls back to English. Speech recognition keeps its own language."
@@ -61,8 +61,6 @@ export default function GeneralSettings() {
             }
           />
         </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title={uiText('Accessibility')}>
         <SettingRow
           label={uiText('Screen reader turn updates')}
           description={uiText(

@@ -155,7 +155,6 @@ export function AcpRegistry({
       {!management && (
         <ChoicePicker
           aria-label="ACP agent installation"
-          className="h-9 rounded-md border bg-background px-2 text-xs"
           value={agent.acpInstallationId ?? '__custom__'}
           disabled={!connected || !!busyId}
           onValueChange={selectInstallation}

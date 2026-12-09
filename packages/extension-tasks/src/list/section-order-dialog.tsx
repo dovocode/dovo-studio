@@ -4,7 +4,13 @@ import { defaultThreadSectionOrder, moveThreadSection, threadSections } from '@d
 import { updateAppPreferences, useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 
-export function SectionOrderDialog() {
+export function SectionOrderDialog({
+  menuItem = false,
+  onOpen,
+}: {
+  menuItem?: boolean
+  onOpen?: () => void
+} = {}) {
   const [open, setOpen] = useState(false)
   const preferences = useAppPreferences()
   const host = useStudioHost()
@@ -15,18 +21,34 @@ export function SectionOrderDialog() {
     ),
   ]
   const isDefaultOrder = order.every((id, index) => id === defaultThreadSectionOrder[index])
+  const openDialog = () => {
+    onOpen?.()
+    setOpen(true)
+  }
   return (
     <>
-      <Button
-        size="icon"
-        variant="ghost"
-        className="size-8 shrink-0"
-        aria-label="Organize sections"
-        title="Organize sections"
-        onClick={() => setOpen(true)}
-      >
-        <ArrowUpDown size={15} />
-      </Button>
+      {menuItem ? (
+        <button
+          type="button"
+          aria-label="Organize sections"
+          className="flex h-8 w-full cursor-default select-none items-center gap-2 rounded-[var(--radius-inner)] px-2.5 text-left text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] hover:bg-control-active/65 focus-visible:bg-control-active/65"
+          onClick={openDialog}
+        >
+          <ArrowUpDown size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">Organize sections</span>
+        </button>
+      ) : (
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-8 shrink-0"
+          aria-label="Organize sections"
+          title="Organize sections"
+          onClick={openDialog}
+        >
+          <ArrowUpDown size={15} />
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-sm">
           <DialogTitle>Organize sections</DialogTitle>

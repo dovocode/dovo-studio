@@ -241,7 +241,7 @@ export function BrowserAddressInput({
           }
         }}
         placeholder={shared ? 'Search or enter address' : 'Enter website address'}
-        className="h-full min-w-0 border-0 bg-transparent text-left text-[13px] shadow-none focus-visible:outline-none focus-visible:ring-0 [@media(pointer:coarse)]:text-base"
+        className="h-full min-w-0 border-0 bg-transparent bg-none text-left text-[13px] shadow-none focus-visible:outline-none focus-visible:ring-0 [@media(pointer:coarse)]:text-base"
       />
       {shown && (
         <div

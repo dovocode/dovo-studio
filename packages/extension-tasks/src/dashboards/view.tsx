@@ -13,19 +13,32 @@ import {
 } from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
+  Activity,
+  ArrowUpRight,
+  ChevronRight,
+  Clock3,
+  Globe,
   LayoutGrid,
   Maximize2,
+  MessageSquare,
   Minimize2,
   MoreHorizontal,
+  Monitor,
+  PanelsTopLeft,
   Pencil,
-  Server,
+  Play,
   Plus,
+  RefreshCw,
+  Server,
+  Sparkles,
+  Terminal,
 } from 'lucide-react'
 import { DataSource } from './data-source'
 import { LayoutEditor, grid, tileCell, tileIcons, tileLayout } from './layout'
 import { lazy, Suspense, useId, useRef, useState } from 'react'
 import {
   STUDIO_BROWSER_SCOPE,
+  randomUUID,
   runtimeComputerName,
   isStudioDataSource,
   needsStudioDataSources,
@@ -82,8 +95,118 @@ const RemoteDesktopViewer = lazy(async () => ({
 const menu =
   'studio-menu-surface z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-auto border p-1'
 const menuItem =
-  'cursor-pointer rounded-md px-2.5 py-1.5 text-sm outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
+  'cursor-pointer rounded-md px-2.5 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
 const EMPTY_SELECT = '__empty__'
+
+type DashboardStarter = {
+  id: string
+  title: string
+  description: string
+  icon: typeof LayoutGrid
+  build: (options: { firstRepoId: string; dataSources: boolean }) => Dashboard
+}
+
+const DASHBOARD_STARTERS: DashboardStarter[] = [
+  {
+    id: 'workspace-overview',
+    title: 'Workspace overview',
+    description: 'Live threads, scheduled automations, and CI pipelines side by side.',
+    icon: LayoutGrid,
+    build: ({ firstRepoId }) => {
+      const threads = { ...newDashboardTile('threads'), span: 2, height: 2 }
+      const jobs = { ...newDashboardTile('jobs'), span: 2, height: 2 }
+      const pipelines = {
+        ...newDashboardTile('pipelines'),
+        span: 4,
+        height: 2,
+        ...(firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      return {
+        id: randomUUID(),
+        title: 'Workspace overview',
+        revision: 0,
+        tiles: [threads, jobs, pipelines],
+      }
+    },
+  },
+  {
+    id: 'ops-metrics',
+    title: 'Operations & metrics',
+    description: 'HTTP trend chart, CLI metric readout, and a quick command runner.',
+    icon: Activity,
+    build: ({ firstRepoId, dataSources }) => {
+      const api = {
+        ...newDashboardTile('api'),
+        title: 'Service trend',
+        span: 2,
+        height: 2,
+        chart: 'line' as const,
+      }
+      const metric = dataSources
+        ? {
+            ...newDashboardTile('cli'),
+            title: 'Local metric',
+            span: 2,
+            height: 2,
+            chart: 'number' as const,
+            ...(firstRepoId ? { repositoryId: firstRepoId } : {}),
+          }
+        : {
+            ...newDashboardTile('api'),
+            title: 'Key metric',
+            span: 2,
+            height: 2,
+            chart: 'number' as const,
+          }
+      const command = {
+        ...newDashboardTile('command'),
+        title: 'Quick command',
+        span: 4,
+        height: 2,
+        ...(firstRepoId ? { repositoryId: firstRepoId } : {}),
+      }
+      return {
+        id: randomUUID(),
+        title: 'Operations & metrics',
+        revision: 0,
+        tiles: [api, metric, command],
+      }
+    },
+  },
+  {
+    id: 'live-console',
+    title: 'Live console',
+    description: 'Full-width TUI session paired with active threads and an embedded browser.',
+    icon: Terminal,
+    build: () => {
+      const tui = { ...newDashboardTile('tui'), title: 'Machine console', span: 4, height: 3 }
+      const threads = { ...newDashboardTile('threads'), span: 2, height: 2 }
+      const browser = { ...newDashboardTile('browser'), title: 'Preview', span: 2, height: 2 }
+      return {
+        id: randomUUID(),
+        title: 'Live console',
+        revision: 0,
+        tiles: [tui, threads, browser],
+      }
+    },
+  },
+]
+
+function pipelineStatusDot(status: string): string {
+  const normalized = status.toLowerCase()
+  if (/(pass|success|succeed|complete|ok)/.test(normalized)) return 'bg-status-success'
+  if (/(fail|error|cancel|crash)/.test(normalized)) return 'bg-status-error'
+  if (/(run|pend|queue|progress|wait)/.test(normalized)) return 'bg-status-warning'
+  return 'bg-ink-tertiary'
+}
+
+function taskStatusDot(status?: string, activeRunId?: string | null): string {
+  if (activeRunId || status === 'running') return 'bg-ink-accent'
+  if (status === 'error' || status === 'failed') return 'bg-status-error'
+  if (status === 'done' || status === 'review') return 'bg-status-success'
+  return 'bg-ink-tertiary'
+}
+
 export default function DashboardsView() {
   const uiText = useInterfaceText()
   const { runtimes, activeRuntimeId } = useWorkspace()
@@ -94,12 +217,9 @@ export default function DashboardsView() {
     computers.find((entry) => entry.profile.id === activeRuntimeId) ??
     computers[0]
   return (
-    <main className="flex h-full min-h-0 flex-col bg-muted/15">
-      <PageHeader
-        title={uiText('Dashboards')}
-        leading={<LayoutGrid className="size-5 text-primary" aria-hidden="true" />}
-      />
-      <div className="@container min-h-0 flex-1 overflow-auto p-4 md:p-6">
+    <main className="studio-page-pane studio-page-surface flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <PageHeader title={uiText('Dashboards')} />
+      <div className="@container min-h-0 flex-1 overflow-auto px-4 pb-8 pt-4 md:px-6">
         {selected ? (
           <WorkspaceScope
             key={clientScopeKey(selected.profile.connection)}
@@ -115,9 +235,14 @@ export default function DashboardsView() {
             />
           </WorkspaceScope>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            {uiText('Connect a computer with dashboard support.')}
-          </p>
+          <div className="mx-auto mt-8 flex max-w-md flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
+            <span className="flex size-10 items-center justify-center rounded-xl border border-border-hairline bg-surface-l2 text-ink-tertiary">
+              <Server className="size-5" aria-hidden="true" />
+            </span>
+            <p className="text-sm text-ink-secondary">
+              {uiText('Connect a computer with dashboard support.')}
+            </p>
+          </div>
         )}
       </div>
     </main>
@@ -135,7 +260,7 @@ function Board({
 }) {
   const uiText = useInterfaceText()
   const confirm = useConfirmation(`dashboard:${owner}`)
-  const { request, connected, readCache, snapshot } = useWorkspace()
+  const { request, connected, readCache, snapshot, workspace } = useWorkspace()
   const dataSources = snapshot?.studioDataSourcesSupported === true
   const state = useDashboards(
     request,
@@ -197,6 +322,23 @@ function Board({
     state.beginEdit(dashboard)
   }
 
+  function startFromTemplate(starter: DashboardStarter) {
+    const built = starter.build({
+      firstRepoId: workspace.repositories[0]?.id ?? '',
+      dataSources,
+    })
+    setEditingTile(built.tiles[0]?.id)
+    state.beginEdit(built)
+  }
+
+  function quickAddTile(kind: DashboardTile['kind']) {
+    if (!dashboard) return
+    const tile = newDashboardTile(kind)
+    const next = { ...dashboard, tiles: [...dashboard.tiles, tile] }
+    setEditingTile(tile.id)
+    state.beginEdit(next)
+  }
+
   async function importFile(file: File) {
     setReadingFile(true)
     setTemplateError('')
@@ -238,13 +380,14 @@ function Board({
     }
   }
   return (
-    <>
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3 rounded-2xl border bg-card p-3 sm:p-4">
+    <div className="mx-auto w-full max-w-[90rem]">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-3.5 py-2.5">
         {!draft ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {computers.length === 1 && (
-              <span className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/35 px-2.5 py-1.5 text-xs text-muted-foreground">
-                <Server className="size-3.5 shrink-0" aria-hidden="true" /> {computers[0].name}
+              <span className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/80 px-2.5 text-xs text-ink-secondary">
+                <Server className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
+                <span className="truncate">{computers[0].name}</span>
               </span>
             )}
             {computers.length > 1 && (
@@ -253,7 +396,7 @@ function Board({
                 value={owner}
                 onValueChange={setOwner}
               >
-                <SelectTrigger aria-label={uiText('Computer')} className="w-48">
+                <SelectTrigger aria-label={uiText('Computer')} className="h-8 w-44 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -275,7 +418,7 @@ function Board({
               >
                 <SelectTrigger
                   aria-label={uiText('Dashboard')}
-                  className="w-56 max-w-full font-medium"
+                  className="h-8 w-56 max-w-full text-xs font-medium"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -288,12 +431,17 @@ function Board({
                 </SelectContent>
               </Select>
             )}
+            {dashboard && (
+              <span className="hidden rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] tabular-nums text-ink-tertiary sm:inline-flex">
+                {dashboard.tiles.length} {dashboard.tiles.length === 1 ? 'tile' : 'tiles'}
+              </span>
+            )}
           </div>
         ) : (
-          <label className="grid max-w-md grow gap-1 text-xs text-muted-foreground">
+          <label className="grid max-w-md grow gap-1 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
             {uiText('Dashboard title')}
             <Input
-              className="text-base font-medium text-foreground"
+              className="h-8 text-sm font-medium text-ink-primary"
               maxLength={100}
               value={draft.title}
               disabled={state.pending}
@@ -343,11 +491,11 @@ function Board({
                   state.create()
                 }}
               >
-                <Plus size={16} /> New dashboard
+                <Plus className="size-3.5" aria-hidden="true" /> New dashboard
               </Button>
               {dashboard && (
                 <Button size="sm" disabled={state.pending || readingFile} onClick={editBoard}>
-                  <Pencil size={15} /> Edit dashboard
+                  <Pencil className="size-3.5" aria-hidden="true" /> Edit dashboard
                 </Button>
               )}
               <DropdownMenu.Root>
@@ -355,10 +503,11 @@ function Board({
                   <Button
                     variant="outline"
                     size="icon"
+                    className="size-8"
                     aria-label="Dashboard actions"
                     disabled={state.pending || readingFile}
                   >
-                    <MoreHorizontal size={18} />
+                    <MoreHorizontal className="size-4" aria-hidden="true" />
                   </Button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
@@ -447,12 +596,42 @@ function Board({
           }}
         />
       </div>
+      {!draft && state.dashboards.length > 1 && (
+        <div
+          aria-label={uiText('Switch dashboard')}
+          className="mb-4 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+        >
+          {state.dashboards.map((entry) => {
+            const active = entry.id === dashboard?.id
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                disabled={state.pending || readingFile}
+                onClick={() => state.select(entry.id)}
+                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-medium motion-safe:transition-colors ${
+                  active
+                    ? 'bg-surface-selection text-ink-primary'
+                    : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'
+                }`}
+              >
+                <span className="max-w-44 truncate">{entry.title}</span>
+                <span className="text-[11px] tabular-nums text-ink-tertiary">
+                  {entry.tiles.length}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
       {!draft && template !== undefined && (
-        <section className="mb-4 grid max-w-2xl gap-2">
-          <label className="grid gap-1 text-sm">
+        <div className="mb-4 grid max-w-2xl gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4">
+          <label className="grid gap-1.5 text-xs font-medium text-ink-secondary">
             {uiText('Dashboard template (JSON)')}
             <Textarea
               rows={8}
+              className="font-mono text-xs"
               value={template}
               onChange={(event) => setTemplate(event.target.value)}
             />
@@ -465,35 +644,50 @@ function Board({
               {uiText('Close template')}
             </Button>
           </div>
-        </section>
+        </div>
       )}
       {needsUpdate && (
-        <p role="alert" className="mb-3 text-sm">
+        <p
+          role="alert"
+          className="mb-3 rounded-[var(--radius-control)] border border-status-warning/25 bg-status-warning/10 px-3.5 py-2 text-xs text-status-warning"
+        >
           Update the paired computer to use these data displays.
         </p>
       )}
       {templateError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className="mb-3 rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
+        >
           {templateError}
         </p>
       )}
       {!connected && (
-        <p role="status" className="mb-3 text-sm">
+        <p
+          role="status"
+          className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2 text-xs text-ink-secondary"
+        >
           Computer offline. Save your edits when it reconnects.
         </p>
       )}
       {state.cacheError && (
-        <p role="status" className="mb-3 text-sm">
+        <p
+          role="status"
+          className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2 text-xs text-ink-secondary"
+        >
           {state.cacheError}
         </p>
       )}
       {state.error && (
-        <p role="alert" className="mb-3 text-sm text-destructive">
+        <p
+          role="alert"
+          className="mb-3 rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
+        >
           {state.error}
         </p>
       )}
       {draft && draft.id === importedId && (
-        <p className="mb-3 text-sm">
+        <p className="mb-3 rounded-[var(--radius-control)] border border-ink-accent/30 bg-surface-selection/55 px-3.5 py-2 text-xs text-ink-primary">
           Review the imported tiles and bind sources on this computer before you save.
         </p>
       )}
@@ -512,14 +706,14 @@ function Board({
                     size="sm"
                     disabled={state.pending || draft.tiles.length >= 32}
                   >
-                    <Plus size={16} /> Add tile
+                    <Plus className="size-3.5" aria-hidden="true" /> Add tile
                   </Button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
                     {tileGroups.map(({ label, kinds }) => (
                       <DropdownMenu.Group key={label}>
-                        <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-xs font-semibold text-muted-foreground">
+                        <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
                           {label}
                         </DropdownMenu.Label>
                         {kinds.map((kind) => {
@@ -534,11 +728,7 @@ function Board({
                                 selectTile(tile.id)
                               }}
                             >
-                              <Icon
-                                size={16}
-                                className="text-muted-foreground"
-                                aria-hidden="true"
-                              />
+                              <Icon size={15} className="text-ink-tertiary" aria-hidden="true" />
                               {dashboardTileLabels[kind]}
                             </DropdownMenu.Item>
                           )
@@ -554,11 +744,11 @@ function Board({
                 <aside
                   ref={inspector}
                   aria-label="Tile settings"
-                  className="min-w-0 rounded-2xl border bg-card @min-[64rem]:sticky @min-[64rem]:top-0 @min-[64rem]:max-h-[calc(100dvh-8rem)] @min-[64rem]:overflow-auto"
+                  className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 @min-[64rem]:sticky @min-[64rem]:top-0 @min-[64rem]:max-h-[calc(100dvh-8rem)] @min-[64rem]:overflow-auto"
                 >
-                  <div className="border-b px-4 py-3">
-                    <h2 className="text-sm font-medium">Tile settings</h2>
-                    <p className="text-xs text-muted-foreground">
+                  <div className="border-b border-border-hairline bg-surface-l2/60 px-4 py-3">
+                    <h2 className="text-sm font-medium text-ink-primary">Tile settings</h2>
+                    <p className="mt-0.5 text-xs text-ink-secondary">
                       {dashboardTileLabels[selectedTile.kind]}
                     </p>
                   </div>
@@ -603,24 +793,97 @@ function Board({
             />
           ))}
         </div>
-      ) : (
-        <div className="flex min-h-56 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed bg-card px-4 text-center">
-          <span className="rounded-xl bg-primary/10 p-3 text-primary">
-            <LayoutGrid size={24} aria-hidden="true" />
+      ) : dashboard ? (
+        <div className="mx-auto flex max-w-2xl flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-12 text-center">
+          <span className="flex size-11 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
+            <LayoutGrid className="size-5" aria-hidden="true" />
           </span>
-          <p className="text-sm text-muted-foreground">
-            {dashboard
-              ? 'This dashboard has no tiles yet.'
-              : 'Create a dashboard to add your first tile.'}
-          </p>
-          {dashboard && (
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-ink-primary">This dashboard has no tiles yet.</p>
+            <p className="text-xs text-ink-secondary">
+              Add a live tile below or open the layout editor to arrange your grid.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <Button size="sm" onClick={editBoard}>
-              <Plus size={16} /> Add tiles
+              <Plus className="size-3.5" aria-hidden="true" /> Add tiles
             </Button>
-          )}
+            {(['threads', 'jobs', 'pipelines', 'api', 'command'] as const).map((kind) => {
+              const Icon = tileIcons[kind]
+              return (
+                <Button
+                  key={kind}
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={() => quickAddTile(kind)}
+                >
+                  <Icon className="size-3.5 text-ink-tertiary" aria-hidden="true" />
+                  {dashboardTileLabels[kind]}
+                </Button>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="mx-auto max-w-4xl space-y-5">
+          <div className="flex flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
+            <span className="flex size-11 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
+              <LayoutGrid className="size-5" aria-hidden="true" />
+            </span>
+            <div className="space-y-1">
+              <p className="text-base font-semibold text-ink-primary">
+                {uiText('Build your workspace dashboard')}
+              </p>
+              <p className="max-w-lg text-xs leading-relaxed text-ink-secondary">
+                {uiText(
+                  'Create a dashboard to add your first tile. Pin live threads, automations, pipelines, metrics, commands, and browser panes on one grid.',
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2 px-1">
+              <Sparkles className="size-3.5 text-ink-accent" aria-hidden="true" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                {uiText('Start from a template')}
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {DASHBOARD_STARTERS.map((starter) => {
+                const Icon = starter.icon
+                return (
+                  <button
+                    key={starter.id}
+                    type="button"
+                    disabled={state.pending || readingFile}
+                    onClick={() => startFromTemplate(starter)}
+                    className="group flex flex-col items-start gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4 text-left motion-safe:transition-colors hover:border-border-default hover:bg-control-hover/60 focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <span className="flex size-8 items-center justify-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 text-ink-accent">
+                      <Icon className="size-4" aria-hidden="true" />
+                    </span>
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-ink-primary">{starter.title}</p>
+                      <p className="text-xs leading-relaxed text-ink-secondary">
+                        {starter.description}
+                      </p>
+                    </div>
+                    <span className="mt-auto inline-flex items-center gap-1 pt-1 text-xs font-medium text-ink-accent">
+                      {uiText('Use template')}
+                      <ChevronRight
+                        className="size-3.5 motion-safe:transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
       )}
-    </>
+    </div>
   )
 }
 
@@ -640,19 +903,19 @@ function BoardTile({
   return (
     <section
       aria-labelledby={id}
-      className={`${tileCell} flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm`}
+      className={`${tileCell} flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 text-ink-primary`}
       style={tileLayout(tile, expanded)}
     >
-      <div className="flex items-center gap-2.5 border-b bg-muted/25 px-3 py-2">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-          <Icon size={16} aria-hidden="true" />
+      <div className="flex items-center gap-2.5 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
+        <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 text-ink-accent">
+          <Icon className="size-3.5" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 id={id} className="truncate text-sm font-medium" title={tile.title}>
+          <h2 id={id} className="truncate text-sm font-medium text-ink-primary" title={tile.title}>
             {tile.title}
           </h2>
           {tile.title !== dashboardTileLabels[tile.kind] && (
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="truncate text-[11px] text-ink-tertiary">
               {dashboardTileLabels[tile.kind]}
             </p>
           )}
@@ -661,16 +924,20 @@ function BoardTile({
           type="button"
           variant="ghost"
           size="icon"
-          className="size-8"
+          className="size-7 text-ink-tertiary hover:text-ink-primary"
           aria-label={`${expanded ? 'Collapse' : 'Expand'} ${tile.title}`}
           aria-expanded={expanded}
           onClick={toggle}
         >
-          {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          {expanded ? (
+            <Minimize2 className="size-3.5" aria-hidden="true" />
+          ) : (
+            <Maximize2 className="size-3.5" aria-hidden="true" />
+          )}
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        <Suspense fallback={<p className="p-3 text-sm">Loading tile…</p>}>
+        <Suspense fallback={<p className="p-3.5 text-xs text-ink-secondary">Loading tile…</p>}>
           <TileContent dashboard={dashboard} tile={tile} />
         </Suspense>
       </div>
@@ -704,55 +971,60 @@ function TileEditor({
   )
   const apps = appSources?.data?.apps ?? []
   return (
-    <div className="grid min-w-0 gap-3 p-3">
-      <label className="grid gap-1 text-sm">
+    <div className="grid min-w-0 gap-3.5 p-4 text-xs">
+      <label className="grid gap-1.5 font-medium text-ink-secondary">
         {uiText('Tile title')}
         <Input
+          className="h-8 text-xs text-ink-primary"
           maxLength={100}
           value={tile.title}
           onChange={(event) => change({ ...tile, title: event.target.value })}
         />
       </label>
-      <div className="flex flex-wrap items-center gap-2 border-b pb-3">
-        {(['span', 'height'] as const).map((key) => {
-          const dimLabel = key === 'span' ? uiText('Width') : uiText('Height')
-          return (
-            <div key={key} className="flex items-center gap-1 text-sm">
-              <span>{dimLabel}</span>
-              <Select
-                value={String(tile[key])}
-                onValueChange={(next) => change({ ...tile, [key]: Number(next) })}
-              >
-                <SelectTrigger aria-label={dimLabel} className="w-28">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {[1, 2, 3, 4].map((size) => (
-                    <SelectItem key={size} value={String(size)}>
-                      {size}{' '}
-                      {key === 'span'
-                        ? size === 1
-                          ? 'column'
-                          : 'columns'
-                        : size === 1
-                          ? 'row'
-                          : 'rows'}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )
-        })}
-        <Button size="sm" variant="outline" disabled={first} onClick={() => move(-1)}>
-          {uiText('Move earlier')}
-        </Button>
-        <Button size="sm" variant="outline" disabled={last} onClick={() => move(1)}>
-          {uiText('Move later')}
-        </Button>
-        <Button size="sm" variant="destructive" onClick={remove}>
-          {uiText('Remove tile')}
-        </Button>
+      <div className="space-y-2.5 border-b border-border-hairline pb-3.5">
+        <div className="grid grid-cols-2 gap-2">
+          {(['span', 'height'] as const).map((key) => {
+            const dimLabel = key === 'span' ? uiText('Width') : uiText('Height')
+            return (
+              <div key={key} className="grid gap-1">
+                <span className="font-medium text-ink-secondary">{dimLabel}</span>
+                <Select
+                  value={String(tile[key])}
+                  onValueChange={(next) => change({ ...tile, [key]: Number(next) })}
+                >
+                  <SelectTrigger aria-label={dimLabel} className="h-8 w-full text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[1, 2, 3, 4].map((size) => (
+                      <SelectItem key={size} value={String(size)}>
+                        {size}{' '}
+                        {key === 'span'
+                          ? size === 1
+                            ? 'column'
+                            : 'columns'
+                          : size === 1
+                            ? 'row'
+                            : 'rows'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" variant="outline" disabled={first} onClick={() => move(-1)}>
+            {uiText('Move earlier')}
+          </Button>
+          <Button size="sm" variant="outline" disabled={last} onClick={() => move(1)}>
+            {uiText('Move later')}
+          </Button>
+          <Button size="sm" variant="destructive" className="ml-auto" onClick={remove}>
+            {uiText('Remove tile')}
+          </Button>
+        </div>
       </div>
       {tile.kind === 'extension' && (
         <div className="grid gap-1 text-sm">
@@ -964,7 +1236,7 @@ function DisplayEditor({
     </div>
   )
   return (
-    <div className="grid gap-2 ">
+    <div className="grid gap-2.5 border-t border-border-hairline pt-3">
       {panels.length === 0 && (
         <div className="max-w-xs">{display(tile.chart, (chart) => change({ ...tile, chart }))}</div>
       )}
@@ -974,25 +1246,30 @@ function DisplayEditor({
             panels.map((item, position) => (position === index ? { ...item, ...patch } : item)),
           )
         return (
-          <div key={index} className="grid gap-2 rounded-lg border bg-muted/20 p-2">
-            <label className="grid gap-1 text-sm">
+          <div
+            key={index}
+            className="grid gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/65 p-2.5"
+          >
+            <label className="grid gap-1 text-xs font-medium text-ink-secondary">
               {uiText('Display title')}
               <Input
+                className="h-8 text-xs text-ink-primary"
                 value={panel.title}
                 maxLength={100}
                 onChange={(event) => update({ title: event.currentTarget.value })}
               />
             </label>
-            <label className="grid gap-1 text-sm">
+            <label className="grid gap-1 text-xs font-medium text-ink-secondary">
               {uiText('JSON pointer')}
               <Input
+                className="h-8 font-mono text-xs text-ink-primary"
                 value={panel.pointer}
                 onChange={(event) => update({ pointer: event.currentTarget.value })}
               />
             </label>
             {display(panel.chart, (chart) => update({ chart }))}
             <Button
-              className="justify-self-start"
+              className="justify-self-start text-ink-secondary hover:text-status-error"
               variant="ghost"
               size="sm"
               onClick={() => changePanels(panels.filter((_, position) => position !== index))}
@@ -1013,7 +1290,7 @@ function DisplayEditor({
             changePanels([...panels, { title: dashboardDisplayLabels[chart], chart, pointer: '' }])
           }}
         >
-          <Plus size={16} /> {uiText('Add display')}
+          <Plus className="size-3.5" aria-hidden="true" /> {uiText('Add display')}
         </Button>
       )}
     </div>
@@ -1042,7 +1319,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
 
   if (isStudioDataSource(tile) || tile.kind === 'mcp')
     return (
-      <div className="p-3">
+      <div className="p-3.5">
         <DataSource
           owner={['dashboard', dashboard.id]}
           revision={dashboard.revision}
@@ -1055,7 +1332,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
     return <ExtensionTile id={tile.extensionId} contributionId={tile.contributionId} />
   if (tile.kind === 'app' && embedded)
     return (
-      <div className="space-y-2 p-3">
+      <div className="space-y-2 p-3.5">
         <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
           {uiText('Close app')}
         </Button>
@@ -1078,7 +1355,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
     )
   if (tile.kind === 'gui' && embedded)
     return (
-      <div className="space-y-2 p-3">
+      <div className="space-y-2 p-3.5">
         <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
           {uiText('Close viewer')}
         </Button>
@@ -1089,8 +1366,13 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
   if (tile.kind === 'iframe')
     return embedded ? (
       <div className="flex h-full flex-col">
-        <div className="px-3 py-1">
-          <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
+        <div className="border-b border-border-hairline bg-surface-l2/50 px-3 py-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() => setEmbedded(false)}
+          >
             {uiText('Close iframe')}
           </Button>
         </div>
@@ -1103,26 +1385,61 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
         />
       </div>
     ) : (
-      <div className="flex flex-wrap items-center gap-2 p-3">
-        <Button size="sm" variant="outline" onClick={() => setEmbedded(true)}>
+      <div className="flex h-full flex-col items-start justify-center gap-2.5 p-4">
+        <div className="flex min-w-0 max-w-full items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-2.5 py-1.5 text-xs text-ink-secondary">
+          <PanelsTopLeft className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
+          <span className="min-w-0 break-all font-mono text-[11px]">
+            {tile.url || 'No URL configured'}
+          </span>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 gap-1.5 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
+          onClick={() => setEmbedded(true)}
+        >
+          <Play className="size-3" aria-hidden="true" />
           {uiText('Load iframe')}
         </Button>
-        <span className="break-all text-xs text-muted-foreground">{tile.url}</span>
       </div>
     )
 
+  const visibleTasks = workspace.tasks.filter(
+    (entry) => !entry.archivedAt && !entry.replica && !entry.delegation && !entry.botJob,
+  )
+  const tileTasks = (visibleTasks.length ? visibleTasks : workspace.tasks).slice(0, 8)
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 p-3 text-sm">
+    <div className="flex h-full min-h-0 flex-col gap-2.5 p-3.5 text-sm">
       {(tile.kind === 'command' || tile.kind === 'tui') && (
         <>
-          <p className="text-xs text-muted-foreground">
-            {tile.kind === 'tui' ? `${project} · ${computer}` : project}
-          </p>
-          <code className="whitespace-pre-wrap break-all">{tile.command}</code>
+          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-tertiary">
+            <span className="truncate font-medium text-ink-secondary">
+              {tile.kind === 'tui' ? `${project} · ${computer}` : project}
+            </span>
+            {commandSession?.exited && (
+              <span
+                className={`shrink-0 rounded-full border px-2 py-px text-[11px] font-medium ${
+                  commandSession.exitCode === 0
+                    ? 'border-status-success/25 bg-status-success/10 text-status-success'
+                    : 'border-status-error/25 bg-status-error/10 text-status-error'
+                }`}
+              >
+                Exited
+                {commandSession.exitCode === undefined
+                  ? ''
+                  : ` with code ${commandSession.exitCode}`}
+              </span>
+            )}
+          </div>
+          <code className="whitespace-pre-wrap break-all rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset px-3 py-2 font-mono text-xs text-ink-primary">
+            {tile.command || 'No command configured'}
+          </code>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
+              className="h-7 gap-1.5 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
               disabled={
                 !connected ||
                 busy ||
@@ -1151,6 +1468,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
                   void state.run()
               }}
             >
+              <Play className="size-3" aria-hidden="true" />
               {busy
                 ? uiText('Working…')
                 : state.recovering
@@ -1163,168 +1481,246 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
               <Button
                 size="sm"
                 variant="outline"
+                className="h-7 rounded-[var(--radius-control)] px-2.5 text-xs"
                 disabled={!connected || busy}
                 onClick={() => void state.close()}
               >
                 {uiText('Close session')}
               </Button>
             )}
-            {commandSession?.exited && (
-              <span>
-                Exited
-                {commandSession.exitCode === undefined
-                  ? ''
-                  : ` with code ${commandSession.exitCode}`}
-              </span>
-            )}
           </div>
           {terminalId && (
-            <div className="min-h-28 flex-1 overflow-hidden">
+            <div className="min-h-28 flex-1 overflow-hidden rounded-[var(--radius-control)] border border-border-hairline">
               <TerminalSession id={terminalId} active readOnly={tile.kind === 'command'} inset />
             </div>
           )}
         </>
       )}
       {tile.kind === 'browser' && (
-        <>
-          <span className="break-all">{tile.url}</span>
+        <div className="flex h-full flex-col items-start justify-center gap-2.5">
+          <div className="flex min-w-0 max-w-full items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-2.5 py-1.5 text-xs text-ink-secondary">
+            <Globe className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
+            <span className="min-w-0 break-all font-mono text-[11px]">
+              {tile.url || 'No URL configured'}
+            </span>
+          </div>
           <Button
             size="sm"
             variant="outline"
-            className="self-start"
+            className="h-7 gap-1.5 self-start rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
             disabled={!connected}
             onClick={() => setEmbedded(true)}
           >
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
             {uiText('Open browser tile')}
           </Button>
-        </>
+        </div>
       )}
       {tile.kind === 'gui' && (
-        <>
+        <div className="flex h-full flex-col items-start justify-center gap-2.5">
           <Button
             size="sm"
             variant="outline"
-            className="self-start"
+            className="h-7 gap-1.5 self-start rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
             disabled={!connected || !snapshot?.remoteDesktopEnabled}
             onClick={() => setEmbedded(true)}
           >
+            <Monitor className="size-3.5" aria-hidden="true" />
             {uiText('Open remote desktop')}
           </Button>
           {!snapshot?.remoteDesktopEnabled && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ink-secondary">
               {uiText('Enable Remote desktop on this computer to use this tile.')}
             </p>
           )}
-        </>
+        </div>
       )}
       {tile.kind === 'app' && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="self-start"
-          disabled={!connected}
-          onClick={() => setEmbedded(true)}
-        >
-          {uiText('Open MCP App')}
-        </Button>
-      )}
-      {tile.kind === 'pipelines' && (
-        <>
+        <div className="flex h-full flex-col items-start justify-center gap-2">
           <Button
             size="sm"
             variant="outline"
-            className="self-start"
-            disabled={!connected || busy}
-            onClick={() => void state.refreshPipelines()}
+            className="h-7 gap-1.5 self-start rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
+            disabled={!connected}
+            onClick={() => setEmbedded(true)}
           >
-            {uiText('Refresh pipelines')}
+            <Play className="size-3" aria-hidden="true" />
+            {uiText('Open MCP App')}
           </Button>
-          {pipelines?.refreshError && <p role="status">{pipelines.refreshError}</p>}
-          {pipelines?.items.slice(0, 8).map((run) => (
+        </div>
+      )}
+      {tile.kind === 'pipelines' && (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] tabular-nums text-ink-tertiary">
+              {pipelines
+                ? `${pipelines.items.length} ${pipelines.items.length === 1 ? 'run' : 'runs'}`
+                : 'Recent runs'}
+            </span>
             <Button
-              key={run.id}
               size="sm"
-              variant="ghost"
-              className="justify-start"
-              onClick={() => {
-                if (activeRuntimeId)
-                  host.navigate({
-                    viewId: 'pipelines',
-                    entityId: encodeWorkTarget({
-                      runtimeId: activeRuntimeId,
-                      repositoryId: tile.repositoryId,
-                      id: run.id,
-                      url: run.url,
-                    }),
-                  })
-              }}
+              variant="outline"
+              className="h-7 gap-1.5 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
+              disabled={!connected || busy}
+              onClick={() => void state.refreshPipelines()}
             >
-              {run.title} · {run.status}
+              <RefreshCw className={`size-3 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {uiText('Refresh pipelines')}
             </Button>
-          ))}
-          {pipelines?.items.length === 0 && <p>{uiText('No pipelines found.')}</p>}
+          </div>
+          {pipelines?.refreshError && (
+            <p role="status" className="text-xs text-status-warning">
+              {pipelines.refreshError}
+            </p>
+          )}
+          {!!pipelines?.items.length && (
+            <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/45">
+              {pipelines.items.slice(0, 8).map((run) => (
+                <button
+                  key={run.id}
+                  type="button"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs motion-safe:transition-colors hover:bg-control-hover"
+                  onClick={() => {
+                    if (activeRuntimeId)
+                      host.navigate({
+                        viewId: 'pipelines',
+                        entityId: encodeWorkTarget({
+                          runtimeId: activeRuntimeId,
+                          repositoryId: tile.repositoryId,
+                          id: run.id,
+                          url: run.url,
+                        }),
+                      })
+                  }}
+                >
+                  <span
+                    className={`size-2 shrink-0 rounded-full ${pipelineStatusDot(run.status)}`}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate font-medium text-ink-primary">
+                    {run.title} · {run.status}
+                  </span>
+                  <ChevronRight
+                    className="size-3.5 shrink-0 text-ink-tertiary"
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+          {pipelines?.items.length === 0 && (
+            <p className="text-xs text-ink-secondary">{uiText('No pipelines found.')}</p>
+          )}
         </>
       )}
       {tile.kind === 'jobs' && (
         <>
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            onClick={() => host.navigate({ viewId: 'jobs' })}
-          >
-            {uiText('Open automations')}
-          </Button>
-          {workspace.automations.slice(0, 8).map((entry) => (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] tabular-nums text-ink-tertiary">
+              {workspace.automations.length}{' '}
+              {workspace.automations.length === 1 ? 'automation' : 'automations'}
+            </span>
             <Button
-              key={entry.id}
               size="sm"
-              variant="ghost"
-              className="justify-start"
-              onClick={() => {
-                if (activeRuntimeId)
-                  host.navigate({
-                    viewId: 'jobs',
-                    automationTarget: { runtimeId: activeRuntimeId, automationId: entry.id },
-                  })
-              }}
+              variant="outline"
+              className="h-7 gap-1 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
+              onClick={() => host.navigate({ viewId: 'jobs' })}
             >
-              {entry.name}
+              {uiText('Open automations')}
+              <ArrowUpRight className="size-3" aria-hidden="true" />
             </Button>
-          ))}
+          </div>
+          {workspace.automations.length ? (
+            <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/45">
+              {workspace.automations.slice(0, 8).map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs motion-safe:transition-colors hover:bg-control-hover"
+                  onClick={() => {
+                    if (activeRuntimeId)
+                      host.navigate({
+                        viewId: 'jobs',
+                        automationTarget: { runtimeId: activeRuntimeId, automationId: entry.id },
+                      })
+                  }}
+                >
+                  <Clock3 className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate font-medium text-ink-primary">
+                    {entry.name}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-px text-[10px] ${
+                      entry.enabled
+                        ? 'bg-status-success/10 text-status-success'
+                        : 'bg-surface-l3 text-ink-tertiary'
+                    }`}
+                  >
+                    {entry.enabled ? 'Active' : 'Paused'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-ink-secondary">{uiText('No automations configured yet.')}</p>
+          )}
         </>
       )}
       {tile.kind === 'threads' && (
         <>
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            onClick={() => host.navigate({ viewId: 'tasks' })}
-          >
-            {uiText('Open threads')}
-          </Button>
-          {workspace.tasks.slice(0, 8).map((entry) => (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] tabular-nums text-ink-tertiary">
+              {tileTasks.length} {tileTasks.length === 1 ? 'thread' : 'threads'}
+            </span>
             <Button
-              key={entry.id}
               size="sm"
-              variant="ghost"
-              className="justify-start"
-              onClick={() =>
-                host.openThread?.({
-                  runtimeId: activeRuntimeId,
-                  threadId: entry.id,
-                  title: entry.title,
-                })
-              }
+              variant="outline"
+              className="h-7 gap-1 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
+              onClick={() => host.navigate({ viewId: 'tasks' })}
             >
-              {entry.title}
+              {uiText('Open threads')}
+              <ArrowUpRight className="size-3" aria-hidden="true" />
             </Button>
-          ))}
+          </div>
+          {tileTasks.length ? (
+            <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/45">
+              {tileTasks.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs motion-safe:transition-colors hover:bg-control-hover"
+                  onClick={() =>
+                    host.openThread?.({
+                      runtimeId: activeRuntimeId,
+                      threadId: entry.id,
+                      title: entry.title,
+                    })
+                  }
+                >
+                  <span
+                    className={`size-2 shrink-0 rounded-full ${taskStatusDot(entry.status, entry.activeRunId)}`}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate font-medium text-ink-primary">
+                    {entry.title}
+                  </span>
+                  <MessageSquare
+                    className="size-3.5 shrink-0 text-ink-tertiary opacity-60"
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-ink-secondary">{uiText('No active threads yet.')}</p>
+          )}
         </>
       )}
       {error && (
-        <p role="alert" className="text-destructive">
+        <p
+          role="alert"
+          className="rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-2.5 py-1.5 text-xs text-status-error"
+        >
           {error}
         </p>
       )}

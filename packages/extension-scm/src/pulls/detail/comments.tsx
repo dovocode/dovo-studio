@@ -69,26 +69,26 @@ export function PullComments({
           }
           data-comment-kind={comment.kind}
           aria-label={`${comment.author} ${comment.kind}`}
-          className={`min-w-0 overflow-hidden rounded-xl border ${comment.kind === 'review' && comment.state === 'APPROVED' ? 'border-status-success/20' : comment.kind === 'review' && comment.state === 'CHANGES_REQUESTED' ? 'border-status-error/25' : ''}`}
+          className={`min-w-0 overflow-hidden rounded-[var(--radius-card)] border bg-surface-l3 ${comment.kind === 'review' && comment.state === 'APPROVED' ? 'border-status-success/25' : comment.kind === 'review' && comment.state === 'CHANGES_REQUESTED' ? 'border-status-error/30' : 'border-border-hairline'}`}
         >
-          <header
-            className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-xs border-b bg-muted/20`}
-          >
-            <strong className="min-w-0 break-words font-medium">{comment.author}</strong>
+          <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs">
+            <strong className="min-w-0 break-words font-medium text-ink-primary">
+              {comment.author}
+            </strong>
             <ReviewBadge comment={comment} />
             {comment.resolved !== undefined && (
-              <span className="text-muted-foreground">
+              <span className="text-ink-tertiary">
                 {comment.resolved ? 'Resolved' : 'Unresolved'}
               </span>
             )}
-            {comment.outdated && <span className="text-muted-foreground">Outdated</span>}
+            {comment.outdated && <span className="text-ink-tertiary">Outdated</span>}
             <a
               data-dovo-external="true"
               href={comment.url}
               target="_blank"
               rel="noreferrer"
               aria-label={`View ${comment.author}'s ${comment.kind} on ${forgeLabels[actionContext?.detail.pull.provider ?? 'github']}`}
-              className="ml-auto shrink-0 py-1 text-[0.6875rem] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="ml-auto shrink-0 text-[11px] text-ink-tertiary underline-offset-4 hover:text-ink-primary hover:underline"
             >
               {comment.date ? (
                 <time dateTime={comment.date}>{formatDateTime(comment.date)}</time>
@@ -98,9 +98,9 @@ export function PullComments({
             </a>
           </header>
           {(comment.body || comment.path || comment.diff || comment.replyTo) && (
-            <div className="min-w-0 space-y-3 p-4 text-sm">
+            <div className="min-w-0 space-y-3 px-4 py-3.5 text-sm leading-relaxed">
               {comment.path && (
-                <p className="break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs text-muted-foreground">
+                <p className="break-all rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-2.5 py-1.5 font-mono text-xs text-ink-secondary">
                   {comment.path}
                   {comment.line ? `:${comment.line}` : ''}
                 </p>
@@ -172,10 +172,10 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discus
         if (event.currentTarget.open !== open)
           resolvedDiscussions.write(discussionKey, event.currentTarget.open)
       }}
-      className="rounded-xl border bg-muted/10"
+      className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50"
       aria-label="Resolved discussion"
     >
-      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+      <summary className="flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs text-ink-secondary hover:text-ink-primary">
         <span className="flex -space-x-1" aria-label={authors.join(', ')}>
           {authors.slice(0, 5).map((author) => (
             <span

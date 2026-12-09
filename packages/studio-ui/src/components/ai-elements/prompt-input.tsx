@@ -17,7 +17,7 @@ export function PromptInputTextarea({
   return (
     <Textarea
       className={cn(
-        'resize-none rounded-none border-0 bg-transparent text-[0.8125rem] shadow-none [field-sizing:content] focus-visible:ring-0',
+        'resize-none rounded-none border-0 bg-transparent bg-none text-[0.8125rem] shadow-none [field-sizing:content] focus-visible:outline-none focus-visible:ring-0 disabled:border-0 disabled:bg-transparent',
         className,
       )}
       onKeyDown={(event) => {

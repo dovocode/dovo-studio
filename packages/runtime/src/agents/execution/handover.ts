@@ -113,7 +113,13 @@ export function isCorruptedProviderHistory(error: unknown) {
     /\bassistant message with ['"]?tool_calls['"]? must be followed by tool messages\b/i.test(
       message,
     ) ||
-    /\bno tool output found for function call\b/i.test(message)
+    /\bno tool output found for function call\b/i.test(message) ||
+    /\bexpected\s+pending\s+tool\s+step\s+at\s+index\s+\d+,\s*got\s+status\s+CORTEX_STEP_STATUS_[A-Z0-9_]+/i.test(
+      message,
+    ) ||
+    /\bserializer\s+encountered\s+non-tool\s+step\s+\d+\s+of\s+type\s+CORTEX_STEP_TYPE_[A-Z0-9_]+\s+with\s+unexpected\s+status\s+CORTEX_STEP_STATUS_[A-Z0-9_]+/i.test(
+      message,
+    )
   )
 }
 

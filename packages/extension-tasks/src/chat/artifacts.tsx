@@ -60,7 +60,7 @@ import {
 } from 'lucide-react'
 import { ArtifactExportEditor } from './artifact-export-editor'
 import { ArtifactExportOptions } from './artifact-export-options'
-import { ArtifactIcon } from './artifact-presentation'
+import { ArtifactIcon, artifactFormatTileClass } from './artifact-presentation'
 import { InlineArtifact } from './inline-artifact'
 import { useArtifactPreviewTheme } from './preview-theme'
 import { ArtifactOpenContext } from './artifact-open-context'
@@ -384,16 +384,24 @@ export function ArtifactBrowser({
       {!artifactId && (
         <header
           className={cn(
-            'flex shrink-0 items-center gap-2 border-b border-border-hairline bg-surface-l1 px-3 py-2',
+            'flex shrink-0 items-center gap-2.5 border-b border-border-hairline px-3.5 py-2.5',
+            embedded && !expanded && !onClose ? 'bg-transparent' : 'bg-surface-l2/60',
             embedded && !expanded && 'studio-thread-tools-header',
             (!embedded || expanded) && 'pr-14',
           )}
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border/60 bg-card/50">
+          <span
+            className={cn(
+              'flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
+              metadata
+                ? artifactFormatTileClass(metadata.format)
+                : 'border-border-hairline bg-surface-l3 text-ink-tertiary',
+            )}
+          >
             {metadata ? (
-              <ArtifactIcon format={metadata.format} />
+              <ArtifactIcon format={metadata.format} className="size-4" />
             ) : (
-              <Layers aria-hidden="true" className="size-4 text-muted-foreground" />
+              <Layers aria-hidden="true" className="size-4" />
             )}
           </span>
           <div className="min-w-0 flex-1">
@@ -408,7 +416,7 @@ export function ArtifactBrowser({
             >
               <SelectTrigger
                 aria-label="Artifact"
-                className="h-7 w-full min-w-0 border-transparent bg-transparent px-1 text-sm font-medium shadow-none hover:bg-muted/40"
+                className="h-7 w-full min-w-0 rounded-[var(--radius-sm)] border-transparent bg-transparent px-2 text-[13.5px] font-semibold text-ink-primary shadow-none hover:bg-control-hover dark:bg-transparent dark:hover:bg-control-hover"
               >
                 <SelectValue placeholder="Thread artifacts" />
               </SelectTrigger>
@@ -425,7 +433,7 @@ export function ArtifactBrowser({
                 ))}
               </SelectContent>
             </Select>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 truncate px-1.5 text-[11px] text-ink-tertiary">
               {link
                 ? artifactLinkLabel(link.provider)
                 : metadata
@@ -435,23 +443,25 @@ export function ArtifactBrowser({
                 ` · ${items.length + links.length} ${items.length + links.length === 1 ? 'artifact' : 'artifacts'}`}
             </p>
           </div>
-          {previewControls}
-          {embedded && !expanded && onClose && (
-            <IconButton label="Close artifacts" className="size-7 shrink-0" onClick={onClose}>
-              <X className="size-3.5" />
-            </IconButton>
-          )}
+          <div className="flex shrink-0 items-center gap-0.5">
+            {previewControls}
+            {embedded && !expanded && onClose && (
+              <IconButton label="Close artifacts" className="size-7 shrink-0" onClick={onClose}>
+                <X className="size-3.5" />
+              </IconButton>
+            )}
+          </div>
         </header>
       )}
       {!link && id && (
         <div
           className={cn(
-            'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l1 px-3 py-1.5',
+            'flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/50 px-3.5 py-2',
             artifactId && expanded && 'pr-14',
           )}
         >
           <div
-            className="flex items-center gap-0.5 rounded-md border border-border/50 bg-background/40 p-0.5"
+            className="inline-flex items-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1/75 p-0.5"
             aria-label="Artifact view"
           >
             {(
@@ -467,8 +477,10 @@ export function ArtifactBrowser({
                 aria-pressed={source === value}
                 disabled={!artifact}
                 className={cn(
-                  'h-7 gap-1.5 rounded-xl border border-transparent px-2 text-xs text-muted-foreground',
-                  source === value && 'studio-selected-surface',
+                  'h-[26px] gap-1.5 rounded-[calc(var(--radius-control)-2px)] border border-transparent px-2.5 text-xs font-medium motion-safe:transition-colors',
+                  source === value
+                    ? 'border-border-hairline/70 bg-surface-l3 text-ink-primary shadow-2xs hover:bg-surface-l3'
+                    : 'text-ink-tertiary hover:bg-transparent hover:text-ink-primary',
                 )}
                 onClick={() => setSource(value)}
               >
@@ -477,7 +489,7 @@ export function ArtifactBrowser({
               </Button>
             ))}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+          <div className="flex min-w-0 items-center gap-1">
             <Select
               disabled={!versions.length}
               value={revision ? String(revision) : LATEST_ARTIFACT_VERSION}
@@ -487,7 +499,7 @@ export function ArtifactBrowser({
             >
               <SelectTrigger
                 aria-label="Artifact version"
-                className="h-7 min-w-0 max-w-44 border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-muted/40"
+                className="h-7 min-w-0 max-w-36 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-secondary shadow-none hover:bg-control-hover hover:text-ink-primary"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -503,42 +515,53 @@ export function ArtifactBrowser({
             {artifact && (
               <ArtifactSharing key={`${artifact.id}:${artifact.revision}`} artifact={artifact} />
             )}
-            <IconButton
-              label={copied ? 'Copied source' : 'Copy source'}
-              className="size-7"
-              onClick={() => void copy()}
-              disabled={!artifact || selectedFile?.encoding === 'base64'}
-            >
-              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            </IconButton>
-            <IconButton
-              label="Export PDF or PNG"
-              type="button"
-              className="size-7"
-              onClick={() => setExportOptions((value) => !value)}
-              disabled={!artifact || !connected || !!exporting}
-            >
-              {exporting === 'pdf' || exporting === 'png' ? (
-                <LoaderCircle className="size-3.5 animate-spin" />
-              ) : (
-                <FileDown className="size-3.5" />
-              )}
-            </IconButton>
-            <IconButton
-              label={artifact?.files ? 'Download folder' : 'Download'}
-              className="size-7"
-              onClick={() => void download()}
-              disabled={!artifact || downloading || (!!artifact.files && !connected)}
-            >
-              <Download className="size-3.5" />
-            </IconButton>
-            {artifactId && previewControls}
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border-hairline" />
+            <div className="flex shrink-0 items-center gap-0.5">
+              <IconButton
+                label={copied ? 'Copied source' : 'Copy source'}
+                className={cn('size-7', copied && 'text-status-success')}
+                onClick={() => void copy()}
+                disabled={!artifact || selectedFile?.encoding === 'base64'}
+              >
+                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              </IconButton>
+              <IconButton
+                label="Export PDF or PNG"
+                type="button"
+                aria-pressed={exportOptions}
+                className={cn('size-7', exportOptions && 'bg-surface-selection text-ink-primary')}
+                onClick={() => setExportOptions((value) => !value)}
+                disabled={!artifact || !connected || !!exporting}
+              >
+                {exporting === 'pdf' || exporting === 'png' ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="size-3.5" />
+                )}
+              </IconButton>
+              <IconButton
+                label={artifact?.files ? 'Download folder' : 'Download'}
+                className="size-7"
+                onClick={() => void download()}
+                disabled={!artifact || downloading || (!!artifact.files && !connected)}
+              >
+                <Download className="size-3.5" />
+              </IconButton>
+            </div>
+            {artifactId && (
+              <>
+                <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border-hairline" />
+                <div className="flex shrink-0 items-center gap-0.5">{previewControls}</div>
+              </>
+            )}
           </div>
         </div>
       )}
       {artifact?.files && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border-hairline bg-surface-l1 px-4 py-2 text-xs">
-          <span className="shrink-0 text-muted-foreground">{uiText('Files')}</span>
+        <div className="flex shrink-0 items-center gap-2 border-b border-border-hairline bg-surface-l2/30 px-3.5 py-1.5 text-xs">
+          <span className="shrink-0 text-[11px] font-medium text-ink-tertiary">
+            {uiText('Files')}
+          </span>
           <Select
             value={selectedFile?.path ?? ''}
             onValueChange={(value) => {
@@ -547,7 +570,10 @@ export function ArtifactBrowser({
               setCopied(false)
             }}
           >
-            <SelectTrigger aria-label="Artifact file" className="h-7 min-w-0 flex-1 text-xs">
+            <SelectTrigger
+              aria-label="Artifact file"
+              className="h-7 min-w-0 flex-1 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 font-mono text-xs text-ink-primary"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -558,13 +584,15 @@ export function ArtifactBrowser({
               ))}
             </SelectContent>
           </Select>
-          <span className="shrink-0 text-muted-foreground">{artifact.files.length} files</span>
+          <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-[11px] tabular-nums text-ink-tertiary">
+            {artifact.files.length} files
+          </span>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <Button
                 variant="outline"
                 size="sm"
-                className="h-7 gap-1 px-2 text-xs"
+                className="h-7 gap-1 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
                 aria-label="Export folder"
                 disabled={!connected || !!exporting}
                 aria-busy={!!exporting}
@@ -584,31 +612,31 @@ export function ArtifactBrowser({
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
-                sideOffset={4}
-                className="z-50 min-w-56 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+                sideOffset={6}
+                className="z-50 min-w-60 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
               >
                 <DropdownMenu.Item
-                  className="cursor-pointer rounded px-3 py-2 text-xs outline-none focus:bg-accent"
+                  className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"
                   onSelect={() => void exportFile('html')}
                 >
-                  <span className="block font-medium">Interactive HTML</span>
-                  <span className="block text-muted-foreground">
+                  <span className="block font-medium text-ink-primary">Interactive HTML</span>
+                  <span className="mt-0.5 block text-[11px] text-ink-tertiary">
                     One file with working controls
                   </span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
-                  className="cursor-pointer rounded px-3 py-2 text-xs outline-none focus:bg-accent"
+                  className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs font-medium text-ink-primary outline-none focus:bg-control-hover"
                   disabled={preparingEditor}
                   onSelect={() => void editExport()}
                 >
                   Edit before export…
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
-                  className="cursor-pointer rounded px-3 py-2 text-xs outline-none focus:bg-accent"
+                  className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"
                   onSelect={() => void exportFile('mhtml')}
                 >
-                  <span className="block font-medium">MHTML snapshot</span>
-                  <span className="block text-muted-foreground">
+                  <span className="block font-medium text-ink-primary">MHTML snapshot</span>
+                  <span className="mt-0.5 block text-[11px] text-ink-tertiary">
                     Offline page archive without interaction
                   </span>
                 </DropdownMenu.Item>
@@ -618,17 +646,24 @@ export function ArtifactBrowser({
         </div>
       )}
       {artifact && !link && (exportOptions || draftHtml !== undefined) && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-l1 px-4 py-2 text-xs">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-l2/40 px-3.5 py-2 text-xs">
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-xs"
+            className="h-7 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 text-xs hover:bg-control-hover"
             disabled={!connected || !!exporting || preparingEditor}
             onClick={() => void editExport()}
           >
             {preparingEditor ? 'Preparing editor…' : 'Edit before export'}
           </Button>
-          <span className="text-muted-foreground">
+          <span
+            className={cn(
+              'text-xs',
+              draftHtml !== undefined
+                ? 'rounded-full border border-status-warning/25 bg-status-warning/10 px-2 py-0.5 text-[11px] font-medium text-status-warning'
+                : 'text-ink-tertiary',
+            )}
+          >
             {draftHtml !== undefined
               ? 'Edited copy · PDF / MHTML only'
               : 'Temporary edits for PDF / MHTML'}
@@ -637,7 +672,7 @@ export function ArtifactBrowser({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 text-xs"
+              className="h-7 text-xs text-ink-secondary hover:text-ink-primary"
               disabled={!!exporting}
               onClick={() => setExportDraft(undefined)}
             >
@@ -666,74 +701,94 @@ export function ArtifactBrowser({
         />
       )}
       {versionsError && (
-        <p role="alert" className="border-b px-4 py-2 text-xs text-muted-foreground">
+        <p
+          role="alert"
+          className="border-b border-border-hairline bg-surface-l2/40 px-4 py-2 text-xs text-ink-secondary"
+        >
           {versionsError}
         </p>
       )}
       {error && (
-        <p role="alert" className="shrink-0 border-b px-4 py-3 text-xs text-destructive">
+        <p
+          role="alert"
+          className="shrink-0 border-b border-status-error/20 bg-status-error/[0.06] px-4 py-2.5 text-xs text-status-error"
+        >
           {error}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-auto bg-muted/30">
+      <div className="min-h-0 flex-1 overflow-auto bg-surface-l1/60">
         {!error && !items && (
           <div
             role="status"
-            className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
+            className="flex h-full items-center justify-center gap-2 text-sm text-ink-secondary"
           >
             <LoaderCircle className="size-4 animate-spin" />
             Loading artifacts…
           </div>
         )}
         {unavailable && (
-          <EmptyState
-            icon={<Layers />}
-            title="Artifact unavailable"
-            description="It may have been deleted from its source thread."
-          />
+          <div className="flex h-full items-center justify-center p-6">
+            <div className="w-full max-w-md rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-6 shadow-xs">
+              <EmptyState
+                icon={<Layers />}
+                title="Artifact unavailable"
+                description="It may have been deleted from its source thread."
+              />
+            </div>
+          </div>
         )}
         {!artifactId && items?.length === 0 && links.length === 0 && !listError && (
-          <EmptyState
-            icon={<Layers />}
-            title="No artifacts yet"
-            description="Ask your agent to create a document, an interactive preview or a graphic. Artifacts and shared links will appear here."
-          />
+          <div className="flex h-full items-center justify-center p-6">
+            <div className="w-full max-w-md rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-6 shadow-xs">
+              <EmptyState
+                icon={<Layers />}
+                title="No artifacts yet"
+                description="Ask your agent to create a document, an interactive preview or a graphic. Artifacts and shared links will appear here."
+              />
+            </div>
+          </div>
         )}
         {id && !link && !artifact && !error && items && !unavailable && (
           <div
             role="status"
-            className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
+            className="flex h-full items-center justify-center gap-2 text-sm text-ink-secondary"
           >
             <LoaderCircle className="size-4 animate-spin" />
             Loading preview…
           </div>
         )}
         {link && (
-          <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-            <span className="flex size-14 items-center justify-center rounded-2xl border bg-card">
-              <ArrowUpRight className="size-6 text-muted-foreground" />
-            </span>
-            <div>
-              <h2 className="text-base font-medium">{link.title}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {artifactLinkLabel(link.provider)}
+          <div className="flex h-full items-center justify-center p-6">
+            <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-7 text-center shadow-xs">
+              <span className="flex size-12 items-center justify-center rounded-2xl border border-status-info/20 bg-status-info/10 text-status-info">
+                <ArrowUpRight className="size-5" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-ink-primary">{link.title}</h2>
+                <p className="text-xs font-medium text-ink-tertiary">
+                  {artifactLinkLabel(link.provider)}
+                </p>
+              </div>
+              <p className="w-full break-all rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-3 py-2 font-mono text-[11px] text-ink-secondary">
+                {link.url}
               </p>
+              <Button asChild size="sm" className="gap-1.5">
+                <a href={link.url} target="_blank" rel="noreferrer">
+                  Open {artifactLinkLabel(link.provider)}
+                  <ArrowUpRight className="size-3.5" />
+                </a>
+              </Button>
             </div>
-            <p className="max-w-md break-all text-xs text-muted-foreground">{link.url}</p>
-            <Button asChild variant="outline">
-              <a href={link.url} target="_blank" rel="noreferrer">
-                Open {artifactLinkLabel(link.provider)}
-                <ArrowUpRight className="size-4" />
-              </a>
-            </Button>
           </div>
         )}
         {artifact && (
           <>
             <div hidden={source || artifact.format === 'code'} className="h-full">
               {artifact.format === 'markdown' ? (
-                <div className="mx-auto min-h-full max-w-3xl bg-background px-6 py-8 sm:px-10">
-                  <MessageResponse>{artifact.content}</MessageResponse>
+                <div className="flex min-h-full flex-col px-3 py-4 sm:px-6 sm:py-6">
+                  <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-7 shadow-xs sm:px-10 sm:py-9">
+                    <MessageResponse>{artifact.content}</MessageResponse>
+                  </article>
                 </div>
               ) : artifact.format !== 'code' ? (
                 <iframe
@@ -747,31 +802,62 @@ export function ArtifactBrowser({
               ) : null}
             </div>
             {(source || artifact.format === 'code') && sourceArtifact && (
-              <div className="min-h-full bg-background p-5 font-mono text-xs leading-6">
-                {sourceArtifact.content.length <= 1024 * 1024 ? (
-                  <MessageResponse>{artifactSourceMarkdown(sourceArtifact)}</MessageResponse>
-                ) : (
-                  <pre className="whitespace-pre-wrap break-words">
-                    <code>{sourceArtifact.content}</code>
-                  </pre>
-                )}
+              <div className="min-h-full px-3 py-4 sm:px-6 sm:py-6">
+                <div className="mx-auto w-full max-w-4xl">
+                  <div className="mb-2 flex items-center justify-between gap-2 px-1 text-xs text-ink-tertiary">
+                    <span className="truncate font-mono font-medium text-ink-secondary">
+                      {selectedFile?.path ??
+                        (artifact.files ? artifact.entrypoint : artifactFile(artifact).name)}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      {sourceArtifact.content.split('\n').length}{' '}
+                      {sourceArtifact.content.split('\n').length === 1 ? 'line' : 'lines'}
+                    </span>
+                  </div>
+                  {sourceArtifact.content.length <= 1024 * 1024 ? (
+                    <div className="font-mono text-xs leading-6">
+                      <MessageResponse>{artifactSourceMarkdown(sourceArtifact)}</MessageResponse>
+                    </div>
+                  ) : (
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4 font-mono text-xs leading-6 sm:p-5">
+                      <code>{sourceArtifact.content}</code>
+                    </pre>
+                  )}
+                </div>
               </div>
             )}
           </>
         )}
       </div>
       {artifact && (
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border-hairline bg-surface-l1 px-4 py-2 text-[0.6875rem] text-ink-secondary">
-          <span>
-            {artifact.language || artifactLabel(artifact)} · Version {artifact.revision}
-            {revision === undefined && ' · Latest'}
+        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border-hairline bg-surface-l2/60 px-4 py-1.5 text-[11px] text-ink-tertiary">
+          <span className="flex min-w-0 items-center gap-1.5">
+            {artifact.format && (
+              <ArtifactIcon format={artifact.format} className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate font-medium text-ink-secondary">
+              {artifact.language || artifactLabel(artifact)}
+            </span>
+            {artifact.revision !== undefined && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="shrink-0 tabular-nums">Version {artifact.revision}</span>
+              </>
+            )}
+            {revision === undefined && (
+              <span className="shrink-0 rounded-full border border-border-focus/30 bg-surface-selection px-1.5 py-px text-[10px] font-medium leading-none text-ink-primary">
+                Latest
+              </span>
+            )}
           </span>
-          <time dateTime={artifact.updatedAt}>
-            {new Date(artifact.updatedAt).toLocaleDateString(undefined, {
-              month: 'short',
-              day: 'numeric',
-            })}
-          </time>
+          {artifact.updatedAt && (
+            <time className="shrink-0 tabular-nums" dateTime={artifact.updatedAt}>
+              {new Date(artifact.updatedAt).toLocaleDateString(undefined, {
+                month: 'short',
+                day: 'numeric',
+              })}
+            </time>
+          )}
         </footer>
       )}
     </>
@@ -795,7 +881,7 @@ export function ArtifactBrowser({
         }
       }}
     >
-      <DialogContent className="flex h-[88dvh] w-[min(1120px,96vw)] max-w-none flex-col gap-0 overflow-hidden rounded-xl p-0">
+      <DialogContent className="flex h-[88dvh] w-[min(1120px,96vw)] max-w-none flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l2 p-0 shadow-2xl">
         {content}
       </DialogContent>
     </Dialog>

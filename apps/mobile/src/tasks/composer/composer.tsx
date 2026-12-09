@@ -19,6 +19,7 @@ import { TurnModelControls } from './turn-model-controls'
 import {
   applyTurnSettings,
   planModeIssue,
+  reasoningShortLabel,
   selectedCatalogModel,
   serviceTierValue,
   isFastServiceTier,
@@ -215,21 +216,14 @@ export function Composer({
     ? task.modelSelectionDifficulty || 'auto'
     : composerAgent?.reasoning || selectedModel?.defaultReasoning
   const reasoningLabel = reasoning
-    ? ({
-        auto: 'Auto',
-        low: 'Low',
-        medium: 'Medium',
-        high: 'High',
-        xhigh: 'Extra High',
-        max: 'Max',
-        ultra: 'Ultra',
-        minimal: 'Minimal',
-        none: 'None',
-      }[reasoning] ??
-      modelReasoningLevels(modelCatalog, composerAgent?.model ?? '').find(
-        (effort) => effort.id === reasoning,
-      )?.name ??
-      reasoning)
+    ? (() => {
+        const short = reasoningShortLabel(reasoning)
+        return short !== reasoning
+          ? short
+          : (modelReasoningLevels(modelCatalog, composerAgent?.model ?? '').find(
+              (effort) => effort.id === reasoning,
+            )?.name ?? reasoning)
+      })()
     : 'Default'
   const fastMode = isFastServiceTier(serviceTierValue(composerAgent?.serviceTier))
   const { call, commandCall, activeId, legacyDraftRuntimeId } = useRuntimeSelector(

@@ -1,7 +1,15 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { PipelineSectionStatus } from './pipeline-section-status'
 import type { useIssueDiscussion } from './use-issue-discussion'
-import { CircleDot, ExternalLink } from 'lucide-react'
+import {
+  ChevronRight,
+  CircleCheck,
+  CircleDot,
+  ExternalLink,
+  MessageSquare,
+  MessageSquarePlus,
+  Pencil,
+} from 'lucide-react'
 import {
   issueLabel,
   forgeLabels,
@@ -12,6 +20,12 @@ import { Button, MessageResponse } from '@dovo/studio-ui'
 import { AutomationSubjectRuns } from '@dovo/studio-ui/automation-subject-runs'
 import { WorkTaskLinks } from './work-task-links'
 import { formatDate } from './format-date'
+import {
+  issuePriorityPillClass,
+  issueStatusPillClass,
+  issueTypePillClass,
+  resolveIssueStatusTone,
+} from './issue-badges'
 
 export function IssueDetail({
   detail,
@@ -51,6 +65,8 @@ export function IssueDetail({
   const uiText = useInterfaceText()
 
   const { issue, comments, next, discussionNotice } = detail
+  const tone = resolveIssueStatusTone(issue.state, issue.statusCategory)
+  const assignees = (issue.assigneeNames ?? issue.assignees).join(', ') || 'Unassigned'
   const taskLinks = (
     <WorkTaskLinks
       key={JSON.stringify([jiraSourceId, repositoryId, issue.url])}
@@ -65,173 +81,257 @@ export function IssueDetail({
       className="@container/issue-detail mx-auto max-w-4xl space-y-5"
       aria-label="Issue details"
     >
-      <header className="space-y-4 rounded-xl border bg-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-foreground">
-            <CircleDot className="size-3.5" />
-            {issue.state}
-          </span>
-          <span>{[issueLabel(issue.id), issue.author].filter(Boolean).join(' · ')}</span>
-          <a
-            href={issue.url}
-            target="_blank"
-            rel="noreferrer"
-            className="ml-auto inline-flex items-center gap-1.5 hover:text-foreground"
-          >
-            Open on {provider ? (provider === 'jira' ? 'Jira' : forgeLabels[provider]) : 'server'}{' '}
-            <ExternalLink className="size-3.5" />
-          </a>
+      <header className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
+        <div className="space-y-4 p-5">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${issueStatusPillClass(tone)}`}
+            >
+              {tone === 'done' ? (
+                <CircleCheck aria-hidden="true" className="size-3.5 shrink-0" />
+              ) : (
+                <CircleDot aria-hidden="true" className="size-3.5 shrink-0" />
+              )}
+              {issue.state}
+            </span>
+            <span className="rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-primary">
+              {issueLabel(issue.id)}
+            </span>
+            {issue.type && (
+              <span
+                className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issueTypePillClass(issue.type)}`}
+              >
+                {issue.type}
+              </span>
+            )}
+            {issue.author && <span className="text-ink-tertiary">by {issue.author}</span>}
+            <a
+              href={issue.url}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-auto inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
+            >
+              Open on {provider ? (provider === 'jira' ? 'Jira' : forgeLabels[provider]) : 'server'}{' '}
+              <ExternalLink aria-hidden="true" className="size-3.5" />
+            </a>
+          </div>
+          <h2 className="break-words text-lg font-semibold leading-snug tracking-tight text-ink-primary sm:text-xl">
+            {issue.title}
+          </h2>
+          {(issue.priority || !!issue.labels.length) && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Labels">
+              {issue.priority && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${issuePriorityPillClass(issue.priority)}`}
+                >
+                  Priority: {issue.priority}
+                </span>
+              )}
+              {issue.labels.map((label) => (
+                <span
+                  key={label}
+                  className="max-w-full break-words rounded-full border border-border-default bg-surface-l2 px-2.5 py-0.5 text-xs text-ink-secondary"
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5 text-xs"
+              disabled={!connected || busy || stale || !actionsReady}
+              onClick={provider === 'jira' ? onTransition : onEdit}
+            >
+              <Pencil aria-hidden="true" className="size-3.5" />
+              {provider === 'jira' ? 'Change status' : 'Edit issue'}
+            </Button>
+            {provider === 'jira' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 text-xs"
+                disabled={!connected || busy || stale || !actionsReady}
+                onClick={onEdit}
+              >
+                Edit details
+              </Button>
+            )}
+            {preview && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1.5 text-xs"
+                disabled={!connected || busy || stale || !actionsReady}
+                onClick={onComment}
+              >
+                <MessageSquarePlus aria-hidden="true" className="size-3.5" />
+                Comment
+              </Button>
+            )}
+          </div>
         </div>
-        <h2 className="break-words text-xl font-semibold leading-snug">{issue.title}</h2>
-        <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-4 text-xs @2xl/issue-detail:grid-cols-4">
-          <div>
-            <dt className="text-muted-foreground">Assigned to</dt>
-            <dd className="mt-1 break-words">
-              {(issue.assigneeNames ?? issue.assignees).join(', ') || 'Unassigned'}
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border-hairline bg-surface-l2/50 px-5 py-3.5 text-xs @2xl/issue-detail:grid-cols-4">
+          <div className="min-w-0">
+            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+              Assigned to
+            </dt>
+            <dd className="mt-1 break-words font-medium text-ink-primary">{assignees}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+              Type
+            </dt>
+            <dd className="mt-1 font-medium text-ink-primary">{issue.type || '—'}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+              Updated
+            </dt>
+            <dd className="mt-1 font-medium tabular-nums text-ink-primary">
+              {formatDate(issue.updatedAt) || '—'}
             </dd>
           </div>
-          <div>
-            <dt className="text-muted-foreground">Type</dt>
-            <dd className="mt-1">{issue.type}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Updated</dt>
-            <dd className="mt-1">{formatDate(issue.updatedAt)}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">Discussion</dt>
-            <dd className="mt-1">
+          <div className="min-w-0">
+            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+              Discussion
+            </dt>
+            <dd className="mt-1 font-medium text-ink-primary">
               {discussionState && !discussionState.ready
                 ? 'Loading…'
                 : `${comments.length}${next ? '+' : ''} comments loaded`}
             </dd>
           </div>
         </dl>
-        {issue.priority && (
-          <p className="text-xs">
-            <span className="text-muted-foreground">Priority</span>{' '}
-            <span className="ml-2 font-medium">{issue.priority}</span>
-          </p>
-        )}
-        {!!issue.labels.length && (
-          <div className="flex flex-wrap gap-1" aria-label="Labels">
-            {issue.labels.map((label) => (
-              <span
-                key={label}
-                className="max-w-full break-words rounded bg-muted px-2 py-1 text-xs"
-              >
-                {label}
-              </span>
-            ))}
+        {!preview && (
+          <div className="space-y-3 border-t border-border-hairline px-5 py-4">
+            {taskLinks}
+            <AutomationSubjectRuns subject={{ kind: 'url', url: issue.url }} />
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!connected || busy || stale || !actionsReady}
-            onClick={provider === 'jira' ? onTransition : onEdit}
-          >
-            {provider === 'jira' ? 'Change status' : 'Edit issue'}
-          </Button>
-          {provider === 'jira' && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!connected || busy || stale || !actionsReady}
-              onClick={onEdit}
-            >
-              Edit details
-            </Button>
-          )}
-          {preview && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!connected || busy || stale || !actionsReady}
-              onClick={onComment}
-            >
-              Comment
-            </Button>
-          )}
-        </div>
-        {!preview && taskLinks}
-        {!preview && <AutomationSubjectRuns subject={{ kind: 'url', url: issue.url }} />}
       </header>
       {notice && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p
+          role="status"
+          className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary"
+        >
           {notice}
         </p>
       )}
       {issue.bodyNotice && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p
+          role="status"
+          className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary"
+        >
           {issue.bodyNotice}
         </p>
       )}
       <section
         aria-label="Issue description"
-        className="min-w-0 rounded-xl border bg-card p-5 text-sm leading-7"
+        className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
       >
-        <h3 className="mb-3 font-medium">{uiText('Description')}</h3>
-        <MessageResponse baseURL={issue.url}>
-          {(issue.preview ?? issue.body) || 'No description provided.'}
-        </MessageResponse>
+        <div className="border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5">
+          <h3 className="text-xs font-semibold text-ink-secondary">{uiText('Description')}</h3>
+        </div>
+        <div className="px-5 py-4 text-sm leading-7 text-ink-primary">
+          {issue.preview || issue.body ? (
+            <MessageResponse baseURL={issue.url}>{issue.preview ?? issue.body}</MessageResponse>
+          ) : (
+            <p className="text-xs italic text-ink-tertiary">No description provided.</p>
+          )}
+        </div>
       </section>
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-medium">
-          Discussion{comments.length ? ` · ${comments.length}${next ? '+' : ''}` : ''}
-        </h3>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!connected || busy || stale || !actionsReady}
-          onClick={onComment}
-        >
-          Comment
-        </Button>
-      </div>
-      {discussionState && (
-        <PipelineSectionStatus
-          label="Discussion"
-          state={discussionState}
-          connected={readConnected}
-        />
-      )}
-      {discussionNotice && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {discussionNotice}
-        </p>
-      )}
-      {!comments.length &&
-        (!discussionState || (discussionState.ready && !discussionState.error)) && (
-          <p className="text-sm text-muted-foreground">
-            No comments yet. Add context or start a linked thread.
+      <section className="space-y-3.5" aria-label="Discussion">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-ink-primary">
+            <MessageSquare aria-hidden="true" className="size-4 text-ink-tertiary" />
+            <span>Discussion</span>
+            {comments.length > 0 && (
+              <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-xs font-medium tabular-nums text-ink-secondary">
+                {comments.length}
+                {next ? '+' : ''}
+              </span>
+            )}
+          </h3>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1.5 text-xs"
+            disabled={!connected || busy || stale || !actionsReady}
+            onClick={onComment}
+          >
+            <MessageSquarePlus aria-hidden="true" className="size-3.5" />
+            Comment
+          </Button>
+        </div>
+        {discussionState && (
+          <PipelineSectionStatus
+            label="Discussion"
+            state={discussionState}
+            connected={readConnected}
+          />
+        )}
+        {discussionNotice && (
+          <p
+            role="status"
+            className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary"
+          >
+            {discussionNotice}
           </p>
         )}
-      <div className="space-y-3">
-        {comments.map((comment) => (
-          <section
-            key={comment.id}
-            className="min-w-0 rounded-xl border bg-card p-4 text-sm leading-relaxed"
-          >
-            <p className="mb-2 text-xs text-muted-foreground">
-              {comment.author} · {formatDate(comment.createdAt)}
-            </p>
-            <MessageResponse baseURL={comment.url ?? issue.url}>{comment.body}</MessageResponse>
-          </section>
-        ))}
-      </div>
-      {next && (
-        <Button disabled={(discussionState?.busy ?? busy) || !readConnected} onClick={onMore}>
-          More comments
-        </Button>
-      )}
+        {!comments.length &&
+          (!discussionState || (discussionState.ready && !discussionState.error)) && (
+            <div className="rounded-[var(--radius-card)] border border-dashed border-border-hairline bg-surface-l2/40 px-5 py-6 text-center text-xs text-ink-secondary">
+              No comments yet. Add context or start a linked thread.
+            </div>
+          )}
+        {comments.length > 0 && (
+          <div className="space-y-3">
+            {comments.map((comment) => (
+              <section
+                key={comment.id}
+                className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
+              >
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs">
+                  <strong className="font-medium text-ink-primary">{comment.author}</strong>
+                  <span className="text-[11px] tabular-nums text-ink-tertiary">
+                    {formatDate(comment.createdAt)}
+                  </span>
+                </header>
+                <div className="min-w-0 px-4 py-3.5 text-sm leading-relaxed text-ink-primary">
+                  <MessageResponse baseURL={comment.url ?? issue.url}>
+                    {comment.body}
+                  </MessageResponse>
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+        {next && (
+          <div className="pt-1">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={(discussionState?.busy ?? busy) || !readConnected}
+              onClick={onMore}
+            >
+              More comments
+            </Button>
+          </div>
+        )}
+      </section>
       {preview && (
-        <details className="border-t pt-4 text-xs">
-          <summary className="w-fit cursor-pointer py-1.5 text-muted-foreground hover:text-foreground">
+        <details className="group overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 text-xs">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-medium text-ink-secondary transition-colors hover:bg-control-hover/60 hover:text-ink-primary [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-ink-tertiary transition-transform group-open:rotate-90"
+            />
             Dovo project and linked threads
           </summary>
-          <div className="pt-3">{taskLinks}</div>
+          <div className="border-t border-border-hairline px-4 py-3.5">{taskLinks}</div>
         </details>
       )}
     </article>

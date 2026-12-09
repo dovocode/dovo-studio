@@ -476,34 +476,31 @@ export function SideThreadsPanel({
   const repository = workspace.repositories.find((repo) => repo.id === task.repositoryId)
   const eligible = !!repository && (!repository.kind || repository.kind === 'scratch')
   const readOnly = !!task.archivedAt || nested || !eligible
+  const newSideChatButton = view === 'threads' && (children.length > 0 || nested) && (
+    <Button
+      size="sm"
+      variant="outline"
+      className="h-7 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
+      disabled={!connected || readOnly || busy}
+      onClick={() =>
+        void create().then((id) => {
+          if (id) onOpen(id)
+        })
+      }
+    >
+      <GitBranchPlus className="size-3.5" />
+      {busy ? 'Creating…' : 'New side chat'}
+    </Button>
+  )
   return (
     <section aria-label="Agent side chats" className="flex min-h-0 flex-1 flex-col">
-      <div
-        className={cn(
-          'studio-thread-tools-header relative flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2',
-          onClose && 'pr-12',
-        )}
-      >
-        <MessagesSquare size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-        <h2 className="min-w-16 flex-1 truncate text-xs font-medium">
-          {task.bot ? 'Side threads' : 'Side chats'}
-        </h2>
-        {view === 'threads' && (children.length > 0 || nested) && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!connected || readOnly || busy}
-            onClick={() =>
-              void create().then((id) => {
-                if (id) onOpen(id)
-              })
-            }
-          >
-            <GitBranchPlus className="size-3.5" />
-            {busy ? 'Creating…' : 'New side chat'}
-          </Button>
-        )}
-        {onClose && (
+      {onClose && (
+        <div className="studio-thread-tools-header relative flex shrink-0 flex-wrap items-center gap-2 border-b border-border-hairline px-3 py-2 pr-12">
+          <MessagesSquare size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <h2 className="min-w-16 flex-1 truncate text-xs font-medium">
+            {task.bot ? 'Side threads' : 'Side chats'}
+          </h2>
+          {newSideChatButton}
           <IconButton
             label="Close side chats"
             className="absolute right-3 top-2 size-7"
@@ -511,40 +508,43 @@ export function SideThreadsPanel({
           >
             <X size={14} />
           </IconButton>
-        )}
-      </div>
+        </div>
+      )}
       {!eligible && view === 'threads' && (
         <p className="px-3 py-2 text-xs text-muted-foreground">
           Agent side chats require a Git project or General workspace.
         </p>
       )}
-      <div
-        role="tablist"
-        aria-label="Side conversations"
-        className="flex gap-1 border-b px-3 py-1.5"
-      >
-        {(
-          [
-            ['threads', `Agents (${children.length})`],
-            ['read-only', `Read-only (${questionCount})`],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={view === id}
-            onClick={() => setView(id)}
-            className={cn(
-              'rounded-md border border-transparent px-2 py-1 text-xs',
-              view === id
-                ? 'studio-selected-surface font-medium text-foreground'
-                : 'text-muted-foreground hover:bg-accent',
-            )}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-hairline px-3 py-2">
+        <div
+          role="tablist"
+          aria-label="Side conversations"
+          className="inline-flex items-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1/75 p-0.5"
+        >
+          {(
+            [
+              ['threads', `Agents (${children.length})`],
+              ['read-only', `Read-only (${questionCount})`],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={view === id}
+              onClick={() => setView(id)}
+              className={cn(
+                'h-[26px] rounded-[calc(var(--radius-control)-2px)] px-2.5 text-xs font-medium motion-safe:transition-colors',
+                view === id
+                  ? 'bg-surface-l3 text-ink-primary shadow-2xs'
+                  : 'text-ink-tertiary hover:text-ink-primary',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {!onClose && newSideChatButton}
       </div>
       {error && (
         <p role="alert" className="px-4 py-2 text-xs text-destructive">

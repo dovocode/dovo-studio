@@ -50,8 +50,8 @@ const mocks = {
     export * from './src/pull-request-icon';
     export * as Popover from '@radix-ui/react-popover';
     export const MessageResponse=({children})=><div>{children}</div>;
-    export const AgentAvatar=()=>null;
-    export const useModelLabel=()=>'';
+    export {AgentAvatar} from './src/agent-avatar';
+    export const useModelLabel=(_address,harness)=>harness?.model?window.modelLabels?.[harness.model]:undefined;
     export const FileTypeIcon=()=>null;
     export const TaskDefaultSettings=()=> <p>Project defaults</p>;
     export const RepositoryOpenItems=({onSelect,disabled,itemClass})=><Menu.Item className={itemClass} disabled={disabled} onSelect={()=>onSelect('zed','Zed')}>Open in Zed</Menu.Item>;
@@ -93,6 +93,7 @@ const built = await build({
         window.lineage=enabled?[
           {...task,id:'child-review',title:'Review browser',spawnParent:{runtimeId:'runtime',threadId:task.id},subagents:[{id:'native-review',name:'Native reviewer',provider:'codex',status:'working',sessionLive:true,startedAt:new Date(Date.now()-2*3600000).toISOString()}]},
           {...task,id:'grandchild',title:'Check page menus',status:'draft',spawnParent:{runtimeId:'runtime',threadId:'child-review'}},
+          {...task,id:'child-finished',title:'Deploy build',status:'done',spawnParent:{runtimeId:'runtime',threadId:task.id}},
         ]:[];
         setTask(task=>({...task,threadWatches:enabled?[{
           relation:'spawned',runtimeId:'remote',threadId:'child-review',computerName:'Remote computer',status:'watching',offline:false,
@@ -103,6 +104,7 @@ const built = await build({
       window.switchThread=()=>setTask(task=>({...task,id:task.id==='other-thread'?'thread':'other-thread',title:task.id==='other-thread'?'Fix reconnection':'Another thread'}));window.setPullState=(state,draft=false)=>setTask(task=>({...task,pullStatus:{...task.pullStatus,state,draft,checks:'failed'}}));
       window.setParent=spawnParent=>setTask(task=>({...task,spawnParent}));window.setContextUsage=contextUsage=>setTask(task=>({...task,contextUsage}));window.clearPulls=()=>setTask(task=>({...task,linkedPullRequests:[],pullRequest:undefined,pullStatus:undefined}));window.clearFiles=()=>setTask(task=>({...task,files:[]}));window.setProjectActions=actions=>{repo.actions=actions;setTask(task=>({...task}))};
       window.setHeaderHarness=provider=>setTask(task=>({...task,harnessHandoff:provider?{id:'handoff',provider,createdAt:'2026-10-14T10:00:00Z'}:undefined}));
+      window.setTaskHarness=(harness,labels={})=>{window.modelLabels=labels;setTask(task=>({...task,harness}))};
       const request=async(path,input)=>{
         window.calls.push({path,input});
         if(path==='/api/scm/open-location')return {path:'/remote/worktree',runtimeId:'remote',sshAddress:'ssh://dominic@runtime',kind:'folder'};
@@ -458,8 +460,46 @@ try {
       'false',
     )
     assert.equal(await info.getByRole('button', { name: 'Share thread', exact: true }).count(), 0)
-    await info.getByRole('button', { name: 'Agent & model', exact: true }).waitFor()
-    await info.getByText('6.1 Sol', { exact: true }).waitFor()
+    const agentRow = info.getByRole('button', { name: 'Agent & model', exact: true })
+    await agentRow.waitFor()
+    await agentRow.getByText('Codex', { exact: true }).waitFor()
+    await agentRow.getByText('6.1 Sol', { exact: true }).waitFor()
+    await agentRow.getByText('Medium', { exact: true }).waitFor()
+    assert.equal(await agentRow.locator('svg[data-harness="codex"]').count(), 1)
+    assert.equal(await agentRow.getAttribute('title'), 'Codex · 6.1 Sol · Medium')
+    await page.evaluate(() =>
+      window.setTaskHarness(
+        {
+          provider: 'acp',
+          acpInstallationId: 'antigravity-acp',
+          model: 'gemini-4-neon',
+          reasoning: 'xhigh',
+          permission: 'full-access',
+          instructions: '',
+          endpoint: '',
+        },
+        { 'gemini-4-neon': 'Gemini 4 Neon' },
+      ),
+    )
+    await agentRow.getByText('Antigravity', { exact: true }).waitFor()
+    await agentRow.getByText('Gemini 4 Neon', { exact: true }).waitFor()
+    await agentRow.getByText('Extra', { exact: true }).waitFor()
+    assert.equal(await agentRow.getByText('Extra High').count(), 0)
+    assert.equal(await agentRow.locator('svg[data-harness="antigravity"]').count(), 1)
+    assert.equal(await agentRow.getAttribute('title'), 'Antigravity · Gemini 4 Neon · Extra')
+    if (stylesheet && !mobile)
+      await info.screenshot({ path: '/tmp/dovo-thread-info-antigravity-desktop.png' })
+    await page.evaluate(() =>
+      window.setTaskHarness({
+        provider: 'codex',
+        model: 'gpt-6.1-sol',
+        reasoning: 'medium',
+        permission: 'full-access',
+        instructions: '',
+        endpoint: '',
+      }),
+    )
+    await agentRow.getByText('6.1 Sol', { exact: true }).waitFor()
     assert.equal(await info.locator('.studio-project-path').isVisible(), false)
     await page.evaluate(() =>
       window.setContextUsage({ used: 170000, limit: 200000, updatedAt: new Date().toISOString() }),
@@ -475,6 +515,32 @@ try {
     const summaryLineage = info.getByRole('region', { name: 'Agent lineage', exact: true })
     await summaryLineage.getByText('Check page menus', { exact: true }).waitFor()
     await summaryLineage.getByText('Native reviewer', { exact: true }).waitFor()
+    assert.equal(
+      await summaryLineage.getByText('Fix reconnection', { exact: true }).count(),
+      0,
+      'Main thread must stay out of Agent lineage',
+    )
+    assert.equal(
+      await summaryLineage.getByText('Deploy build', { exact: true }).count(),
+      0,
+      'Finished child threads must stay hidden by default',
+    )
+    const finishedToggle = summaryLineage.getByRole('button', { name: '1 finished', exact: true })
+    assert.equal(await finishedToggle.getAttribute('aria-expanded'), 'false')
+    await finishedToggle.click()
+    await summaryLineage.getByText('Deploy build', { exact: true }).waitFor()
+    const hideFinishedToggle = summaryLineage.getByRole('button', {
+      name: 'Hide finished',
+      exact: true,
+    })
+    assert.equal(await hideFinishedToggle.getAttribute('aria-expanded'), 'true')
+    await page.getByRole('button', { name: 'Hide thread info', exact: true }).click()
+    await page.getByRole('button', { name: 'Show thread info', exact: true }).click()
+    assert.equal(
+      await summaryLineage.getByText('Deploy build', { exact: true }).count(),
+      0,
+      'Reopening thread info must keep finished agents hidden',
+    )
     assert.equal(
       await info
         .getByRole('button', { name: 'More details', exact: true })

@@ -211,18 +211,14 @@ export function taskHarnessLabel(
   if (task.modelSelection)
     return { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[task.modelSelection]
   if (!agent) return 'Choose agent'
-  const builtInAntigravity =
-    !!task.agentId && !!builtInAgentDefinition(task.agentId) && isAntigravityHarness(agent)
-  const name =
-    !task.agentId || builtInAntigravity
-      ? (acpHarnessName(agent, installations) ?? harnessNames[agent.provider])
-      : agent.name
+  const builtIn = !!task.agentId && !!builtInAgentDefinition(task.agentId)
+  const harness =
+    agent.provider === 'opencode' && harnessName
+      ? harnessName
+      : (acpHarnessName(agent, installations) ?? harnessNames[agent.provider])
+  const customName = !task.agentId || builtIn ? '' : agent.name
   const model = modelDisplayName(agent.model, modelName)
-  if (agent.provider === 'opencode' && harnessName)
-    return [!task.agentId ? harnessName : `${name} · ${harnessName}`, model]
-      .filter(Boolean)
-      .join(' · ')
-  return !task.agentId || builtInAntigravity
-    ? model || name
-    : [name, model].filter(Boolean).join(' · ')
+  return [customName, harness && harness !== customName ? harness : '', model]
+    .filter(Boolean)
+    .join(' · ')
 }

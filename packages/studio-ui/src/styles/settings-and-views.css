@@ -19,6 +19,9 @@
   .studio-thread-info-panel {
     background: var(--surface-l1-shell);
   }
+  .studio-overview-pane {
+    background-color: var(--surface-shell-effective);
+  }
   .studio-pane-header > .studio-titlebar-heading {
     flex: 1 1 0%;
   }
@@ -48,6 +51,7 @@
       padding-block: var(--space-4);
       border: 0;
       background-color: transparent;
+      background-image: none;
     }
 
     .studio-tools-navigation {
@@ -71,6 +75,7 @@
         .studio-page-pane,
         .studio-terminal-work-pane,
         .studio-browser-work-pane,
+        .studio-workspace-home,
         .studio-thread-tools-panel,
         .studio-overview-pane
       ) {
@@ -83,7 +88,13 @@
       box-shadow: var(--skin-shadow-elevation-2);
     }
 
-    .studio :is(.studio-work-pane, .studio-terminal-work-pane, .studio-overview-pane) {
+    .studio
+      :is(
+        .studio-work-pane,
+        .studio-terminal-work-pane,
+        .studio-workspace-home,
+        .studio-overview-pane
+      ) {
       overflow: hidden;
     }
 
@@ -108,6 +119,16 @@
     .studio .studio-browser-work-pane[data-browser-page] {
       margin: 0;
     }
+    .studio .studio-thread-tools-panel .studio-browser-work-pane {
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      background-image: none;
+      box-shadow: none;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
     .studio .studio-thread-tools-panel:has(.studio-browser-header) {
       margin: 0;
       border-radius: 0;
@@ -119,6 +140,10 @@
     }
 
     /* Concave Shoulder Tab Headers — automatically collapse cleanly to 0px in Swiss Editorial */
+    .studio .studio-browser-header:has(> .studio-pane-header) {
+      background: transparent;
+      box-shadow: none;
+    }
     .studio .studio-pane-header,
     .studio .studio-browser-header .studio-pane-header {
       --studio-pane-shoulder-radius: var(--studio-work-pane-radius);
@@ -244,6 +269,7 @@
     .studio .studio-task-sidebar:has(.studio-thread-list-pane) .studio-sidebar-brand-row,
     .studio :has(> .studio-embedded-list) > .studio-sidebar-brand-row,
     .studio:has([data-browser-workspace]) .studio-sidebar-brand-row,
+    .studio:has(.studio-page-pane) .studio-sidebar-brand-row,
     .studio:has(
         [aria-label='Terminals workspace'],
         [aria-label='Unified workspace'],
@@ -301,7 +327,8 @@
       .studio-thread-tools-panel
       [aria-label='Terminal tabs and controls']
       > .studio-pane-shoulder,
-    .studio [data-terminal-primary] .studio-terminal-pane-header > .studio-pane-shoulder {
+    .studio [data-terminal-primary] .studio-terminal-pane-header > .studio-pane-shoulder,
+    .studio .studio-browser-header .studio-pane-shoulder {
       visibility: hidden;
     }
     .studio .studio-thread-pane-frame > .studio-task-thread-header > .studio-pane-shoulder::before,
@@ -328,11 +355,19 @@
       > .studio-pane-shoulder::after {
       inset-block-end: 0;
     }
+    .studio:has([data-browser-workspace]) .studio-browser-header .studio-pane-header {
+      background: var(--studio-page-background, var(--surface-l0-canvas));
+      border-bottom-color: transparent;
+    }
+    .studio [data-browser-workspace] .studio-browser-sidebar-library {
+      border-bottom-color: transparent;
+    }
     .studio:has([data-browser-workspace]) .studio-browser-header .studio-pane-shoulder {
       margin-block-end: calc(-1 * var(--studio-work-pane-gap));
     }
     .studio [data-browser-workspace] .studio-browser-work-pane {
       margin-block-start: 0;
+      border-color: transparent;
     }
     .studio
       [data-browser-workspace]
@@ -344,6 +379,10 @@
       min-height: 40px;
       container-type: inline-size;
       background: var(--studio-page-background, var(--surface-l0-canvas));
+    }
+    .studio .studio-terminal-work-pane > .studio-task-thread-header {
+      border-bottom-width: 0;
+      background: transparent;
     }
     .studio .studio-terminal-work-pane:has(.studio-workspace-tools-main) {
       background: transparent;
@@ -361,6 +400,7 @@
     }
     .studio .studio-workspace-tools-main > .studio-workspace-home {
       margin-block-start: 0;
+      border-color: transparent;
     }
     .studio .studio-workspace-tools-main > [data-terminal-primary] {
       border-radius: var(--studio-work-pane-radius);
@@ -399,6 +439,21 @@
 }
 
 @layer patterns {
+  @media (min-width: 768px) {
+    .studio
+      :is(
+        .studio-work-pane,
+        .studio-browser-work-pane,
+        .studio-terminal-work-pane,
+        .studio-workspace-home
+      )
+      .task-composer
+      .studio-composer {
+      background-color: var(--surface-l3-raised);
+      background-image: none;
+    }
+  }
+
   /* Settings Layout & Groups */
   .studio-settings-intro {
     padding-bottom: 0;
@@ -431,7 +486,7 @@
     padding: 0;
   }
   .studio-settings-toolbar {
-    padding-block: var(--space-3);
+    padding-block: var(--space-2_5);
     border-bottom: 1px solid var(--border-hairline);
     background-color: var(--surface-l0-canvas);
   }
@@ -473,9 +528,13 @@
     letter-spacing: -0.015em;
   }
   .studio-settings-content > .studio-settings-group {
-    margin-top: var(--space-8);
+    margin-top: var(--space-6);
   }
-  /* Quiet borderless tonal Settings cards on solid skin (Maria-inspired editorial calm) */
+  /* Settings group cards elevate one tier above the L2 settings canvas across every material skin */
+  .studio-settings-group > [data-slot='card'] {
+    background-color: var(--surface-raised-effective);
+  }
+  /* Quiet tonal Settings cards on solid skin: borderless over dark L2, hairline-framed over light L2 */
   :root:is(:not([data-material]), [data-material='solid']):not([data-polarity='high-contrast']):not(
       [data-high-contrast='true']
     )
@@ -484,6 +543,15 @@
     border-color: transparent;
     background-color: var(--surface-l3-raised);
     box-shadow: none;
+  }
+  :root:is([data-polarity='light'], [data-theme='light']):is(
+      :not([data-material]),
+      [data-material='solid']
+    ):not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+    .studio-settings-group
+    > [data-slot='card'] {
+    border-color: var(--border-hairline);
+    box-shadow: var(--skin-shadow-elevation-2);
   }
   .studio-settings-group > [data-slot='card'] > * + * {
     border-color: var(--border-hairline);
@@ -524,7 +592,7 @@
     line-height: var(--type-overline-micro-line);
   }
   .studio-settings-target-summary {
-    min-height: 2.25rem;
+    min-height: var(--control-h-md);
   }
   .studio-settings-savebar {
     bottom: var(--space-2);
@@ -748,6 +816,11 @@
     ):hover {
     background-color: var(--control-bg-hover);
   }
+  .studio-collection-row.studio-pr-row-trigger:not(.studio-selected-surface):not(
+      [aria-current='true']
+    ):not(:disabled):hover {
+    background-color: transparent;
+  }
   .studio-collection-body {
     min-width: 0;
   }
@@ -934,20 +1007,55 @@
     }
   }
 
-  /* Settings Dialog */
+  .studio-settings-sticky-footer {
+    background: var(--studio-page-background, var(--surface-l0-canvas));
+  }
+
+  /* Settings Dialog — stratified L1 sidebar, L2 content canvas + headers, L3 cards, L4 overlays */
   .studio-settings-dialog {
+    --studio-settings-surface: var(--surface-l2-module);
     border-radius: var(--radius-overlay);
-    background-color: var(--surface-overlay-effective);
-    background-image: var(--skin-overlay-gradient);
+    background-color: var(--surface-module-effective);
+    background-image: none;
     box-shadow: var(--skin-shadow-elevation-4);
   }
   .studio-settings-dialog .dovo-dialog-close-anchor {
-    top: var(--space-4);
-    inset-inline: var(--space-4);
+    top: var(--space-2_5);
+    inset-inline: var(--space-3);
+  }
+  .studio-settings-dialog > [data-slot='dialog-title'] {
+    border-bottom-color: var(--border-hairline);
   }
   .studio-settings-dialog .studio-navigation-sidebar {
     border-inline-end: 1px solid var(--border-hairline);
     background-color: var(--surface-shell-effective);
+  }
+  .studio-settings-dialog .studio-navigation-sidebar > .studio-overview-pane {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+  }
+  .studio-settings-dialog .studio-page-header {
+    background: transparent;
+    border-bottom-color: var(--border-hairline);
+    box-shadow: none;
+    padding-inline-end: var(--space-12);
+  }
+  .studio-settings-dialog .studio-settings-toolbar,
+  .studio-settings-dialog .studio-agent-profile-header,
+  .studio-settings-dialog .studio-settings-sticky-footer {
+    background: var(--studio-settings-surface);
+    box-shadow: none;
+  }
+  :root[data-material='liquid-glass']:not([data-polarity='high-contrast']):not(
+      [data-high-contrast='true']
+    )
+    .studio-settings-dialog
+    :is(.studio-settings-toolbar, .studio-agent-profile-header, .studio-settings-sticky-footer) {
+    background: var(--surface-module-effective);
+    -webkit-backdrop-filter: var(--skin-backdrop-filter);
+    backdrop-filter: var(--skin-backdrop-filter);
   }
 
   /* Hover-reveal tab & header secondary controls */

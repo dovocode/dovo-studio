@@ -458,157 +458,184 @@ function PullDetailContent({
         )}
         {detail && (
           <>
-            <header className="shrink-0 space-y-2.5 border-b border-border/50 px-5 py-3.5">
-              <h2
-                className="text-lg font-semibold leading-snug tracking-tight [overflow-wrap:anywhere]"
-                data-testid="PR title"
-              >
-                {detail.pull.title}
-              </h2>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="rounded-full border-0">
-                  <Signal signal={pullState(detail.pull)} />
-                </Badge>
-                <span
-                  className="inline-flex min-w-0 items-center gap-1.5"
-                  title={detail.pull.author}
+            <header className="shrink-0 border-b border-border-hairline px-3.5 pb-3 pt-4 sm:px-5">
+              <div className="mx-auto w-full max-w-6xl space-y-2">
+                <h2
+                  className="text-base font-semibold leading-snug tracking-tight text-ink-primary sm:text-lg [overflow-wrap:anywhere]"
+                  data-testid="PR title"
                 >
-                  <AuthorAvatar author={detail.pull.author} url={detail.pull.authorAvatarUrl} />
-                  <span className="truncate">{detail.pull.author}</span>
-                </span>
-                <span>#{number}</span>
-                <time
-                  dateTime={detail.pull.updatedAt}
-                  title={formatDateTime(detail.pull.updatedAt)}
-                >
-                  Updated {formatDateTime(detail.pull.updatedAt, { dateStyle: 'medium' })}
-                </time>
-                <a
-                  data-dovo-external="true"
-                  href={detail.pull.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="ml-auto inline-flex shrink-0 items-center gap-1 hover:text-foreground"
-                >
-                  Open on {forgeLabels[detail.pull.provider ?? 'github']}
-                  <ArrowUpRight className="size-3.5" />
-                </a>
-              </div>
-              <PullSectionStatus label="Status" section={sections.status} />
-              <div className="flex min-w-0 flex-wrap items-center gap-2 text-[0.6875rem] text-muted-foreground">
-                <span
-                  className="inline-flex min-w-0 max-w-full items-center gap-1.5"
-                  title={`${detail.pull.head} → ${detail.pull.base}`}
-                >
-                  <GitBranch aria-hidden className="size-3.5 shrink-0" />
-                  <code className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5">
-                    {detail.pull.head}
-                  </code>
-                  <span aria-hidden>→</span>
-                  <code className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5">
-                    {detail.pull.base}
-                  </code>
-                </span>
-                <span className="font-mono" title={detail.pull.headSha}>
-                  {detail.pull.headSha.slice(0, 8)}
-                </span>
-                <span className="ml-auto inline-flex flex-wrap items-center gap-3 tabular-nums">
-                  <button
-                    type="button"
-                    onClick={() => selectTab('changes')}
-                    className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-                    aria-label="View pull request files"
+                  {detail.pull.title}
+                </h2>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-ink-secondary">
+                  {(() => {
+                    const state = pullState(detail.pull)
+                    const pillTone =
+                      state.tone === 'positive'
+                        ? 'border-status-success/25 bg-status-success/10'
+                        : state.tone === 'accent'
+                          ? 'border-status-done/25 bg-status-done/10'
+                          : state.tone === 'danger'
+                            ? 'border-status-error/25 bg-status-error/10'
+                            : 'border-border-hairline bg-surface-l2'
+                    return (
+                      <Badge
+                        variant="secondary"
+                        className={`rounded-full border px-2 py-0.5 ${pillTone}`}
+                      >
+                        <Signal signal={state} />
+                      </Badge>
+                    )
+                  })()}
+                  <span
+                    className="inline-flex min-w-0 items-center gap-1.5 text-ink-primary"
+                    title={detail.pull.author}
                   >
-                    <FileDiff className="size-3.5" aria-hidden />
-                    {detail.pull.changedFiles?.toLocaleString() ?? '—'}{' '}
-                    {detail.pull.changedFiles === 1 ? 'file' : 'files'}
-                  </button>
-                  <span className="text-status-success">
-                    +{detail.pull.additions?.toLocaleString() ?? '—'}
+                    <AuthorAvatar author={detail.pull.author} url={detail.pull.authorAvatarUrl} />
+                    <span className="truncate font-medium">{detail.pull.author}</span>
                   </span>
-                  <span className="text-status-error">
-                    −{detail.pull.deletions?.toLocaleString() ?? '—'}
+                  <span className="font-mono text-ink-tertiary">#{number}</span>
+                  <time
+                    className="text-ink-tertiary"
+                    dateTime={detail.pull.updatedAt}
+                    title={formatDateTime(detail.pull.updatedAt)}
+                  >
+                    Updated {formatDateTime(detail.pull.updatedAt, { dateStyle: 'medium' })}
+                  </time>
+                  <a
+                    data-dovo-external="true"
+                    href={detail.pull.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 text-ink-secondary motion-safe:transition-colors hover:text-ink-primary"
+                  >
+                    Open on {forgeLabels[detail.pull.provider ?? 'github']}
+                    <ArrowUpRight className="size-3.5" />
+                  </a>
+                </div>
+                <PullSectionStatus label="Status" section={sections.status} />
+                <div className="flex min-w-0 flex-wrap items-center gap-2 text-[0.6875rem] text-ink-secondary">
+                  <span
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5"
+                    title={`${detail.pull.head} → ${detail.pull.base}`}
+                  >
+                    <GitBranch aria-hidden className="size-3.5 shrink-0 text-ink-tertiary" />
+                    <code className="min-w-0 truncate rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-ink-primary">
+                      {detail.pull.head}
+                    </code>
+                    <span aria-hidden className="text-ink-tertiary">
+                      →
+                    </span>
+                    <code className="min-w-0 truncate rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-ink-primary">
+                      {detail.pull.base}
+                    </code>
                   </span>
-                </span>
+                  <span className="font-mono text-ink-tertiary" title={detail.pull.headSha}>
+                    {detail.pull.headSha.slice(0, 8)}
+                  </span>
+                  <span className="ml-auto inline-flex flex-wrap items-center gap-2.5 tabular-nums">
+                    <button
+                      type="button"
+                      onClick={() => selectTab('changes')}
+                      className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-ink-secondary motion-safe:transition-colors hover:bg-control-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary"
+                      aria-label="View pull request files"
+                    >
+                      <FileDiff className="size-3.5" aria-hidden />
+                      {detail.pull.changedFiles?.toLocaleString() ?? '—'}{' '}
+                      {detail.pull.changedFiles === 1 ? 'file' : 'files'}
+                    </button>
+                    <span className="font-mono text-status-success">
+                      +{detail.pull.additions?.toLocaleString() ?? '—'}
+                    </span>
+                    <span className="font-mono text-status-error">
+                      −{detail.pull.deletions?.toLocaleString() ?? '—'}
+                    </span>
+                  </span>
+                </div>
               </div>
             </header>
-            <div className="flex flex-wrap items-center border-b border-border/50">
-              <TabsList
-                aria-label="PR detail sections"
-                className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-4 py-2"
-              >
-                {(
-                  [
-                    {
-                      id: 'overview',
-                      label: 'Overview',
-                      count: sections.discussion.ready ? discussion.length : undefined,
-                      icon: MessageSquare,
-                    },
-                    {
-                      id: 'changes',
-                      label: 'Changes',
-                      count: sections.changes.ready
-                        ? detail.files.length
-                        : (detail.pull.changedFiles ?? undefined),
-                      icon: FileDiff,
-                    },
-                    {
-                      id: 'review',
-                      label: reviewStatus.running ? 'Reviewing…' : 'Agent review',
-                      count: reviewStatus.findings || undefined,
-                      icon: ShieldCheck,
-                    },
-                    {
-                      id: 'checks',
-                      label: 'Checks',
-                      count: sections.checks.ready ? detail.checks.length : undefined,
-                      icon: ListChecks,
-                    },
-                  ] as const
-                )
-                  .filter((item) => item.id !== 'review' || snapshot?.codeReviewsEnabled)
-                  .map((item) => (
-                    <TabsTab
-                      key={item.id}
-                      value={item.id}
-                      id={`pr-tab-${item.id}`}
-                      aria-label={
-                        item.id === 'overview' || item.count === undefined
-                          ? item.label
-                          : `${item.label} (${item.count})`
-                      }
-                      aria-controls={`pr-panel-${item.id}`}
-                      title={item.id === 'checks' ? checkFailure : undefined}
-                      aria-description={
-                        item.id === 'checks'
-                          ? [
-                              ciSummary?.label,
-                              checkSummary.label,
-                              pipelineRuns.runs.length ? pipelineSummary.label : '',
-                            ]
-                              .filter(Boolean)
-                              .join('. ') || undefined
-                          : undefined
-                      }
-                      className={`inline-flex min-w-max flex-1 items-center justify-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium motion-safe:transition-colors ${tab === item.id ? 'studio-selected-surface forced-colors:outline forced-colors:outline-1' : 'border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground'}`}
-                    >
-                      <item.icon aria-hidden className="size-3.5" />
-                      {item.label}
-                      {item.count !== undefined && (
-                        <span
-                          aria-hidden
-                          className="rounded-full bg-muted/80 px-1.5 text-[0.625rem] tabular-nums text-muted-foreground"
-                        >
-                          {item.count}
-                        </span>
-                      )}
-                      {item.id === 'checks' && checkFailure && (
-                        <CircleAlert aria-hidden className="size-3.5 text-status-error" />
-                      )}
-                    </TabsTab>
-                  ))}
-              </TabsList>
+            <div className="px-3.5 sm:px-5">
+              <div className="mx-auto w-full max-w-6xl">
+                <TabsList
+                  aria-label="PR detail sections"
+                  className="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1 [scrollbar-width:none]"
+                >
+                  {(
+                    [
+                      {
+                        id: 'overview',
+                        label: 'Overview',
+                        count: sections.discussion.ready ? discussion.length : undefined,
+                        icon: MessageSquare,
+                      },
+                      {
+                        id: 'changes',
+                        label: 'Changes',
+                        count: sections.changes.ready
+                          ? detail.files.length
+                          : (detail.pull.changedFiles ?? undefined),
+                        icon: FileDiff,
+                      },
+                      {
+                        id: 'review',
+                        label: reviewStatus.running ? 'Reviewing…' : 'Agent review',
+                        count: reviewStatus.findings || undefined,
+                        icon: ShieldCheck,
+                      },
+                      {
+                        id: 'checks',
+                        label: 'Checks',
+                        count: sections.checks.ready ? detail.checks.length : undefined,
+                        icon: ListChecks,
+                      },
+                    ] as const
+                  )
+                    .filter((item) => item.id !== 'review' || snapshot?.codeReviewsEnabled)
+                    .map((item) => (
+                      <TabsTab
+                        key={item.id}
+                        value={item.id}
+                        id={`pr-tab-${item.id}`}
+                        aria-label={
+                          item.id === 'overview' || item.count === undefined
+                            ? item.label
+                            : `${item.label} (${item.count})`
+                        }
+                        aria-controls={`pr-panel-${item.id}`}
+                        title={item.id === 'checks' ? checkFailure : undefined}
+                        aria-description={
+                          item.id === 'checks'
+                            ? [
+                                ciSummary?.label,
+                                checkSummary.label,
+                                pipelineRuns.runs.length ? pipelineSummary.label : '',
+                              ]
+                                .filter(Boolean)
+                                .join('. ') || undefined
+                            : undefined
+                        }
+                        className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-3 ${
+                          tab === item.id
+                            ? 'border-primary text-ink-primary forced-colors:outline forced-colors:outline-1'
+                            : 'border-transparent text-ink-secondary hover:border-border-default hover:text-ink-primary'
+                        }`}
+                      >
+                        <item.icon aria-hidden className="size-3.5" />
+                        {item.label}
+                        {item.count !== undefined && (
+                          <span
+                            aria-hidden
+                            className="rounded-full bg-surface-l2 px-1.5 py-0.5 text-[0.625rem] tabular-nums text-muted-foreground"
+                          >
+                            {item.count}
+                          </span>
+                        )}
+                        {item.id === 'checks' && checkFailure && (
+                          <CircleAlert aria-hidden className="size-3.5 text-status-error" />
+                        )}
+                      </TabsTab>
+                    ))}
+                </TabsList>
+              </div>
             </div>
           </>
         )}
@@ -621,507 +648,547 @@ function PullDetailContent({
               scrollPositions.current[tab] = event.currentTarget.scrollTop
               scrollCache.write(stateKey, { ...scrollPositions.current })
             }}
-            className="studio-page-pane min-h-0 min-w-0 flex-1 overflow-y-auto p-4 [container-type:size]"
+            className="studio-page-pane min-h-0 min-w-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-5 [container-type:size]"
             aria-label="Pull request content"
           >
-            <PullReadinessPanel
-              summary={pullReadiness(
-                detail,
-                sections,
-                connected && pipelineRuns.fresh ? pipelineRuns.runs : [],
-              )}
-              onOpen={openReadiness}
-            >
-              <PullActions
-                repositoryId={repositoryId}
-                detail={detail}
-                mergeStatus={{
-                  headSha: detail.pull.headSha,
-                  checks: {
-                    busy: sections.checks.busy,
-                    ready: sections.checks.ready,
-                    error: sections.checks.error,
-                    readConnected: sections.checks.readConnected,
-                    refresh: sections.checks.refresh,
-                  },
-                  providerReadiness: pullMergeability(detail.pull),
-                  sources: [...statusSources, { name: 'Review status', signal: reviewSummary }],
-                  signals: [
-                    checkSummary,
-                    pipelineRuns.runs.length
-                      ? pipelineSummary
-                      : {
-                          label: pipelineRuns.busy
-                            ? 'Loading pipeline runs…'
-                            : 'No pipeline runs loaded',
-                          tone: 'neutral',
-                        },
-                    reviewSummary,
-                    pullMergeability(detail.pull),
-                  ],
-                  warnings: [
-                    ...new Set(
-                      [
-                        sections.status.error,
-                        sections.checks.error,
-                        sections.discussion.error,
-                        detail.pull.statusError,
-                        pipelineRuns.error,
-                        pipelineRuns.notice,
-                        ...detail.warnings,
-                      ].filter((message): message is string => !!message),
-                    ),
-                  ],
-                }}
-                onDone={changed}
-                extraMenuItems={
-                  <>
-                    {(thread || repository) && (
-                      <DropdownMenu.Item
-                        className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
-                        disabled={!thread && !connected}
-                        onSelect={() =>
-                          thread ? thread.onAsk(buildPullReviewObjective(detail)) : setAsking({})
-                        }
-                      >
-                        {thread
-                          ? `Ask in linked thread ${thread.title}`
-                          : 'Ask agent about this PR'}
-                      </DropdownMenu.Item>
-                    )}
-                  </>
-                }
-                onStartTask={
-                  repository
-                    ? () => {
-                        setObjective(undefined)
-                        setObjectiveBaseline(undefined)
-                        setStarting(true)
-                      }
-                    : undefined
-                }
-              />
-            </PullReadinessPanel>
-            {tab === 'overview' && <PullLinkedThreads pull={detail.pull} />}
-            {tab === 'overview' && (
-              <AutomationSubjectRuns subject={{ kind: 'url', url: detail.pull.url }} />
-            )}
-            {error && (
-              <p
-                role="alert"
-                className="mb-4 rounded-md border border-destructive/30 p-3 text-xs text-destructive [overflow-wrap:anywhere]"
+            <div className={tab === 'changes' ? 'w-full' : 'mx-auto w-full max-w-6xl'}>
+              <PullReadinessPanel
+                compact={tab === 'changes'}
+                summary={pullReadiness(
+                  detail,
+                  sections,
+                  connected && pipelineRuns.fresh ? pipelineRuns.runs : [],
+                )}
+                onOpen={openReadiness}
               >
-                {error}
-              </p>
-            )}
-            {(!connected || (detail.refreshError && !error)) && (
-              <p
-                role="status"
-                className="mb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
-              >
-                {!connected
-                  ? readConnected
-                    ? 'Original computer offline · viewing latest available details.'
-                    : 'Offline · reconnect to refresh.'
-                  : `Unable to refresh: ${detail.refreshError}`}
-              </p>
-            )}
-            {detail.warnings.map((warning) => (
-              <p
-                key={warning}
-                role="alert"
-                className="mb-4 rounded-md border border-status-warning/20 px-3 py-2 text-xs text-status-warning [overflow-wrap:anywhere]"
-              >
-                {warning}
-              </p>
-            ))}
-            {snapshot?.codeReviewsEnabled && (
-              <TabsPanel
-                value="review"
-                keepMounted
-                render={<section />}
-                id="pr-panel-review"
-                aria-labelledby="pr-tab-review"
-                hidden={tab !== 'review'}
-              >
-                <PullCodeReviewPanel
-                  key={JSON.stringify([
-                    activeRuntimeId,
-                    repositoryId,
-                    detail.destination ?? detail.pull.destination,
-                    detail.pull.connectionId,
-                  ])}
+                <PullActions
                   repositoryId={repositoryId}
                   detail={detail}
-                  onAsk={(selection) => setAsking({ selection })}
-                  onStatus={setReviewStatus}
-                  configurationRequest={reviewConfigurationRequest}
-                  runAction={runReview}
-                  rowReviewRun={tab === 'review' ? rowReviewRun : undefined}
-                  onRefresh={changed}
-                  onOpenStackReview={(member, runtimeId) => {
-                    if (
-                      !host.openPullLink?.(member.url, {
-                        runtimeId,
-                        repositoryId: member.target.repositoryId,
-                      })
-                    )
-                      selectPull(member.target.number)
+                  mergeStatus={{
+                    headSha: detail.pull.headSha,
+                    checks: {
+                      busy: sections.checks.busy,
+                      ready: sections.checks.ready,
+                      error: sections.checks.error,
+                      readConnected: sections.checks.readConnected,
+                      refresh: sections.checks.refresh,
+                    },
+                    providerReadiness: pullMergeability(detail.pull),
+                    sources: [...statusSources, { name: 'Review status', signal: reviewSummary }],
+                    signals: [
+                      checkSummary,
+                      pipelineRuns.runs.length
+                        ? pipelineSummary
+                        : {
+                            label: pipelineRuns.busy
+                              ? 'Loading pipeline runs…'
+                              : 'No pipeline runs loaded',
+                            tone: 'neutral',
+                          },
+                      reviewSummary,
+                      pullMergeability(detail.pull),
+                    ],
+                    warnings: [
+                      ...new Set(
+                        [
+                          sections.status.error,
+                          sections.checks.error,
+                          sections.discussion.error,
+                          detail.pull.statusError,
+                          pipelineRuns.error,
+                          pipelineRuns.notice,
+                          ...detail.warnings,
+                        ].filter((message): message is string => !!message),
+                      ),
+                    ],
                   }}
+                  onDone={changed}
+                  extraMenuItems={
+                    <>
+                      {(thread || repository) && (
+                        <DropdownMenu.Item
+                          className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
+                          disabled={!thread && !connected}
+                          onSelect={() =>
+                            thread ? thread.onAsk(buildPullReviewObjective(detail)) : setAsking({})
+                          }
+                        >
+                          {thread
+                            ? `Ask in linked thread ${thread.title}`
+                            : 'Ask agent about this PR'}
+                        </DropdownMenu.Item>
+                      )}
+                    </>
+                  }
+                  onStartTask={
+                    repository
+                      ? () => {
+                          setObjective(undefined)
+                          setObjectiveBaseline(undefined)
+                          setStarting(true)
+                        }
+                      : undefined
+                  }
                 />
+              </PullReadinessPanel>
+              {tab === 'overview' && (
+                <AutomationSubjectRuns subject={{ kind: 'url', url: detail.pull.url }} />
+              )}
+              {error && (
+                <p
+                  role="alert"
+                  className="mb-4 rounded-[var(--radius-control)] border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-xs text-destructive [overflow-wrap:anywhere]"
+                >
+                  {error}
+                </p>
+              )}
+              {(!connected || (detail.refreshError && !error)) && (
+                <p
+                  role="status"
+                  className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3/70 px-3 py-2 text-xs text-ink-secondary [overflow-wrap:anywhere]"
+                >
+                  {!connected
+                    ? readConnected
+                      ? 'Original computer offline · viewing latest available details.'
+                      : 'Offline · reconnect to refresh.'
+                    : `Unable to refresh: ${detail.refreshError}`}
+                </p>
+              )}
+              {detail.warnings.map((warning) => (
+                <p
+                  key={warning}
+                  role="alert"
+                  className="mb-4 rounded-[var(--radius-control)] border border-status-warning/25 bg-status-warning/10 px-3.5 py-2 text-xs text-status-warning [overflow-wrap:anywhere]"
+                >
+                  {warning}
+                </p>
+              ))}
+              {snapshot?.codeReviewsEnabled && (
+                <TabsPanel
+                  value="review"
+                  keepMounted
+                  render={<section />}
+                  id="pr-panel-review"
+                  aria-labelledby="pr-tab-review"
+                  hidden={tab !== 'review'}
+                >
+                  <PullCodeReviewPanel
+                    key={JSON.stringify([
+                      activeRuntimeId,
+                      repositoryId,
+                      detail.destination ?? detail.pull.destination,
+                      detail.pull.connectionId,
+                    ])}
+                    repositoryId={repositoryId}
+                    detail={detail}
+                    onAsk={(selection) => setAsking({ selection })}
+                    onStatus={setReviewStatus}
+                    configurationRequest={reviewConfigurationRequest}
+                    runAction={runReview}
+                    rowReviewRun={tab === 'review' ? rowReviewRun : undefined}
+                    onRefresh={changed}
+                    onOpenStackReview={(member, runtimeId) => {
+                      if (
+                        !host.openPullLink?.(member.url, {
+                          runtimeId,
+                          repositoryId: member.target.repositoryId,
+                        })
+                      )
+                        selectPull(member.target.number)
+                    }}
+                  />
+                </TabsPanel>
+              )}
+              <TabsPanel
+                value="overview"
+                keepMounted
+                render={<section />}
+                id="pr-panel-overview"
+                aria-labelledby="pr-tab-overview"
+                className="space-y-4"
+                hidden={tab !== 'overview'}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 rounded-[var(--radius-control)] border-border-default bg-surface-l3 hover:bg-control-hover"
+                    onClick={() => selectTab('changes')}
+                  >
+                    <FileDiff className="size-3.5" />
+                    {uiText('Review changes')}
+                  </Button>
+                  {snapshot?.codeReviewsEnabled && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 rounded-[var(--radius-control)] border-border-default bg-surface-l3 hover:bg-control-hover"
+                        onClick={() => {
+                          selectTab('review')
+                          if (!reviewStatus.running && !reviewStatus.hasReport) {
+                            if (runReview.current) runReview.current()
+                            else setReviewConfigurationRequest((request) => request + 1)
+                          }
+                        }}
+                      >
+                        <ShieldCheck className="size-4" />
+                        {reviewStatus.running
+                          ? uiText('View review run')
+                          : reviewStatus.hasReport
+                            ? uiText('Open agent review')
+                            : reviewStatus.canRun
+                              ? uiText('Run agent review')
+                              : uiText('Set up agent review')}
+                      </Button>
+                      {reviewStatus.stale && (
+                        <span className="text-xs text-ink-secondary">
+                          {uiText('New changes to review')}
+                        </span>
+                      )}
+                      {!reviewStatus.running && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            selectTab('review')
+                            setReviewConfigurationRequest((request) => request + 1)
+                          }}
+                        >
+                          {uiText('Configure this run')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {detail.stack && stackControls}
+                <div className="grid items-start gap-6 @4xl/pr-detail:grid-cols-[minmax(0,1fr)_248px]">
+                  <div className="min-w-0 space-y-6">
+                    <section
+                      aria-label="PR description"
+                      className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
+                    >
+                      <h3 className="flex items-center gap-2 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs font-medium text-ink-primary">
+                        <AuthorAvatar
+                          author={detail.pull.author}
+                          url={detail.pull.authorAvatarUrl}
+                        />
+                        <span className="truncate">{detail.pull.author}</span>
+                        <span className="font-normal text-ink-tertiary">
+                          {uiText('Description')}
+                        </span>
+                      </h3>
+                      <div className="min-w-0 px-4 py-3.5 text-sm leading-relaxed">
+                        <MessageResponse
+                          baseURL={detail.pull.url}
+                          fileBaseURL={
+                            detail.fileBaseUrl ??
+                            `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`
+                          }
+                        >
+                          {detail.pull.body || 'No description provided.'}
+                        </MessageResponse>
+                      </div>
+                    </section>
+                    <section
+                      id="pr-panel-discussion"
+                      tabIndex={-1}
+                      aria-label="Pull request activity"
+                    >
+                      <PullSectionStatus label="Activity" section={sections.discussion} />
+                      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-medium text-ink-primary">Activity</h3>
+                        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 p-0.5">
+                          {(
+                            [
+                              { id: 'all', label: 'All activity', count: discussion.length },
+                              {
+                                id: 'review',
+                                label: 'Reviews',
+                                count: discussion.filter((comment) => comment.kind === 'review')
+                                  .length,
+                              },
+                              {
+                                id: 'comment',
+                                label: 'Comments',
+                                count: discussion.filter((comment) => comment.kind === 'comment')
+                                  .length,
+                              },
+                            ] as const
+                          ).map((filter) => (
+                            <Button
+                              key={filter.id}
+                              size="sm"
+                              variant="ghost"
+                              className={`h-6 px-2.5 text-xs ${
+                                discussionFilter === filter.id
+                                  ? 'bg-surface-l3 text-ink-primary shadow-xs hover:bg-surface-l3 forced-colors:outline forced-colors:outline-1'
+                                  : 'text-ink-secondary hover:text-ink-primary'
+                              }`}
+                              aria-pressed={discussionFilter === filter.id}
+                              onClick={() => setDiscussionFilter(filter.id)}
+                            >
+                              {filter.label}{' '}
+                              <span className="text-ink-tertiary tabular-nums">{filter.count}</span>
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                      {sections.discussion.ready && (
+                        <PullComments
+                          discussionScope={discussionScope}
+                          fragment={initialFragment}
+                          fileBaseURL={
+                            detail.fileBaseUrl ??
+                            `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`
+                          }
+                          actionContext={{ repositoryId, detail, onDone: changed }}
+                          comments={discussion.filter(
+                            (comment) =>
+                              discussionFilter === 'all' || comment.kind === discussionFilter,
+                          )}
+                        />
+                      )}
+                    </section>
+                    <PullCommentComposer
+                      repositoryId={repositoryId}
+                      detail={detail}
+                      onDone={changed}
+                    />
+                  </div>
+                  <aside
+                    aria-label="Pull request metadata"
+                    className="min-w-0 divide-y divide-border-hairline border-t border-border-hairline pt-4 text-xs @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0"
+                  >
+                    <div className="pb-4">
+                      <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                        Review decisions
+                      </h3>
+                      {!sections.discussion.ready ? (
+                        <span className="text-ink-tertiary">Review decisions loading…</span>
+                      ) : reviews.length ? (
+                        <div className="space-y-2.5">
+                          {reviews.map((review) => (
+                            <div key={review.author} className="flex flex-wrap items-center gap-2">
+                              <span className="min-w-0 break-words font-medium text-ink-primary">
+                                {review.author}
+                              </span>
+                              <ReviewBadge comment={review} />
+                              {review.commitId && (
+                                <span
+                                  className="font-mono text-[0.6875rem] text-ink-tertiary"
+                                  title={`Reviewed commit ${review.commitId}`}
+                                >
+                                  {review.commitId.slice(0, 8)}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-ink-tertiary">No review decision yet</p>
+                      )}
+                    </div>
+                    <dl className="divide-y divide-border-hairline">
+                      <div className="py-3.5">
+                        <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                          Requested reviewers
+                        </dt>
+                        <dd className="mt-1.5 break-words text-ink-secondary">
+                          {detail.pull.reviewers.join(', ') || 'None requested'}
+                        </dd>
+                      </div>
+                      <div className="py-3.5">
+                        <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                          Assignees
+                        </dt>
+                        <dd className="mt-1.5 break-words text-ink-secondary">
+                          {detail.pull.assignees.join(', ') || 'Unassigned'}
+                        </dd>
+                      </div>
+                      <div className="py-3.5">
+                        <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                          Labels
+                        </dt>
+                        <dd className="mt-2 flex flex-wrap gap-1.5">
+                          {detail.pull.labels.length ? (
+                            detail.pull.labels.map((label) => (
+                              <Badge
+                                key={label}
+                                variant="secondary"
+                                className="max-w-full whitespace-normal break-all rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-2 py-0.5 font-normal text-ink-secondary"
+                              >
+                                {label}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-ink-tertiary">No labels</span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="py-3.5">
+                      <PullLinkedThreads pull={detail.pull} />
+                    </div>
+                    {(sections.stack.error ||
+                      sections.stack.detail?.warnings?.length ||
+                      (!detail.stack && sections.stack.ready && detail.pull.state === 'open') ||
+                      !sections.stack.ready) && (
+                      <div className="pt-3.5">
+                        <PullSectionStatus label="Stack" section={sections.stack} />
+                        {!detail.stack && sections.stack.ready && stackControls}
+                      </div>
+                    )}
+                  </aside>
+                </div>
               </TabsPanel>
-            )}
-            <TabsPanel
-              value="overview"
-              keepMounted
-              render={<section />}
-              id="pr-panel-overview"
-              aria-labelledby="pr-tab-overview"
-              className="space-y-5"
-              hidden={tab !== 'overview'}
-            >
-              <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3">
-                <Button size="sm" variant="outline" onClick={() => selectTab('changes')}>
-                  <FileDiff className="size-3.5" />
-                  {uiText('Review changes')}
-                </Button>
-                {snapshot?.codeReviewsEnabled && (
-                  <div className="flex flex-wrap items-center gap-2">
+              <TabsPanel
+                value="checks"
+                keepMounted
+                render={<section />}
+                id="pr-panel-checks"
+                tabIndex={-1}
+                aria-labelledby="pr-tab-checks"
+                hidden={tab !== 'checks'}
+              >
+                <PullStatus
+                  reviewsReady={sections.discussion.ready}
+                  checksReady={sections.checks.ready}
+                  detail={detail}
+                >
+                  {repositorySource && (
+                    <section
+                      aria-label="Repository CI"
+                      className="mb-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-4 py-3.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-medium text-ink-primary">
+                          {repositorySource.name}
+                        </h3>
+                        <Signal
+                          signal={{
+                            ...repositorySource.signal,
+                            label: repositorySource.signal.label.replace(/^./, (letter) =>
+                              letter.toUpperCase(),
+                            ),
+                          }}
+                        />
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                        CI status reported by the repository provider. Check reports and linked
+                        pipelines are listed separately.
+                      </p>
+                    </section>
+                  )}
+                  {checksOpened && repository && (
+                    <PullPipelineRunsContent
+                      state={pipelineRuns}
+                      sha={detail.pull.headSha}
+                      active={tab === 'checks'}
+                    />
+                  )}
+                  <PullSectionStatus label="Check reports" section={sections.checks} />
+                  <PullSectionStatus label="Reviews" section={sections.discussion} />
+                </PullStatus>
+              </TabsPanel>
+              <TabsPanel
+                value="changes"
+                keepMounted
+                render={<section />}
+                id="pr-panel-changes"
+                aria-labelledby="pr-tab-changes"
+                hidden={tab !== 'changes'}
+              >
+                <PullSectionStatus label={uiText('Files')} section={sections.changes} />
+                <PullSectionStatus label="Code discussion" section={sections.discussion} />
+                {revisionPending && (
+                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2.5">
+                    <p role="status" className="text-xs text-ink-secondary">
+                      New revision available. Showing the previous revision read-only. Viewed marks
+                      stay for unchanged files. Line drafts stay on their original revision.
+                    </p>
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => {
-                        selectTab('review')
-                        if (!reviewStatus.running && !reviewStatus.hasReport) {
-                          if (runReview.current) runReview.current()
-                          else setReviewConfigurationRequest((request) => request + 1)
-                        }
-                      }}
+                      disabled={!connected || !sections.changes.ready || detail.stale}
+                      onClick={comparison.switchRevision}
                     >
-                      <ShieldCheck className="size-4" />
-                      {reviewStatus.running
-                        ? uiText('View review run')
-                        : reviewStatus.hasReport
-                          ? uiText('Open agent review')
-                          : reviewStatus.canRun
-                            ? uiText('Run agent review')
-                            : uiText('Set up agent review')}
+                      Switch revision
                     </Button>
-                    {reviewStatus.stale && (
-                      <span className="text-xs text-muted-foreground">
-                        {uiText('New changes to review')}
-                      </span>
-                    )}
-                    {!reviewStatus.running && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          selectTab('review')
-                          setReviewConfigurationRequest((request) => request + 1)
-                        }}
-                      >
-                        {uiText('Configure this run')}
-                      </Button>
-                    )}
                   </div>
                 )}
-              </section>
-              {detail.stack && stackControls}
-              <div className="grid items-start gap-5 @4xl/pr-detail:grid-cols-[minmax(0,1fr)_220px]">
-                <div className="min-w-0 space-y-6">
-                  <section
-                    aria-label="PR description"
-                    className="min-w-0 overflow-hidden rounded-lg border"
-                  >
-                    <h3 className="flex items-center gap-2 border-b bg-sidebar/60 px-4 py-2 text-xs font-medium">
-                      {detail.pull.author}
-                      <span className="font-normal text-muted-foreground">
-                        {uiText('Description')}
-                      </span>
-                    </h3>
-                    <div className="min-w-0 p-4 text-sm leading-7">
-                      <MessageResponse
-                        baseURL={detail.pull.url}
-                        fileBaseURL={
-                          detail.fileBaseUrl ??
-                          `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`
-                        }
-                      >
-                        {detail.pull.body || 'No description provided.'}
-                      </MessageResponse>
-                    </div>
-                  </section>
-                  <section
-                    id="pr-panel-discussion"
-                    tabIndex={-1}
-                    aria-label="Pull request activity"
-                  >
-                    <PullSectionStatus label="Activity" section={sections.discussion} />
-                    <div className="mb-4 flex flex-wrap items-center gap-1">
-                      <h3 className="mr-auto text-sm font-medium">Activity</h3>
-                      {(
-                        [
-                          { id: 'all', label: 'All activity', count: discussion.length },
-                          {
-                            id: 'review',
-                            label: 'Reviews',
-                            count: discussion.filter((comment) => comment.kind === 'review').length,
-                          },
-                          {
-                            id: 'comment',
-                            label: 'Comments',
-                            count: discussion.filter((comment) => comment.kind === 'comment')
-                              .length,
-                          },
-                        ] as const
-                      ).map((filter) => (
-                        <Button
-                          key={filter.id}
-                          size="sm"
-                          variant="ghost"
-                          className={
-                            discussionFilter === filter.id
-                              ? 'studio-selected-surface forced-colors:outline forced-colors:outline-1'
-                              : 'text-muted-foreground'
-                          }
-                          aria-pressed={discussionFilter === filter.id}
-                          onClick={() => setDiscussionFilter(filter.id)}
-                        >
-                          {filter.label}{' '}
-                          <span className="text-muted-foreground">{filter.count}</span>
-                        </Button>
-                      ))}
-                    </div>
-                    {sections.discussion.ready && (
-                      <PullComments
-                        discussionScope={discussionScope}
-                        fragment={initialFragment}
-                        fileBaseURL={
-                          detail.fileBaseUrl ??
-                          `${detail.pull.repositoryUrl}/blob/${detail.pull.headSha}/`
-                        }
-                        actionContext={{ repositoryId, detail, onDone: changed }}
-                        comments={discussion.filter(
-                          (comment) =>
-                            discussionFilter === 'all' || comment.kind === discussionFilter,
-                        )}
-                      />
-                    )}
-                  </section>
-                  <PullCommentComposer
-                    repositoryId={repositoryId}
-                    detail={detail}
-                    onDone={changed}
-                  />
-                </div>
-                <aside
-                  aria-label="Pull request metadata"
-                  className="min-w-0 space-y-5 border-t pt-4 text-xs @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0"
-                >
-                  <div>
-                    <h3 className="mb-2 font-medium">Review decisions</h3>
-                    {!sections.discussion.ready ? (
-                      <span className="text-muted-foreground">Review decisions loading…</span>
-                    ) : reviews.length ? (
-                      <div className="space-y-3">
-                        {reviews.map((review) => (
-                          <div key={review.author} className="flex flex-wrap items-center gap-2">
-                            <span className="min-w-0 break-words">{review.author}</span>
-                            <ReviewBadge comment={review} />
-                            {review.commitId && (
-                              <span
-                                className="font-mono text-[0.6875rem] text-muted-foreground"
-                                title={`Reviewed commit ${review.commitId}`}
-                              >
-                                {review.commitId.slice(0, 8)}
-                              </span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-muted-foreground">No review decision yet</p>
-                    )}
+                {!revisionPending && !changesCurrent && changesDetail && (
+                  <p role="status" className="mb-3 text-xs text-ink-secondary">
+                    Updating files · showing the previous revision read-only.
+                  </p>
+                )}
+                {comparison.available && (
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={!comparison.visible}
+                      onClick={comparison.close}
+                    >
+                      {uiText('Full PR diff')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={comparison.visible}
+                      disabled={!comparisonEnabled || comparison.visible}
+                      onClick={comparison.open}
+                    >
+                      {uiText('Since previous revision')}
+                    </Button>
                   </div>
-                  <dl className="space-y-5">
-                    <div>
-                      <dt className="font-medium">Requested reviewers</dt>
-                      <dd className="mt-2 break-words text-muted-foreground">
-                        {detail.pull.reviewers.join(', ') || 'None requested'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium">Assignees</dt>
-                      <dd className="mt-2 break-words text-muted-foreground">
-                        {detail.pull.assignees.join(', ') || 'Unassigned'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="font-medium">Labels</dt>
-                      <dd className="mt-2 flex flex-wrap gap-1">
-                        {detail.pull.labels.length ? (
-                          detail.pull.labels.map((label) => (
-                            <Badge
-                              key={label}
-                              variant="secondary"
-                              className="max-w-full whitespace-normal break-all"
-                            >
-                              {label}
-                            </Badge>
-                          ))
-                        ) : (
-                          <span className="text-muted-foreground">No labels</span>
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                  <PullSectionStatus label="Stack" section={sections.stack} />
-                  {!detail.stack && sections.stack.ready && stackControls}
-                </aside>
-              </div>
-            </TabsPanel>
-            <TabsPanel
-              value="checks"
-              keepMounted
-              render={<section />}
-              id="pr-panel-checks"
-              tabIndex={-1}
-              aria-labelledby="pr-tab-checks"
-              hidden={tab !== 'checks'}
-            >
-              <PullStatus
-                reviewsReady={sections.discussion.ready}
-                checksReady={sections.checks.ready}
-                detail={detail}
-              >
-                {repositorySource && (
-                  <section aria-label="Repository CI" className="mb-4 rounded-xl border px-4 py-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-medium">{repositorySource.name}</h3>
-                      <Signal
-                        signal={{
-                          ...repositorySource.signal,
-                          label: repositorySource.signal.label.replace(/^./, (letter) =>
-                            letter.toUpperCase(),
-                          ),
-                        }}
-                      />
-                    </div>
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                      CI status reported by the repository provider. Check reports and linked
-                      pipelines are listed separately.
+                )}
+                {comparison.visible && comparison.state.status === 'loading' && (
+                  <p role="status">{uiText('Loading comparison…')}</p>
+                )}
+                {comparison.visible && comparison.state.status === 'failed' && (
+                  <>
+                    <p role="alert" className="text-destructive">
+                      {comparison.state.error}
                     </p>
-                  </section>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!comparisonEnabled}
+                      onClick={comparison.open}
+                    >
+                      {uiText('Retry')}
+                    </Button>
+                  </>
                 )}
-                {checksOpened && repository && (
-                  <PullPipelineRunsContent
-                    state={pipelineRuns}
-                    sha={detail.pull.headSha}
-                    active={tab === 'checks'}
-                  />
+                {comparison.visible && comparison.state.status === 'ready' && (
+                  <PullRevisionComparisonView comparison={comparison.state.value} />
                 )}
-                <PullSectionStatus label="Check reports" section={sections.checks} />
-                <PullSectionStatus label="Reviews" section={sections.discussion} />
-              </PullStatus>
-            </TabsPanel>
-            <TabsPanel
-              value="changes"
-              keepMounted
-              render={<section />}
-              id="pr-panel-changes"
-              aria-labelledby="pr-tab-changes"
-              hidden={tab !== 'changes'}
-            >
-              <PullSectionStatus label={uiText('Files')} section={sections.changes} />
-              <PullSectionStatus label="Code discussion" section={sections.discussion} />
-              {revisionPending && (
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <p role="status" className="text-xs text-muted-foreground">
-                    New revision available. Showing the previous revision read-only. Viewed marks
-                    stay for unchanged files. Line drafts stay on their original revision.
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!connected || !sections.changes.ready || detail.stale}
-                    onClick={comparison.switchRevision}
-                  >
-                    Switch revision
-                  </Button>
+                <div hidden={comparison.visible}>
+                  {changesOpened && changesDetail && (
+                    <PullChanges
+                      discussionScope={discussionScope}
+                      active={tab === 'changes' && changesCurrent && !comparison.visible}
+                      key={`${repositoryId}:${detail.pull.connectionId ?? ''}:${detail.pull.url}`}
+                      detail={changesDetail}
+                      embedded={embedded}
+                      initialFragment={summaryFragment || initialFragment}
+                      repositoryId={repositoryId}
+                      onPosted={changed}
+                      thread={thread}
+                      onAskAgent={repository ? (selection) => setAsking({ selection }) : undefined}
+                      onSteer={(value, baseline) => {
+                        if (!repository)
+                          throw new Error('Connect this project before starting an agent thread.')
+                        setObjective(value)
+                        setObjectiveBaseline(baseline)
+                        setStarting(true)
+                      }}
+                    />
+                  )}
                 </div>
-              )}
-              {!revisionPending && !changesCurrent && changesDetail && (
-                <p role="status" className="mb-3 text-xs text-muted-foreground">
-                  Updating files · showing the previous revision read-only.
-                </p>
-              )}
-              {comparison.available && (
-                <div className="mb-3 flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-pressed={!comparison.visible}
-                    onClick={comparison.close}
-                  >
-                    {uiText('Full PR diff')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-pressed={comparison.visible}
-                    disabled={!comparisonEnabled || comparison.visible}
-                    onClick={comparison.open}
-                  >
-                    {uiText('Since previous revision')}
-                  </Button>
-                </div>
-              )}
-              {comparison.visible && comparison.state.status === 'loading' && (
-                <p role="status">{uiText('Loading comparison…')}</p>
-              )}
-              {comparison.visible && comparison.state.status === 'failed' && (
-                <>
-                  <p role="alert" className="text-destructive">
-                    {comparison.state.error}
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!comparisonEnabled}
-                    onClick={comparison.open}
-                  >
-                    {uiText('Retry')}
-                  </Button>
-                </>
-              )}
-              {comparison.visible && comparison.state.status === 'ready' && (
-                <PullRevisionComparisonView comparison={comparison.state.value} />
-              )}
-              <div hidden={comparison.visible}>
-                {changesOpened && changesDetail && (
-                  <PullChanges
-                    discussionScope={discussionScope}
-                    active={tab === 'changes' && changesCurrent && !comparison.visible}
-                    key={`${repositoryId}:${detail.pull.connectionId ?? ''}:${detail.pull.url}`}
-                    detail={changesDetail}
-                    embedded={embedded}
-                    initialFragment={summaryFragment || initialFragment}
-                    repositoryId={repositoryId}
-                    onPosted={changed}
-                    thread={thread}
-                    onAskAgent={repository ? (selection) => setAsking({ selection }) : undefined}
-                    onSteer={(value, baseline) => {
-                      if (!repository)
-                        throw new Error('Connect this project before starting an agent thread.')
-                      setObjective(value)
-                      setObjectiveBaseline(baseline)
-                      setStarting(true)
-                    }}
-                  />
-                )}
-              </div>
-            </TabsPanel>
+              </TabsPanel>
+            </div>
           </div>
           {asking && (
             <PullAskAgent

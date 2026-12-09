@@ -392,7 +392,6 @@
   /* Sidebar Controls & Search */
   .studio-thread-sidebar-controls,
   .studio-browser-sidebar-library {
-    border-color: var(--border-hairline);
     background: transparent;
     box-shadow: none;
   }
@@ -424,7 +423,7 @@
   .studio-thread-sidebar-controls .studio-thread-new:hover,
   .studio-browser-library-button:is(:hover, [data-state='open']),
   .studio-thread-computer:hover,
-  .studio-thread-toolbar > button:hover {
+  .studio-thread-toolbar > button:is(:hover, [data-state='open'], [aria-expanded='true']) {
     border-color: transparent;
     background-color: var(--control-bg-hover);
   }
@@ -519,8 +518,7 @@
   }
   .studio-nav-selected::before,
   .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card::before,
-  .studio-task-sidebar .studio-thread-child[aria-current='true']::before,
-  .studio-browser-tab[data-active] > .studio-browser-tab-select::before {
+  .studio-task-sidebar .studio-thread-child[aria-current='true']::before {
     content: '';
     position: absolute;
     left: 2px;
@@ -981,82 +979,83 @@
       }
     }
     @container composer (min-width: 0px) {
-      .task-composer .studio-composer[data-idle]:has([aria-label='Draft attachments']) {
+      .task-composer
+        .studio-composer[data-idle]:has(
+          [aria-label='Draft attachments'],
+          [aria-label='Uploading attachments']
+        ) {
         grid-template-columns: auto minmax(0, 1fr) auto;
       }
       .task-composer
-        .studio-composer[data-idle]:has([aria-label='Draft attachments'])
-        > :is(textarea, [data-composer-input]) {
+        .studio-composer[data-idle]
+        > [data-composer-attachments]:has(
+          [aria-label='Draft attachments'],
+          [aria-label='Uploading attachments']
+        ) {
         grid-area: 1 / 1 / 2 / -1;
+        padding: var(--space-1) var(--space-1) 0;
       }
       .task-composer
-        .studio-composer[data-idle]:has([aria-label='Draft attachments'])
+        .studio-composer[data-idle]:has(
+          [aria-label='Draft attachments'],
+          [aria-label='Uploading attachments']
+        )
+        > :is(textarea, [data-composer-input]) {
+        grid-area: 2 / 1 / 3 / -1;
+      }
+      .task-composer
+        .studio-composer[data-idle]:has(
+          [aria-label='Draft attachments'],
+          [aria-label='Uploading attachments']
+        )
         [data-composer-leading] {
         grid-area: 3 / 1;
       }
       .task-composer
-        .studio-composer[data-idle]:has([aria-label='Draft attachments'])
+        .studio-composer[data-idle]:has(
+          [aria-label='Draft attachments'],
+          [aria-label='Uploading attachments']
+        )
         [data-composer-controls] {
         grid-area: 3 / 2;
       }
       .task-composer
-        .studio-composer[data-idle]:has([aria-label='Draft attachments'])
+        .studio-composer[data-idle]:has(
+          [aria-label='Draft attachments'],
+          [aria-label='Uploading attachments']
+        )
         [data-composer-actions] {
         grid-area: 3 / 3;
       }
     }
-    .task-composer
-      .studio-composer[data-idle]
-      > [data-composer-attachments]:has([aria-label='Draft attachments']) {
-      grid-area: 2 / 1 / 3 / -1;
-    }
-    @container composer (min-width: 36rem) {
-      .task-composer
-        .studio-composer[data-idle]:has([data-compact-attachments])
-        > :is(textarea, [data-composer-input]) {
-        grid-area: 1 / 1 / 2 / 3;
-      }
-      .task-composer
-        .studio-composer[data-idle]
-        > [data-composer-attachments]:has([data-compact-attachments]) {
-        grid-area: 1 / 3 / 2 / 4;
-        max-width: min(18rem, 44cqw);
-        padding: 0;
-        margin: 0;
-      }
-      .task-composer
-        .studio-composer[data-idle]:has([data-compact-attachments])
-        [data-composer-leading] {
-        grid-area: 2 / 1;
-      }
-      .task-composer
-        .studio-composer[data-idle]:has([data-compact-attachments])
-        [data-composer-controls] {
-        grid-area: 2 / 2;
-      }
-      .task-composer
-        .studio-composer[data-idle]:has([data-compact-attachments])
-        [data-composer-actions] {
-        grid-area: 2 / 3;
-      }
-    }
+  }
+  .studio-composer > [data-composer-attachments] {
+    padding: var(--space-2_5, 10px) var(--space-4) 0;
   }
   .studio-composer [aria-label='Draft attachments'] > div {
     flex-direction: row;
     flex-wrap: wrap;
   }
   .studio-composer [aria-label='Draft attachments'] > div > div {
-    width: auto;
     max-width: 100%;
   }
 
-  /* Settings page controls locked to --control-h-md (zero height mismatch with adjacent Button) */
+  /* Settings page controls unify their interactive perimeter while honoring @layer primitives heights */
   .studio-settings-page
-    :is([data-choice-picker], [data-slot='select-trigger'], [data-slot='input']) {
-    min-height: var(--control-h-md);
-    border: var(--skin-border-width) var(--skin-border-style) var(--border-interactive);
-    border-radius: var(--radius-control);
-    background-color: var(--control-bg);
+    :is(
+      [data-choice-picker],
+      [data-slot='select-trigger'],
+      [data-slot='button'][data-variant='outline']
+    ):not(:disabled) {
+    border-color: var(--border-interactive);
+  }
+  .studio-settings-page
+    :is(
+      [data-choice-picker],
+      [data-slot='select-trigger'],
+      [data-slot='button'][data-variant='outline']
+    ):hover:not(:disabled) {
+    border-color: var(--border-strong);
   }
   .studio-settings-page :is([data-choice-picker], [data-slot='select-trigger']) {
     min-width: min(192px, 100%);
@@ -1074,10 +1073,6 @@
     width: 100%;
   }
   .studio-settings-page [data-slot='textarea'] {
-    border: 1px solid var(--border-interactive);
-    border-radius: var(--radius-control);
-    background-color: var(--control-bg);
-    box-shadow: none;
     resize: none;
   }
   .studio-settings-page details > summary {
@@ -1212,7 +1207,6 @@
     .studio-tools-navigation .studio-navigation-item[aria-pressed='true']::before,
     .studio-task-sidebar .studio-thread-row[data-highlighted] .studio-thread-card::before,
     .studio-task-sidebar .studio-thread-child[aria-current='true']::before,
-    .studio-browser-tab[data-active] > .studio-browser-tab-select::before,
     .studio-settings-target[data-override='true']::before {
       forced-color-adjust: none;
       background-color: Highlight;

@@ -62,6 +62,8 @@ function NestedThreadsView({
   onAcknowledgeFailure,
   className,
   hideSummary = false,
+  flat = false,
+  showFinished,
 }: {
   threads: readonly NestedThread[]
   parent: ThreadTarget
@@ -71,6 +73,8 @@ function NestedThreadsView({
   onAcknowledgeFailure?: (key: string) => void
   className?: string
   hideSummary?: boolean
+  flat?: boolean
+  showFinished?: boolean
 }) {
   const uiText = useInterfaceText()
   threads = threadChildRows({
@@ -85,25 +89,24 @@ function NestedThreadsView({
   const [expanded, setExpanded] = useState(
     () => readTaskListViewState(host).threadExpansion?.[parentKey] ?? true,
   )
-  const [finishedExpanded, setFinishedExpanded] = useState(
-    () => readTaskListViewState(host).finishedThreadExpansion?.[parentKey] ?? false,
-  )
+  const [finishedExpanded, setFinishedExpanded] = useState(false)
   const finishedId = useId()
   if (!threads.length) return null
-  const activeKeys = new Set(
-    visibleThreadChildren(threads, true, acknowledgedFailures).map((child) => child.key),
-  )
+  const activeChildren = visibleThreadChildren(threads, true, acknowledgedFailures)
+  const activeKeys = new Set(activeChildren.map((child) => child.key))
   const activeThreads = threads.filter((child) => activeKeys.has(child.key))
   const finishedThreads = threads.filter((child) => !activeKeys.has(child.key))
-  const finishedOpen = searching || finishedExpanded
-  const descendants = threadDescendants(threads)
+  if (showFinished === false && !activeThreads.length) return null
+  const finishedOpen = searching || (showFinished ?? finishedExpanded)
+  const countedThreads = showFinished === false ? activeChildren : threads
+  const descendants = threadDescendants(countedThreads)
   const attention = descendants.filter(
     (child) => child.online && !child.paused && threadNeedsInput(child),
   )
   const running = descendants.filter(
     (child) => child.online && !child.paused && child.phase === 'running',
   ).length
-  const summary = threadTreeSummary(threads, acknowledgedFailures)
+  const summary = threadTreeSummary(countedThreads, acknowledgedFailures)
   const open = hideSummary || searching || expanded
   const navigate = (child: NestedThread) =>
     host.openThread?.({
@@ -123,7 +126,7 @@ function NestedThreadsView({
             },
           }),
     })
-  const renderChild = (child: NestedThread) => {
+  const renderChild = (child: NestedThread, muted = false) => {
     const status = [
       !child.online ? 'Offline' : child.paused ? 'Monitor stopped' : '',
       threadInputLabel(threadInputSummary(child, false), uiText) || threadPhaseLabel(child),
@@ -138,14 +141,15 @@ function NestedThreadsView({
           aria-label={`Open child thread ${child.title}`}
           aria-description={status}
           aria-current={child.key === selectedKey ? 'true' : undefined}
-          disabled={!host.openThread}
+          disabled={!host.openThread || child.key === selectedKey}
           className={cn(
-            'studio-thread-child w-full min-w-0 rounded-lg px-2 py-1.5 text-left hover:bg-accent/50',
+            'studio-thread-child w-full min-w-0 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
             child.key === selectedKey && 'bg-accent/70 text-foreground',
+            muted && 'opacity-75 hover:opacity-100',
           )}
           onClick={(event) => {
             event.stopPropagation()
-            navigate(child)
+            void navigate(child)
           }}
           title={child.title}
         >
@@ -204,7 +208,7 @@ function NestedThreadsView({
               className="rounded px-2 py-1 hover:bg-accent/50"
               onClick={(event) => {
                 event.stopPropagation()
-                navigate(child)
+                void navigate(child)
               }}
             >
               Open {child.nativeAgentOverflow.total} additional agents in {child.title}
@@ -240,6 +244,7 @@ function NestedThreadsView({
           parent={child}
           selectedKey={selectedKey}
           searching={searching}
+          showFinished={showFinished}
           acknowledgedFailures={acknowledgedFailures}
           onAcknowledgeFailure={onAcknowledgeFailure}
         />
@@ -248,7 +253,7 @@ function NestedThreadsView({
   }
   return (
     <div
-      className={cn('mb-1 min-w-0 px-2', className)}
+      className={cn('min-w-0', !flat && 'mb-1 px-2', className)}
       aria-label={`Spawned threads for ${parent.title}`}
     >
       {!hideSummary && (
@@ -299,7 +304,7 @@ function NestedThreadsView({
                 const owner = descendants.find((node) =>
                   node.children.some((item) => item.key === child.key),
                 )
-                host.openThread?.({
+                void host.openThread?.({
                   runtimeId: child.runtimeId,
                   ...(child.runtimeIdentity ? { runtimeIdentity: child.runtimeIdentity } : {}),
                   threadId: child.threadId,
@@ -330,39 +335,36 @@ function NestedThreadsView({
         </div>
       )}
       {open && (
-        <ul id={id} className="ml-1.5 border-l border-border/70 pl-2">
-          {activeThreads.map(renderChild)}
-          {!!finishedThreads.length && (
+        <ul id={id} className={cn(!flat && 'ml-2 border-l border-border/60 pl-2')}>
+          {activeThreads.map((child) => renderChild(child, false))}
+          {showFinished === true && finishedThreads.map((child) => renderChild(child, true))}
+          {showFinished === undefined && !!finishedThreads.length && (
             <li className="min-w-0 py-0.5">
               <button
                 type="button"
-                className="studio-thread-disclosure flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent/50"
+                className="studio-thread-disclosure flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
                 aria-label={`Finished threads for ${parent.title}`}
                 aria-expanded={finishedOpen}
                 aria-controls={finishedOpen ? finishedId : undefined}
                 disabled={searching}
                 onClick={(event) => {
                   event.stopPropagation()
-                  const next = !finishedOpen
-                  setFinishedExpanded(next)
-                  saveTaskListViewState(host, {
-                    finishedThreadExpansion: {
-                      ...readTaskListViewState(host).finishedThreadExpansion,
-                      [parentKey]: next,
-                    },
-                  })
+                  setFinishedExpanded(!finishedOpen)
                 }}
               >
                 <ChevronRight
-                  className={cn('size-3 shrink-0', finishedOpen && 'rotate-90')}
+                  className={cn(
+                    'size-3 shrink-0 transition-transform',
+                    finishedOpen && 'rotate-90',
+                  )}
                   aria-hidden="true"
                 />
                 <span>Finished threads</span>
                 <span className="ml-auto tabular-nums">{finishedThreads.length}</span>
               </button>
               {finishedOpen && (
-                <ul id={finishedId} className="ml-2 border-l border-border/50 pl-1">
-                  {finishedThreads.map(renderChild)}
+                <ul id={finishedId} className="mt-0.5 pl-1">
+                  {finishedThreads.map((child) => renderChild(child, true))}
                 </ul>
               )}
             </li>

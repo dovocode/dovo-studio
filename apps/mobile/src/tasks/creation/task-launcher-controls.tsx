@@ -5,6 +5,7 @@ import {
   selectPermissionPreset,
   permissionPolicyLabel,
   modelDisplayName,
+  reasoningShortLabel,
   isAntigravityHarness,
 } from '@dovo/protocol'
 import { Pressable, View } from 'react-native'
@@ -66,19 +67,7 @@ export function TaskLauncherPicker(
   const reasoning =
     (automatic ? selection.modelSelectionDifficulty : selection.harness?.reasoning) ||
     (automatic ? 'auto' : 'default')
-  const effort =
-    {
-      default: 'Default',
-      auto: 'Auto',
-      low: 'Low',
-      medium: 'Medium',
-      high: 'High',
-      xhigh: 'Extra High',
-      max: 'Max',
-      ultra: 'Ultra',
-      minimal: 'Minimal',
-      none: 'None',
-    }[reasoning] ?? reasoning
+  const effort = reasoningShortLabel(reasoning)
   return (
     <>
       <Pressable
@@ -124,7 +113,9 @@ export function TaskLauncherPicker(
               fontSize: props.compact ? 13 : undefined,
             }}
           >
-            {props.compact ? model : `${name} · ${model}`}
+            {props.compact && (automatic || selection.modelSelection === 'inherit')
+              ? model
+              : `${name} · ${model}`}
           </Text>
         )}
         {props.compact && <Text style={{ color: colors.muted, fontSize: 11 }}>{effort}</Text>}

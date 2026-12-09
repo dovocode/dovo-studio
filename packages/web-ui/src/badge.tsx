@@ -6,7 +6,7 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from './utils.js'
 
 const badgeVariants = cva(
-  'inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] border px-2 py-0.5 text-[var(--type-caption-meta-size)] leading-[var(--type-caption-meta-line)] font-medium transition-colors focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus',
+  'inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-pill)] border px-2 py-0.5 text-[length:var(--type-caption-meta-size)] leading-[var(--type-caption-meta-line)] font-medium transition-colors focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus',
   {
     variants: {
       variant: {

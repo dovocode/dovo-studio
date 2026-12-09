@@ -14,7 +14,7 @@ const DataTable = React.forwardRef<HTMLTableElement, React.TableHTMLAttributes<H
         ref={ref}
         data-slot="data-table"
         className={cn(
-          'w-full border-collapse text-left text-[var(--type-body-default-size)] text-ink-primary',
+          'w-full border-collapse text-left text-[length:var(--type-body-ui-size)] text-ink-primary',
           className,
         )}
         {...props}
@@ -62,7 +62,7 @@ const DataTableRow = React.forwardRef<
     data-slot="data-table-row"
     data-selected={selected ? 'true' : undefined}
     className={cn(
-      'h-[var(--table-row-h)] border-b border-border-hairline transition-colors duration-[var(--motion-instant)] hover:bg-control-hover data-[selected=true]:bg-surface-selection focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-[-2px] focus-visible:outline-border-focus',
+      'h-[var(--table-row-h)] border-b border-border-hairline transition-colors duration-[var(--motion-instant)] hover:bg-control-hover data-[selected=true]:bg-surface-selection focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-[-2px] focus-visible:outline-border-focus',
       className,
     )}
     {...props}
@@ -78,7 +78,7 @@ const DataTableHead = React.forwardRef<
     ref={ref}
     data-slot="data-table-head"
     className={cn(
-      'h-[var(--table-header-h)] px-3 text-[var(--type-caption-meta-size)] font-semibold text-ink-secondary whitespace-nowrap',
+      'h-[var(--table-header-h)] px-3 text-[length:var(--type-caption-meta-size)] font-semibold text-ink-secondary whitespace-nowrap',
       numeric && 'text-right tabular-nums',
       className,
     )}

@@ -56,7 +56,7 @@ function SegmentedAxis<T extends string>({
             data-slot="segmented-control-item"
             data-state={active ? 'active' : 'inactive'}
             onClick={() => onValueChange(option.value)}
-            className={`inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2 text-xs font-medium transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+            className={`inline-flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2 text-xs font-medium transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
               active
                 ? 'bg-surface-l3 text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
                 : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'
@@ -228,7 +228,7 @@ export function AppearanceSwitcher({ compact = false }: { compact?: boolean }) {
                       role="radio"
                       aria-checked={active}
                       onClick={() => updateAppPreferences({ materialSkin: id })}
-                      className={`flex flex-col items-start gap-0.5 rounded-[var(--radius-control)] border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-[var(--motion-instant)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+                      className={`flex flex-col items-start gap-0.5 rounded-[var(--radius-control)] border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
                         active
                           ? 'border-border-focus bg-surface-selection text-ink-primary'
                           : 'border-border-hairline bg-surface-l2 text-ink-primary hover:border-border-default hover:bg-control-hover'
@@ -275,7 +275,7 @@ export function AppearanceSwitcher({ compact = false }: { compact?: boolean }) {
                       aria-label={palette.name}
                       title={`${palette.name} — ${palette.description}`}
                       onClick={() => updateAppPreferences({ themePalette: id })}
-                      className={`group relative flex h-7 items-center justify-center overflow-hidden rounded-[var(--radius-control)] border transition-transform duration-[var(--motion-instant)] motion-safe:active:scale-[var(--skin-press-scale)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+                      className={`group relative flex h-7 items-center justify-center overflow-hidden rounded-[var(--radius-control)] border transition-transform duration-[var(--motion-instant)] motion-safe:active:scale-[var(--skin-press-scale)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
                         active
                           ? 'border-border-focus ring-2 ring-border-focus/30'
                           : 'border-border-default hover:border-border-strong'

@@ -132,7 +132,7 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
           className="studio-task-sidebar flex min-h-0 flex-col"
         >
           <SidebarHeader />
-          <div className="studio-overview-pane studio-embedded-list flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
+          <div className="studio-overview-pane studio-embedded-list flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="studio-sidebar-controls grid shrink-0 gap-2 border-b p-3">
               <div className="flex items-center justify-between gap-2">
                 <h1 className="text-sm font-semibold">{uiText('Bots')}</h1>

@@ -217,7 +217,7 @@ try {
   await page.getByRole('button', { name: 'Open side chats', exact: true }).click()
   const panel = page.getByRole('region', { name: 'Agent side chats' })
   assert.equal(await page.getByText('Thread tools', { exact: true }).count(), 0)
-  await panel.getByRole('button', { name: 'Close side chats', exact: true }).click()
+  await page.getByRole('button', { name: 'Hide right pane', exact: true }).click()
   await panel.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: 'Open side chats', exact: true }).click()
   await panel.getByRole('button', { name: 'Investigate cache', exact: true }).waitFor()

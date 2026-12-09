@@ -5,6 +5,7 @@ import {
   CircleDot,
   GitBranch,
   GitPullRequest,
+  Inbox,
   ListChecks,
   MonitorSmartphone,
   MessagesSquare,
@@ -42,6 +43,7 @@ import { UpdateProgress } from './update-progress'
 
 const icons: Record<StudioIcon, typeof Bot> = {
   tasks: MessagesSquare,
+  inbox: Inbox,
   artifacts: Shapes,
   browser: Globe2,
   terminal: Terminal,

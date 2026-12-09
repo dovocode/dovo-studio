@@ -12,7 +12,7 @@ export const menuItemClassName =
 export const menuSeparatorClassName = 'my-1 h-px bg-border-hairline'
 
 export const menuLabelClassName =
-  'px-2.5 py-1 text-[var(--type-caption-meta-size)] font-medium text-ink-secondary'
+  'px-2.5 py-1 text-[length:var(--type-caption-meta-size)] font-medium text-ink-secondary'
 
 export function MenuContent({
   className,

@@ -21,6 +21,7 @@ import {
   ArrowLeft,
   CircleDot,
   CircleCheck,
+  FolderGit2,
   GitBranch,
   ListTodo,
   Monitor,
@@ -29,6 +30,7 @@ import {
   SlidersHorizontal,
   Plus,
   AlertCircle,
+  User,
 } from 'lucide-react'
 import {
   useWorkspace,
@@ -57,6 +59,7 @@ import { WorkForm } from './work-form'
 import { SourcePicker } from '../connections/source-picker'
 import { useWorkSources } from './use-work-sources'
 import { JiraIssueList, jiraIssueRowKey } from './jira-issue-list'
+import { issuePriorityPillClass, issueTypePillClass } from './issue-badges'
 type WorkPreferences = {
   project: string
   search: string
@@ -451,6 +454,55 @@ function WorkView({
       </div>
     )
   ) : null
+  const containerClass = selected
+    ? 'w-full'
+    : isJira && jiraLayout === 'board'
+      ? 'mx-auto w-full max-w-[96rem]'
+      : 'mx-auto w-full max-w-6xl'
+  const showHeaderLabels = !compact && !selected
+  const statusText = opening
+    ? 'Opening on its computer…'
+    : busy
+      ? `${visiblePages.some((page) => page.items.length) ? 'Updating' : 'Loading'} ${mode}…`
+      : visiblePages.length && !visiblePages.some((page) => page.reader.connected)
+        ? visiblePages.some((page) => page.items.length)
+          ? 'Offline · showing saved results.'
+          : `Connect to load ${mode}.`
+        : ''
+  const savedViewsControl =
+    mode === 'issues' ? (
+      <SavedFilterViews
+        kind={isJira ? 'jira' : 'issues'}
+        scope={savedFilterScope(
+          runtimes.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
+        )}
+        sources={sources.map((source) => ({ key: source.key, identity: source.scope }))}
+        requestedId={entityId}
+        value={{
+          source: project,
+          search,
+          state,
+          jiraFilters,
+          layout: jiraLayout,
+          sort,
+          linked,
+        }}
+        onApply={(value) =>
+          setPreferences((current) => ({
+            ...current,
+            project: value.source,
+            search: value.search,
+            state: value.state,
+            jiraFilters: value.jiraFilters ?? {},
+            jiraLayout: value.layout === 'board' ? 'board' : 'list',
+            sort: value.sort,
+            linked: value.linked ?? 'all',
+          }))
+        }
+      />
+    ) : null
+  const filterSelectClass =
+    'h-8 w-auto max-w-64 rounded-[var(--radius-control)] border border-border-default bg-surface-l2 px-2.5 text-xs text-ink-primary'
   return (
     <section
       className="flex min-h-0 min-w-0 flex-1"
@@ -469,11 +521,11 @@ function WorkView({
     >
       <nav
         aria-label={`${isJira ? 'Jira' : mode} list`}
-        className={`studio-navigation-sidebar ${selected && (compact || !sidebarVisible) ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-col bg-background ${selected ? 'w-80 shrink-0' : 'flex-1'}`}
+        className={`studio-navigation-sidebar ${selected && (compact || !sidebarVisible) ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-col ${selected ? 'w-80 shrink-0 lg:w-96' : 'flex-1'}`}
       >
         <SidebarHeader enabled={!!selected} />
         <div
-          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${selected ? 'studio-overview-pane studio-embedded-list bg-sidebar' : 'studio-page-pane studio-page-surface bg-background'}`}
+          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${selected ? 'studio-overview-pane studio-embedded-list' : 'studio-page-pane studio-page-surface'}`}
         >
           <div className="contents">
             <PageHeader
@@ -493,29 +545,40 @@ function WorkView({
               </Button>
               {mode === 'issues' && linearSources.length > 0 && (
                 <Button
-                  size="icon"
+                  size={showHeaderLabels ? 'sm' : 'icon'}
                   variant="ghost"
+                  className={showHeaderLabels ? 'h-8 gap-1.5 px-2.5 text-xs' : 'size-8'}
                   aria-label={uiText('Linear')}
                   title={uiText('Linear issues')}
                   onClick={() => setShowLinear(true)}
                 >
                   <ListTodo aria-hidden="true" className="size-3.5" />
+                  {showHeaderLabels && uiText('Linear')}
                 </Button>
               )}
               {mode === 'issues' && (
                 <Button
-                  size="icon"
+                  size={showHeaderLabels ? 'sm' : 'icon'}
                   variant="ghost"
+                  className={showHeaderLabels ? 'h-8 gap-1.5 px-2.5 text-xs' : 'size-8'}
                   aria-label={uiText('Connections')}
                   title={uiText('Connections')}
                   disabled={opening}
                   onClick={() => void chooseSource('settings')}
                 >
                   <Plug aria-hidden="true" className="size-3.5" />
+                  {showHeaderLabels && uiText('Connections')}
                 </Button>
               )}
               <Button
-                size={mode === 'issues' ? 'icon' : 'sm'}
+                size={mode === 'issues' ? (showHeaderLabels ? 'sm' : 'icon') : 'sm'}
+                className={
+                  mode === 'issues'
+                    ? showHeaderLabels
+                      ? 'h-8 gap-1.5 px-2.5 text-xs'
+                      : 'size-8'
+                    : undefined
+                }
                 disabled={opening || !canCreateSelected}
                 aria-label={mode === 'issues' ? uiText('New issue') : undefined}
                 title={mode === 'issues' ? uiText('New issue') : (pipelineRunNotice ?? undefined)}
@@ -523,6 +586,7 @@ function WorkView({
                 onClick={() => void chooseSource('create')}
               >
                 <Plus aria-hidden="true" className="size-3.5" />
+                {mode === 'issues' && showHeaderLabels && uiText('New issue')}
                 {mode === 'pipelines' && (
                   <span className={selected ? 'sr-only' : 'sr-only sm:not-sr-only'}>
                     Run pipeline
@@ -530,553 +594,614 @@ function WorkView({
                 )}
               </Button>
             </PageHeader>
-            <div className="shrink-0 border-b border-border/70 px-3 py-2">
-              {mode === 'issues' && (
-                <SavedFilterViews
-                  kind={isJira ? 'jira' : 'issues'}
-                  scope={savedFilterScope(
-                    runtimes.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
-                  )}
-                  sources={sources.map((source) => ({ key: source.key, identity: source.scope }))}
-                  requestedId={entityId}
-                  value={{
-                    source: project,
-                    search,
-                    state,
-                    jiraFilters,
-                    layout: jiraLayout,
-                    sort,
-                    linked,
-                  }}
-                  onApply={(value) =>
-                    setPreferences((current) => ({
-                      ...current,
-                      project: value.source,
-                      search: value.search,
-                      state: value.state,
-                      jiraFilters: value.jiraFilters ?? {},
-                      jiraLayout: value.layout === 'board' ? 'board' : 'list',
-                      sort: value.sort,
-                      linked: value.linked ?? 'all',
-                    }))
-                  }
-                />
-              )}
-              <SearchField
-                containerClassName="w-full min-w-0"
-                aria-label={`Search ${mode}`}
-                placeholder={
-                  mode === 'issues'
-                    ? 'Search issue titles, keys, text…'
-                    : 'Search runs, branches, projects…'
-                }
-                value={search}
-                disabled={isJira && !sources.length}
-                maxLength={300}
-                onValueChange={setSearch}
-              />
-            </div>
-            <div className="shrink-0 border-b border-border/70 px-3 py-1">
+            <div
+              className={`shrink-0 ${selected ? 'border-b border-border-hairline px-3 py-2.5' : 'px-4 pb-3 pt-4 sm:px-5'}`}
+            >
               <span className="sr-only">
                 {rows.length === matchingRows.length
                   ? `${rows.length} loaded`
                   : `${rows.length} of ${matchingRows.length} loaded`}{' '}
                 · {visibleSources.length} {visibleSources.length === 1 ? 'source' : 'sources'}
               </span>
-              {isJira ? (
-                <JiraToolbar
-                  state={state}
-                  onState={(value) => {
-                    setState(value)
-                    setSelected(null)
-                  }}
-                  filters={jiraFilters}
-                  onFilters={(value) => {
-                    setJiraFilters(value)
-                    setSelected(null)
-                  }}
-                  view={jiraLayout}
-                  onView={setJiraLayout}
-                  issues={visiblePages.flatMap((page) =>
-                    page.items.flatMap((item) => ('state' in item ? [item] : [])),
-                  )}
-                  sources={sources}
-                  source={project}
-                  onSource={(value) => {
-                    void (chooseReader?.(value) ?? Promise.resolve())
-                      .then(() => {
-                        setProject(value)
+              <div className={`${containerClass} space-y-2.5`}>
+                {isJira ? (
+                  <>
+                    <SearchField
+                      containerClassName="w-full min-w-0"
+                      aria-label={`Search ${mode}`}
+                      placeholder="Search issue titles, keys, text…"
+                      value={search}
+                      disabled={!sources.length}
+                      maxLength={300}
+                      onValueChange={setSearch}
+                    />
+                    <JiraToolbar
+                      state={state}
+                      onState={(value) => {
+                        setState(value)
                         setSelected(null)
-                      })
-                      .catch((cause: unknown) =>
-                        setError(cause instanceof Error ? cause.message : String(cause)),
-                      )
-                  }}
-                  linked={linked}
-                  onLinked={setLinked}
-                  sort={sort}
-                  onSort={setSort}
-                  onClear={() => {
-                    setSearch('')
-                    setState(defaultState)
-                    setJiraFilters({})
-                    setProject('')
-                    setLinked('all')
-                    setSort('updated')
-                    setSelected(null)
-                  }}
-                />
-              ) : (
-                <div className="min-w-0">
-                  <div className="studio-list-toolbar">
-                    {mode === 'issues' ? (
-                      <div
-                        role="group"
-                        aria-label="Issue states"
-                        className="studio-list-quick-views"
+                      }}
+                      filters={jiraFilters}
+                      onFilters={(value) => {
+                        setJiraFilters(value)
+                        setSelected(null)
+                      }}
+                      view={jiraLayout}
+                      onView={setJiraLayout}
+                      issues={visiblePages.flatMap((page) =>
+                        page.items.flatMap((item) => ('state' in item ? [item] : [])),
+                      )}
+                      sources={sources}
+                      source={project}
+                      onSource={(value) => {
+                        void (chooseReader?.(value) ?? Promise.resolve())
+                          .then(() => {
+                            setProject(value)
+                            setSelected(null)
+                          })
+                          .catch((cause: unknown) =>
+                            setError(cause instanceof Error ? cause.message : String(cause)),
+                          )
+                      }}
+                      linked={linked}
+                      onLinked={setLinked}
+                      sort={sort}
+                      onSort={setSort}
+                      trailing={savedViewsControl}
+                      onClear={() => {
+                        setSearch('')
+                        setState(defaultState)
+                        setJiraFilters({})
+                        setProject('')
+                        setLinked('all')
+                        setSort('updated')
+                        setSelected(null)
+                      }}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <SearchField
+                        containerClassName="min-w-0 flex-1"
+                        aria-label={`Search ${mode}`}
+                        placeholder={
+                          mode === 'issues'
+                            ? 'Search issue titles, keys, text…'
+                            : 'Search runs, branches, projects…'
+                        }
+                        value={search}
+                        maxLength={300}
+                        onValueChange={setSearch}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="studio-list-filter-trigger h-9 shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary aria-expanded:border-border-focus/40 aria-expanded:bg-surface-selection aria-expanded:text-ink-primary"
+                        aria-label="Filters"
+                        aria-expanded={filtersOpen}
+                        aria-controls="work-list-filters"
+                        data-active={secondaryFilters > 0 || undefined}
+                        onClick={() => setFiltersOpen((value) => !value)}
                       >
-                        {['all', ...states.filter((value) => value !== 'all')].map((value) => (
-                          <ToggleButton
-                            key={value}
-                            size="sm"
-                            variant="ghost"
-                            className="studio-list-quick-filter"
-                            pressed={state === value}
-                            onPressedChange={() => setState(value)}
-                          >
-                            {value === 'all'
-                              ? 'All states'
-                              : value.charAt(0).toUpperCase() + value.slice(1)}
-                          </ToggleButton>
-                        ))}
-                      </div>
-                    ) : (
-                      <div
-                        role="group"
-                        aria-label="Filter loaded runs by status"
-                        className="studio-list-quick-views"
-                      >
-                        <p className="sr-only">Counts in loaded, searched results</p>
-                        <ToggleButton
-                          size="sm"
-                          variant="ghost"
-                          pressed={state === 'all'}
-                          aria-label={`All runs: ${matchingRows.length}`}
-                          onPressedChange={() => setState('all')}
-                          className="studio-list-quick-filter"
+                        <SlidersHorizontal className="size-3.5" />
+                        <span>Filters</span>
+                        {!!secondaryFilters && (
+                          <span className="studio-list-filter-count">{secondaryFilters}</span>
+                        )}
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {mode === 'issues' ? (
+                        <div
+                          role="group"
+                          aria-label="Issue states"
+                          className="studio-list-quick-views"
                         >
-                          All runs{' '}
-                          <span className="studio-list-filter-count">{matchingRows.length}</span>
-                        </ToggleButton>
-                        {pipelineStatuses.map(({ status, label, count }) => (
+                          {['all', ...states.filter((value) => value !== 'all')].map((value) => (
+                            <ToggleButton
+                              key={value}
+                              size="sm"
+                              variant="ghost"
+                              className="studio-list-quick-filter h-7 shrink-0 px-2.5"
+                              pressed={state === value}
+                              onPressedChange={() => setState(value)}
+                            >
+                              {value === 'all'
+                                ? 'All states'
+                                : value.charAt(0).toUpperCase() + value.slice(1)}
+                            </ToggleButton>
+                          ))}
+                        </div>
+                      ) : (
+                        <div
+                          role="group"
+                          aria-label="Filter loaded runs by status"
+                          className="studio-list-quick-views"
+                        >
+                          <p className="sr-only">Counts in loaded, searched results</p>
                           <ToggleButton
-                            key={label}
                             size="sm"
                             variant="ghost"
-                            aria-label={`Filter ${label}: ${count} runs`}
-                            pressed={state !== 'all' && pipelineSignal(state).label === label}
-                            onPressedChange={() =>
-                              setState(
-                                state !== 'all' && pipelineSignal(state).label === label
-                                  ? 'all'
-                                  : status,
-                              )
-                            }
-                            className="studio-list-quick-filter"
+                            pressed={state === 'all'}
+                            aria-label={`All runs: ${matchingRows.length}`}
+                            onPressedChange={() => setState('all')}
+                            className="studio-list-quick-filter h-7 shrink-0 px-2.5"
                           >
-                            <span className="truncate">{label}</span>
-                            <span className="studio-list-filter-count">{count}</span>
+                            All runs{' '}
+                            <span className="studio-list-filter-count">{matchingRows.length}</span>
                           </ToggleButton>
-                        ))}
-                      </div>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="studio-list-filter-trigger"
-                      aria-label="Filters"
-                      aria-expanded={filtersOpen}
-                      aria-controls="work-list-filters"
-                      data-active={secondaryFilters > 0 || undefined}
-                      onClick={() => setFiltersOpen((value) => !value)}
+                          {pipelineStatuses.map(({ status, label, count }) => (
+                            <ToggleButton
+                              key={label}
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Filter ${label}: ${count} runs`}
+                              pressed={state !== 'all' && pipelineSignal(state).label === label}
+                              onPressedChange={() =>
+                                setState(
+                                  state !== 'all' && pipelineSignal(state).label === label
+                                    ? 'all'
+                                    : status,
+                                )
+                              }
+                              className="studio-list-quick-filter h-7 shrink-0 px-2.5"
+                            >
+                              <span className="truncate">{label}</span>
+                              <span className="studio-list-filter-count">{count}</span>
+                            </ToggleButton>
+                          ))}
+                        </div>
+                      )}
+                      {savedViewsControl}
+                    </div>
+                    <div
+                      id="work-list-filters"
+                      hidden={!filtersOpen}
+                      className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-3.5 text-xs"
                     >
-                      <SlidersHorizontal className="size-3.5" />
-                      Filters
-                      {!!secondaryFilters && (
-                        <span className="studio-list-filter-count">{secondaryFilters}</span>
-                      )}
-                    </Button>
-                  </div>
-                  <div id="work-list-filters" hidden={!filtersOpen}>
-                    <div className="studio-list-filter-fields">
-                      <ChoicePicker
-                        aria-label={mode === 'issues' ? 'Issue source' : 'Pipeline source'}
-                        className="h-8 w-auto max-w-72 text-xs"
-                        value={project}
-                        onValueChange={(value) => {
-                          void (chooseReader?.(value) ?? Promise.resolve())
-                            .then(() => setProject(value))
-                            .catch((cause: unknown) =>
-                              setError(cause instanceof Error ? cause.message : String(cause)),
-                            )
-                          setState('all')
-                        }}
-                      >
-                        <option value="">All sources</option>
-                        {sources.map((source) => (
-                          <option key={source.key} value={source.key}>
-                            {source.name} · {source.runtimeName}
-                          </option>
-                        ))}
-                      </ChoicePicker>
-                      {mode === 'issues' && (
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <ChoicePicker
-                          aria-label="Project links"
-                          className="h-8 w-auto text-xs"
-                          value={linked}
-                          onValueChange={setLinked}
-                        >
-                          <option value="all">All project links</option>
-                          <option value="unlinked">Not linked to a project</option>
-                          <option value="linked">Linked to a project</option>
-                        </ChoicePicker>
-                      )}
-                      <ChoicePicker
-                        aria-label="Sort results"
-                        className="h-8 w-auto text-xs"
-                        value={sort}
-                        onValueChange={setSort}
-                      >
-                        <option value="updated">Recently updated</option>
-                        <option value="project">Source</option>
-                        <option value="title">{uiText('Title')}</option>
-                      </ChoicePicker>
-                      {(hasFilters || sort !== 'updated') && (
-                        <Button
-                          className="h-8 text-xs"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setSearch('')
-                            setLinked('all')
-                            setState(defaultState)
-                            setProject('')
-                            setSort('updated')
+                          aria-label={mode === 'issues' ? 'Issue source' : 'Pipeline source'}
+                          className={filterSelectClass}
+                          value={project}
+                          onValueChange={(value) => {
+                            void (chooseReader?.(value) ?? Promise.resolve())
+                              .then(() => setProject(value))
+                              .catch((cause: unknown) =>
+                                setError(cause instanceof Error ? cause.message : String(cause)),
+                              )
+                            setState('all')
                           }}
                         >
-                          Clear filters
-                        </Button>
-                      )}
+                          <option value="">All sources</option>
+                          {sources.map((source) => (
+                            <option key={source.key} value={source.key}>
+                              {source.name} · {source.runtimeName}
+                            </option>
+                          ))}
+                        </ChoicePicker>
+                        {mode === 'issues' && (
+                          <ChoicePicker
+                            aria-label="Project links"
+                            className={filterSelectClass}
+                            value={linked}
+                            onValueChange={setLinked}
+                          >
+                            <option value="all">All project links</option>
+                            <option value="unlinked">Not linked to a project</option>
+                            <option value="linked">Linked to a project</option>
+                          </ChoicePicker>
+                        )}
+                        <ChoicePicker
+                          aria-label="Sort results"
+                          className={filterSelectClass}
+                          value={sort}
+                          onValueChange={setSort}
+                        >
+                          <option value="updated">Recently updated</option>
+                          <option value="project">Source</option>
+                          <option value="title">{uiText('Title')}</option>
+                        </ChoicePicker>
+                        {(hasFilters || sort !== 'updated') && (
+                          <Button
+                            className="h-8 text-xs text-ink-secondary hover:text-ink-primary"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setSearch('')
+                              setLinked('all')
+                              setState(defaultState)
+                              setProject('')
+                              setSort('updated')
+                            }}
+                          >
+                            Clear filters
+                          </Button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </div>
-              )}
+                  </>
+                )}
+              </div>
             </div>
           </div>
           {pipelineRunNotice && (
-            <p
-              id="pipeline-run-notice"
-              className="flex flex-wrap items-center gap-x-2 border-b border-border/70 px-3 py-1 text-xs text-muted-foreground"
-            >
-              <span>{pipelineRunNotice}</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2 text-xs"
-                onClick={() => host.navigate({ viewId: 'source-control' })}
+            <div className={`shrink-0 ${selected ? 'px-3 pb-2' : 'px-4 pb-2 sm:px-5'}`}>
+              <p
+                id="pipeline-run-notice"
+                className={`${containerClass} flex flex-wrap items-center gap-x-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3 py-1.5 text-xs text-ink-secondary`}
               >
-                Sources
-              </Button>
-            </p>
+                <span>{pipelineRunNotice}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => host.navigate({ viewId: 'source-control' })}
+                >
+                  Sources
+                </Button>
+              </p>
+            </div>
           )}
           {error && (
-            <p role="alert" className="px-5 py-2 text-xs text-destructive">
-              {error}
-            </p>
+            <div className={`shrink-0 ${selected ? 'px-3 pb-2' : 'px-4 pb-2 sm:px-5'}`}>
+              <p
+                role="alert"
+                className={`${containerClass} rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 px-3 py-2 text-xs text-status-error`}
+              >
+                {error}
+              </p>
+            </div>
           )}
           <div
             ref={list}
             tabIndex={-1}
-            className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-3"
+            className={`relative min-h-0 min-w-0 flex-1 overflow-y-auto ${selected ? 'px-2.5 py-2.5' : 'px-4 pb-8 pt-1 sm:px-5'}`}
           >
-            <p
-              role="status"
-              aria-live="polite"
-              className="pointer-events-none absolute bottom-3 left-5 z-10 rounded-md border bg-popover px-2 py-1 text-xs text-muted-foreground empty:hidden"
-            >
-              {opening
-                ? 'Opening on its computer…'
-                : busy
-                  ? `${visiblePages.some((page) => page.items.length) ? 'Updating' : 'Loading'} ${mode}…`
-                  : visiblePages.length && !visiblePages.some((page) => page.reader.connected)
-                    ? visiblePages.some((page) => page.items.length)
-                      ? 'Offline · showing saved results.'
-                      : `Connect to load ${mode}.`
-                    : ''}
-            </p>
-            {!sources.length &&
-              (isJira ? (
-                <EmptyState
-                  icon={<CircleDot />}
-                  title="Connect Jira"
-                  description="Browse Jira issues and link them to code projects when you’re ready to work on them."
-                  action={
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={opening}
-                      onClick={() => void chooseSource('settings')}
-                    >
-                      Connect Jira
-                    </Button>
-                  }
-                />
-              ) : (
-                <div className="space-y-3 py-8 text-sm text-muted-foreground">
-                  <p>Connect a code project to browse its issues.</p>
-                </div>
-              ))}
-            {!!sourceProblems.length && (
-              <div
-                className="mb-4 space-y-2 rounded-xl border bg-muted/15 p-3"
-                aria-label="Issue source status"
-              >
-                {sourceProblems.map((page) => (
-                  <div key={page.source.key} className="flex items-start gap-2 text-xs">
-                    <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium">
-                        {page.source.name}
-                        <span className="font-normal text-muted-foreground">
-                          {' '}
-                          · {page.source.runtimeName}
-                        </span>
-                      </p>
-                      <p
-                        role={page.error || page.optionsError ? 'alert' : 'status'}
-                        className="mt-1 break-words text-muted-foreground"
-                      >
-                        {page.error ||
-                          page.optionsError ||
-                          (mode === 'issues'
-                            ? page.options?.issueNotice
-                            : page.options?.pipelineNotice)}
-                      </p>
+            <div className={`${containerClass} space-y-4`}>
+              {!sources.length &&
+                (isJira ? (
+                  <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10">
+                    <EmptyState
+                      icon={<CircleDot />}
+                      title="Connect Jira"
+                      description="Browse Jira issues and link them to code projects when you’re ready to work on them."
+                      action={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={opening}
+                          onClick={() => void chooseSource('settings')}
+                        >
+                          Connect Jira
+                        </Button>
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
+                    <div className="flex size-10 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 text-ink-secondary">
+                      <CircleDot className="size-5" />
                     </div>
-                    {(page.error || page.optionsError) && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy || !page.reader.connected}
-                        onClick={refresh}
-                      >
-                        {uiText('Retry')}
-                      </Button>
-                    )}
-                    {mode === 'issues' && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={opening || !page.source.connected}
-                        onClick={() => void chooseSource('settings', page.source)}
-                      >
-                        {page.source.jira ? 'Manage Jira' : 'Connect Jira'}
-                      </Button>
-                    )}
+                    <p className="text-sm font-semibold text-ink-primary">No issue sources yet</p>
+                    <p className="text-xs leading-relaxed text-ink-secondary">
+                      Connect a code project to browse its issues.
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                      {mode === 'issues' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={opening}
+                          onClick={() => void chooseSource('settings')}
+                        >
+                          Manage issue sources
+                        </Button>
+                      )}
+                      {mode === 'issues' && linearSources.length > 0 && (
+                        <Button size="sm" variant="ghost" onClick={() => setShowLinear(true)}>
+                          <ListTodo aria-hidden="true" className="size-3.5" />
+                          Browse Linear issues
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 ))}
-              </div>
-            )}
-            {!busy && !!sources.length && !rows.length && (
-              <div className="mx-auto flex max-w-sm flex-col items-center gap-3 py-12 text-center">
-                <CircleDot className="size-7 text-muted-foreground/60" />
-                <p className="text-sm font-medium">
-                  {isJira && !hasFilters
-                    ? 'No open issues found'
-                    : hasFilters
-                      ? `No matching ${mode}`
-                      : mode === 'issues'
-                        ? project
-                          ? 'No issues found'
-                          : 'Your issues, in one place'
-                        : 'No pipeline runs yet'}
-                </p>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {isJira && !hasFilters
-                    ? 'Try all statuses to see completed work, or check your issue sources.'
-                    : hasFilters
-                      ? 'Try another search or state, or check your issue sources.'
-                      : mode === 'issues'
-                        ? project
-                          ? 'No issues are available for this source.'
-                          : sourceKind === 'jira'
-                            ? 'Browse Jira issues and link them to code projects when you are ready to work on them.'
-                            : 'Browse issues from your code projects.'
-                        : 'Runs from your connected project will appear here.'}
-                </p>
-                {isJira && !hasFilters ? (
-                  <Button size="sm" variant="outline" onClick={() => setState('all')}>
-                    Show all issues
-                  </Button>
-                ) : hasFilters ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setSearch('')
-                      setLinked('all')
-                      setState(defaultState)
-                      setProject('')
-                      if (isJira) setJiraFilters({})
-                      if (isJira) setSelected(null)
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : (
-                  mode === 'issues' && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void chooseSource('settings')}
-                    >
-                      Manage issue sources
-                    </Button>
-                  )
-                )}
-              </div>
-            )}
-            {isJira ? (
-              !!sources.length && (
-                <JiraIssueList
-                  layout={jiraLayout}
-                  rows={rows.flatMap((row) =>
-                    'state' in row.item ? [{ ...row, item: row.item }] : [],
-                  )}
-                  selected={selected}
-                  opening={opening}
-                  onOpen={open}
-                />
-              )
-            ) : (
-              <div className="studio-work-list">
-                {rows.map(({ source, item, stale, provider }) => (
-                  <button
-                    type="button"
-                    key={jiraIssueRowKey(source, item.id)}
-                    data-work-item={jiraIssueRowKey(source, item.id)}
-                    disabled={opening}
-                    aria-current={
-                      selected?.source.scope === source.scope && selected.id === item.id
-                        ? 'true'
-                        : undefined
-                    }
-                    className={`studio-collection-row w-full text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${selected?.source.scope === source.scope && selected.id === item.id ? 'studio-nav-selected' : ''}`}
-                    onClick={() => void open(source, item.id, item.url)}
-                  >
-                    <div className="studio-collection-body">
-                      <div className="studio-collection-meta">
-                        {'status' in item ? (
-                          <PipelineState status={item.status} plain />
-                        ) : (
-                          <span
-                            className={`studio-collection-status ${item.state === 'closed' ? 'text-status-done' : 'text-status-success'}`}
-                          >
-                            {item.state === 'closed' ? (
-                              <CircleCheck aria-hidden className="size-3.5" />
-                            ) : (
-                              <CircleDot aria-hidden className="size-3.5" />
-                            )}
-                            {item.state.charAt(0).toUpperCase() + item.state.slice(1)}
+              {!!sourceProblems.length && (
+                <div
+                  className="space-y-2.5 rounded-[var(--radius-card)] border border-status-warning/25 bg-surface-l3 p-3.5"
+                  aria-label="Issue source status"
+                >
+                  {sourceProblems.map((page) => (
+                    <div key={page.source.key} className="flex items-start gap-2.5 text-xs">
+                      <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-status-warning" />
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium text-ink-primary">
+                          {page.source.name}
+                          <span className="font-normal text-ink-tertiary">
+                            {' '}
+                            · {page.source.runtimeName}
                           </span>
-                        )}
-                        <span className="min-w-0 truncate">
-                          {'status' in item ? `Run ${item.number || item.id}` : issueLabel(item.id)}{' '}
-                          · {source.name}
-                          {source.jira
-                            ? ` · ${source.jira.project}`
-                            : provider && provider !== 'jira'
-                              ? ` · ${forgeLabels[provider]}`
-                              : ''}
-                        </span>
-                        {'state' in item && <span>{item.type}</span>}
+                        </p>
+                        <p
+                          role={page.error || page.optionsError ? 'alert' : 'status'}
+                          className="mt-1 break-words text-ink-secondary"
+                        >
+                          {page.error ||
+                            page.optionsError ||
+                            (mode === 'issues'
+                              ? page.options?.issueNotice
+                              : page.options?.pipelineNotice)}
+                        </p>
                       </div>
-                      <span className="studio-collection-title">{item.title}</span>
-                      <div className="studio-collection-context">
-                        <span className="inline-flex min-w-0 items-center gap-1">
-                          <Monitor className="size-3 shrink-0" />
-                          <span className="truncate">
-                            {source.runtimeName}
-                            {!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
-                          </span>
-                        </span>
-                        {'status' in item ? (
-                          <>
-                            <span className="inline-flex min-w-0 items-center gap-1">
-                              <GitBranch className="size-3 shrink-0" />
-                              <span className="truncate">{item.ref}</span>
-                            </span>
-                            <span>{item.actor}</span>
-                          </>
-                        ) : (
-                          <>
-                            {source.jira && (
-                              <span>{source.projectLinks?.[item.id] ?? 'No project linked'}</span>
-                            )}
-                            <span>{item.author}</span>
-                            {item.priority && (
-                              <span className="studio-collection-label">
-                                Priority: {item.priority}
-                              </span>
-                            )}
-                            <span className="text-foreground/80">
-                              {(item.assigneeNames ?? item.assignees).length
-                                ? `Assigned to ${(item.assigneeNames ?? item.assignees).join(', ')}`
-                                : 'Unassigned'}
-                            </span>
-                            {item.labels.slice(0, 3).map((label) => (
-                              <span className="studio-collection-label" key={label} title={label}>
-                                {label}
-                              </span>
-                            ))}
-                            {item.labels.length > 3 && (
-                              <span title={item.labels.slice(3).join(', ')}>
-                                +{item.labels.length - 3} labels
-                              </span>
-                            )}
-                          </>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {(page.error || page.optionsError) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            disabled={busy || !page.reader.connected}
+                            onClick={refresh}
+                          >
+                            {uiText('Retry')}
+                          </Button>
+                        )}
+                        {mode === 'issues' && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            disabled={opening || !page.source.connected}
+                            onClick={() => void chooseSource('settings', page.source)}
+                          >
+                            {page.source.jira ? 'Manage Jira' : 'Connect Jira'}
+                          </Button>
                         )}
                       </div>
                     </div>
-                    <time
-                      className="studio-collection-date"
-                      dateTime={item.updatedAt}
-                      title={item.updatedAt ? formatDateTime(item.updatedAt) : undefined}
+                  ))}
+                </div>
+              )}
+              {!busy && !!sources.length && !rows.length && (
+                <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
+                  <div className="flex size-10 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 text-ink-tertiary">
+                    <CircleDot className="size-5" />
+                  </div>
+                  <p className="text-sm font-semibold text-ink-primary">
+                    {isJira && !hasFilters
+                      ? 'No open issues found'
+                      : hasFilters
+                        ? `No matching ${mode}`
+                        : mode === 'issues'
+                          ? project
+                            ? 'No issues found'
+                            : 'Your issues, in one place'
+                          : 'No pipeline runs yet'}
+                  </p>
+                  <p className="text-xs leading-relaxed text-ink-secondary">
+                    {isJira && !hasFilters
+                      ? 'Try all statuses to see completed work, or check your issue sources.'
+                      : hasFilters
+                        ? 'Try another search or state, or check your issue sources.'
+                        : mode === 'issues'
+                          ? project
+                            ? 'No issues are available for this source.'
+                            : sourceKind === 'jira'
+                              ? 'Browse Jira issues and link them to code projects when you are ready to work on them.'
+                              : 'Browse issues from your code projects.'
+                          : 'Runs from your connected project will appear here.'}
+                  </p>
+                  {isJira && !hasFilters ? (
+                    <Button size="sm" variant="outline" onClick={() => setState('all')}>
+                      Show all issues
+                    </Button>
+                  ) : hasFilters ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setSearch('')
+                        setLinked('all')
+                        setState(defaultState)
+                        setProject('')
+                        if (isJira) setJiraFilters({})
+                        if (isJira) setSelected(null)
+                      }}
                     >
-                      {item.updatedAt && !Number.isNaN(Date.parse(item.updatedAt))
-                        ? formatDateTime(item.updatedAt, { dateStyle: 'medium' })
-                        : ''}
-                    </time>
-                  </button>
-                ))}
-              </div>
-            )}
-            {visiblePages.map((page) => (
-              <div key={page.source.key} className="mt-3 text-xs">
-                {page.next && (
-                  <Button
-                    className="mt-2"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !page.reader.connected}
-                    onClick={() => void more(page.source.key)}
-                  >
-                    Load more · {page.source.name} · {page.source.runtimeName}
-                  </Button>
-                )}
-              </div>
-            ))}
+                      Clear filters
+                    </Button>
+                  ) : (
+                    mode === 'issues' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void chooseSource('settings')}
+                      >
+                        Manage issue sources
+                      </Button>
+                    )
+                  )}
+                </div>
+              )}
+              {isJira
+                ? !!sources.length && (
+                    <JiraIssueList
+                      layout={jiraLayout}
+                      compact={!!selected}
+                      rows={rows.flatMap((row) =>
+                        'state' in row.item ? [{ ...row, item: row.item }] : [],
+                      )}
+                      selected={selected}
+                      opening={opening}
+                      onOpen={open}
+                    />
+                  )
+                : !!rows.length && (
+                    <div
+                      className={
+                        selected
+                          ? 'space-y-1'
+                          : 'studio-work-list overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3'
+                      }
+                    >
+                      {rows.map(({ source, item, stale, provider }) => {
+                        const active =
+                          selected?.source.scope === source.scope && selected.id === item.id
+                        const assigneeList =
+                          'state' in item ? (item.assigneeNames ?? item.assignees) : []
+                        return (
+                          <button
+                            type="button"
+                            key={jiraIssueRowKey(source, item.id)}
+                            data-work-item={jiraIssueRowKey(source, item.id)}
+                            disabled={opening}
+                            aria-current={active ? 'true' : undefined}
+                            className={`studio-collection-row w-full text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${selected ? 'rounded-[var(--radius-control)] py-2 pl-3.5 pr-2.5' : 'px-4 py-3'} ${active ? 'studio-nav-selected' : ''}`}
+                            onClick={() => void open(source, item.id, item.url)}
+                          >
+                            <div className="studio-collection-body space-y-1">
+                              <div className="studio-collection-meta">
+                                {'status' in item ? (
+                                  <PipelineState status={item.status} plain />
+                                ) : (
+                                  <span
+                                    className={`studio-collection-status ${item.state === 'closed' ? 'text-status-done' : 'text-status-success'}`}
+                                  >
+                                    {item.state === 'closed' ? (
+                                      <CircleCheck aria-hidden className="size-3.5" />
+                                    ) : (
+                                      <CircleDot aria-hidden className="size-3.5" />
+                                    )}
+                                    {item.state.charAt(0).toUpperCase() + item.state.slice(1)}
+                                  </span>
+                                )}
+                                <span className="min-w-0 truncate">
+                                  <span className="font-mono font-medium text-ink-secondary">
+                                    {'status' in item
+                                      ? `Run ${item.number || item.id}`
+                                      : issueLabel(item.id)}
+                                  </span>{' '}
+                                  · {source.name}
+                                  {source.jira
+                                    ? ` · ${source.jira.project}`
+                                    : provider && provider !== 'jira'
+                                      ? ` · ${forgeLabels[provider]}`
+                                      : ''}
+                                </span>
+                                {'state' in item && item.type && (
+                                  <span
+                                    className={`inline-flex items-center rounded border px-1.5 py-0 text-[10px] font-medium ${issueTypePillClass(item.type)}`}
+                                  >
+                                    {item.type}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="studio-collection-title">{item.title}</span>
+                              <div className="studio-collection-context">
+                                <span className="inline-flex min-w-0 items-center gap-1">
+                                  <Monitor className="size-3 shrink-0" />
+                                  <span className="truncate">
+                                    {source.runtimeName}
+                                    {!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
+                                  </span>
+                                </span>
+                                {'status' in item ? (
+                                  <>
+                                    <span className="inline-flex min-w-0 items-center gap-1">
+                                      <GitBranch className="size-3 shrink-0" />
+                                      <span className="truncate">{item.ref}</span>
+                                    </span>
+                                    <span>{item.actor}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    {source.jira && (
+                                      <span className="inline-flex items-center gap-1">
+                                        <FolderGit2
+                                          aria-hidden="true"
+                                          className="size-3 shrink-0"
+                                        />
+                                        {source.projectLinks?.[item.id] ?? 'No project linked'}
+                                      </span>
+                                    )}
+                                    {item.author && <span>{item.author}</span>}
+                                    {item.priority && (
+                                      <span
+                                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issuePriorityPillClass(item.priority)}`}
+                                      >
+                                        Priority: {item.priority}
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`inline-flex items-center gap-1 ${assigneeList.length ? 'text-ink-secondary' : 'text-ink-tertiary'}`}
+                                    >
+                                      <User aria-hidden="true" className="size-3 shrink-0" />
+                                      {assigneeList.length
+                                        ? `Assigned to ${assigneeList.join(', ')}`
+                                        : 'Unassigned'}
+                                    </span>
+                                    {item.labels.slice(0, 3).map((label) => (
+                                      <span
+                                        className="max-w-44 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] leading-none text-ink-secondary"
+                                        key={label}
+                                        title={label}
+                                      >
+                                        {label}
+                                      </span>
+                                    ))}
+                                    {item.labels.length > 3 && (
+                                      <span
+                                        className="text-ink-tertiary"
+                                        title={item.labels.slice(3).join(', ')}
+                                      >
+                                        +{item.labels.length - 3} labels
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <time
+                              className="studio-collection-date"
+                              dateTime={item.updatedAt}
+                              title={item.updatedAt ? formatDateTime(item.updatedAt) : undefined}
+                            >
+                              {item.updatedAt && !Number.isNaN(Date.parse(item.updatedAt))
+                                ? formatDateTime(item.updatedAt, { dateStyle: 'medium' })
+                                : ''}
+                            </time>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+              {visiblePages.some((page) => page.next) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {visiblePages.map((page) =>
+                    page.next ? (
+                      <Button
+                        key={page.source.key}
+                        variant="outline"
+                        size="sm"
+                        disabled={busy || !page.reader.connected}
+                        onClick={() => void more(page.source.key)}
+                      >
+                        Load more · {page.source.name} · {page.source.runtimeName}
+                      </Button>
+                    ) : null,
+                  )}
+                </div>
+              )}
+            </div>
           </div>
+          <p
+            role="status"
+            aria-live="polite"
+            className="shrink-0 border-t border-border-hairline bg-surface-l2/80 px-4 py-1.5 text-xs text-ink-secondary empty:hidden"
+          >
+            {statusText}
+          </p>
         </div>
       </nav>
       {selected && (

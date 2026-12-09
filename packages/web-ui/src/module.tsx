@@ -67,7 +67,7 @@ const ModuleTitle = React.forwardRef<HTMLHeadingElement, React.HTMLAttributes<HT
       ref={ref}
       data-slot="module-title"
       className={cn(
-        'text-[var(--type-title-section-size)] leading-[var(--type-title-section-line)] font-[var(--type-title-section-weight)] tracking-[var(--type-title-section-tracking)] text-ink-primary truncate',
+        'text-[length:var(--type-title-section-size)] leading-[var(--type-title-section-line)] font-[var(--type-title-section-weight)] tracking-[var(--type-title-section-tracking)] text-ink-primary truncate',
         className,
       )}
       {...props}
@@ -84,7 +84,7 @@ const ModuleDescription = React.forwardRef<
     ref={ref}
     data-slot="module-description"
     className={cn(
-      'text-[var(--type-caption-meta-size)] leading-[var(--type-caption-meta-line)] text-ink-secondary',
+      'text-[length:var(--type-caption-meta-size)] leading-[var(--type-caption-meta-line)] text-ink-secondary',
       className,
     )}
     {...props}

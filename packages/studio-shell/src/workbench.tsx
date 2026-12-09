@@ -1513,7 +1513,7 @@ function WorkbenchContent({
                 {settingsTarget && (
                   <DialogContent
                     aria-describedby={undefined}
-                    className="studio-settings-dialog flex h-[min(82dvh,840px)] w-[calc(100%-1.5rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0"
+                    className="studio-settings-dialog flex h-[min(88dvh,920px)] w-[calc(100%-2rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0"
                     onCloseAutoFocus={(event) => {
                       const trigger = settingsTrigger.current
                       settingsTrigger.current = null
@@ -1522,13 +1522,11 @@ function WorkbenchContent({
                       restore?.focus({ preventScroll: true })
                     }}
                   >
-                    <DialogTitle className="flex h-14 shrink-0 items-center border-b px-5">
-                      {uiText('Settings')}
-                    </DialogTitle>
+                    <DialogTitle className="sr-only">{uiText('Settings')}</DialogTitle>
                     <SidebarHeaderLayout brand={null} collapsible={false}>
                       <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
                         <SettingsNav
-                          showHeading={false}
+                          showHeading
                           views={settingsViews}
                           activeId={settingsTarget.viewId}
                           initialField={

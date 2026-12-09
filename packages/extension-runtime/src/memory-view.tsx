@@ -279,12 +279,15 @@ function MemorySettings() {
           </p>
         )}
         {result?.entries.length === 0 && (
-          <p role="status" className="rounded-lg border p-4 text-sm text-muted-foreground">
+          <p
+            role="status"
+            className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4 text-xs text-muted-foreground"
+          >
             {query.trim() ? 'No saved notes match your search.' : 'No saved notes in this scope.'}
           </p>
         )}
         {!!result?.entries.length && (
-          <ul className="divide-y rounded-lg border">
+          <ul className="divide-y divide-border-hairline rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
             {result.entries.map((entry) => (
               <li key={entry.key} className="flex items-start gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
@@ -391,7 +394,7 @@ function MemorySettings() {
         </DialogContent>
       </Dialog>
       <form
-        className="grid gap-3 rounded-lg border p-4"
+        className="grid gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4"
         onSubmit={(event) => {
           event.preventDefault()
           void run(async () => {

@@ -13,6 +13,7 @@ import {
   type Task,
   type ThreadInfoSectionId,
   orderedThreadInfoSections,
+  reasoningShortLabel,
   resolveScopedAgents,
   resolveTaskAgent,
   threadInfoSummarySections,
@@ -44,12 +45,15 @@ import { HarnessSettings } from './harness-settings'
 import { useMobilePreferences } from '../../runtime/preferences/app-preferences'
 import { taskHarnessLabel } from '../creation/harness-choices'
 import { ProjectIcon } from '../../scm/connections/project-icon'
+import { HarnessIcon } from '../../agents/harness-icon'
+import { useCachedModelCatalog } from '../../agents/use-model-catalog'
 
 function ProjectRow({
   label,
   icon,
   secondary = false,
   detail,
+  detailIcon,
   expanded,
   disabled = false,
   onPress,
@@ -58,6 +62,7 @@ function ProjectRow({
   icon?: IconName
   secondary?: boolean
   detail?: string
+  detailIcon?: ReactNode
   expanded?: boolean
   disabled?: boolean
   onPress: () => void
@@ -102,9 +107,15 @@ function ProjectRow({
           {label}
         </Text>
         {!!detail && (
-          <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>
-            {detail}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
+            {detailIcon}
+            <Text
+              numberOfLines={2}
+              style={{ color: colors.muted, fontSize: 12, lineHeight: 17, flexShrink: 1 }}
+            >
+              {detail}
+            </Text>
+          </View>
         )}
       </View>
       <Icon name={expanded ? 'down' : 'next'} size={14} color={colors.muted} />
@@ -151,7 +162,37 @@ export function TaskProjectSheet({
       snapshot?.workspace.agents ?? [],
     ),
   )
-  const agentLabel = taskHarnessLabel(task, agent, snapshot?.acpInstallations ?? [])
+  const displayHarness = task.pendingHarness?.harness ?? agent
+  const { modelName, catalog: modelCatalog } = useCachedModelCatalog(
+    displayHarness,
+    profile ?? undefined,
+  )
+  const automaticMode = task.modelSelection === 'auto' || task.modelSelection === 'smart'
+  const reasoning = automaticMode
+    ? task.modelSelectionDifficulty || 'auto'
+    : task.modelSelection
+      ? ''
+      : displayHarness?.reasoning || ''
+  const reasoningLabel = reasoningShortLabel(reasoning)
+  const agentLabel = [
+    taskHarnessLabel(
+      task,
+      displayHarness
+        ? {
+            ...(agent ?? displayHarness),
+            ...displayHarness,
+            id: agent?.id ?? `task:${task.id}`,
+            name: agent?.name ?? displayHarness.provider,
+          }
+        : undefined,
+      snapshot?.acpInstallations ?? [],
+      modelName,
+      modelCatalog?.harness?.name,
+    ),
+    reasoningLabel,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const scope = JSON.stringify([profile?.id, task.id])
   const [detailsScope, setDetailsScope] = useState<string>()
   const details = detailsScope === scope
@@ -235,6 +276,15 @@ export function TaskProjectSheet({
               }
               icon="agents"
               detail={agentLabel}
+              detailIcon={
+                !task.modelSelection && displayHarness ? (
+                  <HarnessIcon
+                    provider={displayHarness.provider}
+                    harness={displayHarness}
+                    size={13}
+                  />
+                ) : undefined
+              }
               expanded={modelSettings && details}
               disabled={settingsBusy}
               onPress={() => {

@@ -21,6 +21,7 @@ import {
   type RuntimeProfile,
 } from '@dovo/studio-core'
 import type { BrowserProfile } from '@dovo/protocol'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Button, Checkbox, Input, ChoicePicker } from '@dovo/studio-ui'
 import { SettingsPage, SettingsGroup, SettingRow, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
@@ -116,6 +117,8 @@ function DefaultBrowser() {
 function ProfileName({
   profile,
   disabled,
+  expanded,
+  onToggle,
   onSave,
   onRemove,
   routing,
@@ -124,6 +127,8 @@ function ProfileName({
 }: {
   profile: BrowserProfile
   disabled: boolean
+  expanded: boolean
+  onToggle: () => void
   routing: boolean
   timezoneSupported?: boolean
   saving: boolean
@@ -207,199 +212,255 @@ function ProfileName({
   const validTimezone =
     !timezone ||
     decodeResult(browserProfilesSchema, [{ ...profile, id: 'default', timezone }]).success
+  const engineLabel =
+    saved.engine === 'custom'
+      ? 'Custom search'
+      : (browserSearchProviders.find((provider) => provider.id === saved.engine)?.name ??
+        saved.engine)
+  const ruleCount = profile.linkDomains?.length ?? 0
+  const summaryParts = [
+    engineLabel,
+    saved.language,
+    routing && ruleCount > 0 ? `${ruleCount} ${ruleCount === 1 ? 'rule' : 'rules'}` : '',
+    saved.timezone || '',
+  ].filter(Boolean)
+  const isOpen = expanded || dirty
   return (
-    <form
-      aria-label={`Browser profile ${profile.name}`}
-      className="studio-browser-profile-fields flex flex-wrap items-center gap-2"
-      onSubmit={async (event) => {
-        event.preventDefault()
-        if (validLanguage && validDomains && validSearch && validTimezone)
-          if (
-            await onSave({
-              ...profile,
-              name: name.trim(),
-              language: Intl.getCanonicalLocales(language)[0]!,
-              timezone: timezone.trim() || undefined,
-              linkDomains,
-              emoji: emoji || undefined,
-              search,
-              keepSessionCookies,
-              doNotTrack,
-            })
-          )
-            setEdits({})
-      }}
-    >
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        Profile icon
-        <ChoicePicker
-          aria-label={`Emoji for ${profile.name}`}
-          value={emoji}
-          onValueChange={setEmoji}
-          disabled={disabled}
-          className="w-36"
+    <div className="py-2.5 first:pt-0 last:pb-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-label={`Configure profile ${profile.name}`}
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <option value="">Initials</option>
-          {emoji && !profileEmojis.some(([value]) => value === emoji) && (
-            <option value={emoji}>{emoji}</option>
+          {isOpen ? (
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           )}
-          {profileEmojis.map(([value, label]) => (
-            <option key={value} value={value}>
-              {value} {label}
-            </option>
-          ))}
-        </ChoicePicker>
-      </label>
-      <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
-        Profile name
-        <Input
-          aria-label={`Name for ${profile.name}`}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          maxLength={100}
-          disabled={disabled}
-        />
-      </label>
-      <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
-        Website language
-        <Input
-          aria-label={`Language for ${profile.name}`}
-          value={language}
-          placeholder="en-US"
-          maxLength={100}
-          disabled={disabled}
-          aria-invalid={!validLanguage}
-          onChange={(event) => setLanguage(event.target.value)}
-        />
-      </label>
-      <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
-        Default search engine
-        <ChoicePicker
-          aria-label={`Search engine for ${profile.name}`}
-          value={engine}
-          disabled={disabled}
-          onValueChange={(value) => {
-            if (value === 'custom') setEngine(value)
-            else {
-              const provider = browserSearchProviders.find((provider) => provider.id === value)
-              if (provider) setEngine(provider.id)
-            }
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[0.8125rem] font-medium text-foreground">
+              {profile.emoji ? `${profile.emoji} ` : ''}
+              {profile.name}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {summaryParts.join(' · ')}
+            </span>
+          </span>
+        </button>
+        {profile.id !== 'default' && !isOpen && (
+          <Button
+            title={`Remove ${profile.name}`}
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            onClick={onRemove}
+          >
+            {uiText('Remove')}
+          </Button>
+        )}
+      </div>
+      {isOpen && (
+        <form
+          aria-label={`Browser profile ${profile.name}`}
+          className="studio-browser-profile-fields mt-3 flex flex-wrap items-center gap-2.5 border-t border-border-hairline pt-3"
+          onSubmit={async (event) => {
+            event.preventDefault()
+            if (validLanguage && validDomains && validSearch && validTimezone)
+              if (
+                await onSave({
+                  ...profile,
+                  name: name.trim(),
+                  language: Intl.getCanonicalLocales(language)[0]!,
+                  timezone: timezone.trim() || undefined,
+                  linkDomains,
+                  emoji: emoji || undefined,
+                  search,
+                  keepSessionCookies,
+                  doNotTrack,
+                })
+              )
+                setEdits({})
           }}
         >
-          {browserSearchProviders.map((provider) => (
-            <option key={provider.id} value={provider.id}>
-              {provider.name}
-            </option>
-          ))}
-          <option value="custom">Custom URL</option>
-        </ChoicePicker>
-      </label>
-      {engine === 'custom' && (
-        <label className="flex min-w-0 basis-full flex-col gap-1 text-xs text-muted-foreground">
-          Search URL · use %s for the search term
-          <Input
-            aria-label={`Search URL for ${profile.name}`}
-            value={searchUrl}
-            onChange={(event) => setSearchUrl(event.target.value)}
-            placeholder="https://example.com/search?q=%s"
-            maxLength={4096}
-            disabled={disabled}
-            aria-invalid={!validSearch}
-          />
-          {!validSearch && (
-            <span role="alert">Enter an HTTP or HTTPS URL containing %s, without credentials.</span>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            Profile icon
+            <ChoicePicker
+              aria-label={`Emoji for ${profile.name}`}
+              value={emoji}
+              onValueChange={setEmoji}
+              disabled={disabled}
+              className="w-36"
+            >
+              <option value="">Initials</option>
+              {emoji && !profileEmojis.some(([value]) => value === emoji) && (
+                <option value={emoji}>{emoji}</option>
+              )}
+              {profileEmojis.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {value} {label}
+                </option>
+              ))}
+            </ChoicePicker>
+          </label>
+          <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
+            Profile name
+            <Input
+              aria-label={`Name for ${profile.name}`}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={100}
+              disabled={disabled}
+            />
+          </label>
+          <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
+            Website language
+            <Input
+              aria-label={`Language for ${profile.name}`}
+              value={language}
+              placeholder="en-US"
+              maxLength={100}
+              disabled={disabled}
+              aria-invalid={!validLanguage}
+              onChange={(event) => setLanguage(event.target.value)}
+            />
+          </label>
+          <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
+            Default search engine
+            <ChoicePicker
+              aria-label={`Search engine for ${profile.name}`}
+              value={engine}
+              disabled={disabled}
+              onValueChange={(value) => {
+                if (value === 'custom') setEngine(value)
+                else {
+                  const provider = browserSearchProviders.find((provider) => provider.id === value)
+                  if (provider) setEngine(provider.id)
+                }
+              }}
+            >
+              {browserSearchProviders.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.name}
+                </option>
+              ))}
+              <option value="custom">Custom URL</option>
+            </ChoicePicker>
+          </label>
+          {engine === 'custom' && (
+            <label className="flex min-w-0 basis-full flex-col gap-1 text-xs text-muted-foreground">
+              Search URL · use %s for the search term
+              <Input
+                aria-label={`Search URL for ${profile.name}`}
+                value={searchUrl}
+                onChange={(event) => setSearchUrl(event.target.value)}
+                placeholder="https://example.com/search?q=%s"
+                maxLength={4096}
+                disabled={disabled}
+                aria-invalid={!validSearch}
+              />
+              {!validSearch && (
+                <span role="alert">
+                  Enter an HTTP or HTTPS URL containing %s, without credentials.
+                </span>
+              )}
+            </label>
           )}
-        </label>
-      )}
-      {timezoneSupported !== undefined && (
-        <label className="flex min-w-0 basis-full flex-col gap-1 text-xs text-muted-foreground">
-          Time zone, blank uses the runtime time zone
-          <Input
-            aria-label={`Time zone for ${profile.name}`}
-            value={timezone}
-            disabled={disabled || !timezoneSupported}
-            placeholder="Europe/Amsterdam"
-            aria-invalid={!validTimezone}
-            onChange={(event) =>
-              setEdits((current) => ({ ...current, timezone: event.target.value }))
+          {timezoneSupported !== undefined && (
+            <label className="flex min-w-0 basis-full flex-col gap-1 text-xs text-muted-foreground">
+              Time zone, blank uses the runtime time zone
+              <Input
+                aria-label={`Time zone for ${profile.name}`}
+                value={timezone}
+                disabled={disabled || !timezoneSupported}
+                placeholder="Europe/Amsterdam"
+                aria-invalid={!validTimezone}
+                onChange={(event) =>
+                  setEdits((current) => ({ ...current, timezone: event.target.value }))
+                }
+              />
+              {!timezoneSupported && <span>Update this runtime to set a browser time zone.</span>}
+              {!validTimezone && <span role="alert">Enter a valid IANA time zone.</span>}
+            </label>
+          )}
+          {routing && (
+            <label className="flex min-w-0 basis-full flex-col gap-1 text-xs text-muted-foreground">
+              Open links in this profile
+              <Input
+                aria-label={`Link domains for ${profile.name}`}
+                value={domains}
+                disabled={disabled}
+                placeholder="teams.microsoft.com, example.com/work, *.example.com"
+                aria-invalid={!validDomains}
+                onChange={(event) => setDomains(event.target.value)}
+              />
+            </label>
+          )}
+          <label className="flex basis-full items-start gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              className="mt-0.5"
+              aria-label={`Send Do Not Track for ${profile.name}`}
+              checked={doNotTrack}
+              disabled={disabled}
+              onCheckedChange={(checked) => setDoNotTrack(checked === true)}
+            />
+            <span>
+              Send Do Not Track
+              <span className="block">
+                Ask websites not to track your browsing. Websites decide whether to honor this
+                request.
+              </span>
+            </span>
+          </label>
+          <label className="flex basis-full items-start gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              className="mt-0.5"
+              aria-label={`Keep signed in across restarts for ${profile.name}`}
+              checked={keepSessionCookies}
+              disabled={disabled}
+              onCheckedChange={(checked) => setKeepSessionCookies(checked === true)}
+            />
+            <span>
+              Keep signed in across restarts
+              <span className="block">
+                Retain session cookies. Websites can still require you to sign in again.
+              </span>
+            </span>
+          </label>
+          <Button
+            title={`Save name for ${profile.name}`}
+            size="sm"
+            type="submit"
+            disabled={
+              disabled ||
+              !name.trim() ||
+              !validLanguage ||
+              !validTimezone ||
+              !validDomains ||
+              !validSearch ||
+              (!dirty && unchangedSearch)
             }
-          />
-          {!timezoneSupported && <span>Update this runtime to set a browser time zone.</span>}
-          {!validTimezone && <span role="alert">Enter a valid IANA time zone.</span>}
-        </label>
+          >
+            {uiText('Save')}
+          </Button>
+          {profile.id !== 'default' && (
+            <Button
+              title={`Remove ${profile.name}`}
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              onClick={onRemove}
+            >
+              {uiText('Remove')}
+            </Button>
+          )}
+        </form>
       )}
-      {routing && (
-        <label className="flex min-w-0 basis-full flex-col gap-1 text-xs text-muted-foreground">
-          Open links in this profile
-          <Input
-            aria-label={`Link domains for ${profile.name}`}
-            value={domains}
-            disabled={disabled}
-            placeholder="teams.microsoft.com, example.com/work, *.example.com"
-            aria-invalid={!validDomains}
-            onChange={(event) => setDomains(event.target.value)}
-          />
-        </label>
-      )}
-      <label className="flex basis-full items-start gap-2 text-xs text-muted-foreground">
-        <Checkbox
-          className="mt-0.5"
-          aria-label={`Send Do Not Track for ${profile.name}`}
-          checked={doNotTrack}
-          disabled={disabled}
-          onCheckedChange={(checked) => setDoNotTrack(checked === true)}
-        />
-        <span>
-          Send Do Not Track
-          <span className="block">
-            Ask websites not to track your browsing. Websites decide whether to honor this request.
-          </span>
-        </span>
-      </label>
-      <label className="flex basis-full items-start gap-2 text-xs text-muted-foreground">
-        <Checkbox
-          className="mt-0.5"
-          aria-label={`Keep signed in across restarts for ${profile.name}`}
-          checked={keepSessionCookies}
-          disabled={disabled}
-          onCheckedChange={(checked) => setKeepSessionCookies(checked === true)}
-        />
-        <span>
-          Keep signed in across restarts
-          <span className="block">
-            Retain session cookies. Websites can still require you to sign in again.
-          </span>
-        </span>
-      </label>
-      <Button
-        title={`Save name for ${profile.name}`}
-        size="sm"
-        type="submit"
-        disabled={
-          disabled ||
-          !name.trim() ||
-          !validLanguage ||
-          !validTimezone ||
-          !validDomains ||
-          !validSearch ||
-          (!dirty && unchangedSearch)
-        }
-      >
-        {uiText('Save')}
-      </Button>
-      {profile.id !== 'default' && (
-        <Button
-          title={`Remove ${profile.name}`}
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          onClick={onRemove}
-        >
-          {uiText('Remove')}
-        </Button>
-      )}
-    </form>
+    </div>
   )
 }
 function Profiles({
@@ -416,11 +477,12 @@ function Profiles({
   timezoneSupported?: boolean
 }) {
   const [name, setName] = useState('')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useSettingsDraft(!!name.trim(), busy)
   const confirm = useConfirmation(JSON.stringify([profiles, disabled, busy]))
-  const update = async (next: BrowserProfile[], added = false) => {
+  const update = async (next: BrowserProfile[], addedId?: string) => {
     if (busy || disabled) return false
     setBusy(true)
     setError('')
@@ -431,7 +493,10 @@ function Profiles({
           'Check the profile details. Each link domain must be valid and assigned to only one profile.',
         )
       await save(parsed.data)
-      if (added) setName('')
+      if (addedId) {
+        setName('')
+        setExpandedId(addedId)
+      }
       return true
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -447,36 +512,49 @@ function Profiles({
           No profiles yet. Add one to keep website logins separate.
         </p>
       )}
-      {profiles.map((profile) => (
-        <ProfileName
-          key={profile.id}
-          profile={profile}
-          routing={routing}
-          timezoneSupported={timezoneSupported}
-          disabled={disabled || busy}
-          saving={busy}
-          onSave={(updated) =>
-            update(profiles.map((item) => (item.id === profile.id ? updated : item)))
-          }
-          onRemove={async () => {
-            if (
-              await confirm({
-                title: 'Remove browser profile?',
-                description:
-                  'This profile will leave the picker. Its saved website data will remain on this computer.',
-                confirmLabel: 'Remove profile',
-                destructive: true,
-              })
-            )
-              void update(profiles.filter((item) => item.id !== profile.id))
-          }}
-        />
-      ))}
+      {profiles.length > 0 && (
+        <div className="divide-y divide-border-hairline">
+          {profiles.map((profile) => (
+            <ProfileName
+              key={profile.id}
+              profile={profile}
+              expanded={expandedId === profile.id}
+              onToggle={() =>
+                setExpandedId((current) => (current === profile.id ? null : profile.id))
+              }
+              routing={routing}
+              timezoneSupported={timezoneSupported}
+              disabled={disabled || busy}
+              saving={busy}
+              onSave={(updated) =>
+                update(profiles.map((item) => (item.id === profile.id ? updated : item)))
+              }
+              onRemove={async () => {
+                if (
+                  await confirm({
+                    title: 'Remove browser profile?',
+                    description:
+                      'This profile will leave the picker. Its saved website data will remain on this computer.',
+                    confirmLabel: 'Remove profile',
+                    destructive: true,
+                  })
+                ) {
+                  if (expandedId === profile.id) setExpandedId(null)
+                  void update(profiles.filter((item) => item.id !== profile.id))
+                }
+              }}
+            />
+          ))}
+        </div>
+      )}
       <form
-        className="flex flex-wrap gap-2"
+        className="flex flex-wrap gap-2 border-t border-border-hairline pt-3"
         onSubmit={(event) => {
           event.preventDefault()
-          if (name.trim()) void update([...profiles, { id: randomUUID(), name: name.trim() }], true)
+          if (name.trim()) {
+            const id = randomUUID()
+            void update([...profiles, { id, name: name.trim() }], id)
+          }
         }}
       >
         <Input

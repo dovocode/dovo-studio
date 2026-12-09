@@ -29,7 +29,6 @@ for (const [path, name] of [
   ['../chat/composer/composer-activity', 'ComposerActivity'],
   ['../chat/thread/task-questions', 'TaskQuestions'],
   ['../chat/thread/review-comments-tray', 'ReviewCommentsTray'],
-  ['../chat/thread/bot-mentions-strip', 'BotMentionsStrip'],
   ['../chat/thread/plan-approval', 'PlanApproval'],
   ['../chat/thread/native-todos', 'NativeTodos'],
   ['../chat/thread/review-findings', 'ReviewFindings'],
@@ -572,8 +571,9 @@ try {
   await startupRetry.waitFor({ state: 'hidden' })
   assert.equal(await page.getByRole('alert').count(), 0)
   assert.deepEqual(errors, [])
+  await checkSteerScroll(browser, css)
   console.log(
-    'Thread following, composer resizing, long turn navigation, keyboard previews, reduced motion, reading-column action placement and Tune recovery passed.',
+    'Thread following, composer resizing, long turn navigation, steer anchoring, keyboard previews, reduced motion, reading-column action placement and Tune recovery passed.',
   )
 } catch (error) {
   if (page && !page.isClosed())
@@ -598,4 +598,269 @@ try {
   throw error
 } finally {
   await browser.close()
+}
+
+async function checkSteerScroll(browser, css) {
+  const steerMocks = {
+    '../task-creation/task-empty-state': 'export const TaskEmptyState=()=>null;',
+    '../../task-creation/task-empty-state': 'export const TaskEmptyState=()=>null;',
+    './task-pipeline-progress': 'export const TaskPipelineProgress=()=>null;',
+    '../chat/thread-sharing':
+      'export const ThreadSharing=()=>null;export const InlineThreadSuggestions=()=>null;',
+    '../chat/thread/use-task-viewed': 'export const useTaskViewed=()=>({});',
+    '../chat/composer/chat-image-edit':
+      'export const ChatImageEditProvider=({children})=>children;',
+    '../chat/composer/composer-activity': 'export const ComposerActivity=()=>null;',
+    '../chat/thread/task-questions': 'export const TaskQuestions=()=>null;',
+    '../chat/thread/task-secure-inputs': 'export const TaskSecureInputs=()=>null;',
+    '../chat/actions/run-controls': 'export const RunControls=()=>null;',
+    '../chat/thread/plan-approval': 'export const PlanApproval=()=>null;',
+    '../chat/thread/review-findings': 'export const ReviewFindings=()=>null;',
+    '../chat/thread/review-comments-tray': 'export const ReviewCommentsTray=()=>null;',
+    '../review/code-review-card': 'export const CodeReviewCard=()=>null;',
+    '../dialogs/task-pull-link-dialog': 'export const TaskPullLinkDialog=()=>null;',
+    './active-subagents-strip': 'export const ActiveSubagentsStrip=()=>null;',
+    './machine-handoff-notice': 'export const MachineHandoffNotice=()=>null;',
+    './spend-pause-notice': 'export const SpendPauseNotice=()=>null;',
+    './quota-resume-notice': 'export const QuotaResumeNotice=()=>null;',
+    '../chat/thread/preparation-progress': 'export const PreparationProgress=()=>null;',
+    './task-activity':
+      'export const TaskActivity=()=>null;export const useTaskActivity=()=>({tools:[],error:""});',
+    './mcp-sign-in': 'export const ThreadMcpSignIn=()=>null;',
+    './thread-action-card': 'export const ThreadActionCard=()=>null;',
+    './turn-announcer': 'export const TurnAnnouncer=()=>null;',
+    './pull-link-actions': 'export const PullLinkActions=()=>null;',
+    './thread-link-menu': 'export const ThreadLinkMenu=({children})=>children;',
+    './use-thread-search':
+      'export const useThreadSearch=()=>({matches:[],loading:false,hasMore:false,error:"",loadMore:async()=>{}});',
+    './chat-message': `
+      import { memo } from 'react';
+      export const ChatMessage = memo(function ChatMessage({ message, pending, turn }) {
+        if (message.role === 'assistant' && !message.text && turn?.status === 'running') {
+          return <article id={'message-steer-' + message.id} data-msg-id={message.id}><span className="sr-only">Working</span></article>;
+        }
+        return (
+          <article id={'message-steer-' + message.id} data-msg-id={message.id} style={{ minHeight: message.role === 'assistant' ? 1400 : 72, boxSizing: 'border-box', padding: 16 }}>
+            <div>{message.text}</div>
+            {pending && <p role="status" style={{ height: 18 }}>Sending…</p>}
+          </article>
+        );
+      });
+    `,
+    '../chat/composer/composer': `
+      export function Composer({ onPending }) {
+        window.sendSteerPending = (pending) => onPending(pending);
+        return <div style={{ height: 120 }}>Composer</div>;
+      }
+    `,
+    '@dovo/studio-core/interface-language':
+      'export const useInterfaceText=()=>(s)=>s;export const InterfaceText=({children})=>children;',
+    '@dovo/studio-core/state': `export { useState as useApplicationState } from 'react';`,
+    '@dovo/studio-core/scoped-error': `export const useScopedError = () => ['', () => {}];`,
+    '@dovo/studio-ui/clipboard': `export const copyTextToClipboard = async () => {};`,
+    '@dovo/studio-core': `
+      export * from '@dovo/protocol';
+      export const useStudioHost = () => ({ navigate: () => {}, openLink: () => {} });
+      export const reducedMotion = () => false;
+      export const useAppPreferences = () => ({ minimalComposer: false, collapseComposerOnScroll: false });
+      const store = {
+        snapshot: null,
+        connected: true,
+        connection: { address: 'http://127.0.0.1:1', token: 't', runtimeId: 1 },
+        activeRuntimeId: 1,
+        workspace: { repositories: [], tasks: [] },
+        runtimes: [],
+        request: async () => ({ ok: true }),
+        pendingMessages: () => [],
+      };
+      export const useWorkspace = () => store;
+      export const useWorkspaceSelector = (select) => select(store);
+      export const sameWorkspaceFields = (a, b) =>
+        Object.keys(a).length === Object.keys(b).length &&
+        Object.keys(b).every((k) => Object.is(a[k], b[k]));
+      export const formatDateTime = (v) => v;
+    `,
+    '@dovo/studio-ui': `
+      export * from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';
+      export const Button = ({ children, ...props }) => <button {...props}>{children}</button>;
+      export const IconButton = ({ children, label, ...props }) => <button aria-label={label} {...props}>{children}</button>;
+    `,
+    '@dovo/web-ui/conversation': `export * from '${root}packages/web-ui/src/conversation.tsx';`,
+  }
+  const steerBuilt = await build({
+    stdin: {
+      contents: `
+        import { createRoot } from 'react-dom/client';
+        import { useState } from 'react';
+        import { TaskConversation } from '${root}packages/extension-tasks/src/detail/task-conversation.tsx';
+        const initial = {
+          id: 'steer',
+          title: 'Steer thread',
+          status: 'running',
+          activeRunId: 'turn-2',
+          archived: false,
+          draft: '',
+          files: [],
+          queue: [],
+          messages: [
+            { id: 'u0', turnId: 'turn-0', role: 'user', text: 'First prompt', createdAt: '2026-01-01T00:00:00Z' },
+            { id: 'a0', turnId: 'turn-0', role: 'assistant', text: 'First answer', createdAt: '2026-01-01T00:00:01Z' },
+            { id: 'u1', turnId: 'turn-1', role: 'user', text: 'Second prompt', createdAt: '2026-01-01T00:01:00Z' },
+            { id: 'a1', turnId: 'turn-1', role: 'assistant', text: 'Second answer', createdAt: '2026-01-01T00:01:01Z' },
+            { id: 'u2', turnId: 'turn-2', role: 'user', text: 'Previous prompt', createdAt: '2026-01-01T00:02:00Z' },
+            { id: 'a2', turnId: 'turn-2', role: 'assistant', text: 'Running response', createdAt: '2026-01-01T00:02:01Z' },
+          ],
+          turns: [
+            { id: 'turn-0', runId: 'run-0', assistantId: 'a0', status: 'completed', agentId: 'ag', provider: 'acp', model: 'm', startedAt: '2026-01-01T00:00:00Z' },
+            { id: 'turn-1', runId: 'run-1', assistantId: 'a1', status: 'completed', agentId: 'ag', provider: 'acp', model: 'm', startedAt: '2026-01-01T00:01:00Z' },
+            { id: 'turn-2', runId: 'run-2', assistantId: 'a2', status: 'running', agentId: 'ag', provider: 'acp', model: 'm', startedAt: '2026-01-01T00:02:00Z' },
+          ],
+        };
+        function App() {
+          const [task, setTask] = useState(initial);
+          window.setSteerTask = setTask;
+          return <div style={{ height: 700, display: 'flex', flexDirection: 'column' }}><TaskConversation task={task} historyLoaded visible onReview={() => {}} /></div>;
+        }
+        createRoot(document.getElementById('app')).render(<App />);
+      `,
+      resolveDir: root,
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    format: 'iife',
+    platform: 'browser',
+    nodePaths: [root + 'packages/studio-ui/node_modules'],
+    define: { 'process.env.NODE_ENV': '"production"' },
+    plugins: [
+      {
+        name: 'steer-scroll-fixture',
+        setup(builder) {
+          builder.onResolve({ filter: /.*/ }, ({ path }) =>
+            Object.hasOwn(steerMocks, path) ? { path, namespace: 'mock' } : undefined,
+          )
+          builder.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({
+            contents: steerMocks[path],
+            loader: 'tsx',
+            resolveDir: root,
+          }))
+        },
+      },
+    ],
+  })
+  const steerPage = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const steerErrors = []
+  steerPage.on('pageerror', (error) => steerErrors.push(error.message))
+  try {
+    await steerPage.setContent(`<style>${css}</style><div id="app"></div>`)
+    await steerPage.addScriptTag({ content: steerBuilt.outputFiles[0].text })
+    await steerPage.waitForSelector('#message-steer-a2')
+    await steerPage.waitForFunction(() => {
+      const root = document.querySelector('[role=log] > div')
+      return root && root.scrollHeight - root.clientHeight - root.scrollTop < 3
+    })
+    // Record the mounted section DOM node for the running turn.
+    await steerPage.evaluate(() => {
+      window.runningSection = document.getElementById('turn-steer-u2')
+    })
+    // Scroll up 250px before sending a steer prompt: steering must bring the new steer prompt into view.
+    await steerPage.locator('[role=log]').hover()
+    await steerPage.mouse.wheel(0, -250)
+    await steerPage.waitForFunction(() => {
+      const root = document.querySelector('[role=log] > div')
+      return root && root.scrollHeight - root.clientHeight - root.scrollTop > 180
+    })
+    await steerPage.evaluate(() => {
+      window.sendSteerPending({
+        taskId: 'steer',
+        state: 'sending',
+        destination: 'thread',
+        message: {
+          id: 'u-steer',
+          role: 'user',
+          text: 'Steer to new direction',
+          createdAt: '2026-01-01T00:02:10Z',
+        },
+      })
+    })
+    await steerPage.waitForSelector('#message-steer-u-steer')
+    await steerPage.waitForFunction(() => {
+      const root = document.querySelector('[role=log] > div')
+      return root && root.scrollHeight - root.clientHeight - root.scrollTop < 3
+    })
+    assert.equal(
+      await steerPage.evaluate(() => document.querySelectorAll('section.studio-chat-turn').length),
+      3,
+      'Pending steer renders inside the active running turn without a temporary turn section',
+    )
+    // Detach slightly while the steer is in flight, then accept it from the runtime.
+    // The running turn section must stay mounted and scroll anchoring must keep u-steer in view
+    // instead of jumping back to the previous prompt u2.
+    await steerPage.mouse.wheel(0, -10)
+    await steerPage.waitForTimeout(60)
+    const steerTopBeforeAccept = await steerPage.evaluate(() => {
+      const root = document.querySelector('[role=log] > div')
+      const msg = document.getElementById('message-steer-u-steer')
+      return msg.getBoundingClientRect().top - root.getBoundingClientRect().top
+    })
+    await steerPage.evaluate(() => {
+      window.setSteerTask((t) => ({
+        ...t,
+        queue: [],
+        messages: [
+          ...t.messages,
+          {
+            id: 'u-steer',
+            turnId: 'turn-2',
+            role: 'user',
+            text: 'Steer to new direction',
+            createdAt: '2026-01-01T00:02:10Z',
+            steering: true,
+          },
+          {
+            id: 'a3',
+            turnId: 'turn-2',
+            role: 'assistant',
+            text: '',
+            createdAt: '2026-01-01T00:02:11Z',
+          },
+        ],
+        turns: t.turns.map((turn) =>
+          turn.id === 'turn-2' ? { ...turn, assistantId: 'a3' } : turn,
+        ),
+      }))
+    })
+    await steerPage.waitForSelector('#message-steer-a3', { state: 'attached' })
+    await steerPage.waitForTimeout(100)
+    const afterAccept = await steerPage.evaluate(() => {
+      const root = document.querySelector('[role=log] > div')
+      const steerMsg = document.getElementById('message-steer-u-steer')
+      const prevMsg = document.getElementById('message-steer-u2')
+      const rootRect = root.getBoundingClientRect()
+      const steerRect = steerMsg.getBoundingClientRect()
+      const prevRect = prevMsg.getBoundingClientRect()
+      return {
+        sameSection: document.getElementById('turn-steer-u2') === window.runningSection,
+        distFromBottom: root.scrollHeight - root.clientHeight - root.scrollTop,
+        steerTop: steerRect.top - rootRect.top,
+        steerVisible: steerRect.bottom > rootRect.top && steerRect.top < rootRect.bottom,
+        prevVisible: prevRect.bottom > rootRect.top && prevRect.top < rootRect.bottom,
+      }
+    })
+    assert.equal(afterAccept.sameSection, true, 'Accepting a steer keeps the active turn mounted')
+    assert.equal(afterAccept.steerVisible, true, 'Steer prompt stays visible after accept')
+    assert.equal(afterAccept.prevVisible, false, 'Viewport does not jump up to the previous prompt')
+    assert.ok(
+      Math.abs(afterAccept.steerTop - steerTopBeforeAccept) <= 20,
+      `Steer prompt stayed anchored instead of jumping (before=${steerTopBeforeAccept}, after=${afterAccept.steerTop})`,
+    )
+    assert.ok(
+      afterAccept.distFromBottom < 30,
+      `Scroll stayed near the bottom instead of jumping up (dist=${afterAccept.distFromBottom})`,
+    )
+    assert.deepEqual(steerErrors, [])
+  } finally {
+    await steerPage.close()
+  }
 }

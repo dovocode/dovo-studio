@@ -146,10 +146,13 @@ export function WorkspaceMigrationWizard({
         </FormField>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="mt-1 flex items-center justify-end gap-2 border-t border-border/60 pt-4">
+        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
+          Close
+        </Button>
         <Button
           type="button"
-          variant="outline"
+          variant={plan ? 'outline' : 'default'}
           disabled={!connected || busy}
           onClick={() => void runScan()}
         >
@@ -160,9 +163,6 @@ export function WorkspaceMigrationWizard({
             {busy ? 'Importing…' : 'Import workspace'}
           </Button>
         )}
-        <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
-          Close
-        </Button>
       </div>
 
       {plan && (

@@ -21,7 +21,7 @@ import {
   DialogDescription,
   FormField,
 } from '@dovo/studio-ui'
-import { ArrowRight, FolderGit2 } from 'lucide-react'
+import { ArrowRight, ChevronRight, FolderGit2, Sparkles } from 'lucide-react'
 export function WorkTaskLinks({
   repositoryId,
   jiraSourceId,
@@ -193,44 +193,49 @@ export function WorkTaskLinks({
   return (
     <section aria-label="Linked threads" className="space-y-3">
       {jiraSourceId && (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <FolderGit2 className="size-3.5" /> Dovo project
-            </span>
-            <ChoicePicker
-              aria-label="Linked Dovo project"
-              className="h-8 w-auto max-w-64 text-xs"
-              value={linkedProject?.id ?? ''}
-              disabled={disabled || !connected || busy || linking}
-              onValueChange={(value) => void linkProject(value)}
-            >
-              <option value="">Not linked</option>
-              {workspace.repositories.map((repository) => (
-                <option key={repository.id} value={repository.id}>
-                  {repository.name}
-                </option>
-              ))}
-            </ChoicePicker>
-            {linking && <span className="text-xs text-muted-foreground">Saving link…</span>}
+        <div className="space-y-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
+                <FolderGit2 aria-hidden="true" className="size-3.5 text-ink-tertiary" /> Dovo
+                project
+              </span>
+              <ChoicePicker
+                aria-label="Linked Dovo project"
+                className="h-8 w-auto max-w-64 bg-surface-l3 text-xs"
+                value={linkedProject?.id ?? ''}
+                disabled={disabled || !connected || busy || linking}
+                onValueChange={(value) => void linkProject(value)}
+              >
+                <option value="">Not linked</option>
+                {workspace.repositories.map((repository) => (
+                  <option key={repository.id} value={repository.id}>
+                    {repository.name}
+                  </option>
+                ))}
+              </ChoicePicker>
+              {linking && <span className="text-xs text-ink-tertiary">Saving link…</span>}
+            </div>
+            <p className="text-[11px] text-ink-tertiary">
+              Optional · saved in Dovo. This does not change the Jira issue.
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Optional · saved in Dovo. This does not change the Jira issue.
-          </p>
           {linkError && (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="text-xs text-status-error">
               {linkError}
             </p>
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
         <Button
           size="sm"
+          className="h-8 gap-1.5 text-xs"
           disabled={disabled || !connected || busy || linking}
           onClick={() => void start()}
           title="Open a draft with source context. Choose the model and checkout before sending."
         >
+          <Sparkles aria-hidden="true" className="size-3.5" />
           {busy
             ? 'Preparing…'
             : created
@@ -242,36 +247,42 @@ export function WorkTaskLinks({
                   : 'Investigate run'}
         </Button>
         {!related.length && (
-          <span className="text-xs text-muted-foreground">
-            Creates a draft · review before sending
-          </span>
+          <span className="text-xs text-ink-tertiary">Creates a draft · review before sending</span>
         )}
       </div>
       {error && !picking && (
-        <p role="alert" className="mt-2 text-xs text-destructive">
+        <p role="alert" className="mt-2 text-xs text-status-error">
           {error}
         </p>
       )}
       {related.length > 0 && (
-        <details className="text-xs">
-          <summary className="w-fit cursor-pointer py-1.5 text-muted-foreground hover:text-foreground">
-            {related.length} linked {related.length === 1 ? 'thread' : 'threads'}
+        <details className="group/links text-xs">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[var(--radius-sm)] py-1 font-medium text-ink-secondary transition-colors hover:text-ink-primary [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-ink-tertiary transition-transform group-open/links:rotate-90"
+            />
+            <span>
+              {related.length} linked {related.length === 1 ? 'thread' : 'threads'}
+            </span>
           </summary>
-          <div className="grid gap-1 pt-1">
+          <div className="mt-1.5 grid gap-1.5">
             {related.map((task) => (
               <button
                 key={task.id}
                 type="button"
-                className="flex min-w-0 items-center gap-2 rounded px-2 py-2 text-left text-xs hover:bg-muted"
+                className="group/item flex min-w-0 items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3 py-2 text-left text-xs transition-colors hover:border-border-default hover:bg-control-hover"
                 onClick={() =>
                   void openTask(task.id).catch((cause) =>
                     setError(cause instanceof Error ? cause.message : String(cause)),
                   )
                 }
               >
-                <span className="min-w-0 flex-1 truncate">{task.title}</span>
+                <span className="min-w-0 flex-1 truncate font-medium text-ink-primary">
+                  {task.title}
+                </span>
                 {jiraSourceId && (
-                  <span className="max-w-32 truncate text-muted-foreground">
+                  <span className="max-w-32 truncate rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[11px] text-ink-secondary">
                     {
                       workspace.repositories.find(
                         (repository) => repository.id === task.repositoryId,
@@ -279,10 +290,13 @@ export function WorkTaskLinks({
                     }
                   </span>
                 )}
-                <span className="text-muted-foreground">
+                <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-[11px] capitalize text-ink-secondary">
                   {task.archived ? 'Settled' : task.status}
                 </span>
-                <ArrowRight className="size-3.5 shrink-0" />
+                <ArrowRight
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-ink-tertiary transition-transform group-hover/item:translate-x-0.5 group-hover/item:text-ink-primary"
+                />
               </button>
             ))}
           </div>

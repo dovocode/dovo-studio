@@ -111,6 +111,7 @@
     "test:startup-checkout:browser": "node scripts/check-startup-checkout-browser.mjs",
     "test:git-primary-action:browser": "node scripts/check-repository-actions-browser.mjs && node scripts/check-task-branch-menu-browser.mjs && node scripts/check-git-primary-action-browser.mjs && node scripts/check-mobile-git-actions-browser.mjs",
     "test:task-lifecycle:browser": "node scripts/check-task-lifecycle-browser.mjs",
+    "test:archived-threads:browser": "node scripts/check-archived-threads-browser.mjs",
     "test:supervised-web:browser": "node scripts/check-supervised-web-browser.mjs",
     "test:web-workbench-history:browser": "pnpm --filter @dovo/api... -r build && pnpm --filter @dovo/web build && node scripts/check-web-workbench-history-browser.mjs",
     "test:startup-draft:browser": "node scripts/check-startup-draft-browser.mjs && node scripts/check-startup-sidebar-browser.mjs && node scripts/check-startup-composer-browser.mjs && node scripts/check-startup-waiting-browser.mjs",

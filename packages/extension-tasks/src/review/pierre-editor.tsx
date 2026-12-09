@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useMemo, useRef, type ComponentProps } from 'react'
+import { createPortal } from 'react-dom'
 import {
   parseDiffFromFile,
   getFiletypeFromFileName,
@@ -38,6 +39,7 @@ export function PierreEditor({
   findings = [],
   focusedLine,
   onFixFinding,
+  headerActionsTarget,
 }: {
   file: ChangedFile
   findings?: CodeFinding[]
@@ -46,6 +48,7 @@ export function PierreEditor({
   onEditingChange?: (editing: boolean) => void
   task: Task
   readOnly?: boolean
+  headerActionsTarget?: HTMLElement | null
   comments: Task['messages']
   onComment: (
     body: string,
@@ -230,71 +233,87 @@ export function PierreEditor({
       anchors.push({ side: 'additions', lineNumber: finding.line })
   }
   if (loadError) throw loadError
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-muted-foreground">
-          {file.path}
-          {dirty ? ' •' : ''}
-        </span>
-        {selection && onReference && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6 px-2 text-[0.625rem]"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => {
-              onReference(
-                formatCodeReference(
-                  file.path,
-                  selection.start,
-                  selection.end,
-                  selection.side === 'additions' ? file.after : file.before,
-                  selection.side === 'additions' ? 'new' : 'old',
-                ),
-              )
-              setSelection(null)
-            }}
-          >
-            Add reference to composer
-          </Button>
-        )}
+  const editorActions = (
+    <>
+      {headerActionsTarget && dirty && (
+        <span
+          aria-label="Unsaved changes"
+          title="Unsaved draft"
+          className="size-1.5 shrink-0 rounded-full bg-status-warning"
+        />
+      )}
+      {selection && onReference && (
         <Button
           size="sm"
-          variant={split ? 'secondary' : 'ghost'}
-          className="h-6 px-2 text-[0.625rem]"
-          aria-label="Split diff"
-          aria-pressed={split}
-          onClick={() => setSplit((v) => !v)}
+          variant="outline"
+          className="h-7 px-2 text-xs"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            onReference(
+              formatCodeReference(
+                file.path,
+                selection.start,
+                selection.end,
+                selection.side === 'additions' ? file.after : file.before,
+                selection.side === 'additions' ? 'new' : 'old',
+              ),
+            )
+            setSelection(null)
+          }}
         >
-          Split
+          Add reference to composer
         </Button>
-        {!readOnly && editing && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-6 px-2 text-[0.625rem]"
-            onClick={() => {
-              cancelEdit.current = true
-              setEditing(false)
-              setDirty(false)
-            }}
-          >
-            {uiText('Cancel')}
-          </Button>
-        )}
-        {!readOnly && (
-          <Button
-            size="sm"
-            disabled={!!selection}
-            variant={editing ? 'default' : 'outline'}
-            className="h-6 px-2 text-[0.625rem]"
-            onClick={() => setEditing((v) => !v)}
-          >
-            {editing ? 'Save draft' : 'Edit'}
-          </Button>
-        )}
-      </div>
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        className={`h-7 px-2 text-xs ${split ? 'bg-surface-selection text-ink-primary hover:bg-surface-selection' : 'text-ink-secondary hover:text-ink-primary'}`}
+        aria-label="Split diff"
+        aria-pressed={split}
+        onClick={() => setSplit((v) => !v)}
+      >
+        Split
+      </Button>
+      {!readOnly && editing && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+          onClick={() => {
+            cancelEdit.current = true
+            setEditing(false)
+            setDirty(false)
+          }}
+        >
+          {uiText('Cancel')}
+        </Button>
+      )}
+      {!readOnly && (
+        <Button
+          size="sm"
+          disabled={!!selection}
+          variant={editing ? 'default' : 'outline'}
+          className="h-7 px-2.5 text-xs"
+          onClick={() => setEditing((v) => !v)}
+        >
+          {editing ? 'Save draft' : 'Edit'}
+        </Button>
+      )}
+    </>
+  )
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {headerActionsTarget ? (
+        createPortal(editorActions, headerActionsTarget)
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-l2/40 px-3 py-1.5">
+          <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-secondary">
+            {file.path}
+            {dirty ? ' •' : ''}
+          </span>
+          {editorActions}
+        </div>
+      )}
       <Virtualizer className="studio-code min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]">
         <EditProvider createEditor={createEditor}>
           {ready ? (

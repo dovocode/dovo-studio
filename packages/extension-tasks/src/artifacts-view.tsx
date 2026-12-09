@@ -39,7 +39,11 @@ import {
 import { ArtifactSnapshot } from './chat/artifact-snapshot'
 import { ArtifactLibraryActions } from './chat/artifact-library-actions'
 import { ArtifactBrowser } from './chat/artifacts'
-import { ArtifactIcon } from './chat/artifact-presentation'
+import {
+  ArtifactFormatBadge,
+  ArtifactIcon,
+  artifactFormatTileClass,
+} from './chat/artifact-presentation'
 import { ArtifactSharedBadge } from './chat/artifact-shared-badge'
 import {
   artifactLibraryMemory,
@@ -92,26 +96,124 @@ const savedTime = (value: string) =>
     minute: '2-digit',
   })
 
-function ArtifactRow({ source, artifact }: Entry) {
+function ThreadStatePill({
+  state,
+  className,
+}: {
+  state: ArtifactLibraryEntry['threadState']
+  className?: string
+}) {
   return (
-    <>
-      <span className="studio-collection-body">
-        <span className="studio-collection-title line-clamp-2" title={artifact.title}>
-          {artifact.title}
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[10.5px] font-medium capitalize leading-none text-ink-secondary',
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'size-1.5 rounded-full',
+          state === 'active'
+            ? 'bg-status-success'
+            : state === 'settled'
+              ? 'bg-ink-tertiary/60'
+              : 'bg-ink-tertiary/35',
+        )}
+      />
+      {state}
+    </span>
+  )
+}
+
+function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: boolean }) {
+  if (compact) {
+    return (
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <span
+          className={cn(
+            'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border',
+            artifactFormatTileClass(artifact.format),
+          )}
+        >
+          <ArtifactIcon format={artifact.format} className="size-3.5" />
         </span>
-        <span className="studio-collection-meta">
-          <ArtifactIcon format={artifact.format} className="size-3.5 shrink-0" />
-          <span>
-            {artifactLabel(artifact)} · v{artifact.revision}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span
+              className="truncate text-[13px] font-medium leading-snug text-ink-primary"
+              title={artifact.title}
+            >
+              {artifact.title}
+            </span>
+            <time
+              className="shrink-0 text-[11px] tabular-nums text-ink-tertiary"
+              dateTime={artifact.updatedAt}
+            >
+              {shortDate(artifact.updatedAt)}
+            </time>
           </span>
-          <span className="capitalize">{artifact.threadState}</span>
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-ink-tertiary">
+            <span className="shrink-0">
+              {artifactLabel(artifact)} · v{artifact.revision}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="min-w-0 truncate" title={artifact.threadTitle}>
+              {artifact.threadTitle}
+            </span>
+          </span>
+          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-ink-tertiary">
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <RuntimeIcon icon={source.icon} aria-hidden="true" className="size-3 shrink-0" />
+              <span className="truncate" title={source.computerName}>
+                {source.computerName}
+                {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
+              </span>
+            </span>
+            <span className="capitalize">· {artifact.threadState}</span>
+            <ArtifactSharedBadge artifact={artifact} />
+          </span>
+          {artifact.deleteAt && (
+            <span className="mt-1 block text-[11px] text-status-error">
+              Scheduled deletion: {new Date(artifact.deleteAt).toLocaleString()}
+            </span>
+          )}
+        </span>
+      </div>
+    )
+  }
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3.5">
+      <span
+        className={cn(
+          'flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
+          artifactFormatTileClass(artifact.format),
+        )}
+      >
+        <ArtifactIcon format={artifact.format} className="size-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            className="truncate text-[13.5px] font-medium leading-snug text-ink-primary"
+            title={artifact.title}
+          >
+            {artifact.title}
+          </span>
           <ArtifactSharedBadge artifact={artifact} />
         </span>
-        <span className="studio-collection-context">
+        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-tertiary">
+          <span className="shrink-0 font-medium text-ink-secondary">
+            {artifactLabel(artifact)} · v{artifact.revision}
+          </span>
+          <span aria-hidden="true">·</span>
           <span className="min-w-0 truncate" title={artifact.threadTitle}>
             {artifact.threadTitle}
           </span>
-          <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span aria-hidden="true" className="hidden sm:inline">
+            ·
+          </span>
+          <span className="inline-flex min-w-0 items-center gap-1">
             <RuntimeIcon icon={source.icon} aria-hidden="true" className="size-3 shrink-0" />
             <span className="truncate" title={source.computerName}>
               {source.computerName}
@@ -120,15 +222,18 @@ function ArtifactRow({ source, artifact }: Entry) {
           </span>
         </span>
         {artifact.deleteAt && (
-          <span className="mt-1 block text-[0.6875rem] text-destructive">
+          <span className="mt-1 block text-[11px] text-status-error">
             Scheduled deletion: {new Date(artifact.deleteAt).toLocaleString()}
           </span>
         )}
       </span>
-      <time className="studio-collection-date" dateTime={artifact.updatedAt}>
-        {shortDate(artifact.updatedAt)}
-      </time>
-    </>
+      <span className="flex shrink-0 items-center gap-3">
+        <ThreadStatePill state={artifact.threadState} className="hidden sm:inline-flex" />
+        <time className="text-xs tabular-nums text-ink-tertiary" dateTime={artifact.updatedAt}>
+          {shortDate(artifact.updatedAt)}
+        </time>
+      </span>
+    </div>
   )
 }
 
@@ -318,22 +423,36 @@ export default function ArtifactsView() {
       {!selection && (
         <PageHeader title={uiText('Artifacts')}>
           {!!visible.length && (
-            <div role="group" aria-label="Artifact layout" className="flex gap-1">
+            <div
+              role="group"
+              aria-label="Artifact layout"
+              className="inline-flex items-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 p-0.5"
+            >
               <IconButton
                 label="Preview view"
                 aria-pressed={layout === 'preview'}
                 onClick={() => setLayout('preview')}
-                className="size-8"
+                className={cn(
+                  'size-7 rounded-[calc(var(--radius-control)-2px)]',
+                  layout === 'preview'
+                    ? 'bg-surface-l3 text-ink-primary shadow-2xs hover:bg-surface-l3'
+                    : 'text-ink-tertiary hover:bg-transparent hover:text-ink-primary',
+                )}
               >
-                <LayoutGrid className="size-4" />
+                <LayoutGrid className="size-3.5" />
               </IconButton>
               <IconButton
                 label="List view"
                 aria-pressed={layout === 'list'}
                 onClick={() => setLayout('list')}
-                className="size-8"
+                className={cn(
+                  'size-7 rounded-[calc(var(--radius-control)-2px)]',
+                  layout === 'list'
+                    ? 'bg-surface-l3 text-ink-primary shadow-2xs hover:bg-surface-l3'
+                    : 'text-ink-tertiary hover:bg-transparent hover:text-ink-primary',
+                )}
               >
-                <List className="size-4" />
+                <List className="size-3.5" />
               </IconButton>
             </div>
           )}
@@ -352,8 +471,8 @@ export default function ArtifactsView() {
           aria-label="Artifact library"
           style={selection && !sidebarVisible ? { display: 'none' } : undefined}
           className={cn(
-            'studio-side-panel min-h-0 min-w-0 flex-col bg-background',
-            selection ? 'hidden w-80 shrink-0 lg:flex' : 'flex flex-1',
+            'studio-navigation-sidebar studio-side-panel min-h-0 min-w-0 flex-col',
+            selection ? 'hidden w-80 shrink-0 lg:flex xl:w-96' : 'flex flex-1',
           )}
         >
           <SidebarHeader enabled={!!selection} />
@@ -361,60 +480,41 @@ export default function ArtifactsView() {
             className={cn(
               'min-h-0 flex-1 overflow-auto',
               selection
-                ? 'studio-overview-pane studio-embedded-list bg-sidebar'
-                : 'studio-page-pane studio-page-surface bg-background',
+                ? 'studio-overview-pane studio-embedded-list'
+                : 'studio-page-pane studio-page-surface',
             )}
           >
-            <div className={cn('flex flex-col', selection ? 'p-3' : 'min-h-full pb-3')}>
-              <div
-                className={cn(
-                  'shrink-0',
-                  selection ? 'mb-3' : 'border-b border-border/70 px-3 py-2',
-                )}
-              >
-                <SearchField
-                  containerClassName="w-full min-w-0"
-                  aria-label="Search artifacts"
-                  placeholder="Search artifacts, threads or computers…"
-                  value={search}
-                  onValueChange={setSearch}
-                  className="bg-card"
-                />
-              </div>
-              <div
-                className={cn(
-                  'min-w-0',
-                  selection ? 'mb-3' : 'mb-3 shrink-0 border-b border-border/70 px-3 py-1',
-                )}
-                aria-label="Artifact filters"
-              >
-                <div className="studio-list-toolbar">
-                  <div className="studio-list-quick-views" aria-label="Artifact formats">
-                    {formats.map((value) => (
-                      <ToggleButton
-                        key={value}
-                        aria-label={value === 'all' ? 'All formats' : artifactFormatLabels[value]}
-                        variant="ghost"
-                        size="sm"
-                        pressed={format === value}
-                        onPressedChange={() => setFormat(value)}
-                        className="studio-list-quick-filter"
-                      >
-                        {value === 'all' ? 'All' : artifactFormatLabels[value]}
-                        <span className="studio-list-filter-count">
-                          {
-                            matching.filter(
-                              ({ artifact }) => value === 'all' || artifact.format === value,
-                            ).length
-                          }
-                        </span>
-                      </ToggleButton>
-                    ))}
-                  </div>
+            <div
+              className={cn(
+                'flex flex-col',
+                selection
+                  ? 'gap-3 p-3'
+                  : 'mx-auto min-h-full w-full max-w-6xl gap-4 px-4 py-5 sm:px-6',
+              )}
+            >
+              <div className="flex flex-col gap-2.5" aria-label="Artifact filters">
+                <div className="flex min-w-0 items-center gap-2">
+                  <SearchField
+                    containerClassName="min-w-0 flex-1"
+                    aria-label="Search artifacts"
+                    placeholder="Search artifacts, threads or computers…"
+                    value={search}
+                    onValueChange={setSearch}
+                    className={cn(
+                      'rounded-[var(--radius-control)] border-border-hairline bg-surface-l3',
+                      !selection && 'h-9',
+                    )}
+                  />
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="studio-list-filter-trigger"
+                    className={cn(
+                      'shrink-0 gap-1.5 rounded-[var(--radius-control)] border px-2.5 text-xs font-medium',
+                      !selection ? 'h-9' : 'h-8',
+                      state !== 'all' || filtersOpen
+                        ? 'border-border-focus/40 bg-surface-selection text-ink-primary'
+                        : 'border-border-hairline bg-surface-l3 text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
+                    )}
                     aria-label="Filters"
                     aria-expanded={filtersOpen}
                     aria-controls="artifact-list-filters"
@@ -422,12 +522,17 @@ export default function ArtifactsView() {
                     onClick={() => setFiltersOpen((value) => !value)}
                   >
                     <SlidersHorizontal className="size-3.5" />
-                    Filters
-                    {state !== 'all' && <span className="studio-list-filter-count">1</span>}
+                    <span className={cn(selection && 'hidden sm:inline')}>Filters</span>
+                    {state !== 'all' && (
+                      <span className="rounded-full bg-surface-l2 px-1.5 py-px text-[10px] font-semibold tabular-nums text-ink-primary">
+                        1
+                      </span>
+                    )}
                   </Button>
                 </div>
                 <div id="artifact-list-filters" hidden={!filtersOpen}>
-                  <div className="studio-list-filter-fields">
+                  <div className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3 py-2">
+                    <span className="text-xs font-medium text-ink-secondary">Thread state</span>
                     <ChoicePicker
                       aria-label="Artifact thread state"
                       className="h-8 w-auto max-w-full text-xs"
@@ -444,15 +549,51 @@ export default function ArtifactsView() {
                     </ChoicePicker>
                   </div>
                 </div>
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="Artifact formats">
+                  {formats.map((value) => {
+                    const count = matching.filter(
+                      ({ artifact }) => value === 'all' || artifact.format === value,
+                    ).length
+                    const active = format === value
+                    return (
+                      <ToggleButton
+                        key={value}
+                        aria-label={value === 'all' ? 'All formats' : artifactFormatLabels[value]}
+                        variant="ghost"
+                        size="sm"
+                        pressed={active}
+                        onPressedChange={() => setFormat(value)}
+                        className={cn(
+                          'h-7 gap-1.5 rounded-full border px-2.5 text-xs font-medium motion-safe:transition-colors',
+                          active
+                            ? 'border-border-focus/40 bg-surface-selection text-ink-primary hover:bg-surface-selection'
+                            : 'border-border-hairline/70 bg-surface-l3/70 text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
+                        )}
+                      >
+                        {value !== 'all' && (
+                          <ArtifactIcon format={value} className="size-3.5 shrink-0" />
+                        )}
+                        <span>{value === 'all' ? 'All' : artifactFormatLabels[value]}</span>
+                        <span
+                          className={cn(
+                            'rounded-full px-1.5 py-px text-[10.5px] tabular-nums leading-none',
+                            active
+                              ? 'bg-surface-l3/80 text-ink-primary'
+                              : 'bg-surface-l2 text-ink-tertiary',
+                          )}
+                        >
+                          {count}
+                        </span>
+                      </ToggleButton>
+                    )
+                  })}
+                </div>
               </div>
               {failed.map(({ source, current }) => (
                 <p
                   key={source.owner}
                   role="alert"
-                  className={cn(
-                    'mb-3 break-words rounded-lg border border-destructive/20 bg-destructive/5 px-4 py-3 text-xs text-destructive',
-                    !selection && 'mx-3',
-                  )}
+                  className="break-words rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/[0.06] px-3.5 py-2.5 text-xs text-status-error"
                 >
                   {source.computerName}: {current.error}
                   {current.saved && ` Showing artifacts saved ${savedTime(current.saved.savedAt)}.`}
@@ -462,12 +603,12 @@ export default function ArtifactsView() {
                 <p
                   key={source.owner}
                   role="status"
-                  className={cn(
-                    'mb-3 flex items-start gap-2 rounded-lg bg-muted/50 px-4 py-3 text-xs text-muted-foreground',
-                    !selection && 'mx-3',
-                  )}
+                  className="flex items-start gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2.5 text-xs text-ink-secondary"
                 >
-                  <WifiOff aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+                  <WifiOff
+                    aria-hidden="true"
+                    className="mt-0.5 size-3.5 shrink-0 text-ink-tertiary"
+                  />
                   <span>
                     {source.computerName} is offline.{' '}
                     {saved
@@ -479,11 +620,9 @@ export default function ArtifactsView() {
               {loading && !!visible.length && (
                 <p
                   role="status"
-                  className={cn(
-                    'mb-3 break-words text-xs text-muted-foreground',
-                    !selection && 'mx-3',
-                  )}
+                  className="flex items-center gap-2 break-words text-xs text-ink-tertiary"
                 >
+                  <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
                   {uiText('Loading artifacts from {value0}…', {
                     value0: loadingSources.map((source) => source.computerName).join(', '),
                   })}
@@ -492,84 +631,96 @@ export default function ArtifactsView() {
               {loading && !visible.length && (
                 <div
                   role="status"
-                  className="flex flex-1 items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
+                  className="flex flex-1 items-center justify-center gap-2 py-12 text-sm text-ink-secondary"
                 >
                   <LoaderCircle className="size-4 animate-spin" />
                   Loading artifacts…
                 </div>
               )}
               {!loading && !visible.length && (
-                <EmptyState
-                  icon={<Layers />}
-                  title={
-                    unavailable
-                      ? failed.length
-                        ? 'Couldn’t load artifacts'
-                        : 'Connect a computer'
-                      : filtered
-                        ? 'No matching artifacts'
-                        : 'No artifacts yet'
-                  }
-                  description={
-                    unavailable
-                      ? failed.length
-                        ? 'Retry loading artifacts, or reconnect their computers.'
-                        : 'Reconnect a computer to load its artifacts. Saved artifacts appear here when available.'
-                      : filtered && incomplete
-                        ? 'No matches in available artifacts. Some computers could not be checked.'
-                        : sources.length
-                          ? filtered
-                            ? 'Try another search or clear your filters.'
-                            : 'Ask an agent to create a document, a graphic or an interactive tool. You’ll find it here, across all your threads.'
-                          : 'Enable Dovo Artifacts in a computer’s settings to start your collection.'
-                  }
-                  action={
-                    failed.length > 0 || filtered ? (
-                      <>
-                        {failed.length > 0 && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={loading}
-                            onClick={() => setReload((value) => value + 1)}
-                          >
-                            Retry loading artifacts
-                          </Button>
-                        )}
-                        {filtered && (
-                          <Button variant="outline" size="sm" onClick={clearFilters}>
-                            Clear filters
-                          </Button>
-                        )}
-                      </>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          host.navigate({
-                            viewId: unavailable || !sources.length ? 'runtime' : 'tasks',
-                          })
-                        }
-                      >
-                        {unavailable || !sources.length ? 'Devices & runtime' : 'Open threads'}
-                      </Button>
-                    )
-                  }
-                />
-              )}
-              {!!visible.length && (
                 <div
                   className={cn(
-                    'mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground',
-                    !selection && 'mx-3',
+                    !selection &&
+                      'rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3/60 py-6',
                   )}
                 >
-                  <p role="status" aria-live="polite">
+                  <EmptyState
+                    icon={<Layers />}
+                    title={
+                      unavailable
+                        ? failed.length
+                          ? 'Couldn’t load artifacts'
+                          : 'Connect a computer'
+                        : filtered
+                          ? 'No matching artifacts'
+                          : 'No artifacts yet'
+                    }
+                    description={
+                      unavailable
+                        ? failed.length
+                          ? 'Retry loading artifacts, or reconnect their computers.'
+                          : 'Reconnect a computer to load its artifacts. Saved artifacts appear here when available.'
+                        : filtered && incomplete
+                          ? 'No matches in available artifacts. Some computers could not be checked.'
+                          : sources.length
+                            ? filtered
+                              ? 'Try another search or clear your filters.'
+                              : 'Ask an agent to create a document, a graphic or an interactive tool. You’ll find it here, across all your threads.'
+                            : 'Enable Dovo Artifacts in a computer’s settings to start your collection.'
+                    }
+                    action={
+                      failed.length > 0 || filtered ? (
+                        <>
+                          {failed.length > 0 && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={loading}
+                              onClick={() => setReload((value) => value + 1)}
+                            >
+                              Retry loading artifacts
+                            </Button>
+                          )}
+                          {filtered && (
+                            <Button variant="outline" size="sm" onClick={clearFilters}>
+                              Clear filters
+                            </Button>
+                          )}
+                        </>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            host.navigate({
+                              viewId: unavailable || !sources.length ? 'runtime' : 'tasks',
+                            })
+                          }
+                        >
+                          {unavailable || !sources.length ? 'Devices & runtime' : 'Open threads'}
+                        </Button>
+                      )
+                    }
+                  />
+                </div>
+              )}
+              {!!visible.length && (
+                <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 text-xs text-ink-tertiary">
+                  <p role="status" aria-live="polite" className="font-medium tabular-nums">
                     {visible.length} {visible.length === 1 ? 'artifact' : 'artifacts'}
                     {filtered && ` of ${entries.length}`}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
+                    {filtered && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs text-ink-secondary hover:text-ink-primary"
+                        onClick={clearFilters}
+                      >
+                        Clear filters
+                      </Button>
+                    )}
                     <ChoicePicker
                       aria-label="Sort artifacts"
                       className="h-8 w-auto max-w-full text-xs"
@@ -584,16 +735,11 @@ export default function ArtifactsView() {
                       <option value="oldest">Oldest updated</option>
                       <option value="title">Title A–Z</option>
                     </ChoicePicker>
-                    {filtered && (
-                      <Button variant="ghost" size="sm" onClick={clearFilters}>
-                        Clear filters
-                      </Button>
-                    )}
                   </div>
                 </div>
               )}
               {selection ? (
-                <div className="flex flex-col gap-0.5">
+                <div className="flex flex-col gap-1">
                   {visible.map((entry) => {
                     const { source, artifact } = entry
                     const current = selected === entry
@@ -605,11 +751,11 @@ export default function ArtifactsView() {
                         aria-current={current ? 'true' : undefined}
                         onClick={() => open(entry)}
                         className={cn(
-                          'studio-collection-row w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          current && 'studio-selected-surface',
+                          'flex w-full min-w-0 items-start rounded-[var(--radius-control)] border border-transparent py-2.5 pl-3.5 pr-2.5 text-left motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          current ? 'studio-selected-surface' : 'hover:bg-control-hover',
                         )}
                       >
-                        <ArtifactRow source={source} artifact={artifact} />
+                        <ArtifactRow source={source} artifact={artifact} compact />
                       </button>
                     )
                   })}
@@ -617,10 +763,9 @@ export default function ArtifactsView() {
               ) : (
                 <div
                   className={cn(
-                    'grid px-3',
                     layout === 'preview'
-                      ? 'grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-4'
-                      : 'grid-cols-1 gap-0.5 divide-y divide-border/50',
+                      ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-4'
+                      : 'flex flex-col divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3',
                   )}
                 >
                   {visible.map((entry) => {
@@ -629,10 +774,10 @@ export default function ArtifactsView() {
                       <div
                         key={`${source.owner}:${artifact.taskId}:${artifact.id}`}
                         className={cn(
-                          'relative flex min-w-0 overflow-hidden rounded-xl border border-border/50 bg-card',
+                          'relative flex min-w-0',
                           layout === 'list'
-                            ? 'flex-wrap items-center border-transparent bg-transparent'
-                            : 'flex-col',
+                            ? 'flex-wrap items-center motion-safe:transition-colors hover:bg-control-hover/60'
+                            : 'flex-col overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 shadow-2xs motion-safe:transition-[border-color,box-shadow] hover:border-border-default hover:shadow-md',
                         )}
                       >
                         <button
@@ -640,10 +785,10 @@ export default function ArtifactsView() {
                           aria-label={`Open artifact ${artifact.title}`}
                           onClick={() => open(entry)}
                           className={cn(
-                            'group flex w-full min-w-0 overflow-hidden text-left transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                            'group flex w-full min-w-0 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                             layout === 'preview'
                               ? 'flex-1 flex-col'
-                              : 'studio-collection-row flex-1',
+                              : 'flex-1 items-center px-4 py-3',
                           )}
                         >
                           {layout === 'list' ? (
@@ -657,30 +802,38 @@ export default function ArtifactsView() {
                                 connecting={source.connecting}
                                 refreshKey={reload}
                               />
-                              <div className="flex min-w-0 flex-1 flex-col gap-2.5 p-4">
+                              <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <ArtifactFormatBadge
+                                      format={artifact.format}
+                                      label={artifactLabel(artifact)}
+                                    />
+                                    <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">
+                                      v{artifact.revision}
+                                    </span>
+                                  </div>
+                                  <time
+                                    className="shrink-0 text-[11px] tabular-nums text-ink-tertiary"
+                                    dateTime={artifact.updatedAt}
+                                  >
+                                    {shortDate(artifact.updatedAt)}
+                                  </time>
+                                </div>
                                 <h2
-                                  className="line-clamp-2 break-words text-sm font-semibold leading-5"
+                                  className="line-clamp-2 break-words text-[14px] font-semibold leading-snug text-ink-primary motion-safe:transition-colors group-hover:text-ink-accent"
                                   title={artifact.title}
                                 >
                                   {artifact.title}
                                 </h2>
                                 <ArtifactSharedBadge artifact={artifact} />
                                 <p
-                                  className="truncate text-xs text-muted-foreground"
+                                  className="truncate text-xs text-ink-secondary"
                                   title={artifact.threadTitle}
                                 >
                                   {artifact.threadTitle}
                                 </p>
-                                <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground">
-                                  <span className="flex items-center gap-1.5">
-                                    <ArtifactIcon format={artifact.format} className="size-3.5" />
-                                    {artifactLabel(artifact)} · v{artifact.revision}
-                                  </span>
-                                  <time className="shrink-0" dateTime={artifact.updatedAt}>
-                                    {shortDate(artifact.updatedAt)}
-                                  </time>
-                                </div>
-                                <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground">
+                                <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-hairline/70 pt-2.5 text-[11px] text-ink-tertiary">
                                   <span className="flex min-w-0 items-center gap-1.5">
                                     <RuntimeIcon
                                       icon={source.icon}
@@ -693,12 +846,10 @@ export default function ArtifactsView() {
                                         (source.connecting ? ' · Connecting…' : ' · Offline')}
                                     </span>
                                   </span>
-                                  <span className="shrink-0 capitalize">
-                                    {artifact.threadState}
-                                  </span>
+                                  <ThreadStatePill state={artifact.threadState} />
                                 </div>
                                 {artifact.deleteAt && (
-                                  <p className="text-[0.6875rem] text-destructive">
+                                  <p className="text-[11px] text-status-error">
                                     Scheduled deletion:{' '}
                                     {new Date(artifact.deleteAt).toLocaleString()}
                                   </p>
@@ -712,12 +863,15 @@ export default function ArtifactsView() {
                           artifact={artifact}
                           onOpenSource={host.openThread ? () => openSource(entry) : undefined}
                           onDeleted={() => removed(entry)}
+                          buttonClassName={
+                            layout === 'preview'
+                              ? 'rounded-full border border-border-hairline bg-surface-l4/90 text-ink-secondary shadow-xs backdrop-blur-sm hover:bg-surface-l4 hover:text-ink-primary'
+                              : 'text-ink-tertiary hover:text-ink-primary'
+                          }
                           renderMenu={(menu) => (
                             <div
                               className={
-                                layout === 'list'
-                                  ? 'shrink-0 pr-2'
-                                  : 'absolute end-2 top-2 rounded-full bg-card'
+                                layout === 'list' ? 'shrink-0 pr-3' : 'absolute end-2.5 top-2.5'
                               }
                             >
                               {menu}
@@ -842,26 +996,42 @@ function ArtifactDetail({
             title={artifact.title}
             description={
               <>
+                <ArtifactFormatBadge
+                  format={artifact.format}
+                  label={artifactLabel(artifact)}
+                  className="mr-0.5"
+                />
+                <span className="tabular-nums">v{artifact.revision}</span>
+                <span aria-hidden="true">·</span>
                 <RuntimeIcon icon={source.icon} aria-hidden="true" className="size-3 shrink-0" />
-                {source.computerName} · {artifact.threadTitle}
-                {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
+                <span className="truncate">
+                  {source.computerName} · {artifact.threadTitle}
+                  {!source.connected && (source.connecting ? ' · Connecting…' : ' · Offline')}
+                </span>
               </>
             }
             leading={back}
           >
-            <IconButton
-              label="Open source thread"
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Open source thread"
               disabled={opening}
+              className="h-8 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
               onClick={() => void openSource()}
             >
-              <ArrowUpRight className="size-4" />
-            </IconButton>
+              <span className="hidden sm:inline">Open thread</span>
+              <ArrowUpRight className="size-3.5" />
+            </Button>
             {menu}
           </PageHeader>
         )}
       />
       {error && (
-        <p role="alert" className="px-4 py-2 text-xs text-destructive">
+        <p
+          role="alert"
+          className="border-b border-status-error/20 bg-status-error/[0.06] px-4 py-2 text-xs text-status-error"
+        >
           {error}
         </p>
       )}
@@ -878,17 +1048,21 @@ function ArtifactDetail({
         ) : source.connecting ? (
           <div
             role="status"
-            className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
+            className="flex h-full items-center justify-center gap-2 text-sm text-ink-secondary"
           >
             <LoaderCircle className="size-4 animate-spin" />
             Connecting to {source.computerName}…
           </div>
         ) : (
-          <EmptyState
-            icon={<WifiOff />}
-            title={`${source.computerName} is offline`}
-            description={`Reconnect it to open this ${artifact.fileCount ? 'folder' : artifactFormatLabels[artifact.format].toLowerCase()}. Version ${artifact.revision} was last updated ${shortDate(artifact.updatedAt)}.`}
-          />
+          <div className="flex h-full items-center justify-center p-6">
+            <div className="w-full max-w-md rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-6 shadow-xs">
+              <EmptyState
+                icon={<WifiOff />}
+                title={`${source.computerName} is offline`}
+                description={`Reconnect it to open this ${artifact.fileCount ? 'folder' : artifactFormatLabels[artifact.format].toLowerCase()}. Version ${artifact.revision} was last updated ${shortDate(artifact.updatedAt)}.`}
+              />
+            </div>
+          </div>
         )}
       </div>
     </section>

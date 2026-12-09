@@ -6,6 +6,7 @@ import {
   changeModelSettings,
   isNamedModelId,
   modelDisplayName,
+  reasoningShortLabel,
   modelCatalogChoices,
   modelDiscoveryInput,
   modelCatalogSchema,
@@ -58,8 +59,15 @@ it('uses host display names, formats raw versioned GPT IDs and keeps custom iden
   expect(modelDisplayName('gpt-5.1-sol')).toBe('5.1 Sol')
   expect(modelDisplayName('openai/gpt-6.1-sol')).toBe('openai/6.1 Sol')
   expect(modelDisplayName('gpt-6.1-sol', 'GPT-6.1 Sol')).toBe('6.1 Sol')
+  expect(modelDisplayName('gemini-4-neon')).toBe('Gemini 4 Neon')
+  expect(modelDisplayName('google/gemini-3.8-flash')).toBe('google/Gemini 3.8 Flash')
+  expect(modelDisplayName('gemini-test')).toBe('gemini-test')
   expect(modelDisplayName('gpt-test')).toBe('gpt-test')
   expect(modelDisplayName('my-custom-name')).toBe('my-custom-name')
+  expect(reasoningShortLabel('xhigh')).toBe('Extra')
+  expect(reasoningShortLabel('high')).toBe('High')
+  expect(reasoningShortLabel('medium')).toBe('Medium')
+  expect(reasoningShortLabel('')).toBe('')
   expect(
     modelCatalogChoices([
       { id: 'openai/gpt-5.1-sol', name: 'GPT-5.1-Sol' },

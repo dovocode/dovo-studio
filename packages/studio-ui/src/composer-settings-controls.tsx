@@ -98,7 +98,7 @@ export function ComposerSettingsControls({
   const AccessIcon = accessIcon[value.permission]
   const locked = disabled
   const itemClass =
-    'relative flex cursor-default select-none items-center rounded-md py-1.5 pl-3 pr-8 text-sm outline-none transition-colors duration-150 focus:bg-accent/50 data-[state=checked]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40'
+    'relative flex cursor-default select-none items-center rounded-[var(--radius-inner)] py-1.5 pl-3 pr-8 text-[length:var(--type-label-control-size)] text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-active/65 data-[state=checked]:bg-surface-selection data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled'
   const access = !modelOnly && (
     <>
       <DropdownMenu.Root open={open} onOpenChange={setOpen}>
@@ -106,16 +106,16 @@ export function ComposerSettingsControls({
           <Button
             type="button"
             variant="outline"
-            className="h-7 w-52 min-w-0 max-w-[65%] gap-2 text-xs font-normal"
+            className="h-8 w-52 min-w-0 max-w-[65%] gap-2 text-[length:var(--type-label-control-size)] font-normal"
             disabled={locked}
             aria-label="Configure thread permissions"
             title={`Agent access: ${permissionPolicyLabel(value)}`}
           >
-            <AccessIcon className="size-3.5" />
+            <AccessIcon className="size-3.5 shrink-0 text-ink-secondary" />
             <span className="min-w-0 flex-1 truncate text-left">
               {permissionPolicyLabel(value)}
             </span>
-            <ChevronDown className="size-4 text-muted-foreground" />
+            <ChevronDown className="size-4 shrink-0 text-ink-secondary" />
           </Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -124,9 +124,9 @@ export function ComposerSettingsControls({
             align="start"
             sideOffset={8}
             collisionPadding={12}
-            className="studio-menu-surface z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-1.5 text-popover-foreground"
+            className="studio-menu-surface z-[var(--z-popover)] max-h-[var(--radix-dropdown-menu-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-y-auto rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
           >
-            <DropdownMenu.Label className="px-3 py-2 text-xs text-muted-foreground">
+            <DropdownMenu.Label className="px-3 py-1.5 text-xs font-medium text-ink-secondary">
               Access mode
             </DropdownMenu.Label>
             <DropdownMenu.RadioGroup
@@ -176,11 +176,11 @@ export function ComposerSettingsControls({
                   )
                 })}
             </DropdownMenu.RadioGroup>
-            <DropdownMenu.Separator className="mx-2 my-2 border-t" />
-            <DropdownMenu.Label className="px-3 py-2 text-xs text-muted-foreground">
+            <DropdownMenu.Separator className="mx-2 my-1.5 border-t border-border-hairline" />
+            <DropdownMenu.Label className="px-3 py-1.5 text-xs font-medium text-ink-secondary">
               {uiText('Advanced')}
             </DropdownMenu.Label>
-            <p className="px-3 py-2 text-xs text-muted-foreground">
+            <p className="px-3 py-1.5 text-xs text-ink-secondary">
               {permissionPolicySummary(value)}
             </p>
             {(value.approvalPolicy || value.sandboxMode) && (
@@ -208,7 +208,7 @@ export function ComposerSettingsControls({
                 <DropdownMenu.SubContent
                   sideOffset={8}
                   collisionPadding={12}
-                  className="studio-menu-surface z-50 w-80 rounded-2xl border bg-[var(--studio-floating-fill)] p-1.5 text-popover-foreground"
+                  className="studio-menu-surface z-[var(--z-popover)] w-80 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
                 >
                   <DropdownMenu.RadioGroup
                     aria-label="Approval policy"
@@ -265,7 +265,7 @@ export function ComposerSettingsControls({
                 <DropdownMenu.SubContent
                   sideOffset={8}
                   collisionPadding={12}
-                  className="studio-menu-surface z-50 w-80 rounded-2xl border bg-[var(--studio-floating-fill)] p-1.5 text-popover-foreground"
+                  className="studio-menu-surface z-[var(--z-popover)] w-80 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
                 >
                   <DropdownMenu.RadioGroup
                     aria-label="Sandbox"
@@ -367,8 +367,8 @@ export function ComposerSettingsControls({
                   disabled={disabled}
                 />
               )}
-              <div className="flex min-h-7 items-center justify-between gap-3">
-                <span className="text-xs text-muted-foreground">Access</span>
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <span className="text-xs text-ink-secondary">Access</span>
                 {access}
               </div>
             </>

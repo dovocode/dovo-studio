@@ -154,10 +154,21 @@
   .startup-draft .startup-no-project,
   .startup-draft .startup-project-selector {
     min-height: var(--control-h-lg);
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
     border-radius: var(--radius-control);
-    background-color: var(--surface-module-effective);
-    background-image: var(--skin-control-gradient);
-    box-shadow: var(--skin-shadow-elevation-1);
+    background-color: var(--control-bg);
+    background-image: none;
+    color: var(--ink-primary);
+    box-shadow: none;
+    transition:
+      background-color var(--motion-instant) var(--ease-tactile),
+      border-color var(--motion-instant) var(--ease-tactile),
+      color var(--motion-instant) var(--ease-tactile);
+  }
+  .startup-draft .startup-no-project:hover:not(:disabled),
+  .startup-draft .startup-project-selector:hover:not(:has(button:disabled)) {
+    border-color: var(--border-strong);
+    background-color: var(--control-bg-hover);
   }
   .startup-draft .startup-no-project {
     min-width: 0;
@@ -172,39 +183,56 @@
   }
   .startup-draft .startup-project-selector {
     min-width: 0;
-    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
+    overflow: hidden;
   }
   .startup-draft .startup-project-selector svg {
     color: inherit;
   }
   .startup-draft .startup-project-selector > button {
-    min-height: var(--control-h-md);
+    min-height: var(--control-h-lg);
     gap: var(--space-2);
     border: 0;
     background: transparent;
+    background-image: none;
+    box-shadow: none;
+    color: inherit;
     font-size: var(--type-label-control-size);
     font-weight: 400;
+  }
+  .startup-draft .startup-project-selector > button:hover:not(:disabled) {
+    background-color: transparent;
+    background-image: none;
   }
   .startup-draft .startup-project-selector > button:first-child {
     padding-inline: var(--space-3) var(--space-2);
     border-radius: var(--radius-control) 0 0 var(--radius-control);
   }
+  .startup-draft .startup-project-selector > button:first-child:last-child {
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-control);
+  }
   .startup-draft .startup-project-selector > button:first-child svg {
     width: 1rem;
     height: 1rem;
   }
-  .startup-draft .startup-project-selector > button:last-child {
+  .startup-draft .startup-project-selector > button:last-child:not(:first-child) {
     min-width: var(--control-h-md);
     padding-inline: var(--space-2);
+    border-left: 1px solid var(--border-hairline);
     border-radius: 0 var(--radius-control) var(--radius-control) 0;
-    color: var(--ink-primary);
   }
   .startup-draft .startup-no-project[aria-pressed='true'],
   .startup-draft .startup-project-selector[data-selected] {
     color: var(--ink-accent);
-    border-color: var(--ink-accent);
+    border-color: color-mix(in oklch, var(--ink-accent) 52%, var(--border-default));
     background-color: var(--surface-selection);
-    box-shadow: var(--skin-shadow-elevation-1), var(--studio-glow);
+    background-image: none;
+    box-shadow: none;
+  }
+  .startup-draft .startup-no-project[aria-pressed='true']:hover:not(:disabled),
+  .startup-draft .startup-project-selector[data-selected]:hover:not(:has(button:disabled)) {
+    border-color: color-mix(in oklch, var(--ink-accent) 68%, var(--border-default));
+    background-color: var(--surface-selection);
   }
 
   .task-composer {
@@ -327,13 +355,18 @@
   }
 
   .task-composer .studio-composer textarea,
+  .task-composer .studio-composer > [data-composer-input],
+  .task-composer .studio-composer [data-composer-input] :is(input, textarea) {
+    background: transparent;
+    background-image: none;
+    border: 0;
+    box-shadow: none;
+  }
+  .task-composer .studio-composer textarea,
   .task-composer .studio-composer > [data-composer-input] {
     min-height: var(--space-12);
     padding: calc((var(--space-12) - var(--type-body-ui-line)) / 2) var(--space-5);
     line-height: var(--type-body-ui-line);
-    background: transparent;
-    border: 0;
-    box-shadow: none;
   }
   .task-composer .studio-composer textarea::placeholder {
     white-space: nowrap;
@@ -372,12 +405,25 @@
     width: 0.75rem;
     height: 0.75rem;
   }
-  .task-composer [data-composer-controls] [data-choice-picker] {
+  .task-composer [data-composer-controls] [data-choice-picker],
+  [data-composer-workspace] [data-choice-picker] {
+    border-color: transparent;
     background: transparent;
+    background-image: none;
+    color: var(--ink-secondary);
     box-shadow: none;
   }
-  .task-composer [data-composer-controls] [data-choice-picker]:hover:not(:disabled) {
+  .task-composer [data-composer-controls] [data-choice-picker]:hover:not(:disabled),
+  [data-composer-workspace] [data-choice-picker]:hover:not(:disabled) {
     background: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+  .task-composer [data-composer-controls] [data-choice-picker]:disabled,
+  [data-composer-workspace] [data-choice-picker]:disabled {
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink-disabled);
+    cursor: not-allowed;
   }
   .task-composer [data-composer-controls] {
     justify-content: flex-end;
@@ -394,12 +440,12 @@
     font-weight: 400;
   }
   .studio-composer [aria-label='Choose agent and model'] {
-    max-width: 16rem;
+    max-width: 22rem;
   }
   .task-composer [aria-label='Choose agent and model'] {
     flex-shrink: 1;
     gap: var(--space-1_5);
-    max-width: min(20rem, 30vw);
+    max-width: min(24rem, 42vw);
     padding-inline: var(--space-2) var(--space-0_5);
   }
   .task-composer [aria-label='Reasoning and speed'],
@@ -567,6 +613,19 @@
     box-shadow: var(--studio-glow);
   }
 
+  [data-composer-workspace] {
+    position: relative;
+    margin-inline: auto;
+    margin-top: calc(-1 * var(--space-3));
+    width: calc(100% - var(--space-6));
+    max-width: calc(var(--chat-max) - var(--space-6));
+    gap: var(--space-0_5) var(--space-1_5);
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-hairline);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    background-color: color-mix(in oklch, var(--surface-l3-raised) 35%, transparent);
+    padding: 0.875rem var(--space-2) var(--space-1);
+  }
   .startup-draft [data-composer-workspace] {
     justify-content: center;
     width: 100%;
@@ -584,12 +643,23 @@
     font-size: var(--type-label-control-size);
     gap: var(--space-1_5);
     padding-inline: var(--space-2);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
     font-weight: 400;
+    color: var(--ink-secondary);
     background: transparent;
+    background-image: none;
+    box-shadow: none;
   }
-  .startup-draft [data-composer-workspace] > button + button {
-    border-left: 1px solid var(--border-default);
-    border-radius: 0;
+  .startup-draft [data-composer-workspace] > button:hover:not(:disabled),
+  .startup-draft [data-composer-workspace] > span > button:hover:not(:disabled) {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
+  }
+  .startup-draft [data-composer-workspace] > button:disabled,
+  .startup-draft [data-composer-workspace] > span > button:disabled {
+    color: var(--ink-disabled);
+    cursor: not-allowed;
   }
   .startup-draft [data-composer-workspace] > button svg:first-child {
     width: 0.875rem;

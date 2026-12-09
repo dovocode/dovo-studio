@@ -95,6 +95,7 @@ export function ChatThread({
   onRevealHandled,
   onManagePulls,
   onReadingHistory,
+  followRequest,
   active = true,
   conversationArchivedAt,
   footer,
@@ -119,6 +120,7 @@ export function ChatThread({
   onRevealHandled?: () => void
   onManagePulls?: () => void
   onReadingHistory?: () => void
+  followRequest?: number
   conversationArchivedAt?: string
   footer?: ReactNode
   emptyState?: ReactNode
@@ -620,6 +622,7 @@ export function ChatThread({
           <ConversationHistory
             positionKey={linkScope}
             navigationKey={target}
+            followRequest={followRequest}
             hasEarlier={history.hasMore && connected && !history.error}
             loadingEarlier={history.busy}
             onRestoreAnchor={setRestoreTurn}

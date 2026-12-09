@@ -41,23 +41,23 @@ function BadgeContent({
   if (encrypted.shared)
     return (
       <span
-        className="inline-flex w-fit items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs text-foreground"
+        className="inline-flex w-fit items-center gap-1 rounded-full border border-border-focus/30 bg-surface-selection px-2 py-0.5 text-[11px] font-medium leading-none text-ink-primary"
         title="End-to-end encrypted hosted copy"
       >
-        <Share2 aria-hidden="true" className="size-3" />
+        <Share2 aria-hidden="true" className="size-3 shrink-0 text-ink-accent" />
         Shared · Encrypted
       </span>
     )
   return (
     <span
-      className={`inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-xs ${current ? 'bg-accent text-foreground' : 'bg-muted text-status-warning'}`}
+      className={`inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none ${current ? 'border-border-focus/30 bg-surface-selection text-ink-primary' : 'border-status-warning/25 bg-status-warning/10 text-status-warning'}`}
       title={
         current
           ? `Version ${artifact.revision} is shared on ${account.publicationOrigin}`
           : `Version ${latest} is shared; this version has not been published`
       }
     >
-      <Share2 aria-hidden="true" className="size-3" />
+      <Share2 aria-hidden="true" className="size-3 shrink-0" />
       {current
         ? `Shared · v${artifact.revision}`
         : latest < artifact.revision

@@ -618,7 +618,6 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
                 'export const ThreadSharing=()=>null;export const InlineThreadSuggestions=()=>null'
             else {
               const names = {
-                'bot-mentions-strip': 'BotMentionsStrip',
                 'active-subagents-strip': 'ActiveSubagentsStrip',
                 'composer-activity': 'ComposerActivity',
                 'task-questions': 'TaskQuestions',

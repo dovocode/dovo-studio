@@ -27,7 +27,7 @@ const mocks = {
   './chat/artifact-snapshot': `export const ArtifactSnapshot=()=>null;`,
   './chat/artifact-library-actions': `export const ArtifactLibraryActions=({renderMenu})=>renderMenu(null);`,
   './chat/artifacts': `export const ArtifactBrowser=()=>null;`,
-  './chat/artifact-presentation': `export const ArtifactIcon=()=>null;`,
+  './chat/artifact-presentation': `export const ArtifactIcon=()=>null;export const ArtifactFormatBadge=({label})=><span>{label}</span>;export const artifactFormatTileClass=()=>'';`,
 }
 const bundle = await build({
   stdin: {

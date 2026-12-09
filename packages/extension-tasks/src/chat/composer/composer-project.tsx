@@ -308,7 +308,7 @@ export function ComposerProject({
                 setOpen(true)
               } else chooseScope()
             }}
-            className={`inline-flex items-center justify-center gap-3 min-h-11 min-w-20 max-w-52 rounded-l-lg border border-r-0 px-3 text-sm outline-none hover:bg-accent focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 ${projectSelected ? 'border-primary bg-primary/5' : 'border-border bg-card'}`}
+            className="inline-flex min-w-20 max-w-52 items-center justify-center gap-2 text-sm outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
             {selectedProject ? (
               <ProjectIcon repository={selectedProject} className="size-4 shrink-0" />
@@ -326,7 +326,7 @@ export function ComposerProject({
             aria-label={prominent ? 'Choose project' : 'Thread project'}
             className={
               prominent
-                ? `min-h-11 min-w-11 ${autoAvailable ? 'rounded-l-none rounded-r-lg' : 'gap-2 rounded-lg'} border px-3 shadow-none ${projectSelected ? 'border-primary bg-primary/5' : 'border-border bg-card'}`
+                ? 'min-w-9 gap-2 shadow-none'
                 : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-[0.6875rem] font-normal'
             }
           >
@@ -596,7 +596,7 @@ export function ComposerProject({
               onClick={() => {
                 if (current && scratchRepository) void choose(current, scratchRepository)
               }}
-              className={`startup-no-project inline-flex items-center justify-center gap-1.5 min-h-11 min-w-20 rounded-lg border px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 ${!task.autoProject && repository?.kind === 'scratch' ? 'border-primary bg-primary/5' : 'border-border bg-card'}`}
+              className="startup-no-project inline-flex min-w-20 items-center justify-center gap-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
             >
               <MessageCircleDashed className="size-4" aria-hidden="true" />
               Without a project

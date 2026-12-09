@@ -34,12 +34,18 @@ function SignedInArtifactSharing({
   if (!account.directory || account.deletionPending) return null
   return (
     <>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)} aria-label="Share artifact">
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
+        onClick={() => setOpen(true)}
+        aria-label="Share artifact"
+      >
         <Share2 className="size-3.5" />
         {uiText('Share')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-2xl">
           <DialogTitle>Share artifact</DialogTitle>
           <DialogDescription>
             Manage encrypted sharing for “{artifact.title}”, version {artifact.revision}.

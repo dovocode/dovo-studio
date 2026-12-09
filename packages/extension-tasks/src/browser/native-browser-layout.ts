@@ -76,15 +76,58 @@ export function onNativeBrowserBackgroundClick(
   }
 }
 
+const frameListeners = new Set<() => void>()
+const directStyleTargets = new WeakSet<Element>()
+
+/** Run a preview frame layout update synchronously inside the same animation frame. */
+export function onNativeBrowserFrameLayout(listener: () => void) {
+  frameListeners.add(listener)
+  return () => {
+    frameListeners.delete(listener)
+  }
+}
+
+export function notifyNativeBrowserLayout() {
+  for (const listener of frameListeners) listener()
+}
+
+/** Mutate a dragged preview's inline frame styles without scheduling a trailing MutationObserver frame. */
+export function updateNativeBrowserPreviewElement(element: HTMLElement, mutate: () => void) {
+  if (frameListeners.size) {
+    directStyleTargets.add(element)
+    try {
+      mutate()
+    } finally {
+      queueMicrotask(() => directStyleTargets.delete(element))
+    }
+    notifyNativeBrowserLayout()
+    return
+  }
+  mutate()
+}
+
 /** Streaming in another pane cannot move this browser. Portalled overlays can. */
-export function observeNativeBrowserLayout(slot: HTMLElement, schedule: () => void) {
+export function observeNativeBrowserLayout(
+  slot: HTMLElement,
+  schedule: () => void,
+  options?: { observeMutations?: boolean },
+) {
   const root = slot.closest('[data-native-browser-layout]') ?? slot
+  const resize = new ResizeObserver(schedule)
+  resize.observe(slot)
+  if (options?.observeMutations === false) {
+    return () => {
+      resize.disconnect()
+    }
+  }
+  if (root !== slot) resize.observe(root)
   const beforeStyle = document.createElement('div').style
   const afterStyle = document.createElement('div').style
   const relevant = (records: MutationRecord[]) =>
     records.some((record) => {
       const target = record.target
       if (!(target instanceof Element)) return false
+      if (record.attributeName === 'style' && directStyleTargets.has(target)) return false
       if (record.attributeName === 'style' && target.contains(root)) {
         beforeStyle.cssText = record.oldValue ?? ''
         afterStyle.cssText = target.getAttribute('style') ?? ''
@@ -110,9 +153,6 @@ export function observeNativeBrowserLayout(slot: HTMLElement, schedule: () => vo
           (node.contains(root) || node.matches(overlays) || !!node.querySelector(overlays)),
       )
     })
-  const resize = new ResizeObserver(schedule)
-  resize.observe(slot)
-  if (root !== slot) resize.observe(root)
   const mutations = new MutationObserver((records) => {
     if (relevant(records)) schedule()
   })
@@ -153,14 +193,18 @@ export function nativeBrowserBounds(slot: HTMLElement) {
   let bottom = Math.min(innerHeight, box.bottom)
   for (let parent = slot.parentElement; parent; parent = parent.parentElement) {
     const style = getComputedStyle(parent)
-    const bounds = parent.getBoundingClientRect()
-    if (/^(auto|scroll|hidden|clip)$/.test(style.overflowX)) {
-      left = Math.max(left, bounds.left + parent.clientLeft)
-      right = Math.min(right, bounds.left + parent.clientLeft + parent.clientWidth)
-    }
-    if (/^(auto|scroll|hidden|clip)$/.test(style.overflowY)) {
-      top = Math.max(top, bounds.top + parent.clientTop)
-      bottom = Math.min(bottom, bounds.top + parent.clientTop + parent.clientHeight)
+    const clipX = /^(auto|scroll|hidden|clip)$/.test(style.overflowX)
+    const clipY = /^(auto|scroll|hidden|clip)$/.test(style.overflowY)
+    if (clipX || clipY) {
+      const bounds = parent.getBoundingClientRect()
+      if (clipX) {
+        left = Math.max(left, bounds.left + parent.clientLeft)
+        right = Math.min(right, bounds.left + parent.clientLeft + parent.clientWidth)
+      }
+      if (clipY) {
+        top = Math.max(top, bounds.top + parent.clientTop)
+        bottom = Math.min(bottom, bounds.top + parent.clientTop + parent.clientHeight)
+      }
     }
     // A floating preview escapes the browser pane's scrolling/clipping containers.
     if (parent.matches('[data-preview-overlay="true"]') && style.position === 'fixed') break
@@ -169,7 +213,20 @@ export function nativeBrowserBounds(slot: HTMLElement) {
   return new DOMRect(left, top, right - left, bottom - top)
 }
 
+function draggingOverlayFor(slot: HTMLElement, rect: DOMRect) {
+  const dragged = slot.closest<HTMLElement>('[data-preview-dragging="true"]')
+  if (!dragged || !dragged.checkVisibility({ visibilityProperty: true })) return false
+  const overlay = dragged.getBoundingClientRect()
+  return (
+    overlay.width > 0 &&
+    overlay.height > 0 &&
+    Math.min(rect.right, overlay.right) > Math.max(rect.left, overlay.left) &&
+    Math.min(rect.bottom, overlay.bottom) > Math.max(rect.top, overlay.top)
+  )
+}
+
 export function nativeBrowserOcclusion(slot: HTMLElement, rect: DOMRect) {
+  if (draggingOverlayFor(slot, rect)) return 'overlay'
   let occlusion: 'tooltip' | 'overlay' | undefined
   // Backdrops can cover the browser even when their dialog sits elsewhere.
   const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
@@ -242,6 +299,80 @@ const holes = new WeakMap<
   }
 >()
 
+type OverlaySnapshot = { element: HTMLElement; rect: DOMRect }
+type BatchRootState = {
+  overlays?: OverlaySnapshot[]
+  unclipped?: { previous: string }
+  dirty: boolean
+}
+type HoleBatch = { roots: Map<HTMLElement, BatchRootState> }
+
+let activeHoleBatch: HoleBatch | undefined
+
+function getBatchRoot(batch: HoleBatch, root: HTMLElement): BatchRootState {
+  let entry = batch.roots.get(root)
+  if (!entry) {
+    entry = { dirty: false }
+    batch.roots.set(root, entry)
+  }
+  return entry
+}
+
+function paintHoleRoot(root: HTMLElement) {
+  const state = holes.get(root)
+  if (!state) return
+  // Overlapping panes must cut one hole, not cancel each other under the evenodd rule.
+  const rects: DOMRect[] = []
+  for (const rect of [...state.rects.values()].flat()) {
+    let parts = [rect]
+    for (const existing of rects) parts = parts.flatMap((part) => subtractRect(part, existing))
+    rects.push(...parts)
+  }
+  const bounds = root.getBoundingClientRect()
+  const paths = rects.map((rect) => {
+    const left = rect.left - bounds.left,
+      top = rect.top - bounds.top
+    const right = rect.right - bounds.left,
+      bottom = rect.bottom - bounds.top
+    return `${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px, 0px 0px`
+  })
+  const next = paths.length
+    ? `polygon(evenodd, 0px 0px, ${bounds.width}px 0px, ${bounds.width}px ${bounds.height}px, 0px ${bounds.height}px, 0px 0px, ${paths.join(', ')})`
+    : state.previous
+  if (root.style.clipPath !== next) root.style.clipPath = next
+  // CSS serializes fractional coordinates with less precision. Keep the applied
+  // value so hit testing and cleanup recognize the clip that we own.
+  state.applied = root.style.clipPath
+  if (!state.rects.size) holes.delete(root)
+}
+
+/** Coalesce multiple native-hole reads and writes on the same root into a single overlay scan and clip-path paint. */
+export function batchNativeBrowserHoles<T>(run: () => T): T {
+  if (activeHoleBatch) return run()
+  const batch: HoleBatch = { roots: new Map() }
+  activeHoleBatch = batch
+  try {
+    return run()
+  } finally {
+    activeHoleBatch = undefined
+    for (const [root, entry] of batch.roots) {
+      if (entry.dirty) paintHoleRoot(root)
+      else if (entry.unclipped && root.style.clipPath !== entry.unclipped.previous) {
+        root.style.clipPath = entry.unclipped.previous
+      }
+    }
+  }
+}
+
+function shouldSkipUnknownPanelHitTest(slot?: HTMLElement | null) {
+  if (!slot) return false
+  if (slot.closest('[data-preview-dragging="true"]')) return true
+  return (
+    slot.hasAttribute('data-browser-preview-background') &&
+    !!slot.closest('[data-browser-viewport]')?.querySelector('[data-preview-dragging="true"]')
+  )
+}
+
 /** Leave native page slots transparent. Keep inline menus painted, as well as body portals. */
 export function nativeBrowserHole(slot?: HTMLElement | null) {
   const appRoot = document.getElementById('root')
@@ -252,45 +383,27 @@ export function nativeBrowserHole(slot?: HTMLElement | null) {
   const key = Symbol()
   const paint = () => {
     if (!root) return
-    const state = holes.get(root)
-    if (!state) return
-    // Overlapping panes must cut one hole, not cancel each other under the evenodd rule.
-    const rects: DOMRect[] = []
-    for (const rect of [...state.rects.values()].flat()) {
-      let parts = [rect]
-      for (const existing of rects) parts = parts.flatMap((part) => subtractRect(part, existing))
-      rects.push(...parts)
-    }
-    const bounds = root.getBoundingClientRect()
-    const paths = rects.map((rect) => {
-      const left = rect.left - bounds.left,
-        top = rect.top - bounds.top
-      const right = rect.right - bounds.left,
-        bottom = rect.bottom - bounds.top
-      return `${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px, 0px 0px`
-    })
-    const next = paths.length
-      ? `polygon(evenodd, 0px 0px, ${bounds.width}px 0px, ${bounds.width}px ${bounds.height}px, 0px ${bounds.height}px, 0px 0px, ${paths.join(', ')})`
-      : state.previous
-    if (root.style.clipPath !== next) root.style.clipPath = next
-    // CSS serializes fractional coordinates with less precision. Keep the applied
-    // value so hit testing and cleanup recognize the clip that we own.
-    state.applied = root.style.clipPath
-    if (!state.rects.size) holes.delete(root)
+    paintHoleRoot(root)
   }
   return {
     occlusion(rect: DOMRect) {
       if (!slot) return
+      if (draggingOverlayFor(slot, rect)) return 'overlay'
       const state = root ? holes.get(root) : undefined
+      const batch = root ? activeHoleBatch : undefined
+      const batchEntry = batch && root ? getBatchRoot(batch, root) : undefined
       const current = root?.style.clipPath
-      const unclipped = !!(root && state && current === state.applied)
+      const unclipped = !!(root && state && !batchEntry?.unclipped && current === state.applied)
       // Hit-test the real UI, not the transparent hole we painted last frame. This
       // matters for floating previews: their hole exposes a different pane below.
-      if (unclipped && root && state) root.style.clipPath = state.previous
+      if (unclipped && root && state) {
+        root.style.clipPath = state.previous
+        if (batchEntry && current !== undefined) batchEntry.unclipped = { previous: current }
+      }
       try {
         return nativeBrowserOcclusion(slot, rect)
       } finally {
-        if (unclipped && root && current !== undefined) root.style.clipPath = current
+        if (!batchEntry && unclipped && root && current !== undefined) root.style.clipPath = current
       }
     },
     update(rect: DOMRect | undefined) {
@@ -301,32 +414,47 @@ export function nativeBrowserHole(slot?: HTMLElement | null) {
         state = { previous: root.style.clipPath, applied: '', rects: new Map() }
         holes.set(root, state)
       }
+      const batch = activeHoleBatch
+      const batchEntry = batch ? getBatchRoot(batch, root) : undefined
       if (rect) {
-        const previous = root.style.clipPath
-        if (previous !== state.previous) root.style.clipPath = state.previous
-        let partsResult: DOMRect[]
-        try {
-          let parts = [rect]
+        let visibleOverlays = batchEntry?.overlays
+        if (!visibleOverlays) {
+          visibleOverlays = []
           for (const element of root.querySelectorAll<HTMLElement>(overlays)) {
-            if (
-              (slot && element.contains(slot)) ||
-              !element.checkVisibility({ visibilityProperty: true })
-            )
-              continue
-            const cover = element.getBoundingClientRect()
-            parts = parts.flatMap((part) => subtractRect(part, cover))
+            if (!element.checkVisibility({ visibilityProperty: true })) continue
+            visibleOverlays.push({ element, rect: element.getBoundingClientRect() })
           }
-          const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-          // An unknown inline panel must remain visible until it has an explicit overlay role.
-          if (slot && hit && root.contains(hit) && !slot.contains(hit) && !hit.closest(overlays))
-            parts = []
-          partsResult = parts
-        } finally {
-          if (root.style.clipPath !== previous) root.style.clipPath = previous
+          if (batchEntry) batchEntry.overlays = visibleOverlays
         }
-        state.rects.set(key, partsResult)
-      } else state.rects.delete(key)
-      paint()
+        let parts = [rect]
+        for (const { element, rect: cover } of visibleOverlays) {
+          if (slot && element.contains(slot)) continue
+          parts = parts.flatMap((part) => subtractRect(part, cover))
+        }
+        if (slot && !shouldSkipUnknownPanelHitTest(slot)) {
+          const previous = root.style.clipPath
+          const didUnclip = !batchEntry?.unclipped && previous !== state.previous
+          if (didUnclip) {
+            root.style.clipPath = state.previous
+            if (batchEntry) batchEntry.unclipped = { previous }
+          }
+          try {
+            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+            // An unknown inline panel must remain visible until it has an explicit overlay role.
+            if (hit && root.contains(hit) && !slot.contains(hit) && !hit.closest(overlays))
+              parts = []
+          } finally {
+            if (!batchEntry && didUnclip && root.style.clipPath !== previous)
+              root.style.clipPath = previous
+          }
+        }
+        state.rects.set(key, parts)
+        if (batchEntry) batchEntry.dirty = true
+        else paint()
+      } else if (state.rects.delete(key)) {
+        if (batchEntry) batchEntry.dirty = true
+        else paint()
+      }
     },
     dispose() {
       if (!root) return

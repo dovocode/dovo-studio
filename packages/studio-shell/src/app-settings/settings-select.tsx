@@ -7,12 +7,14 @@ export function SettingsSelect<T extends string>({
   options,
   onChange,
   disabled = false,
+  className,
 }: {
   label: string
   value: T
   options: readonly (readonly [T, string])[]
   onChange: (value: T) => void
   disabled?: boolean
+  className?: string
 }) {
   return (
     <Select
@@ -23,7 +25,7 @@ export function SettingsSelect<T extends string>({
         if (option) onChange(option[0])
       }}
     >
-      <SelectTrigger aria-label={label} className="w-full sm:w-48">
+      <SelectTrigger aria-label={label} className={className ? `w-full ${className}` : 'w-full'}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent className="max-h-[min(18rem,var(--radix-select-content-available-height))]">

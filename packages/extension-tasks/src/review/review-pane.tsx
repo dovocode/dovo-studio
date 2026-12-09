@@ -20,7 +20,7 @@ import { useWorkingChangePreview } from '@dovo/studio-core/working-change-previe
 import { randomUUID, checkpointFiles } from '@dovo/protocol'
 import { fileStats } from '../files/presentation'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useCallback, useMemo, useRef, useEffect } from 'react'
+import { useCallback, useMemo, useRef, useEffect, useState } from 'react'
 import { useLiveRefresh } from '../detail/live-refresh'
 import { DiskActions } from './disk-actions'
 import {
@@ -81,6 +81,7 @@ function PrimaryReviewPane({
   const [selected, setSelected] = useApplicationState(initialFinding?.path ?? '')
   const [focusedFinding, setFocusedFinding] = useApplicationState(initialFinding)
   const [requestedTab, setTab] = useApplicationState<ReviewTab>(initialTab)
+  const [fileBarActions, setFileBarActions] = useState<HTMLDivElement | null>(null)
   const tab = snapshot?.codeReviewsEnabled ? requestedTab : 'diff'
   const codeReview = useTaskReview(
     task.id,
@@ -383,6 +384,7 @@ function PrimaryReviewPane({
     <PierreEditor
       key={`${task.id}:${sourceLabel}:${file.path}`}
       task={task}
+      headerActionsTarget={fileBarActions}
       onEditingChange={editingChanged}
       onReference={onReference}
       readOnly={source.kind !== 'working'}
@@ -444,7 +446,7 @@ function PrimaryReviewPane({
   )
   return (
     <section
-      className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+      className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       aria-label="Diff"
       onKeyDown={(event) => {
         if (editing || event.metaKey || event.ctrlKey || event.altKey) return
@@ -511,37 +513,37 @@ function PrimaryReviewPane({
         }
       }}
     >
-      <header className="flex h-10 shrink-0 items-center gap-1.5 border-b px-2.5">
+      <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border-hairline px-3 py-1.5">
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 gap-1.5 rounded-md bg-muted/50 px-2 text-xs font-medium"
+              className="h-7 gap-1.5 rounded-[var(--radius-control)] border border-border-default bg-surface-l2 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
               disabled={editing}
               aria-label={`Diff source: ${sourceLabel}${baseLabel ? ` since ${baseLabel}` : ''}`}
             >
               {sourceLabel}
               {baseLabel && (
-                <span className="max-w-40 truncate text-muted-foreground">since {baseLabel}</span>
+                <span className="max-w-40 truncate text-ink-tertiary">since {baseLabel}</span>
               )}{' '}
-              <ChevronDown className="size-3.5 text-muted-foreground" />
+              <ChevronDown className="size-3.5 text-ink-tertiary" />
             </Button>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content
               align="start"
               sideOffset={6}
-              className="z-50 min-w-52 rounded-lg border bg-popover p-1.5 text-xs text-popover-foreground shadow-xl"
+              className="z-50 min-w-52 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
             >
               <DropdownMenu.Item
-                className="flex cursor-default items-center rounded px-2 py-2 outline-none focus:bg-accent"
+                className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
                 onSelect={() => chooseSource({ kind: 'working' })}
               >
                 Working tree {source.kind === 'working' && <Check className="ml-auto size-3.5" />}
               </DropdownMenu.Item>
               <DropdownMenu.Item
-                className="flex cursor-default items-center rounded px-2 py-2 outline-none focus:bg-accent data-[disabled]:opacity-50"
+                className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
                 disabled={!connected}
                 title="All changes since this thread's base branch, including local edits"
                 onSelect={() => chooseSource({ kind: 'branch' })}
@@ -550,7 +552,7 @@ function PrimaryReviewPane({
                 {source.kind === 'branch' && <Check className="ml-auto size-3.5" />}
               </DropdownMenu.Item>
               <DropdownMenu.Item
-                className="flex cursor-default items-center rounded px-2 py-2 outline-none focus:bg-accent data-[disabled]:opacity-50"
+                className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
                 disabled={!turns.length}
                 onSelect={() => chooseSource({ kind: 'latest' })}
               >
@@ -558,7 +560,7 @@ function PrimaryReviewPane({
               </DropdownMenu.Item>
               <DropdownMenu.Sub>
                 <DropdownMenu.SubTrigger
-                  className="flex cursor-default items-center rounded px-2 py-2 outline-none focus:bg-accent data-[disabled]:opacity-50"
+                  className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
                   disabled={!turns.length}
                 >
                   Turn <ChevronRight className="ml-auto size-3.5" />
@@ -566,16 +568,16 @@ function PrimaryReviewPane({
                 <DropdownMenu.Portal>
                   <DropdownMenu.SubContent
                     sideOffset={4}
-                    className="z-50 max-h-72 min-w-40 overflow-y-auto rounded-lg border bg-popover p-1.5 text-xs text-popover-foreground shadow-xl"
+                    className="z-50 max-h-72 min-w-40 overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
                   >
                     {[...turns].reverse().map((turn) => (
                       <DropdownMenu.Item
                         key={turn.id}
-                        className="flex cursor-default items-center gap-3 rounded px-2 py-2 outline-none focus:bg-accent"
+                        className="flex cursor-default items-center gap-3 rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
                         onSelect={() => chooseSource({ kind: 'turn', id: turn.id })}
                       >
                         Turn {turns.indexOf(turn) + 1}
-                        <span className="ml-auto text-muted-foreground">
+                        <span className="ml-auto text-ink-tertiary">
                           {new Date(turn.finishedAt ?? turn.startedAt).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -600,13 +602,21 @@ function PrimaryReviewPane({
             setTab('diff')
           }}
         />
-        <span className="text-[0.6875rem] tabular-nums text-muted-foreground">
+        <span className="px-1 text-xs tabular-nums text-ink-tertiary">
           {files.length} {files.length === 1 ? 'file' : 'files'}
         </span>
+        {!files.some(
+          (file) => file.preview?.kind === 'deferred' && !file.preview.savedCheckpoint,
+        ) && (
+          <span className="hidden text-xs tabular-nums sm:inline">
+            <span className="text-status-success">+{additions}</span>{' '}
+            <span className="text-status-error">−{deletions}</span>
+          </span>
+        )}
         {hasTests && (!hideTests || !!visibleFiles.length) && (
           <IconButton
             label={uiText(hideTests ? 'Show test files' : 'Hide test files')}
-            className="size-7"
+            className={`size-7 ${hideTests ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
             aria-pressed={hideTests}
             disabled={editing}
             onClick={() => setHideTests((value) => !value)}
@@ -614,81 +624,76 @@ function PrimaryReviewPane({
             <FlaskConical size={14} />
           </IconButton>
         )}
-        {!files.some(
-          (file) => file.preview?.kind === 'deferred' && !file.preview.savedCheckpoint,
-        ) && (
-          <span className="hidden text-[0.6875rem] tabular-nums sm:inline">
-            <span className="text-status-success">+{additions}</span>{' '}
-            <span className="text-status-error">−{deletions}</span>
-          </span>
-        )}
-        <IconButton
-          label="Reload disk changes"
-          className="ml-auto size-7"
-          disabled={
-            !connected ||
-            editing ||
-            refreshBusy ||
-            (source.kind !== 'working' && source.kind !== 'branch')
-          }
-          onClick={() => {
-            if (source.kind === 'branch') {
-              setBranchRefresh((value) => value + 1)
-              return
-            }
-            setRefreshBusy(true)
-            void request(
-              '/api/scm/changes',
-              { repositoryId: task.repositoryId, taskId: task.id, includeFiles: false },
-              responses.changesRefresh,
-            )
-              .catch((cause: unknown) =>
-                setReviewError(cause instanceof Error ? cause.message : String(cause)),
-              )
-              .finally(() => setRefreshBusy(false))
-          }}
-        >
-          <RefreshCw size={14} className={refreshBusy ? 'animate-spin' : undefined} />
-        </IconButton>
-        {file && onReference && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            title="Ask the agent to update this file"
-            onClick={() => onReference(`Please update \`${file.path}\`: `)}
-          >
-            {uiText('Ask agent')}
-          </Button>
-        )}
-        <IconButton
-          label={actionsOpen ? 'Hide diff actions' : 'Show diff actions'}
-          className="size-7"
-          aria-pressed={actionsOpen}
-          onClick={() => setActionsOpen((open) => !open)}
-        >
-          <SlidersHorizontal size={14} />
-        </IconButton>
-        <IconButton
-          label={filesOpen ? 'Hide change map' : 'Show change map'}
-          className="size-7"
-          aria-pressed={filesOpen}
-          onClick={() => setFilesOpen((open) => !open)}
-        >
-          <FolderTree size={14} />
-        </IconButton>
-        {onClose && (
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <IconButton
-            label="Close review pane"
-            className="size-7"
-            onClick={onClose}
-            disabled={editing}
-            title={editing ? 'Save or cancel your edit before closing' : undefined}
+            label="Reload disk changes"
+            className="size-7 text-ink-secondary hover:text-ink-primary"
+            disabled={
+              !connected ||
+              editing ||
+              refreshBusy ||
+              (source.kind !== 'working' && source.kind !== 'branch')
+            }
+            onClick={() => {
+              if (source.kind === 'branch') {
+                setBranchRefresh((value) => value + 1)
+                return
+              }
+              setRefreshBusy(true)
+              void request(
+                '/api/scm/changes',
+                { repositoryId: task.repositoryId, taskId: task.id, includeFiles: false },
+                responses.changesRefresh,
+              )
+                .catch((cause: unknown) =>
+                  setReviewError(cause instanceof Error ? cause.message : String(cause)),
+                )
+                .finally(() => setRefreshBusy(false))
+            }}
           >
-            <PanelRightClose size={14} />
+            <RefreshCw size={14} className={refreshBusy ? 'animate-spin' : undefined} />
           </IconButton>
-        )}
+          {file && onReference && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+              title="Ask the agent to update this file"
+              onClick={() => onReference(`Please update \`${file.path}\`: `)}
+            >
+              {uiText('Ask agent')}
+            </Button>
+          )}
+          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border-hairline" />
+          <IconButton
+            label={actionsOpen ? 'Hide diff actions' : 'Show diff actions'}
+            className={`size-7 ${actionsOpen ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
+            aria-pressed={actionsOpen}
+            onClick={() => setActionsOpen((open) => !open)}
+          >
+            <SlidersHorizontal size={14} />
+          </IconButton>
+          <IconButton
+            label={filesOpen ? 'Hide change map' : 'Show change map'}
+            className={`size-7 ${filesOpen ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
+            aria-pressed={filesOpen}
+            onClick={() => setFilesOpen((open) => !open)}
+          >
+            <FolderTree size={14} />
+          </IconButton>
+          {onClose && (
+            <IconButton
+              label="Close review pane"
+              className="size-7 text-ink-secondary hover:text-ink-primary"
+              onClick={onClose}
+              disabled={editing}
+              title={editing ? 'Save or cancel your edit before closing' : undefined}
+            >
+              <PanelRightClose size={14} />
+            </IconButton>
+          )}
+        </div>
       </header>
       <CodeReviewReport
         presentation="controls"
@@ -736,6 +741,7 @@ function PrimaryReviewPane({
             navigationDisabled={editing}
             error={review.error}
             onRetry={review.reload}
+            actionsRef={setFileBarActions}
           />
           {pendingDraft && file && (
             <div className="shrink-0 border-b">

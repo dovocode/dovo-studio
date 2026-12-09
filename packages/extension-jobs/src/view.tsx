@@ -11,7 +11,19 @@ import { SearchField } from '@dovo/studio-ui/search-field'
 import { ToggleButton } from '@dovo/studio-ui/toggle-button'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { ArrowLeft, Monitor, Plus, RefreshCw, Workflow } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bot,
+  ChevronRight,
+  Clock,
+  Folder,
+  Monitor,
+  Pause,
+  Plus,
+  RefreshCw,
+  Workflow,
+} from 'lucide-react'
 import {
   clientScopeKey,
   formatDateTime,
@@ -120,12 +132,12 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
   const notifiedRow = destination?.row
   const query = search.trim().toLowerCase()
   const filtering = !!query || attentionOnly
+  const needsAttention = (row: FleetAutomation) =>
+    row.needsInput || automationRunNeedsReview(row.latest) || row.latest?.status === 'failed'
+  const attentionCount = rows.filter(needsAttention).length
   const visible = rows.filter(
     (row) =>
-      (!attentionOnly ||
-        row.needsInput ||
-        automationRunNeedsReview(row.latest) ||
-        row.latest?.status === 'failed') &&
+      (!attentionOnly || needsAttention(row)) &&
       [row.flow.name, row.runtimeName, ...row.projects, row.status, row.botJob ?? ''].some(
         (value) => value.toLowerCase().includes(query),
       ),
@@ -302,7 +314,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
         <div
           style={selected && !sidebarVisible ? { display: 'none' } : undefined}
           className={cn(
-            'studio-navigation-sidebar studio-side-panel min-h-0 min-w-0 flex-col bg-background',
+            'studio-navigation-sidebar studio-side-panel min-h-0 min-w-0 flex-col',
             selected ? 'hidden w-72 shrink-0 lg:flex' : 'flex flex-1',
           )}
         >
@@ -310,226 +322,405 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
           <div
             className={cn(
               'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-              selected ? 'studio-overview-pane bg-sidebar' : 'studio-page-surface bg-background',
+              selected ? 'studio-overview-pane studio-embedded-list' : 'studio-page-surface',
             )}
           >
-            <div className="shrink-0 border-b border-border/70 px-3 py-2">
-              <SearchField
-                aria-label="Search automations"
-                placeholder="Search automations, Bots, projects or computers…"
-                value={search}
-                onValueChange={setSearch}
-              />
-              <ToggleButton
-                variant="ghost"
-                size="sm"
-                className="studio-list-quick-filter mt-2 text-xs text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-selection aria-pressed:text-foreground"
-                pressed={attentionOnly}
-                onPressedChange={setAttentionOnly}
-              >
-                {uiText('Needs attention')}
-              </ToggleButton>
-            </div>
-            <p
-              role="status"
-              className="shrink-0 border-b border-border/70 px-3 py-2 text-xs text-muted-foreground"
-            >
-              {loading && !rows.length ? (
-                uiText('Loading automations…')
-              ) : (
-                <>
-                  {visible.length} automation{visible.length === 1 ? '' : 's'}
-                  {filtering ? ` of ${rows.length}` : incomplete ? '' : ' across your computers'}
-                </>
+            <div
+              className={cn(
+                'shrink-0',
+                selected ? 'border-b border-border-hairline px-3 py-2.5' : 'px-4 pb-2 pt-5 sm:px-6',
               )}
-            </p>
+            >
+              <div
+                className={cn(
+                  selected
+                    ? 'grid gap-2'
+                    : 'mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2',
+                )}
+              >
+                <SearchField
+                  aria-label="Search automations"
+                  placeholder="Search automations, Bots, projects or computers…"
+                  containerClassName={selected ? 'w-full' : 'min-w-52 flex-1'}
+                  value={search}
+                  onValueChange={setSearch}
+                />
+                <ToggleButton
+                  variant="ghost"
+                  size={selected ? 'sm' : 'default'}
+                  aria-label={uiText('Needs attention')}
+                  className={cn(
+                    'studio-list-quick-filter shrink-0 gap-1.5 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-bg-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-status-warning/45 aria-pressed:bg-status-warning/15 aria-pressed:text-status-warning',
+                    selected && 'w-full justify-start',
+                  )}
+                  pressed={attentionOnly}
+                  onPressedChange={setAttentionOnly}
+                >
+                  <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{uiText('Needs attention')}</span>
+                  {attentionCount > 0 && (
+                    <span className="ml-0.5 rounded-full bg-status-warning/20 px-1.5 py-px text-[11px] font-medium tabular-nums text-status-warning">
+                      {attentionCount}
+                    </span>
+                  )}
+                </ToggleButton>
+              </div>
+              {!selected && (
+                <div className="mx-auto mt-3 flex w-full max-w-4xl items-center justify-between gap-2">
+                  <p role="status" className="text-xs text-ink-secondary">
+                    {loading && !rows.length ? (
+                      uiText('Loading automations…')
+                    ) : (
+                      <>
+                        {visible.length} automation{visible.length === 1 ? '' : 's'}
+                        {filtering
+                          ? ` of ${rows.length}`
+                          : incomplete
+                            ? ''
+                            : ' across your computers'}
+                      </>
+                    )}
+                  </p>
+                </div>
+              )}
+            </div>
+            {selected && (
+              <p
+                role="status"
+                className="shrink-0 border-b border-border-hairline px-3 py-1.5 text-xs text-ink-secondary"
+              >
+                {loading && !rows.length ? (
+                  uiText('Loading automations…')
+                ) : (
+                  <>
+                    {visible.length} automation{visible.length === 1 ? '' : 's'}
+                    {filtering ? ` of ${rows.length}` : incomplete ? '' : ' across your computers'}
+                  </>
+                )}
+              </p>
+            )}
             <nav
               ref={list}
               onScroll={(event) => {
                 remembered.scroll = event.currentTarget.scrollTop
               }}
               aria-label="Automations across computers"
-              className="min-h-0 flex-1 divide-y divide-border/50 overflow-y-auto px-3 py-2"
+              className={cn(
+                'min-h-0 flex-1 overflow-y-auto',
+                selected ? 'px-2 py-2' : 'px-4 pb-10 pt-1 sm:px-6',
+              )}
             >
-              {entries
-                .filter((entry) => !entry.connected || entry.error || !entry.snapshot)
-                .map((entry) => {
-                  const reachability = runtimeReachability(entry)
-                  const status =
-                    reachability === 'offline'
-                      ? entry.snapshot
-                        ? uiText('Offline · Showing saved automations')
-                        : uiText('Offline')
-                      : reachability === 'connecting' || (!entry.snapshot && !entry.error)
-                        ? uiText('Connecting…')
-                        : undefined
-                  return (
-                    <p
-                      key={entry.profile.id}
-                      role={entry.error ? 'alert' : undefined}
-                      className="break-words px-3 py-2 text-xs text-muted-foreground"
-                    >
-                      {[runtimeComputerName(entry), status, entry.error]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  )
-                })}
-              {visible.map((row) => {
-                const run = row.latest
-                const paused =
-                  !row.flow.enabled &&
-                  row.flow.nodes.some(
-                    (node) => node.data.kind === 'trigger' && node.data.trigger !== 'manual',
-                  )
-                return (
-                  <div key={row.key} className="flex min-w-0 items-center gap-1">
-                    <button
-                      disabled={busy}
-                      aria-current={chosen?.key === row.key ? 'true' : undefined}
-                      onClick={() => void open(row)}
-                      className={cn(
-                        'studio-collection-row min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60',
-                        chosen?.key === row.key && 'bg-accent',
-                      )}
-                    >
-                      <span className="studio-collection-body">
-                        <span className="studio-collection-title truncate">{row.flow.name}</span>
-                        <span className="studio-collection-meta">
-                          <span
+              <div className={cn(selected ? 'space-y-1' : 'mx-auto w-full max-w-4xl space-y-3')}>
+                {entries
+                  .filter((entry) => !entry.connected || entry.error || !entry.snapshot)
+                  .map((entry) => {
+                    const reachability = runtimeReachability(entry)
+                    const status =
+                      reachability === 'offline'
+                        ? entry.snapshot
+                          ? uiText('Offline · Showing saved automations')
+                          : uiText('Offline')
+                        : reachability === 'connecting' || (!entry.snapshot && !entry.error)
+                          ? uiText('Connecting…')
+                          : undefined
+                    return (
+                      <p
+                        key={entry.profile.id}
+                        role={entry.error ? 'alert' : undefined}
+                        className={cn(
+                          'break-words text-xs text-ink-secondary',
+                          selected
+                            ? 'px-2 py-1.5'
+                            : 'rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3/70 px-3.5 py-2',
+                        )}
+                      >
+                        {[runtimeComputerName(entry), status, entry.error]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )
+                  })}
+                {visible.length > 0 && (
+                  <div
+                    className={cn(
+                      selected
+                        ? 'space-y-0.5'
+                        : 'overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 divide-y divide-border-hairline',
+                    )}
+                  >
+                    {visible.map((row) => {
+                      const run = row.latest
+                      const paused =
+                        !row.flow.enabled &&
+                        row.flow.nodes.some(
+                          (node) => node.data.kind === 'trigger' && node.data.trigger !== 'manual',
+                        )
+                      const triggerNode = row.flow.nodes.find(
+                        (node) => node.data.kind === 'trigger',
+                      )
+                      const scheduleText =
+                        triggerNode?.data.kind === 'trigger' &&
+                        triggerNode.data.trigger === 'schedule'
+                          ? triggerNode.data.schedule
+                          : undefined
+                      const isScheduled =
+                        triggerNode?.data.kind === 'trigger' &&
+                        (triggerNode.data.trigger === 'schedule' ||
+                          triggerNode.data.trigger === 'once')
+                      const isWarning = row.needsInput || run?.status === 'waiting'
+                      const isFailed = run?.status === 'failed'
+                      const isRunning = run?.status === 'running' && !row.needsInput
+                      const isCompleted = run?.status === 'completed'
+                      const RowIcon = row.botJob
+                        ? Bot
+                        : paused
+                          ? Pause
+                          : isScheduled
+                            ? Clock
+                            : Workflow
+                      const active = chosen?.key === row.key
+                      return (
+                        <div
+                          key={row.key}
+                          className={cn(
+                            'group/row flex min-w-0 items-center gap-1 transition-colors duration-[var(--motion-instant)]',
+                            selected
+                              ? 'rounded-[var(--radius-control)]'
+                              : 'hover:bg-control-bg-hover/70',
+                            active &&
+                              (selected ? 'studio-nav-selected' : 'bg-surface-selection/60'),
+                          )}
+                        >
+                          <button
+                            disabled={busy}
+                            aria-current={active ? 'true' : undefined}
+                            onClick={() => void open(row)}
                             className={cn(
-                              'studio-collection-status',
-                              row.needsInput || row.latest?.status === 'waiting'
-                                ? 'text-status-warning'
-                                : row.latest?.status === 'failed'
-                                  ? 'text-destructive'
-                                  : 'text-muted-foreground',
+                              'min-w-0 flex-1 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus disabled:opacity-60',
+                              selected
+                                ? 'studio-collection-row'
+                                : 'flex items-center gap-3.5 px-4 py-3.5',
                             )}
                           >
-                            <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-                            {run?.status === 'failed' && !row.needsInput
-                              ? uiText('Last run failed')
-                              : run
-                                ? uiText(row.status)
-                                : uiText('Not run yet')}
-                          </span>
-                          {paused && <span>{uiText('Triggers paused')}</span>}
-                          {!row.runtime.connected && (
-                            <span>
-                              {uiText(row.runtime.error ? 'Offline' : 'Connecting…')} ·{' '}
-                              {uiText('Last saved state')}
+                            {!selected && (
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  'flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
+                                  isWarning
+                                    ? 'border-status-warning/30 bg-status-warning/10 text-status-warning'
+                                    : isFailed
+                                      ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                      : isRunning
+                                        ? 'border-ink-accent/30 bg-surface-selection text-ink-accent'
+                                        : paused
+                                          ? 'border-border-hairline bg-control-bg/50 text-ink-tertiary'
+                                          : 'border-border-hairline bg-surface-l2/80 text-ink-secondary',
+                                )}
+                              >
+                                <RowIcon className="size-4" />
+                              </span>
+                            )}
+                            <span className="studio-collection-body min-w-0 flex-1">
+                              <span
+                                className={cn(
+                                  'studio-collection-title truncate',
+                                  !selected && 'text-[0.875rem] font-medium leading-snug',
+                                )}
+                              >
+                                {row.flow.name}
+                              </span>
+                              <span className="studio-collection-meta mt-0.5">
+                                <span
+                                  className={cn(
+                                    'studio-collection-status',
+                                    isWarning
+                                      ? 'text-status-warning'
+                                      : isFailed
+                                        ? 'text-destructive'
+                                        : isRunning
+                                          ? 'text-ink-accent'
+                                          : isCompleted
+                                            ? 'text-ink-secondary'
+                                            : 'text-ink-tertiary',
+                                  )}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      'size-1.5 shrink-0 rounded-full',
+                                      isCompleted
+                                        ? 'bg-status-success'
+                                        : isRunning
+                                          ? 'animate-pulse bg-current'
+                                          : 'bg-current',
+                                    )}
+                                  />
+                                  {isFailed && !row.needsInput
+                                    ? uiText('Last run failed')
+                                    : run
+                                      ? uiText(row.status)
+                                      : uiText('Not run yet')}
+                                </span>
+                                {paused && (
+                                  <span className="rounded-full border border-border-hairline bg-control-bg/60 px-2 py-px text-[11px] font-normal text-ink-secondary">
+                                    {uiText('Triggers paused')}
+                                  </span>
+                                )}
+                                {!row.runtime.connected && (
+                                  <span className="rounded-full border border-border-hairline bg-control-bg/60 px-2 py-px text-[11px] font-normal text-ink-secondary">
+                                    {uiText(row.runtime.error ? 'Offline' : 'Connecting…')} ·{' '}
+                                    {uiText('Last saved state')}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="studio-collection-context mt-1">
+                                {row.botJob && (
+                                  <span className="inline-flex min-w-0 items-center gap-1 rounded-[var(--radius-xs)] border border-border-hairline bg-control-bg/50 px-1.5 py-px text-[11px] text-ink-secondary">
+                                    <Bot className="size-3 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">{row.botJob}</span>
+                                  </span>
+                                )}
+                                <span className="inline-flex min-w-0 items-center gap-1.5">
+                                  <Monitor className="size-3 shrink-0" aria-hidden="true" />
+                                  <span className="truncate">{row.runtimeName}</span>
+                                </span>
+                                {row.projects.length > 0 && (
+                                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                                    <Folder className="size-3 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">{row.projects.join(', ')}</span>
+                                  </span>
+                                )}
+                                {!selected && scheduleText && (
+                                  <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[11px] text-ink-tertiary">
+                                    <Clock className="size-3 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">{scheduleText}</span>
+                                  </span>
+                                )}
+                              </span>
                             </span>
-                          )}
-                        </span>
-                        <span className="studio-collection-context">
-                          {row.botJob && <span className="truncate">{row.botJob}</span>}
-                          <span className="inline-flex min-w-0 items-center gap-1.5">
-                            <Monitor className="size-3 shrink-0" />
-                            <span className="truncate">{row.runtimeName}</span>
-                          </span>
-                          {row.projects.length > 0 && (
-                            <span className="truncate">{row.projects.join(', ')}</span>
-                          )}
-                        </span>
-                      </span>
-                      {row.latest && (
-                        <time
-                          className="studio-collection-date"
-                          dateTime={row.latest.updatedAt ?? row.latest.createdAt}
-                          title={`Last run updated ${formatDateTime(row.latest.updatedAt ?? row.latest.createdAt)}`}
-                        >
-                          {formatDateTime(row.latest.updatedAt ?? row.latest.createdAt, {
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                        </time>
-                      )}
-                    </button>
-                    {run &&
-                      (row.needsInput || run.status === 'waiting' || run.status === 'failed') && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="mr-1 shrink-0"
-                          disabled={busy}
-                          onClick={() => void open(row, false, run.id)}
-                        >
-                          {uiText('View run')}
-                        </Button>
-                      )}
-                  </div>
-                )
-              })}
-              {!visible.length && !loading && (
-                <EmptyState
-                  icon={<Workflow />}
-                  title={
-                    !entries.length
-                      ? uiText('Connect a computer')
-                      : unavailable
-                        ? uiText('Automations unavailable')
-                        : filtering
-                          ? uiText('No matching automations.')
-                          : incomplete
-                            ? uiText('No automations on available computers')
-                            : uiText('Create an automation')
-                  }
-                  description={
-                    !entries.length
-                      ? uiText('Connect a computer to load its automations.')
-                      : unavailable
-                        ? uiText('Reconnect a computer to load its automations.')
-                        : incomplete
-                          ? uiText('Some computers could not be checked.')
-                          : filtering
-                            ? 'Search by automation, Bot, project or computer.'
-                            : uiText(
-                                'Run repeatable tasks manually or on a schedule, with review steps when you need them.',
-                              )
-                  }
-                  action={
-                    query && !unavailable ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setSearch('')
-                          setAttentionOnly(false)
-                        }}
-                      >
-                        {uiText('Clear search')}
-                      </Button>
-                    ) : incomplete ? (
-                      <Button size="sm" variant="outline" disabled={busy} onClick={refresh}>
-                        {uiText('Retry loading automations')}
-                      </Button>
-                    ) : entries.length ? (
-                      <div className="flex flex-col items-center gap-2">
-                        <Button size="sm" disabled={busy} onClick={() => create()}>
-                          {uiText('New automation')}
-                        </Button>
-                        <div className="flex flex-wrap justify-center gap-1.5">
-                          {(
-                            ['Daily repo digest', 'PR review check', 'Test & build sweep'] as const
-                          ).map((template) => (
-                            <Button
-                              key={template}
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 px-2 text-xs"
-                              disabled={busy}
-                              onClick={() => create(template)}
-                            >
-                              {template}
-                            </Button>
-                          ))}
+                            <span className="flex shrink-0 items-center gap-2 self-center">
+                              {row.latest && (
+                                <time
+                                  className="studio-collection-date pt-0"
+                                  dateTime={row.latest.updatedAt ?? row.latest.createdAt}
+                                  title={`Last run updated ${formatDateTime(row.latest.updatedAt ?? row.latest.createdAt)}`}
+                                >
+                                  {formatDateTime(row.latest.updatedAt ?? row.latest.createdAt, {
+                                    month: 'short',
+                                    day: 'numeric',
+                                  })}
+                                </time>
+                              )}
+                              {!selected && (
+                                <ChevronRight
+                                  aria-hidden="true"
+                                  className="size-4 shrink-0 text-ink-tertiary transition-transform duration-[var(--motion-instant)] group-hover/row:translate-x-0.5 group-hover/row:text-ink-primary"
+                                />
+                              )}
+                            </span>
+                          </button>
+                          {run &&
+                            (row.needsInput ||
+                              run.status === 'waiting' ||
+                              run.status === 'failed') && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="mr-3 shrink-0"
+                                disabled={busy}
+                                onClick={() => void open(row, false, run.id)}
+                              >
+                                {uiText('View run')}
+                              </Button>
+                            )}
                         </div>
-                      </div>
-                    ) : undefined
-                  }
-                />
-              )}
+                      )
+                    })}
+                  </div>
+                )}
+                {!visible.length && !loading && (
+                  <div
+                    className={cn(
+                      !selected &&
+                        'rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 py-8',
+                    )}
+                  >
+                    <EmptyState
+                      icon={<Workflow />}
+                      title={
+                        !entries.length
+                          ? uiText('Connect a computer')
+                          : unavailable
+                            ? uiText('Automations unavailable')
+                            : filtering
+                              ? uiText('No matching automations.')
+                              : incomplete
+                                ? uiText('No automations on available computers')
+                                : uiText('Create an automation')
+                      }
+                      description={
+                        !entries.length
+                          ? uiText('Connect a computer to load its automations.')
+                          : unavailable
+                            ? uiText('Reconnect a computer to load its automations.')
+                            : incomplete
+                              ? uiText('Some computers could not be checked.')
+                              : filtering
+                                ? 'Search by automation, Bot, project or computer.'
+                                : uiText(
+                                    'Run repeatable tasks manually or on a schedule, with review steps when you need them.',
+                                  )
+                      }
+                      action={
+                        query && !unavailable ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSearch('')
+                              setAttentionOnly(false)
+                            }}
+                          >
+                            {uiText('Clear search')}
+                          </Button>
+                        ) : incomplete ? (
+                          <Button size="sm" variant="outline" disabled={busy} onClick={refresh}>
+                            {uiText('Retry loading automations')}
+                          </Button>
+                        ) : entries.length ? (
+                          <div className="flex flex-col items-center gap-2">
+                            <Button size="sm" disabled={busy} onClick={() => create()}>
+                              {uiText('New automation')}
+                            </Button>
+                            <div className="flex flex-wrap justify-center gap-1.5">
+                              {(
+                                [
+                                  'Daily repo digest',
+                                  'PR review check',
+                                  'Test & build sweep',
+                                ] as const
+                              ).map((template) => (
+                                <Button
+                                  key={template}
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={busy}
+                                  onClick={() => create(template)}
+                                >
+                                  {template}
+                                </Button>
+                              ))}
+                            </div>
+                          </div>
+                        ) : undefined
+                      }
+                    />
+                  </div>
+                )}
+              </div>
             </nav>
           </div>
         </div>

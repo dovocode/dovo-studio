@@ -178,7 +178,11 @@ export function SettingSource({
               type="button"
               variant="ghost"
               size="sm"
-              className={`size-7 shrink-0 p-0 ${origin.overridden ? 'bg-accent text-foreground' : 'text-muted-foreground'}`}
+              className={`size-6 shrink-0 rounded-md p-0 ${
+                origin.overridden
+                  ? 'border border-ink-accent/30 bg-surface-selection text-ink-accent hover:bg-surface-selection'
+                  : 'text-muted-foreground/80 hover:text-foreground'
+              }`}
               title={sourceLabel}
               aria-label={`View inheritance for ${label.toLowerCase()}`}
             >
@@ -379,7 +383,7 @@ export function SettingSource({
           type="button"
           variant="ghost"
           size="sm"
-          className="size-7 shrink-0 p-0 text-muted-foreground"
+          className="size-6 shrink-0 rounded-md p-0 text-muted-foreground/80 hover:text-foreground"
           disabled={disabled}
           title={inheritedLabel}
           aria-label={`Use inherited ${label.toLowerCase()}: ${inheritedLabel}`}

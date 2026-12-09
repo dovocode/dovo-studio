@@ -125,10 +125,10 @@ export function ModelSettings({
   return (
     <div className="grid gap-3">
       <FormField label={uiText('Model')} layout={layout}>
-        <div className="relative flex min-w-0 items-center">
+        <div className="flex min-w-0 items-center gap-1.5">
           <ChoicePicker
             aria-label={uiText('Model')}
-            className="h-9 w-full rounded-md border bg-background pl-2 pr-12! text-xs"
+            className="min-w-0 flex-1"
             value={custom ? '__custom__' : agent.model}
             onValueChange={(selection) => {
               const value = selection
@@ -149,9 +149,9 @@ export function ModelSettings({
           </ChoicePicker>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon"
-            className="absolute right-0.5 top-0.5 size-8"
+            className="shrink-0"
             aria-label="Refresh models"
             title="Refresh models"
             disabled={!connected || loading}

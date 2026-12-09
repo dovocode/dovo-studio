@@ -251,6 +251,7 @@ export {
   usageLimitsReadSchema,
   usageHistorySchema,
   modelDisplayName,
+  reasoningShortLabel,
   type UsageHistoryResult,
 } from '@dovo/protocol'
 

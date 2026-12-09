@@ -180,7 +180,6 @@ for (const [path, names] of Object.entries({
   './task-review': ['TaskReview'],
   '../../terminal/terminal-pane': ['TerminalPane'],
   './task-source': ['TaskSource'],
-  '../conversation/components/bot-mentions-strip': ['BotMentionsStrip'],
   '../conversation/components/preparation-progress': ['PreparationProgress'],
   '../conversation/components/review-comments': ['ReviewComments'],
   '../conversation/components/plan-approval': ['PlanApproval'],

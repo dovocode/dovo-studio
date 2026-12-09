@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { StudioDataPanel } from '@dovo/protocol'
 import { dashboardDataRows, dashboardLinePlot, dashboardPanelValue } from '@dovo/studio-core'
 import {
@@ -22,12 +23,15 @@ export function DataView({
   panels?: readonly StudioDataPanel[]
   compact?: boolean
 }) {
+  const gradientId = useId()
   if (panels) return <DataGrid value={value} panels={panels} />
   if (chart === 'number')
     return (
-      <output className="text-3xl font-semibold tracking-tight tabular-nums text-ink-primary">
-        {typeof value === 'number' ? value : 'Select a numeric field'}
-      </output>
+      <div className="flex flex-col justify-center py-1">
+        <output className="text-3xl font-semibold tracking-tight tabular-nums text-ink-primary">
+          {typeof value === 'number' ? value : 'Select a numeric field'}
+        </output>
+      </div>
     )
   if (chart === 'line') {
     const plot = dashboardLinePlot(value)
@@ -44,16 +48,23 @@ export function DataView({
           role="img"
           aria-label={`Line graph, range ${min} to ${max}`}
           viewBox="0 0 320 120"
-          className={`w-full text-chart-1 ${compact ? 'h-[72px]' : 'h-32'}`}
+          className={`w-full text-chart-1 ${compact ? 'h-[68px]' : 'h-32'}`}
           preserveAspectRatio="none"
         >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
           <path
             d="M5 115H315 M5 60H315 M5 5H315"
             fill="none"
             stroke="var(--chart-grid)"
+            strokeDasharray="3 3"
             vectorEffect="non-scaling-stroke"
           />
-          <polygon points={`5,115 ${points} 315,115`} fill="currentColor" opacity={0.12} />
+          <polygon points={`5,115 ${points} 315,115`} fill={`url(#${gradientId})`} />
           <polyline
             points={points}
             fill="none"
@@ -64,8 +75,11 @@ export function DataView({
             vectorEffect="non-scaling-stroke"
           />
         </svg>
-        <figcaption className="mt-1 tabular-nums text-ink-secondary">
-          Latest {latest} · Range {min} to {max}
+        <figcaption className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums text-ink-secondary">
+          <span>
+            Latest <strong className="font-medium text-ink-primary">{latest}</strong> · Range {min}{' '}
+            to {max}
+          </span>
         </figcaption>
       </figure>
     )
@@ -103,21 +117,26 @@ export function DataGrid({
   panels: readonly StudioDataPanel[]
 }) {
   if (value === undefined)
-    return <p className="text-sm text-ink-secondary">Refresh data to see these displays.</p>
+    return <p className="text-xs text-ink-secondary">Refresh data to see these displays.</p>
   return (
     <div
-      className="grid items-start gap-[var(--gap-md)]"
+      className="grid items-start gap-2.5"
       style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12rem), 1fr))' }}
     >
       {panels.map((panel, index) => {
         const selected = dashboardPanelValue(value, panel.pointer)
         return (
-          <Module key={index} aria-label={panel.title} padding="compact" className="min-w-0 gap-2">
-            <ModuleTitle className="text-xs font-medium text-ink-secondary">
+          <Module
+            key={index}
+            aria-label={panel.title}
+            padding="compact"
+            className="min-w-0 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/65"
+          >
+            <ModuleTitle className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
               {panel.title}
             </ModuleTitle>
             {selected === undefined ? (
-              <p className="text-sm text-ink-secondary">Field unavailable</p>
+              <p className="text-xs text-ink-secondary">Field unavailable</p>
             ) : (
               <DataView value={selected} chart={panel.chart} compact />
             )}

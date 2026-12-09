@@ -115,6 +115,7 @@ export function RightPaneTabs({
   panelId,
   detail,
   detailTitle,
+  actions,
   actionsRef,
   onSelect,
   onAdd,
@@ -130,6 +131,7 @@ export function RightPaneTabs({
   panelId: string
   detail?: string
   detailTitle?: string
+  actions?: ReactNode
   actionsRef?: (element: HTMLDivElement | null) => void
   onSelect: (tab: RightPaneTab) => void
   onAdd: (tab: RightPaneTab) => void
@@ -284,6 +286,7 @@ export function RightPaneTabs({
         tabLabels={tabLabels}
       />
       {!detail && <span className="studio-pane-shoulder" aria-hidden="true" />}
+      {actions && <div className="flex shrink-0 items-center">{actions}</div>}
       {actionsRef && <div ref={actionsRef} className="flex shrink-0 items-center" />}
       <IconButton label={uiText('Hide right pane')} className="size-7 shrink-0" onClick={onHide}>
         <X size={14} />

@@ -56,7 +56,6 @@ import {
   ComposerWorkspaceBar,
   HarnessIcon,
   ProjectIcon,
-  cn,
 } from '@dovo/studio-ui'
 import { StartupHeading } from '../task-creation/startup-heading'
 import { TerminalCheckoutControls, useTerminalCheckout } from '../terminal/terminal-checkout'
@@ -676,10 +675,7 @@ export function WorkspaceInput({
                     invalidate()
                     setRepositoryId('')
                   }}
-                  className={cn(
-                    'startup-no-project inline-flex items-center justify-center gap-2 rounded-lg border px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-                    !repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
-                  )}
+                  className="startup-no-project inline-flex items-center justify-center gap-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
                 >
                   {mode === 'terminal' ? (
                     <House className="size-4" />
@@ -694,7 +690,7 @@ export function WorkspaceInput({
                 >
                   <ChoicePicker
                     aria-label="Workspace input project"
-                    className="h-9 w-auto max-w-64 border-0 bg-transparent text-sm shadow-none"
+                    className="h-9 w-auto max-w-64 border-0 bg-transparent bg-none text-sm shadow-none"
                     icons={Object.fromEntries([
                       ['', <Folder className="size-4" />],
                       ...(workspace?.repositories ?? []).map((repo) => [
@@ -740,7 +736,7 @@ export function WorkspaceInput({
               <>
                 <ChoicePicker
                   aria-label="Workspace destination"
-                  className="h-7 w-auto max-w-40 border-0 bg-transparent text-xs shadow-none"
+                  className="h-7 w-auto max-w-40 border-0 bg-transparent bg-none text-xs shadow-none"
                   icons={{
                     auto: <Sparkles className="size-3.5" />,
                     browser: <Globe2 className="size-3.5" />,
@@ -759,7 +755,7 @@ export function WorkspaceInput({
                 {mode === 'thread' && !threadId && (
                   <ChoicePicker
                     aria-label="Workspace thread model"
-                    className="h-7 w-auto max-w-48 border-0 bg-transparent text-xs shadow-none"
+                    className="h-7 w-auto max-w-48 border-0 bg-transparent bg-none text-xs shadow-none"
                     icons={Object.fromEntries([
                       ...visibleModels.map((item) => [
                         item.id,
@@ -816,7 +812,7 @@ export function WorkspaceInput({
                 {mode === 'browser' && (
                   <ChoicePicker
                     aria-label="Workspace browser profile"
-                    className="h-7 w-auto max-w-44 border-0 bg-transparent text-xs shadow-none"
+                    className="h-7 w-auto max-w-44 border-0 bg-transparent bg-none text-xs shadow-none"
                     value={profileId}
                     disabled={busy || profiles.ownerId !== runtimeId}
                     onValueChange={(id) => {
@@ -837,7 +833,7 @@ export function WorkspaceInput({
                 {mode === 'terminal' && (
                   <ChoicePicker
                     aria-label="Workspace terminal shell"
-                    className="h-7 w-auto max-w-44 border-0 bg-transparent text-xs shadow-none"
+                    className="h-7 w-auto max-w-44 border-0 bg-transparent bg-none text-xs shadow-none"
                     value={shellId}
                     disabled={busy || !connected || !shells}
                     onValueChange={(id) => {
@@ -959,7 +955,7 @@ export function WorkspaceInput({
               icons={Object.fromEntries(
                 store.runtimes.map((owner) => [owner.profile.id, <Monitor className="size-3.5" />]),
               )}
-              className="h-7 w-auto max-w-44 border-0 bg-transparent text-xs shadow-none"
+              className="h-7 w-auto max-w-44 border-0 bg-transparent bg-none text-xs shadow-none"
               value={runtimeId}
               disabled={busy}
               onValueChange={(id) => {
@@ -990,7 +986,7 @@ export function WorkspaceInput({
             {mode === 'thread' && (
               <ChoicePicker
                 aria-label="Workspace thread target"
-                className="h-7 w-auto max-w-56 border-0 bg-transparent text-xs shadow-none"
+                className="h-7 w-auto max-w-56 border-0 bg-transparent bg-none text-xs shadow-none"
                 value={threadId}
                 disabled={busy}
                 onValueChange={(id) => {

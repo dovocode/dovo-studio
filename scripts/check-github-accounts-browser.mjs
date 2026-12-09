@@ -72,7 +72,7 @@ try {
       '../../runtime/connection/provider': native,
       '../runtime/connection/provider': native,
       '../../screens/settings-controls': controls,
-      '@dovo/studio-ui': `export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/button.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/input.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/textarea.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/dialog.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/select.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/form-field.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/choice-picker.tsx';export * from '${root}/packages/studio-ui/src/secret-reference-fields.tsx'`,
+      '@dovo/studio-ui': `export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/button.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/input.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/textarea.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/dialog.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/ui/select.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/components/form-field.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/choice-picker.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/disclosure.tsx';export * from '${new URL('../packages/', import.meta.url).pathname}studio-ui/src/settings-layout.tsx';export * from '${root}/packages/studio-ui/src/secret-reference-fields.tsx'`,
       'react-native': controls,
       './directory-picker': `export const DirectoryPicker=()=>null;`,
       '../../screens/settings-group': `export const SettingsSwitchRow=({label,value,onValueChange,disabled})=><button role="switch" aria-label={label} aria-checked={value} disabled={disabled} onClick={()=>onValueChange(!value)}>{label}</button>;export const SettingsGroup=({children})=><div>{children}</div>;export const SettingsRow=({title,onPress})=><button onClick={onPress}>{title}</button>;`,
@@ -229,6 +229,7 @@ try {
         automatic.getByLabel('GitHub connection status', { exact: true }).first(),
       )
       assert.equal(await automatic.getByText('Projects using automatic detection (1)').count(), 1)
+      await automatic.getByText('Projects using automatic detection (1)').click()
       assert.equal(await automatic.getByText('Plain folder', { exact: true }).count(), 0)
       assert.equal(
         await page.evaluate(() => window.connectionChecks.some((input) => input.repositoryId)),
@@ -434,6 +435,7 @@ try {
         })
         window.render()
       })
+      await page.getByText('Linked projects (1)', { exact: true }).click()
       const bound = page.getByLabel('Connection for Bound project', { exact: true })
       await bound.getByText('Bound project · team/app').waitFor()
       await bound.getByRole('button', { name: 'Test project connection' }).click()

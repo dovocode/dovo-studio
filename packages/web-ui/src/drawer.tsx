@@ -44,7 +44,7 @@ const DrawerContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close
         data-dialog-close
-        className="absolute right-4 top-4 flex size-[var(--control-h-sm)] items-center justify-center rounded-[var(--radius-control)] text-ink-secondary hover:bg-control-hover hover:text-ink-primary focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus"
+        className="absolute right-4 top-4 flex size-[var(--control-h-sm)] items-center justify-center rounded-[var(--radius-control)] text-ink-secondary hover:bg-control-hover hover:text-ink-primary focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus"
       >
         <X className="size-4" />
         <span className="sr-only">Close</span>
@@ -66,7 +66,7 @@ const DrawerTitle = React.forwardRef<
     ref={ref}
     data-slot="drawer-title"
     className={cn(
-      'text-[var(--type-title-section-size)] leading-[var(--type-title-section-line)] font-[var(--type-title-section-weight)] text-ink-primary',
+      'text-[length:var(--type-title-section-size)] leading-[var(--type-title-section-line)] font-[var(--type-title-section-weight)] text-ink-primary',
       className,
     )}
     {...props}

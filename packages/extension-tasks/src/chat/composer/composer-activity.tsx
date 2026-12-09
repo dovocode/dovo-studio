@@ -7,7 +7,15 @@ import { MessageQueue } from '../thread/message-queue'
 import { NativeTodos } from '../thread/native-todos'
 
 /** Keep progress and queued follow-ups above the input, with one visible panel. */
-function QueuedActivity({ task, pending }: { task: Task; pending?: readonly PendingMessage[] }) {
+function QueuedActivity({
+  task,
+  pending,
+  onSteer,
+}: {
+  task: Task
+  pending?: readonly PendingMessage[]
+  onSteer?: () => void
+}) {
   const section = useRef<HTMLElement>(null)
   const [selected, setSelected] = useState('queue')
   const [collapsed, setCollapsed] = useState(false)
@@ -204,7 +212,7 @@ function QueuedActivity({ task, pending }: { task: Task; pending?: readonly Pend
           aria-labelledby={both ? `${id}-queue` : undefined}
           hidden={collapsed || active !== 'queue'}
         >
-          <MessageQueue task={task} pending={pending} embedded />
+          <MessageQueue task={task} pending={pending} onSteer={onSteer} embedded />
         </div>
       )}
       {summary && (
@@ -229,7 +237,11 @@ function QueuedActivity({ task, pending }: { task: Task; pending?: readonly Pend
   )
 }
 
-export function ComposerActivity(props: { task: Task; pending?: readonly PendingMessage[] }) {
+export function ComposerActivity(props: {
+  task: Task
+  pending?: readonly PendingMessage[]
+  onSteer?: () => void
+}) {
   return (
     <>
       <NativeGoal key={`${props.task.id}:${props.task.sessionId}`} task={props.task} />

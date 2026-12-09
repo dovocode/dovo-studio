@@ -44,6 +44,7 @@ import {
   isNamedModelId,
   modelCatalogChoices,
   modelDisplayName,
+  reasoningShortLabel,
   changeModelSettings,
   selectedCatalogModel,
 } from '@dovo/protocol'
@@ -494,6 +495,31 @@ export function ComposerModelPicker({
       setChoosing(false)
     }
   }
+  const harnessLabel =
+    acpHarnessName(selectedAgent ?? value, installations) ||
+    (value.provider === 'opencode' && selectedCatalog.catalog?.harness?.name) ||
+    providers[value.provider].short
+  const customAgentName =
+    selectedAgent && !builtInAgentDefinition(selectedAgent.id) ? selectedAgent.name : ''
+  const resolvedModelName =
+    selectedCatalog.modelName || (value.model ? modelDisplayName(value.model) : '')
+  const triggerPrefix = [
+    customAgentName,
+    harnessLabel && harnessLabel !== customAgentName ? harnessLabel : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const triggerPrimary = resolvedModelName || triggerPrefix
+  const showTriggerPrefix = !!resolvedModelName && !!triggerPrefix
+  const effortText = effortLabel ? reasoningShortLabel(effortLabel) : ''
+  const triggerTitle = modelSelection
+    ? [
+        { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[modelSelection],
+        settings ? effortText : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : [triggerPrefix, resolvedModelName, settings ? effortText : ''].filter(Boolean).join(' · ')
   return (
     <Popover.Root
       open={open}
@@ -537,11 +563,7 @@ export function ComposerModelPicker({
           onPointerLeave={() => {
             if (!open && hoverWarm) setHoverWarm(false)
           }}
-          title={
-            modelSelection
-              ? { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[modelSelection]
-              : undefined
-          }
+          title={triggerTitle || undefined}
           className="h-8 min-w-0 shrink gap-1.5 rounded-lg px-2 text-xs font-normal"
         >
           {ModeIcon ? (
@@ -562,34 +584,18 @@ export function ComposerModelPicker({
               { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[modelSelection]
             ) : (
               <>
-                {selectedAgent &&
-                  !builtInAgentDefinition(selectedAgent.id) &&
-                  `${selectedAgent.name} · `}
-                {selectedCatalog.modelName ||
-                  value.model ||
-                  acpHarnessName(selectedAgent ?? value, installations) ||
-                  selectedAgent?.name ||
-                  providers[value.provider].short}
+                {showTriggerPrefix && (
+                  <span className="text-foreground/70">{triggerPrefix} · </span>
+                )}
+                {triggerPrimary}
               </>
             )}
           </span>
-          {settings && (fast || effortLabel) && (
+          {settings && (fast || effortText) && (
             <span className="flex shrink-0 items-center gap-1 font-light text-foreground/75">
               {fast && <Zap className="size-3 fill-current" aria-hidden="true" />}
               {effortLabel === 'ultra' && <Rocket className="size-3" aria-hidden="true" />}
-              {effortLabel
-                ? ({
-                    auto: 'Auto',
-                    low: 'Low',
-                    medium: 'Medium',
-                    high: 'High',
-                    xhigh: 'Extra High',
-                    max: 'Max',
-                    ultra: 'Ultra',
-                    minimal: 'Minimal',
-                    none: 'None',
-                  }[effortLabel] ?? effortLabel)
-                : null}
+              {effortText || null}
             </span>
           )}
           <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
@@ -611,15 +617,18 @@ export function ComposerModelPicker({
             event.preventDefault()
             searchRef.current?.focus()
           }}
-          className="studio-menu-surface z-50 flex max-h-[min(38rem,var(--radix-popover-content-available-height))] w-[min(25rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border bg-[var(--studio-floating-fill)] text-popover-foreground"
+          className="studio-menu-surface z-[var(--z-popover)] flex max-h-[min(42rem,var(--radix-popover-content-available-height))] w-[min(25rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
           data-model-picker=""
           aria-label="Choose agent and model"
         >
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-            <div className="flex shrink-0 flex-col px-3 pt-2.5">
-              <div className="flex shrink-0 items-center gap-1.5 pb-2">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-gutter:auto]">
+            <div className="flex flex-1 flex-col px-3 pt-3">
+              <div className="flex shrink-0 items-center gap-1.5 pb-2.5">
                 <div className="relative min-w-0 flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary"
+                    aria-hidden="true"
+                  />
                   <Input
                     ref={searchRef}
                     aria-label={mode === 'agents' ? 'Search configurations' : 'Search models'}
@@ -638,7 +647,7 @@ export function ComposerModelPicker({
                       setQuery(event.target.value)
                       setActive(0)
                     }}
-                    className="h-8 rounded-lg border-border/60 bg-muted/30 pl-8 text-xs shadow-none focus-visible:border-ring focus-visible:outline-1! focus-visible:outline-offset-0! focus-visible:ring-0"
+                    className="pl-8 pr-2.5 focus-visible:border-border-focus focus-visible:outline-none"
                     onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing || event.keyCode === 229) return
                       if (
@@ -677,7 +686,7 @@ export function ComposerModelPicker({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="size-8 shrink-0 text-ink-secondary hover:text-ink-primary"
                   aria-label="Refresh providers and models"
                   disabled={availability.loading || loading}
                   onClick={() => {
@@ -693,29 +702,28 @@ export function ComposerModelPicker({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="size-8 shrink-0 text-ink-secondary hover:text-ink-primary"
                   aria-label="Close model picker"
                   onClick={() => setOpen(false)}
                 >
                   <X className="size-3.5" />
                 </Button>
               </div>
-              <div className="flex flex-col gap-1.5 border-b border-border/60 pb-2">
+              <div className="flex shrink-0 flex-col gap-2 border-b border-border-hairline pb-2.5">
                 <div
                   role="group"
                   aria-label="Model selection"
-                  className="flex w-fit max-w-full items-center gap-0.5 rounded-lg bg-muted/50 p-0.5"
+                  className="flex w-full items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-0.5"
                 >
-                  <Button
+                  <button
                     type="button"
-                    variant="ghost"
                     aria-label="All models"
                     aria-pressed={mode === 'models'}
                     className={cn(
-                      'h-6 gap-1.5 rounded-md px-2 text-xs',
+                      'inline-flex h-7 min-w-0 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2 text-xs transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus',
                       mode === 'models'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground',
+                        ? 'bg-surface-l3 font-medium text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
+                        : 'text-ink-secondary hover:bg-surface-l3/60 hover:text-ink-primary',
                     )}
                     onClick={() => {
                       setMode('models')
@@ -723,11 +731,10 @@ export function ComposerModelPicker({
                       setActive(0)
                     }}
                   >
-                    {uiText('Models')}
-                  </Button>
-                  <Button
+                    <span className="truncate">{uiText('Models')}</span>
+                  </button>
+                  <button
                     type="button"
-                    variant="ghost"
                     title="Favorites"
                     aria-label="Favorite models"
                     aria-pressed={mode === 'favorites'}
@@ -737,27 +744,26 @@ export function ComposerModelPicker({
                       setActive(0)
                     }}
                     className={cn(
-                      'h-6 gap-1.5 rounded-md px-2 text-xs',
+                      'inline-flex h-7 min-w-0 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2 text-xs transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus',
                       mode === 'favorites'
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground',
+                        ? 'bg-surface-l3 font-medium text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
+                        : 'text-ink-secondary hover:bg-surface-l3/60 hover:text-ink-primary',
                     )}
                   >
                     <Star className="size-3 shrink-0" aria-hidden="true" />
                     <span className="truncate">Favorites</span>
-                  </Button>
+                  </button>
                   {!modelsOnly && (
-                    <Button
+                    <button
                       type="button"
-                      variant="ghost"
                       aria-label="Custom configurations"
                       title="Custom configurations"
                       aria-pressed={mode === 'agents'}
                       className={cn(
-                        'h-6 gap-1.5 rounded-md px-2 text-xs',
+                        'inline-flex h-7 min-w-0 flex-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2 text-xs transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus',
                         mode === 'agents'
-                          ? 'bg-background text-foreground shadow-sm'
-                          : 'text-muted-foreground',
+                          ? 'bg-surface-l3 font-medium text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
+                          : 'text-ink-secondary hover:bg-surface-l3/60 hover:text-ink-primary',
                       )}
                       onClick={() => {
                         setMode('agents')
@@ -767,124 +773,128 @@ export function ComposerModelPicker({
                     >
                       <Bot className="size-3 shrink-0" aria-hidden="true" />
                       <span className="truncate">Custom agents</span>
-                    </Button>
+                    </button>
                   )}
                 </div>
                 <div
                   role="group"
                   aria-label="Harnesses"
-                  className="flex flex-nowrap items-center gap-1 overflow-x-auto py-0.5"
+                  className="flex max-h-24 flex-wrap items-center gap-1 overflow-y-auto [scrollbar-gutter:auto]"
                 >
-                  {availableProviders.map((p) => (
-                    <Button
-                      key={p}
-                      type="button"
-                      variant="ghost"
-                      aria-label={`${providers[p].short} models`}
-                      aria-pressed={
-                        mode === 'models' &&
-                        !browsedAgent &&
-                        p === activeProvider &&
-                        !activeInstallationId
-                      }
-                      title={`${providers[p].short} · available on this computer`}
-                      className={cn(
-                        'h-7 shrink-0 gap-1.5 rounded-md px-2 text-xs',
-                        mode === 'models' &&
-                          !browsedAgent &&
-                          p === activeProvider &&
-                          !activeInstallationId
-                          ? 'bg-accent text-foreground'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                      onClick={() => {
-                        setProvider(p)
-                        setBrowsedAgentId(undefined)
-                        setInstallationId(undefined)
-                        setMode('models')
-                        setActive(0)
-                        setQuery('')
-                        userNavigated.current = false
-                      }}
-                    >
-                      <HarnessIcon provider={p} className="size-3.5" />
-                      <span className="truncate">{providers[p].short}</span>
-                    </Button>
-                  ))}
-                  {namedAcpAgents.map((agent) => (
-                    <Button
-                      key={`agent:${agent.id}`}
-                      type="button"
-                      variant="ghost"
-                      aria-label={`${agent.name} models`}
-                      aria-pressed={mode === 'models' && browsedAgent?.id === agent.id}
-                      disabled={disabled || choosing}
-                      title={agent.name}
-                      className={cn(
-                        'h-7 shrink-0 gap-1.5 rounded-md px-2 text-xs',
-                        mode === 'models' && browsedAgent?.id === agent.id
-                          ? 'bg-accent text-foreground'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                      onClick={async () => {
-                        await choose({
-                          id: agent.id,
-                          name: agent.name,
-                          provider: agent.provider,
-                          agent,
-                          hidden: false,
-                        })
-                        setBrowsedAgentId(agent.id)
-                        setProvider('acp')
-                        setInstallationId(agent.acpInstallationId)
-                        setMode('models')
-                        setQuery('')
-                        setActive(0)
-                      }}
-                    >
-                      <HarnessIcon provider={agent.provider} harness={agent} className="size-3.5" />
-                      {agent.name}
-                    </Button>
-                  ))}
-                  {availableInstallations.map((installation) => (
-                    <Button
-                      key={installation.id}
-                      type="button"
-                      variant="ghost"
-                      aria-label={`${installation.name} models`}
-                      aria-pressed={
-                        mode === 'models' &&
-                        !browsedAgent &&
-                        activeProvider === 'acp' &&
-                        activeInstallationId === installation.id
-                      }
-                      title={installation.name}
-                      className={cn(
-                        'h-7 shrink-0 gap-1.5 rounded-md px-2 text-xs',
-                        mode === 'models' &&
-                          !browsedAgent &&
-                          activeProvider === 'acp' &&
-                          activeInstallationId === installation.id
-                          ? 'bg-accent text-foreground'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                      onClick={() => {
-                        setProvider('acp')
-                        setBrowsedAgentId(undefined)
-                        setInstallationId(installation.id)
-                        setMode('models')
-                        setActive(0)
-                        setQuery('')
-                        userNavigated.current = false
-                      }}
-                    >
-                      <HarnessIcon
-                        provider={isAntigravityAcp(installation.id, '', []) ? 'antigravity' : 'acp'}
-                        className="size-3.5"
-                      />
-                      <span className="max-w-36 truncate">{installation.name}</span>
-                    </Button>
-                  ))}
+                  {availableProviders.map((p) => {
+                    const activeHarness =
+                      mode === 'models' &&
+                      !browsedAgent &&
+                      p === activeProvider &&
+                      !activeInstallationId
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        aria-label={`${providers[p].short} models`}
+                        aria-pressed={activeHarness}
+                        title={`${providers[p].short} · available on this computer`}
+                        className={cn(
+                          'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 text-xs transition-[background-color,border-color,color] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus',
+                          activeHarness
+                            ? 'border-border-focus/40 bg-surface-selection font-medium text-ink-primary'
+                            : 'border-transparent text-ink-secondary hover:border-border-hairline hover:bg-control-active/60 hover:text-ink-primary',
+                        )}
+                        onClick={() => {
+                          setProvider(p)
+                          setBrowsedAgentId(undefined)
+                          setInstallationId(undefined)
+                          setMode('models')
+                          setActive(0)
+                          setQuery('')
+                          userNavigated.current = false
+                        }}
+                      >
+                        <HarnessIcon provider={p} className="size-3.5 shrink-0" />
+                        <span className="truncate">{providers[p].short}</span>
+                      </button>
+                    )
+                  })}
+                  {namedAcpAgents.map((agent) => {
+                    const activeHarness = mode === 'models' && browsedAgent?.id === agent.id
+                    return (
+                      <button
+                        key={`agent:${agent.id}`}
+                        type="button"
+                        aria-label={`${agent.name} models`}
+                        aria-pressed={activeHarness}
+                        disabled={disabled || choosing}
+                        title={agent.name}
+                        className={cn(
+                          'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 text-xs transition-[background-color,border-color,color] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-40',
+                          activeHarness
+                            ? 'border-border-focus/40 bg-surface-selection font-medium text-ink-primary'
+                            : 'border-transparent text-ink-secondary hover:border-border-hairline hover:bg-control-active/60 hover:text-ink-primary',
+                        )}
+                        onClick={async () => {
+                          await choose({
+                            id: agent.id,
+                            name: agent.name,
+                            provider: agent.provider,
+                            agent,
+                            hidden: false,
+                          })
+                          setBrowsedAgentId(agent.id)
+                          setProvider('acp')
+                          setInstallationId(agent.acpInstallationId)
+                          setMode('models')
+                          setQuery('')
+                          setActive(0)
+                        }}
+                      >
+                        <HarnessIcon
+                          provider={agent.provider}
+                          harness={agent}
+                          className="size-3.5 shrink-0"
+                        />
+                        <span className="max-w-36 truncate">{agent.name}</span>
+                      </button>
+                    )
+                  })}
+                  {availableInstallations.map((installation) => {
+                    const activeHarness =
+                      mode === 'models' &&
+                      !browsedAgent &&
+                      activeProvider === 'acp' &&
+                      activeInstallationId === installation.id
+                    return (
+                      <button
+                        key={installation.id}
+                        type="button"
+                        aria-label={`${installation.name} models`}
+                        aria-pressed={activeHarness}
+                        title={installation.name}
+                        className={cn(
+                          'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 text-xs transition-[background-color,border-color,color] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus',
+                          activeHarness
+                            ? 'border-border-focus/40 bg-surface-selection font-medium text-ink-primary'
+                            : 'border-transparent text-ink-secondary hover:border-border-hairline hover:bg-control-active/60 hover:text-ink-primary',
+                        )}
+                        onClick={() => {
+                          setProvider('acp')
+                          setBrowsedAgentId(undefined)
+                          setInstallationId(installation.id)
+                          setMode('models')
+                          setActive(0)
+                          setQuery('')
+                          userNavigated.current = false
+                        }}
+                      >
+                        <HarnessIcon
+                          provider={
+                            isAntigravityAcp(installation.id, '', []) ? 'antigravity' : 'acp'
+                          }
+                          className="size-3.5 shrink-0"
+                        />
+                        <span className="max-w-36 truncate">{installation.name}</span>
+                      </button>
+                    )
+                  })}
                 </div>
                 {onSelectMode && (
                   <div
@@ -902,45 +912,45 @@ export function ComposerModelPicker({
                       const label = { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[
                         selection
                       ]
+                      const activeSelection = modelSelection === selection
                       return (
-                        <Button
+                        <button
                           key={selection}
                           aria-label={label}
                           title={label}
                           disabled={disabled || choosing}
                           type="button"
-                          variant="ghost"
                           className={cn(
-                            'h-6 gap-1.5 rounded-md px-2 text-xs',
-                            modelSelection === selection
-                              ? 'bg-accent text-foreground'
-                              : 'text-muted-foreground hover:text-foreground',
+                            'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[var(--radius-inner)] border px-2 text-xs transition-[background-color,border-color,color] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-40',
+                            activeSelection
+                              ? 'border-border-focus/40 bg-surface-selection font-medium text-ink-primary'
+                              : 'border-transparent text-ink-secondary hover:border-border-hairline hover:bg-control-active/60 hover:text-ink-primary',
                           )}
-                          aria-pressed={modelSelection === selection}
+                          aria-pressed={activeSelection}
                           onClick={async () => {
                             await onSelectMode(selection)
                           }}
                         >
                           <Icon className="size-3.5 shrink-0" aria-hidden="true" />
                           <span className="truncate">{label}</span>
-                        </Button>
+                        </button>
                       )
                     })}
                   </div>
                 )}
               </div>
-              <div className="flex min-w-0 shrink-0 flex-col py-1.5">
+              <div className="flex min-w-0 flex-1 flex-col py-2">
                 {selectedAgent &&
                   harnessAvailable &&
                   mode !== 'agents' &&
                   activeProvider === selectedAgent.provider && (
-                    <div className="mb-1 flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
-                      <span className="min-w-0 truncate">For {selectedAgent.name}</span>
-                      <Button
+                    <div className="mb-1.5 flex shrink-0 items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset/75 px-2.5 py-1 text-xs">
+                      <span className="min-w-0 truncate text-ink-secondary">
+                        For {selectedAgent.name}
+                      </span>
+                      <button
                         type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 shrink-0 px-2 text-xs text-foreground"
+                        className="inline-flex h-6 shrink-0 items-center rounded-[var(--radius-sm)] border border-border-default bg-surface-l3 px-2 text-xs font-medium text-ink-primary transition-colors duration-[var(--motion-instant)] hover:border-border-strong hover:bg-control-active/70 focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-40"
                         disabled={disabled}
                         onClick={async () => {
                           await onUseHarness(selectedHarness)
@@ -950,14 +960,14 @@ export function ComposerModelPicker({
                         {acpHarnessName(selectedHarness, installations) ??
                           providers[activeProvider].short}{' '}
                         directly
-                      </Button>
+                      </button>
                     </div>
                   )}
                 <div
                   id={listId}
                   role="listbox"
                   aria-label={mode === 'agents' ? 'Configurations' : 'Models'}
-                  className="max-h-56 shrink-0 overflow-y-auto overscroll-contain py-0.5"
+                  className="min-h-24 max-h-52 flex-1 space-y-0.5 overflow-y-auto overscroll-contain py-0.5 [scrollbar-gutter:auto]"
                 >
                   {filtered.map((item, index) => {
                     const key = itemKey(item)
@@ -967,8 +977,12 @@ export function ComposerModelPicker({
                       <div
                         key={key}
                         className={cn(
-                          'group/model flex items-center rounded-md transition-colors',
-                          index === active && 'bg-accent/50',
+                          'group/model flex items-center rounded-[var(--radius-inner)] transition-colors duration-[var(--motion-instant)]',
+                          selected
+                            ? 'bg-surface-selection'
+                            : index === active
+                              ? 'bg-control-active/65'
+                              : 'hover:bg-control-active/50',
                         )}
                       >
                         <button
@@ -978,7 +992,7 @@ export function ComposerModelPicker({
                           id={`${listId}-${index}`}
                           data-value={item.id}
                           disabled={disabled || choosing || !!preferences[key]?.disabled}
-                          className="min-w-0 flex-1 px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="min-w-0 flex-1 rounded-[var(--radius-inner)] px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45"
                           onMouseEnter={() => {
                             userNavigated.current = true
                             setActive(index)
@@ -987,8 +1001,8 @@ export function ComposerModelPicker({
                         >
                           <span
                             className={cn(
-                              'flex items-center gap-2 text-[0.8125rem]',
-                              selected ? 'font-medium text-foreground' : 'text-foreground/90',
+                              'flex items-center gap-2 text-[length:var(--type-label-control-size)]',
+                              selected ? 'font-medium text-ink-primary' : 'text-ink-primary/90',
                             )}
                           >
                             {item.agent && (
@@ -1003,10 +1017,10 @@ export function ComposerModelPicker({
                               />
                             )}
                             <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                            {selected && <Check className="size-3.5 shrink-0 text-primary" />}
+                            {selected && <Check className="size-3.5 shrink-0 text-ink-accent" />}
                           </span>
                           {item.agent && (
-                            <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                            <span className="mt-0.5 block truncate text-[length:var(--type-caption-meta-size)] text-ink-secondary">
                               {acpHarnessName(item.agent, installations) ??
                                 providers[item.provider].short}{' '}
                               · {modelDisplayName(item.agent.model) || 'Default model'}
@@ -1018,7 +1032,7 @@ export function ComposerModelPicker({
                             type="button"
                             aria-label={`${preferences[key]?.disabled ? 'Enable' : 'Disable'} ${item.name}`}
                             aria-pressed={!!preferences[key]?.disabled}
-                            className="mr-1 rounded p-1 text-muted-foreground hover:text-foreground"
+                            className="mr-1 rounded-[var(--radius-sm)] p-1 text-ink-secondary hover:bg-control-active/60 hover:text-ink-primary focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-border-focus"
                             onClick={() =>
                               void savePreference(key, { disabled: !preferences[key]?.disabled })
                             }
@@ -1035,9 +1049,10 @@ export function ComposerModelPicker({
                           aria-label={`${favorite ? 'Unfavorite' : 'Favorite'} ${item.name}`}
                           aria-pressed={favorite}
                           className={cn(
-                            'mr-1.5 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-                            !favorite &&
-                              'opacity-0 group-hover/model:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+                            'mr-1.5 rounded-[var(--radius-sm)] p-1 transition-colors duration-[var(--motion-instant)] hover:bg-control-active/60 focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-border-focus',
+                            favorite
+                              ? 'text-status-warning hover:text-status-warning'
+                              : 'text-ink-tertiary opacity-0 hover:text-ink-primary group-hover/model:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
                           )}
                           onClick={() => void savePreference(key, { favorite: !favorite })}
                         >
@@ -1047,7 +1062,7 @@ export function ComposerModelPicker({
                     )
                   })}
                   {!filtered.length && (
-                    <p className="p-6 text-center text-xs text-muted-foreground">
+                    <p className="p-6 text-center text-xs text-ink-secondary">
                       {availability.loading
                         ? 'Checking available providers…'
                         : !availability.available.size
@@ -1069,7 +1084,7 @@ export function ComposerModelPicker({
                   </p>
                 )}
                 {loading && mode === 'models' && (
-                  <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
+                  <p role="status" className="px-2 py-1 text-xs text-ink-secondary">
                     Loading provider models…
                   </p>
                 )}
@@ -1079,31 +1094,31 @@ export function ComposerModelPicker({
                     role="note"
                     className={cn(
                       'px-2 py-1 text-xs',
-                      item.supported ? 'text-muted-foreground' : 'text-destructive',
+                      item.supported ? 'text-ink-secondary' : 'text-status-danger',
                     )}
                   >
                     {uiText('Sandbox')} · {harnessNoteLabel(item.id)}: {item.note}
                   </p>
                 ))}
                 {availability.error && (
-                  <p role="alert" className="px-2 py-1 text-xs text-destructive">
+                  <p role="alert" className="px-2 py-1 text-xs text-status-danger">
                     Could not check available providers: {availability.error}
                   </p>
                 )}
                 {((mode === 'models' && error) || storageError) && (
-                  <p role="alert" className="px-2 py-1 text-xs text-destructive">
+                  <p role="alert" className="px-2 py-1 text-xs text-status-danger">
                     {(mode === 'models' && error) || storageError}
                   </p>
                 )}
                 {(mode === 'models' || !modelsOnly) && (
-                  <div className="mt-1 flex shrink-0 flex-wrap items-center justify-between gap-1 pt-1">
+                  <div className="mt-1.5 flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-border-hairline pt-1.5">
                     <div className="flex items-center gap-1">
                       {mode === 'models' && (
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          className="h-7 gap-1.5 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                           title="Manage model visibility"
                           aria-label="Manage model visibility"
                           aria-pressed={manageModels}
@@ -1118,7 +1133,7 @@ export function ComposerModelPicker({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          className="h-7 gap-1 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                           onClick={() => setLegacy(!legacy)}
                         >
                           Legacy models
@@ -1133,7 +1148,7 @@ export function ComposerModelPicker({
                         aria-label="Agent configuration"
                         title="Agent configuration"
                         disabled={disabled || choosing}
-                        className="ml-auto h-6 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                        className="ml-auto h-7 gap-1.5 px-2 text-xs text-ink-secondary hover:text-ink-primary"
                         onClick={() => {
                           setOpen(false)
                           onConfigure()
@@ -1151,7 +1166,7 @@ export function ComposerModelPicker({
               <div
                 ref={settingsRef}
                 data-model-picker-effort=""
-                className="flex shrink-0 flex-col border-t"
+                className="flex shrink-0 flex-col border-t border-border-hairline"
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowLeft') {
                     event.preventDefault()
@@ -1166,7 +1181,7 @@ export function ComposerModelPicker({
           </div>
           {footer && (
             <div
-              className="grid shrink-0 gap-2 border-t px-3 py-2"
+              className="grid shrink-0 gap-2 border-t border-border-hairline bg-surface-inset/45 px-3 py-2.5"
               role="group"
               aria-label="Speed and access"
             >

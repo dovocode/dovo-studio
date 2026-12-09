@@ -18,7 +18,7 @@ import {
 import { AddPullsToThread } from './add-to-thread'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { Plug, Plus, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
+import { ChevronRight, Plug, Plus, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
 import {
   comparePulls,
   matchesPull,
@@ -407,7 +407,8 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
       : [pull]
     setAdding([...new Map(chosen.map((item) => [item.url, item])).values()])
   }
-  const selectStyle = 'h-8 w-auto max-w-52 rounded-md border bg-background px-2 text-xs'
+  const selectStyle =
+    'h-8 w-auto max-w-52 rounded-[var(--radius-control)] border border-border-default bg-surface-l2 px-2.5 text-xs text-ink-primary'
   const activeFilters =
     Number(!!search) +
     Number(!!repositoryId) +
@@ -417,6 +418,20 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
     Number(!!pullLabels.length) +
     Number(attention) +
     Number(Object.values(pullProjectVisibility).some((value) => value !== 'all'))
+  const statusMessage = unavailable
+    ? ''
+    : !connected
+      ? pulls.length
+        ? 'Offline · showing saved pull requests.'
+        : 'Connect to the runtime to load pull requests.'
+      : busy
+        ? pulls.length
+          ? 'Updating pull requests…'
+          : 'Loading pull requests…'
+        : pages.some((page) => page.stale)
+          ? 'Showing saved results where fresh data is unavailable.'
+          : ''
+  const containerClass = hasDetail ? 'w-full' : 'mx-auto w-full max-w-6xl'
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {openError && (
@@ -428,11 +443,11 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
         <nav
           style={sidebarVisible || (!selected && !urlSelection) ? undefined : { display: 'none' }}
           aria-label="Pull request sidebar"
-          className={`studio-navigation-sidebar min-h-0 min-w-0 flex-col overflow-hidden bg-background ${hasDetail ? 'hidden w-full shrink-0 md:flex md:w-[22rem] lg:w-[26rem]' : 'flex flex-1'}`}
+          className={`studio-navigation-sidebar min-h-0 min-w-0 flex-col overflow-hidden ${hasDetail ? 'hidden w-full shrink-0 md:flex md:w-[22rem] lg:w-[26rem]' : 'flex flex-1'}`}
         >
           <SidebarHeader enabled={hasDetail} />
           <div
-            className={`@container/pr-list flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${hasDetail ? 'studio-overview-pane studio-embedded-list bg-sidebar' : 'studio-page-pane studio-page-surface bg-background'}`}
+            className={`@container/pr-list flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${hasDetail ? 'studio-overview-pane studio-embedded-list' : 'studio-page-pane studio-page-surface'}`}
           >
             <PageHeader title={uiText('Pull requests')} embedded={hasDetail}>
               <Button
@@ -466,301 +481,176 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                 <Plus aria-hidden="true" className="size-3.5" />
               </Button>
             </PageHeader>
-            <div className="shrink-0 border-b border-border/70 px-3 py-2">
-              <SavedFilterViews
-                kind="pulls"
-                scope={savedFilterScope(
-                  runtimes.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
-                )}
-                sources={sources.map((source) => ({ key: source.key, identity: source.scope }))}
-                requestedId={entityId}
-                value={{
-                  source: repositoryId,
-                  state,
-                  search,
-                  draft,
-                  attention,
-                  sort,
-                  personal,
-                  pullLabels,
-                }}
-                onApply={(value) => {
-                  setRepository(value.source)
-                  setState(value.state)
-                  setSearch(value.search)
-                  setDraft(value.draft ?? 'all')
-                  setPullLabels(savedPullLabels(value))
-                  setAttention(value.attention ?? false)
-                  setSort(value.sort)
-                  setPersonal(value.personal ?? 'all')
-                  setMarked([])
-                }}
-              />
-              <SearchField
-                inputRef={searchInput}
-                aria-label="Search pull requests"
-                clearLabel="Clear PR search"
-                placeholder="Search PRs, branches, people…"
-                value={search}
-                onValueChange={(value) => {
-                  setMarked([])
-                  setSearch(value)
-                }}
-              />
-            </div>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div
-                className="max-h-[max(2.5rem,calc(100%-8rem))] shrink-0 overflow-y-auto overscroll-contain"
+                className={`max-h-[max(5.5rem,calc(100%-8rem))] shrink-0 overflow-y-auto overscroll-contain ${hasDetail ? 'border-b border-border-hairline px-3 py-2.5' : 'px-4 pb-3 pt-4 sm:px-5'}`}
                 aria-label="Pull request filters"
               >
-                <div className="studio-list-toolbar shrink-0 border-b border-border/70 px-3 py-1">
-                  <div
-                    className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]"
-                    aria-label="Personal pull request filters"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: 'All PRs', count: filteredPulls.length },
-                        {
-                          id: 'authored',
-                          label: 'Authored by me',
-                          count: filteredPulls.filter((pull) => pull.viewerIsAuthor).length,
-                        },
-                        {
-                          id: 'review',
-                          label: 'Review requests',
-                          count: filteredPulls.filter((pull) => pull.viewerReviewRequested).length,
-                        },
-                        {
-                          id: 'assigned',
-                          label: 'Assigned to me',
-                          count: filteredPulls.filter((pull) => pull.viewerIsAssigned).length,
-                        },
-                        {
-                          id: 'involved',
-                          label: 'Involves me',
-                          count: filteredPulls.filter((pull) => pull.viewerIsInvolved).length,
-                        },
-                      ] as const
-                    ).map((item) => (
-                      <ToggleButton
-                        key={item.id}
-                        size="sm"
-                        variant="ghost"
-                        aria-label={item.label}
-                        pressed={personal === item.id}
-                        title={`${item.count} in loaded, filtered results`}
-                        className="studio-list-quick-filter shrink-0"
-                        onPressedChange={() => {
-                          setPersonal(item.id)
+                <div className={`${containerClass} space-y-2.5`}>
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <SearchField
+                        inputRef={searchInput}
+                        aria-label="Search pull requests"
+                        clearLabel="Clear PR search"
+                        placeholder="Search PRs, branches, people…"
+                        value={search}
+                        onValueChange={(value) => {
                           setMarked([])
+                          setSearch(value)
                         }}
-                      >
-                        {item.label}
-                        <span aria-hidden className="studio-list-filter-count">
-                          {item.count}
-                        </span>
-                      </ToggleButton>
-                    ))}
+                      />
+                    </div>
+                    <Button
+                      className="studio-list-filter-trigger h-9 shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary aria-expanded:border-border-focus/40 aria-expanded:bg-surface-selection aria-expanded:text-ink-primary"
+                      size="sm"
+                      variant="ghost"
+                      data-active={activeFilters > 0 || undefined}
+                      aria-label="Filters"
+                      aria-expanded={filtersOpen}
+                      aria-controls="pr-list-filters"
+                      onClick={() => setFiltersOpen((value) => !value)}
+                    >
+                      <SlidersHorizontal className="size-3.5" />
+                      <span>Filters</span>
+                      {!!activeFilters && (
+                        <span className="studio-list-filter-count">{activeFilters}</span>
+                      )}
+                    </Button>
                   </div>
-                  <Button
-                    className="studio-list-filter-trigger"
-                    size="sm"
-                    variant="ghost"
-                    data-active={activeFilters > 0 || undefined}
-                    aria-label="Filters"
-                    aria-expanded={filtersOpen}
-                    aria-controls="pr-list-filters"
-                    onClick={() => setFiltersOpen((value) => !value)}
-                  >
-                    <SlidersHorizontal className="size-3.5" />
-                    Filters
-                    {!!activeFilters && (
-                      <span className="studio-list-filter-count">{activeFilters}</span>
-                    )}
-                  </Button>
-                </div>
-                <div id="pr-list-filters" hidden={!filtersOpen}>
-                  <fieldset className="flex flex-col gap-2 px-3 py-3 text-xs">
-                    <legend className="pt-2 font-medium">Projects in overview</legend>
-                    <p className="text-muted-foreground">
-                      Choose which PRs appear for each project on this device. My PRs uses the
-                      project account. Hidden projects remain available in the repository picker.
-                    </p>
-                    {sources.map((source) => {
-                      const key = pullRepositoryKey(source.repository, source.key)
-                      return (
-                        <label key={source.key} className="flex items-center gap-2">
-                          <span className="min-w-0 flex-1">
-                            {source.repository.name} · {source.runtimeName}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div
+                      className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+                      aria-label="Personal pull request filters"
+                    >
+                      {(
+                        [
+                          { id: 'all', label: 'All PRs', count: filteredPulls.length },
+                          {
+                            id: 'authored',
+                            label: 'Authored by me',
+                            count: filteredPulls.filter((pull) => pull.viewerIsAuthor).length,
+                          },
+                          {
+                            id: 'review',
+                            label: 'Review requests',
+                            count: filteredPulls.filter((pull) => pull.viewerReviewRequested)
+                              .length,
+                          },
+                          {
+                            id: 'assigned',
+                            label: 'Assigned to me',
+                            count: filteredPulls.filter((pull) => pull.viewerIsAssigned).length,
+                          },
+                          {
+                            id: 'involved',
+                            label: 'Involves me',
+                            count: filteredPulls.filter((pull) => pull.viewerIsInvolved).length,
+                          },
+                        ] as const
+                      ).map((item) => (
+                        <ToggleButton
+                          key={item.id}
+                          size="sm"
+                          variant="ghost"
+                          aria-label={item.label}
+                          pressed={personal === item.id}
+                          title={`${item.count} in loaded, filtered results`}
+                          className="studio-list-quick-filter h-7 shrink-0 px-2.5"
+                          onPressedChange={() => {
+                            setPersonal(item.id)
+                            setMarked([])
+                          }}
+                        >
+                          {item.label}
+                          <span aria-hidden className="studio-list-filter-count">
+                            {item.count}
                           </span>
-                          <ChoicePicker
-                            aria-label={`PR visibility for ${source.repository.name} · ${source.runtimeName}`}
-                            className={selectStyle}
-                            value={pullProjectVisibility[key] ?? 'all'}
-                            onValueChange={(value) => {
-                              if (value !== 'all' && value !== 'mine' && value !== 'hidden') return
-                              setMarked([])
-                              updateAppPreferences({
-                                pullProjectVisibility: { ...pullProjectVisibility, [key]: value },
-                              })
-                            }}
-                          >
-                            <option value="all">All PRs</option>
-                            <option value="mine">My PRs</option>
-                            <option value="hidden">Hidden</option>
-                          </ChoicePicker>
-                        </label>
-                      )
-                    })}
-                    {Object.values(pullProjectVisibility).some((value) => value !== 'all') && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="self-start"
-                        onClick={() => {
+                        </ToggleButton>
+                      ))}
+                    </div>
+                    <SavedFilterViews
+                      kind="pulls"
+                      scope={savedFilterScope(
+                        runtimes.map(({ profile }) =>
+                          JSON.stringify([profile.id, profile.connection]),
+                        ),
+                      )}
+                      sources={sources.map((source) => ({
+                        key: source.key,
+                        identity: source.scope,
+                      }))}
+                      requestedId={entityId}
+                      value={{
+                        source: repositoryId,
+                        state,
+                        search,
+                        draft,
+                        attention,
+                        sort,
+                        personal,
+                        pullLabels,
+                      }}
+                      onApply={(value) => {
+                        setRepository(value.source)
+                        setState(value.state)
+                        setSearch(value.search)
+                        setDraft(value.draft ?? 'all')
+                        setPullLabels(savedPullLabels(value))
+                        setAttention(value.attention ?? false)
+                        setSort(value.sort)
+                        setPersonal(value.personal ?? 'all')
+                        setMarked([])
+                      }}
+                    />
+                  </div>
+                  <div
+                    id="pr-list-filters"
+                    hidden={!filtersOpen}
+                    className="space-y-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-3.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ChoicePicker
+                        aria-label="PR repository"
+                        className={selectStyle}
+                        value={repositoryId}
+                        onValueChange={(selection) => {
                           setMarked([])
-                          updateAppPreferences({ pullProjectVisibility: {} })
+                          void (chooseReader?.(selection) ?? Promise.resolve())
+                            .then(() => {
+                              setRepository(selection)
+                              setSelected(null)
+                            })
+                            .catch((cause: unknown) =>
+                              setOpenError(cause instanceof Error ? cause.message : String(cause)),
+                            )
                         }}
                       >
-                        Show all projects
-                      </Button>
-                    )}
-                  </fieldset>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pb-2 pt-3">
-                    <ChoicePicker
-                      aria-label="PR repository"
-                      className={selectStyle}
-                      value={repositoryId}
-                      onValueChange={(selection) => {
-                        setMarked([])
-                        void (chooseReader?.(selection) ?? Promise.resolve())
-                          .then(() => {
-                            setRepository(selection)
-                            setSelected(null)
-                          })
-                          .catch((cause: unknown) =>
-                            setOpenError(cause instanceof Error ? cause.message : String(cause)),
-                          )
-                      }}
-                    >
-                      <option value="">All repositories</option>
-                      {sources.map((source) => (
-                        <option key={source.key} value={source.key}>
-                          {source.repository.name} · {source.runtimeName}
-                        </option>
-                      ))}
-                    </ChoicePicker>
-                    <ChoicePicker
-                      aria-label="PR state"
-                      className={selectStyle}
-                      value={state}
-                      onValueChange={(selection) => {
-                        setMarked([])
-                        setState(selection)
-                        setSelected(null)
-                      }}
-                    >
-                      {['open', 'closed', 'merged', 'all'].map((value) => (
-                        <option key={value} value={value}>
-                          {value === 'all'
-                            ? 'All states'
-                            : value.charAt(0).toUpperCase() + value.slice(1)}
-                        </option>
-                      ))}
-                    </ChoicePicker>
-                    <ChoicePicker
-                      aria-label="PR sort"
-                      className={selectStyle}
-                      value={sort}
-                      onValueChange={setSort}
-                    >
-                      <option value="attention">Attention first</option>
-                      <option value="updated">Recently updated</option>
-                    </ChoicePicker>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 px-3 pb-2">
-                    <ChoicePicker
-                      aria-label={uiText('Add label')}
-                      className={selectStyle}
-                      value=""
-                      disabled={!labelChoices.some(({ selected }) => !selected)}
-                      onValueChange={(value) => setLabels([...pullLabels, value])}
-                    >
-                      <option value="" disabled>
-                        {uiText('Add label')}
-                      </option>
-                      {labelChoices
-                        .filter(({ selected }) => !selected)
-                        .map(({ name, count }) => (
-                          <option key={name} value={name}>
-                            {name} ({count})
+                        <option value="">All repositories</option>
+                        {sources.map((source) => (
+                          <option key={source.key} value={source.key}>
+                            {source.repository.name} · {source.runtimeName}
                           </option>
                         ))}
-                    </ChoicePicker>
-                    {labelChoices
-                      .filter(({ selected }) => selected)
-                      .map(({ name, count, color }) => (
-                        <Button
-                          key={name}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          aria-label={uiText('Remove {value0}', { value0: name })}
-                          className="min-w-0 max-w-full"
-                          onClick={() => setLabels(removePullLabel(pullLabels, name))}
-                        >
-                          {color && (
-                            <span
-                              className="size-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: color }}
-                            />
-                          )}
-                          <span className="truncate">
-                            {name} ({count})
-                          </span>
-                          <X aria-hidden="true" />
-                        </Button>
-                      ))}
-                    {pullLabels.length > 0 && (
-                      <Button size="sm" variant="ghost" onClick={() => setLabels([])}>
-                        {uiText('Clear labels')}
-                      </Button>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 flex-col-reverse gap-3 border-b border-border/70 px-3 pb-3">
-                    {!!pulls.length && (
-                      <div
-                        className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground"
-                        aria-label="Visible pull request summary"
+                      </ChoicePicker>
+                      <ChoicePicker
+                        aria-label="PR state"
+                        className={selectStyle}
+                        value={state}
+                        onValueChange={(selection) => {
+                          setMarked([])
+                          setState(selection)
+                          setSelected(null)
+                        }}
                       >
-                        <span>
-                          <strong className="font-medium text-foreground">
-                            {pulls.filter(pullNeedsAttention).length}
-                          </strong>{' '}
-                          need attention
-                        </span>
-                        <span>
-                          <strong className="font-medium text-foreground">
-                            {pulls.filter((pull) => pull.state === 'open' && pull.draft).length}
-                          </strong>{' '}
-                          drafts
-                        </span>
-                        <span>
-                          <strong className="font-medium text-foreground">
-                            {
-                              pulls.filter(
-                                (pull) => pull.state === 'open' && pull.viewerReviewRequested,
-                              ).length
-                            }
-                          </strong>{' '}
-                          awaiting your review
-                        </span>
-                        <span>In loaded, filtered results</span>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-2">
+                        {['open', 'closed', 'merged', 'all'].map((value) => (
+                          <option key={value} value={value}>
+                            {value === 'all'
+                              ? 'All states'
+                              : value.charAt(0).toUpperCase() + value.slice(1)}
+                          </option>
+                        ))}
+                      </ChoicePicker>
                       <ChoicePicker
                         aria-label="PR draft status"
                         className={selectStyle}
@@ -774,10 +664,37 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                         <option value="draft">Drafts</option>
                         <option value="ready">Ready</option>
                       </ChoicePicker>
+                      <ChoicePicker
+                        aria-label="PR sort"
+                        className={selectStyle}
+                        value={sort}
+                        onValueChange={setSort}
+                      >
+                        <option value="attention">Attention first</option>
+                        <option value="updated">Recently updated</option>
+                      </ChoicePicker>
+                      <ChoicePicker
+                        aria-label={uiText('Add label')}
+                        className={selectStyle}
+                        value=""
+                        disabled={!labelChoices.some(({ selected }) => !selected)}
+                        onValueChange={(value) => setLabels([...pullLabels, value])}
+                      >
+                        <option value="" disabled>
+                          {uiText('Add label')}
+                        </option>
+                        {labelChoices
+                          .filter(({ selected }) => !selected)
+                          .map(({ name, count }) => (
+                            <option key={name} value={name}>
+                              {name} ({count})
+                            </option>
+                          ))}
+                      </ChoicePicker>
                       <ToggleButton
                         size="sm"
                         variant="ghost"
-                        className="studio-list-quick-filter"
+                        className="studio-list-quick-filter border border-border-default bg-surface-l2/80"
                         pressed={attention}
                         title="Your review requests, blocked PRs, and your approved PRs with passing checks"
                         onPressedChange={() => {
@@ -806,6 +723,124 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                         </Button>
                       )}
                     </div>
+                    {pullLabels.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {labelChoices
+                          .filter(({ selected }) => selected)
+                          .map(({ name, count, color }) => (
+                            <Button
+                              key={name}
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              aria-label={uiText('Remove {value0}', { value0: name })}
+                              className="h-7 min-w-0 max-w-full rounded-[var(--radius-control)]"
+                              onClick={() => setLabels(removePullLabel(pullLabels, name))}
+                            >
+                              {color && (
+                                <span
+                                  className="size-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: color }}
+                                />
+                              )}
+                              <span className="truncate">
+                                {name} ({count})
+                              </span>
+                              <X aria-hidden="true" />
+                            </Button>
+                          ))}
+                        <Button size="sm" variant="ghost" onClick={() => setLabels([])}>
+                          {uiText('Clear labels')}
+                        </Button>
+                      </div>
+                    )}
+                    {!!pulls.length && (
+                      <div
+                        className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border-hairline pt-2.5 text-xs text-ink-secondary"
+                        aria-label="Visible pull request summary"
+                      >
+                        <span>
+                          <strong className="font-medium text-ink-primary">
+                            {pulls.filter(pullNeedsAttention).length}
+                          </strong>{' '}
+                          need attention
+                        </span>
+                        <span>
+                          <strong className="font-medium text-ink-primary">
+                            {pulls.filter((pull) => pull.state === 'open' && pull.draft).length}
+                          </strong>{' '}
+                          drafts
+                        </span>
+                        <span>
+                          <strong className="font-medium text-ink-primary">
+                            {
+                              pulls.filter(
+                                (pull) => pull.state === 'open' && pull.viewerReviewRequested,
+                              ).length
+                            }
+                          </strong>{' '}
+                          awaiting your review
+                        </span>
+                        <span className="text-ink-tertiary">In loaded, filtered results</span>
+                      </div>
+                    )}
+                    <fieldset className="space-y-2 border-t border-border-hairline pt-3 text-xs">
+                      <legend className="pt-1 font-medium text-ink-primary">
+                        Projects in overview
+                      </legend>
+                      <p className="text-ink-tertiary">
+                        Choose which PRs appear for each project on this device. My PRs uses the
+                        project account. Hidden projects remain available in the repository picker.
+                      </p>
+                      <div className="grid gap-2 @2xl/pr-list:grid-cols-2">
+                        {sources.map((source) => {
+                          const key = pullRepositoryKey(source.repository, source.key)
+                          return (
+                            <label
+                              key={source.key}
+                              className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 px-2.5 py-1.5"
+                            >
+                              <span className="min-w-0 flex-1 truncate text-ink-secondary">
+                                {source.repository.name} · {source.runtimeName}
+                              </span>
+                              <ChoicePicker
+                                aria-label={`PR visibility for ${source.repository.name} · ${source.runtimeName}`}
+                                className="h-7 w-auto max-w-32 rounded-[var(--radius-sm)] border border-border-default bg-surface-l3 px-2 text-xs text-ink-primary"
+                                value={pullProjectVisibility[key] ?? 'all'}
+                                onValueChange={(value) => {
+                                  if (value !== 'all' && value !== 'mine' && value !== 'hidden')
+                                    return
+                                  setMarked([])
+                                  updateAppPreferences({
+                                    pullProjectVisibility: {
+                                      ...pullProjectVisibility,
+                                      [key]: value,
+                                    },
+                                  })
+                                }}
+                              >
+                                <option value="all">All PRs</option>
+                                <option value="mine">My PRs</option>
+                                <option value="hidden">Hidden</option>
+                              </ChoicePicker>
+                            </label>
+                          )
+                        })}
+                      </div>
+                      {Object.values(pullProjectVisibility).some((value) => value !== 'all') && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="self-start"
+                          onClick={() => {
+                            setMarked([])
+                            updateAppPreferences({ pullProjectVisibility: {} })
+                          }}
+                        >
+                          Show all projects
+                        </Button>
+                      )}
+                    </fieldset>
                   </div>
                 </div>
               </div>
@@ -816,171 +851,185 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                   if (event.currentTarget.clientHeight)
                     listScrollCache.write(listScrollKey, event.currentTarget.scrollTop)
                 }}
-                className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"
+                className={`relative min-h-0 flex-1 overflow-y-auto overscroll-contain ${hasDetail ? 'p-2' : 'px-4 pb-6 pt-1 sm:px-5'}`}
               >
-                {filtersOpen && personal !== 'all' && (
-                  <p className="mb-3 px-2 text-xs text-muted-foreground">
-                    Personal filters use each computer’s connected forge account. Involves me
-                    includes authorship, assignment and review participation where reported.
-                    Bitbucket and Azure DevOps use reviewers rather than PR assignees.
-                  </p>
-                )}
-                {!!unknownRelationships && (
-                  <p role="status" className="mb-3 px-2 text-xs text-status-warning">
-                    Personal relationship data is unavailable for {unknownRelationships} loaded PRs.
-                    Choose All PRs to see these results.
-                  </p>
-                )}
-                <p
-                  role="status"
-                  className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[calc(100%-24px)] rounded-md border bg-popover px-3 py-2 text-xs text-muted-foreground shadow-sm empty:hidden"
-                >
-                  {unavailable
-                    ? ''
-                    : !connected
-                      ? pulls.length
-                        ? 'Offline · showing saved pull requests.'
-                        : 'Connect to the runtime to load pull requests.'
-                      : busy
-                        ? pulls.length
-                          ? 'Updating pull requests…'
-                          : 'Loading pull requests…'
-                        : pages.some((page) => page.stale)
-                          ? 'Showing saved results where fresh data is unavailable.'
-                          : ''}
-                </p>
-                {!!failedPages.length && (
-                  <details className="mb-3 text-xs text-muted-foreground">
-                    <summary className="cursor-pointer py-1">
-                      Sources · {failedPages.length} pending
-                    </summary>
-                    {failedPages.map((page) => (
-                      <div key={page.source.key} className="mb-3 space-y-1 rounded-lg border p-3">
-                        <p
-                          role="alert"
-                          className="break-words text-xs text-destructive [overflow-wrap:anywhere]"
-                        >
-                          {page.source.repository.name} · {page.source.runtimeName}: {page.error}
+                <div className={containerClass}>
+                  {filtersOpen && personal !== 'all' && (
+                    <p className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3/60 px-3 py-2 text-xs text-ink-secondary">
+                      Personal filters use each computer’s connected forge account. Involves me
+                      includes authorship, assignment and review participation where reported.
+                      Bitbucket and Azure DevOps use reviewers rather than PR assignees.
+                    </p>
+                  )}
+                  {!!unknownRelationships && (
+                    <p
+                      role="status"
+                      className="mb-3 rounded-[var(--radius-control)] border border-status-warning/25 bg-status-warning/10 px-3 py-2 text-xs text-status-warning"
+                    >
+                      Personal relationship data is unavailable for {unknownRelationships} loaded
+                      PRs. Choose All PRs to see these results.
+                    </p>
+                  )}
+                  {!!failedPages.length && (
+                    <details className="group mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3/70 px-3 py-2 text-xs text-ink-secondary">
+                      <summary className="flex cursor-pointer list-none select-none items-center gap-1.5 font-medium hover:text-ink-primary [&::-webkit-details-marker]:hidden">
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-ink-tertiary motion-safe:transition-transform group-open:rotate-90"
+                        />
+                        <span>Sources · {failedPages.length} pending</span>
+                      </summary>
+                      <div className="mt-2.5 space-y-2">
+                        {failedPages.map((page) => (
+                          <div
+                            key={page.source.key}
+                            className="space-y-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/80 p-3"
+                          >
+                            <p
+                              role="alert"
+                              className="break-words text-xs text-destructive [overflow-wrap:anywhere]"
+                            >
+                              {page.source.repository.name} · {page.source.runtimeName}:{' '}
+                              {page.error}
+                            </p>
+                            {!sources.some(
+                              (source) => source.key === page.reader.key && source.connected,
+                            ) && (
+                              <p className="text-xs text-muted-foreground">
+                                Reconnect this source to retry.
+                              </p>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="max-w-full"
+                              disabled={
+                                busy ||
+                                !sources.some(
+                                  (source) => source.key === page.reader.key && source.connected,
+                                )
+                              }
+                              onClick={refresh}
+                            >
+                              <span className="min-w-0 truncate">
+                                Retry · {page.source.repository.name} · {page.source.runtimeName}
+                              </span>
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                  {!busy && (connected || unavailable) && !pulls.length && (
+                    <p className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-4 py-8 text-center text-xs text-ink-secondary">
+                      {unavailable
+                        ? 'Waiting for project sources.'
+                        : failedPages.length
+                          ? 'No matching PRs in available results.'
+                          : 'No matching PRs in loaded results.'}
+                      {!sources.length ? ' Add a project from the Projects menu in Tasks.' : ''}
+                    </p>
+                  )}
+                  {!!marked.length && (
+                    <div className="sticky top-0 z-10 mb-2 flex items-center justify-between rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-3 py-1.5 text-xs">
+                      <span className="font-medium text-ink-primary">
+                        {marked.length} PRs selected
+                      </span>
+                      <Button size="sm" variant="ghost" onClick={() => setMarked([])}>
+                        Clear selection
+                      </Button>
+                    </div>
+                  )}
+                  {!!pulls.length && (
+                    <div
+                      className={
+                        hasDetail
+                          ? 'space-y-1'
+                          : 'overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 divide-y divide-border-hairline'
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') setMarked([])
+                      }}
+                    >
+                      {pulls.map((p) => (
+                        <PullRow
+                          key={JSON.stringify([p.source.key, p.number])}
+                          pull={p}
+                          compact={hasDetail}
+                          repository={`${p.repositoryName} · ${p.source.runtimeName}${p.source.connected ? '' : ' · Offline'}`}
+                          selected={
+                            marked.includes(rowKey(p)) ||
+                            (selected?.source.key === p.source.key && selected.number === p.number)
+                          }
+                          onAddToThread={() => addSelection(p)}
+                          selectionCount={marked.includes(rowKey(p)) ? marked.length : 1}
+                          onClick={(event) => selectRow(p, event)}
+                          onSelect={() => open(p.source, p.number)}
+                          showReviewActionColumn={requestedReviews.size > 0 || hasFailedChecks}
+                          onReviewChanges={
+                            requestedReviews.has(rowKey(p))
+                              ? () => open(p.source, p.number, undefined, false, { tab: 'changes' })
+                              : undefined
+                          }
+                          onFailedChecks={
+                            pullChecks(p).tone === 'danger'
+                              ? () => open(p.source, p.number, undefined, false, { tab: 'checks' })
+                              : undefined
+                          }
+                          onOpenAgentReview={
+                            runtimes.some(
+                              (runtime) =>
+                                runtime.profile.id === p.source.runtimeId &&
+                                runtime.snapshot?.codeReviewsEnabled,
+                            )
+                              ? (intent) =>
+                                  open(p.source, p.number, undefined, false, {
+                                    tab: 'review',
+                                    intent,
+                                  })
+                              : undefined
+                          }
+                          onIntent={(resting) =>
+                            intent(resting ? { source: p.source, number: p.number } : null)
+                          }
+                        />
+                      ))}
+                      {prefetch}
+                    </div>
+                  )}
+                  {!pulls.length && prefetch}
+                  {pages.map((page) => (
+                    <div key={page.source.key} className="mt-3 flex flex-wrap items-center gap-2">
+                      {page.paginationNotice && (
+                        <p className="text-xs text-ink-tertiary">
+                          {page.source.repository.name} · {page.paginationNotice}
                         </p>
-                        {!sources.some(
-                          (source) => source.key === page.reader.key && source.connected,
-                        ) && (
-                          <p className="text-xs text-muted-foreground">
-                            Reconnect this source to retry.
-                          </p>
-                        )}
+                      )}
+                      {page.hasMore && !page.error && (
                         <Button
                           size="sm"
                           variant="outline"
                           className="max-w-full"
-                          disabled={
-                            busy ||
-                            !sources.some(
-                              (source) => source.key === page.reader.key && source.connected,
-                            )
-                          }
-                          onClick={refresh}
+                          disabled={busy || !page.reader.connected}
+                          onClick={() => void more(page.source.key)}
                         >
                           <span className="min-w-0 truncate">
-                            Retry · {page.source.repository.name} · {page.source.runtimeName}
+                            Load more · {page.source.repository.name} · {page.source.runtimeName}
                           </span>
                         </Button>
-                      </div>
-                    ))}
-                  </details>
-                )}
-                {!busy && (connected || unavailable) && !pulls.length && (
-                  <p className="rounded-md border border-border/60 bg-background/30 px-3 py-4 text-xs text-muted-foreground">
-                    {unavailable
-                      ? 'Waiting for project sources.'
-                      : failedPages.length
-                        ? 'No matching PRs in available results.'
-                        : 'No matching PRs in loaded results.'}
-                    {!sources.length ? ' Add a project from the Projects menu in Tasks.' : ''}
-                  </p>
-                )}
-                {!!marked.length && (
-                  <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-surface-l1 px-3 py-2 text-xs">
-                    <span>{marked.length} PRs selected</span>
-                    <Button size="sm" variant="ghost" onClick={() => setMarked([])}>
-                      Clear selection
-                    </Button>
-                  </div>
-                )}
-                <div
-                  className="divide-y divide-border/50"
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') setMarked([])
-                  }}
-                >
-                  {pulls.map((p) => (
-                    <PullRow
-                      key={JSON.stringify([p.source.key, p.number])}
-                      pull={p}
-                      compact={hasDetail}
-                      repository={`${p.repositoryName} · ${p.source.runtimeName}${p.source.connected ? '' : ' · Offline'}`}
-                      selected={
-                        marked.includes(rowKey(p)) ||
-                        (selected?.source.key === p.source.key && selected.number === p.number)
-                      }
-                      onAddToThread={() => addSelection(p)}
-                      selectionCount={marked.includes(rowKey(p)) ? marked.length : 1}
-                      onClick={(event) => selectRow(p, event)}
-                      onSelect={() => open(p.source, p.number)}
-                      showReviewActionColumn={requestedReviews.size > 0 || hasFailedChecks}
-                      onReviewChanges={
-                        requestedReviews.has(rowKey(p))
-                          ? () => open(p.source, p.number, undefined, false, { tab: 'changes' })
-                          : undefined
-                      }
-                      onFailedChecks={
-                        pullChecks(p).tone === 'danger'
-                          ? () => open(p.source, p.number, undefined, false, { tab: 'checks' })
-                          : undefined
-                      }
-                      onOpenAgentReview={
-                        runtimes.some(
-                          (runtime) =>
-                            runtime.profile.id === p.source.runtimeId &&
-                            runtime.snapshot?.codeReviewsEnabled,
-                        )
-                          ? (intent) =>
-                              open(p.source, p.number, undefined, false, {
-                                tab: 'review',
-                                intent,
-                              })
-                          : undefined
-                      }
-                      onIntent={(resting) =>
-                        intent(resting ? { source: p.source, number: p.number } : null)
-                      }
-                    />
+                      )}
+                    </div>
                   ))}
-                  {prefetch}
                 </div>
-                {pages.map((page) => (
-                  <div key={page.source.key} className="mt-3">
-                    {page.paginationNotice && (
-                      <p className="text-xs text-muted-foreground">
-                        {page.source.repository.name} · {page.paginationNotice}
-                      </p>
-                    )}
-                    {page.hasMore && !page.error && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="max-w-full"
-                        disabled={busy || !page.reader.connected}
-                        onClick={() => void more(page.source.key)}
-                      >
-                        <span className="min-w-0 truncate">
-                          Load more · {page.source.repository.name} · {page.source.runtimeName}
-                        </span>
-                      </Button>
-                    )}
-                  </div>
-                ))}
               </div>
+              <p
+                role="status"
+                className={`shrink-0 border-t border-border-hairline bg-surface-l2/80 text-xs text-ink-secondary empty:hidden ${hasDetail ? 'px-3 py-1.5' : 'px-4 py-1.5 sm:px-5'}`}
+              >
+                {statusMessage && (
+                  <span className={`${containerClass} block`}>{statusMessage}</span>
+                )}
+              </p>
             </div>
           </div>
         </nav>

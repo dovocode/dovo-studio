@@ -459,7 +459,7 @@ function StartupComposer({
                     replaceKey: 'startup-starter-prompt',
                   })
                 }
-                className="rounded-full border border-border/60 bg-background/60 px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-accent/50 hover:text-foreground"
+                className="rounded-full border border-border-hairline bg-control-bg/70 px-3 py-1 text-xs text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
               >
                 {uiText(prompt)}
               </button>

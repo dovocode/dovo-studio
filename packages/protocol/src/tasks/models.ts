@@ -1,5 +1,5 @@
 import { modelDisplayName } from './model-display-name.js'
-export { modelDisplayName } from './model-display-name.js'
+export { modelDisplayName, reasoningShortLabel } from './model-display-name.js'
 import { mutableStruct, mutableArray } from '../shared/schema.js'
 import { Schema, Struct } from 'effect'
 import { agentSchema, type TaskHarness } from '../workspace.js'

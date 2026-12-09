@@ -933,7 +933,7 @@ export function HookSettings({
                   if (event) setDraft({ ...draft, event: event.id })
                 }}
               >
-                <SelectTrigger aria-label="When" className="h-9 text-xs">
+                <SelectTrigger aria-label="When">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

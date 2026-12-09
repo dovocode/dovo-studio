@@ -86,26 +86,35 @@ export function HostSettingsPage({
       beforeToolbar={localSettings}
       toolbar={
         (source || missingSelection) && (
-          <div className="studio-settings-target space-y-2">
-            <h2 className="text-sm font-semibold">Computer settings</h2>
-            <div className="studio-settings-target-inner flex max-w-3xl flex-wrap items-center gap-3">
-              <SettingsStorageInfo>
-                {source ? (
-                  <span title={`Computer: ${source.name}`}>Computer: {source.name}</span>
-                ) : (
-                  <span role="status">Selected computer unavailable</span>
+          <div className="studio-settings-target">
+            <div className="studio-settings-target-inner flex max-w-3xl flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <SettingsStorageInfo>
+                  {source ? (
+                    <span title={`Computer: ${source.name}`}>Computer: {source.name}</span>
+                  ) : (
+                    <span role="status">Selected computer unavailable</span>
+                  )}
+                  {source?.connected && saveInfo && (
+                    <>
+                      {' '}
+                      · <span>{saveInfo}</span>
+                    </>
+                  )}
+                </SettingsStorageInfo>
+                {source && !source.connected && (
+                  <span
+                    role="status"
+                    className="text-[0.8125rem] leading-normal text-foreground/80"
+                  >
+                    Offline · edits kept here
+                  </span>
                 )}
-                {source?.connected && saveInfo && (
-                  <>
-                    {' '}
-                    · <span>{saveInfo}</span>
-                  </>
-                )}
-              </SettingsStorageInfo>
+              </div>
               {(sources.length > 1 || (missingSelection && sources.length > 0)) && (
                 <ChoicePicker
                   aria-label="Computer"
-                  className="h-9 w-48 min-w-0 max-w-full rounded-md px-2 text-xs"
+                  className="w-48 min-w-0 max-w-full shrink-0"
                   value={source?.profile.id ?? selectedId}
                   disabled={refreshing}
                   onValueChange={async (value) => {
@@ -130,11 +139,6 @@ export function HostSettingsPage({
                     </option>
                   ))}
                 </ChoicePicker>
-              )}
-              {source && !source.connected && (
-                <span role="status" className="text-[0.8125rem] leading-normal text-foreground/80">
-                  Offline · edits kept here
-                </span>
               )}
             </div>
           </div>

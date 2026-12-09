@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Layers } from 'lucide-react'
+import { Layers, RotateCcw } from 'lucide-react'
 import * as Popover from '@radix-ui/react-popover'
 import {
   settingsProjectChoices,
@@ -72,7 +72,7 @@ export function SettingsScopePage({
           data-override={scope !== 'global' || undefined}
           aria-label="Settings target"
         >
-          <div className="mb-3 flex min-h-7 flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
             <SettingsStorageInfo>
               <span className="studio-settings-target-context">
                 {editable ? 'Editing' : 'Viewing'} {projectName} on {computerName}
@@ -101,21 +101,29 @@ export function SettingsScopePage({
               </Button>
             )}
           </div>
-          <div className="studio-settings-target-inner flex flex-wrap items-end gap-x-4 gap-y-3 text-xs">
+          <div className="studio-settings-target-inner flex flex-wrap items-end gap-x-3 gap-y-2 text-xs">
             <div className="studio-settings-target-field min-w-0 max-w-full">
               <span className="studio-settings-target-label">Scope</span>
               <div className="studio-settings-target-summary flex items-center gap-1">
-                <span className="break-words font-medium">{scopeLabel}</span>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-medium ${
+                    scope !== 'global'
+                      ? 'bg-surface-selection text-ink-accent'
+                      : 'bg-control-bg text-foreground'
+                  }`}
+                >
+                  {scopeLabel}
+                </span>
                 <Popover.Root>
                   <Popover.Trigger asChild>
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="size-8 shrink-0 p-0"
+                      className="size-7 shrink-0 p-0 text-muted-foreground hover:text-foreground"
                       aria-label="Settings inheritance details"
                       title={summary.title}
                     >
-                      <Layers className="size-4" aria-hidden="true" />
+                      <Layers className="size-3.5" aria-hidden="true" />
                     </Button>
                   </Popover.Trigger>
                   <Popover.Portal>
@@ -138,7 +146,7 @@ export function SettingsScopePage({
               <span className="studio-settings-target-label">Project</span>
               <ChoicePicker
                 aria-label="Settings project"
-                className="h-9 w-auto min-w-40 max-w-full bg-background/60"
+                className="w-auto min-w-40 max-w-full"
                 value={target.projectId}
                 onValueChange={(projectId) => setTarget({ ...target, projectId })}
               >
@@ -160,7 +168,7 @@ export function SettingsScopePage({
                 <span className="studio-settings-target-label">Computer</span>
                 <ChoicePicker
                   aria-label="Settings computer"
-                  className="h-9 w-auto min-w-40 max-w-full bg-background/60"
+                  className="w-auto min-w-40 max-w-full"
                   value={target.environmentId}
                   onValueChange={(environmentId) => setTarget({ ...target, environmentId })}
                 >
@@ -177,6 +185,20 @@ export function SettingsScopePage({
                   ))}
                 </ChoicePicker>
               </label>
+            )}
+            {(target.projectId || target.environmentId) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                aria-label="Reset settings target"
+                title="Switch back to all projects on all computers"
+                onClick={() => void setTarget({ projectId: '', environmentId: '' })}
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                All scopes
+              </Button>
             )}
           </div>
         </div>

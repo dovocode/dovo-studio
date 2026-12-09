@@ -358,6 +358,16 @@ export function createAcpAdapter(options?: {
         sawAssistantText = true
         run.onText(buffered)
       }
+      const settleExecutorErrorBufferBeforeActivity = (rearm: boolean) => {
+        if (isAntigravityExecutorErrorBanner(executorErrorBuffer)) {
+          run.onActivity(executorErrorBuffer.trim())
+          executorErrorBuffer = ''
+          bufferingExecutorError = rearm
+          return
+        }
+        flushExecutorErrorBuffer()
+        if (rearm) bufferingExecutorError = true
+      }
       const clearSettleTimer = () => {
         if (!settleTimer) return
         clearTimeout(settleTimer)
@@ -671,6 +681,24 @@ export function createAcpAdapter(options?: {
             update.content.type === 'text'
           ) {
             const candidate = executorErrorBuffer + update.content.text
+            const newlineIndex = candidate.indexOf('\n')
+            if (newlineIndex >= 0 && isAntigravityExecutorErrorBanner(candidate)) {
+              const banner = candidate.slice(0, newlineIndex).trim()
+              const remainder = candidate.slice(newlineIndex + 1)
+              if (remainder.trim().length > 0) {
+                run.onActivity(banner)
+                executorErrorBuffer = ''
+                bufferingExecutorError = false
+                diagnosticTail = (diagnosticTail + update.content.text.slice(-512)).slice(-512)
+                sawReplyUsage = false
+                settleRetries = 0
+                clearSettleTimer()
+                run.onPromptAccepted?.()
+                sawAssistantText = true
+                run.onText(remainder)
+                return
+              }
+            }
             if (candidate.length <= 4096 && couldBeAntigravityExecutorError(candidate)) {
               executorErrorBuffer = candidate
               diagnosticTail = (diagnosticTail + update.content.text.slice(-512)).slice(-512)
@@ -683,12 +711,20 @@ export function createAcpAdapter(options?: {
           }
           if (
             prompting &&
-            bufferingExecutorError &&
             ['agent_thought_chunk', 'tool_call', 'tool_call_update'].includes(
               params.update.sessionUpdate,
             )
-          )
-            flushExecutorErrorBuffer()
+          ) {
+            const isToolEvent =
+              params.update.sessionUpdate === 'tool_call' ||
+              params.update.sessionUpdate === 'tool_call_update'
+            const rearmAfterThought =
+              Boolean(antigravity) &&
+              (isToolEvent ||
+                bufferingExecutorError ||
+                isAntigravityExecutorErrorBanner(executorErrorBuffer))
+            settleExecutorErrorBufferBeforeActivity(rearmAfterThought)
+          }
           if (
             prompting &&
             [
@@ -725,7 +761,13 @@ export function createAcpAdapter(options?: {
               const bgMatch = BACKGROUND_TASK_ID.exec(outputText)
               if (bgMatch?.[1]) backgroundTaskIds.add(bgMatch[1])
             }
-            if (update.status === 'completed' || update.status === 'failed')
+            const status = String(update.status ?? '')
+            if (
+              status === 'completed' ||
+              status === 'failed' ||
+              status === 'cancelled' ||
+              status === 'canceled'
+            )
               openForegroundTools.delete(update.toolCallId)
             else if (!daemonToolIds.has(update.toolCallId))
               openForegroundTools.add(update.toolCallId)
@@ -1197,7 +1239,7 @@ export function createAcpAdapter(options?: {
         const dispatchPrompt = (request: PromptRequest, isSteer: boolean) => {
           const sequence = ++promptSequence
           if (isSteer) {
-            flushExecutorErrorBuffer()
+            settleExecutorErrorBufferBeforeActivity(!!antigravity)
             steeredCount += 1
             hasActiveSchedule = false
             turnWatcher?.advanceBaseline()

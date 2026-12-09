@@ -26,41 +26,50 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
     ).map((task) => ({ task, runtime })),
   )
   return (
-    <section aria-label="Linked Studio threads" className="mb-3 space-y-1 border-b pb-2">
+    <section aria-label="Linked Studio threads" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-medium text-muted-foreground">
+        <h2 className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
           {threads.length ? `Linked threads · ${threads.length}` : 'No linked threads'}
         </h2>
-        <Button variant="ghost" size="sm" onClick={() => setLinking(true)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-2 text-xs text-ink-secondary hover:text-ink-primary"
+          onClick={() => setLinking(true)}
+        >
           Link thread
         </Button>
       </div>
       {linking && <AddPullsToThread pulls={[pull]} onClose={() => setLinking(false)} />}
-      {threads.map(({ task, runtime }) => (
-        <Button
-          key={JSON.stringify([runtime.profile.id, task.id])}
-          variant="ghost"
-          size="sm"
-          className="h-auto w-full justify-start gap-2 py-2 text-left"
-          disabled={!host.openThread}
-          onClick={() =>
-            host.openThread?.({
-              runtimeId: runtime.profile.id,
-              threadId: task.id,
-              title: task.title,
-            })
-          }
-        >
-          <MessageSquare className="size-4 shrink-0" />
-          <span className="min-w-0">
-            <span className="block truncate">{task.title}</span>
-            <span className="block text-xs text-muted-foreground">
-              {runtimeComputerName(runtime)}
-              {runtime.connected ? '' : ' · Offline'}
-            </span>
-          </span>
-        </Button>
-      ))}
+      {!!threads.length && (
+        <div className="space-y-1">
+          {threads.map(({ task, runtime }) => (
+            <Button
+              key={JSON.stringify([runtime.profile.id, task.id])}
+              variant="ghost"
+              size="sm"
+              className="h-auto w-full justify-start gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3/80 px-2.5 py-2 text-left hover:bg-control-hover"
+              disabled={!host.openThread}
+              onClick={() =>
+                host.openThread?.({
+                  runtimeId: runtime.profile.id,
+                  threadId: task.id,
+                  title: task.title,
+                })
+              }
+            >
+              <MessageSquare className="size-3.5 shrink-0 text-ink-tertiary" />
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-ink-primary">{task.title}</span>
+                <span className="block text-[11px] text-ink-tertiary">
+                  {runtimeComputerName(runtime)}
+                  {runtime.connected ? '' : ' · Offline'}
+                </span>
+              </span>
+            </Button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

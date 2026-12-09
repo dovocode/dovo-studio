@@ -69,28 +69,29 @@ export function PullStatus({
     return priority(a.status) - priority(b.status)
   })
   return (
-    <div className="grid items-start gap-4 @4xl/pr-detail:grid-cols-[minmax(0,1fr)_220px]">
+    <div className="grid items-start gap-6 @4xl/pr-detail:grid-cols-[minmax(0,1fr)_248px]">
       <div className="min-w-0">
         {children}
         {checksReady && (
-          <section className="min-w-0 overflow-hidden rounded-2xl border border-border/70 bg-card">
-            <h3 className="border-b border-border/60 px-4 py-3 text-sm font-medium">
-              Check reports <span className="text-muted-foreground">{checks.length}</span>
+          <section className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
+            <h3 className="border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs font-medium text-ink-primary">
+              Check reports{' '}
+              <span className="ml-1 text-ink-tertiary tabular-nums">{checks.length}</span>
             </h3>
             {!checks.length && (
-              <p className="p-4 text-xs text-muted-foreground">
+              <p className="p-4 text-xs text-ink-secondary">
                 {pullChecksPending(detail.pull)
                   ? 'CI is pending. Waiting for the pipeline to report its checks for this commit.'
                   : 'No check reports returned. See any loading warnings above.'}
               </p>
             )}
-            <div className="divide-y divide-border/60">
+            <div className="divide-y divide-border-hairline">
               {checks.map((check, i) => (
-                <div key={`${check.name}-${i}`} className="min-w-0 space-y-3 px-4 py-3 text-xs">
+                <div key={`${check.name}-${i}`} className="min-w-0 space-y-2.5 px-4 py-3 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {check.url ? (
                       <a
-                        className="min-w-0 [overflow-wrap:anywhere] font-medium hover:underline"
+                        className="min-w-0 font-medium text-ink-primary hover:underline [overflow-wrap:anywhere]"
                         href={check.url}
                         target="_blank"
                         rel="noreferrer"
@@ -98,7 +99,9 @@ export function PullStatus({
                         {check.name} ↗
                       </a>
                     ) : (
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{check.name}</span>
+                      <span className="min-w-0 font-medium text-ink-primary [overflow-wrap:anywhere]">
+                        {check.name}
+                      </span>
                     )}
                     <Signal signal={checkSignal(check.status)} />
                   </div>
@@ -134,18 +137,18 @@ export function PullStatus({
                         {check.annotations?.map((annotation, index) => (
                           <article
                             key={`${annotation.path}:${annotation.startLine}:${index}`}
-                            className="space-y-1 border-l-2 border-border pl-3"
+                            className="space-y-1 border-l-2 border-border-default pl-3"
                           >
-                            <p className="break-all font-mono text-[0.6875rem]">
+                            <p className="break-all font-mono text-[0.6875rem] text-ink-secondary">
                               {annotation.path}:{annotation.startLine}
                               {annotation.endLine !== annotation.startLine
                                 ? `–${annotation.endLine}`
                                 : ''}
                             </p>
-                            <p className="[overflow-wrap:anywhere] font-medium">
+                            <p className="font-medium text-ink-primary [overflow-wrap:anywhere]">
                               {annotation.title || annotation.level}
                             </p>
-                            <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground">
+                            <p className="whitespace-pre-wrap text-ink-secondary [overflow-wrap:anywhere]">
                               {annotation.message}
                             </p>
                           </article>
@@ -159,30 +162,40 @@ export function PullStatus({
           </section>
         )}
       </div>
-      <aside className="min-w-0 space-y-5 border-t pt-4 text-xs [overflow-wrap:anywhere] @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0">
-        <div>
-          <h3 className="mb-2 font-medium">Review decisions</h3>
+      <aside className="min-w-0 divide-y divide-border-hairline border-t border-border-hairline pt-4 text-xs [overflow-wrap:anywhere] @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0">
+        <div className="pb-4">
+          <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+            Review decisions
+          </h3>
           {!reviewsReady ? (
-            <p className="text-muted-foreground">Reviews have not loaded yet.</p>
+            <p className="text-ink-tertiary">Reviews have not loaded yet.</p>
           ) : reviews.length ? (
-            reviews.map((review) => (
-              <div key={review.author} className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="min-w-0 break-words">{review.author}</span>
-                <ReviewBadge comment={review} />
-              </div>
-            ))
+            <div className="space-y-2.5">
+              {reviews.map((review) => (
+                <div key={review.author} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 break-words font-medium text-ink-primary">
+                    {review.author}
+                  </span>
+                  <ReviewBadge comment={review} />
+                </div>
+              ))}
+            </div>
           ) : (
-            <p className="text-muted-foreground">No review decision yet</p>
+            <p className="text-ink-tertiary">No review decision yet</p>
           )}
         </div>
-        <div>
-          <h3 className="mb-2 font-medium">Requested reviewers</h3>
-          <p className="text-muted-foreground">{detail.pull.reviewers.join(', ') || 'None'}</p>
+        <div className="py-3.5">
+          <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+            Requested reviewers
+          </h3>
+          <p className="text-ink-secondary">{detail.pull.reviewers.join(', ') || 'None'}</p>
         </div>
         {detail.pull.autoMergeEnabled && (
-          <p className="text-muted-foreground">
-            Auto-merge enabled · merges when GitHub’s requirements pass.
-          </p>
+          <div className="pt-3.5">
+            <p className="text-ink-secondary">
+              Auto-merge enabled · merges when GitHub’s requirements pass.
+            </p>
+          </div>
         )}
       </aside>
     </div>

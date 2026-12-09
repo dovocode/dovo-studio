@@ -8,7 +8,6 @@ import { HarnessIcon } from '../../agents/harness-icon'
 import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { threadHeaderHarness } from './thread-header-harness'
 import { TaskPipelineProgress } from './task-pipeline-progress'
-import { BotMentionsStrip } from '../conversation/components/bot-mentions-strip'
 import { ThreadSharing, InlineThreadSuggestions } from './thread-sharing'
 import { useTaskPanes } from '../../shell/task-panes'
 import { useSoftwareKeyboard } from '../../shell/use-software-keyboard'
@@ -1388,7 +1387,11 @@ function TaskDetailContent({
                       group: 'Thread',
                       icon: 'archive',
                       overflow: true,
-                      disabled: !lifecycle.enabled || lifecycle.busy || task.status === 'running',
+                      disabled:
+                        !lifecycle.enabled ||
+                        lifecycle.busy ||
+                        task.status === 'running' ||
+                        (!!task.archivedAt && task.machineHandoff?.state === 'moved'),
                       onPress: lifecycle.toggleArchived,
                     },
                     {
@@ -1397,7 +1400,11 @@ function TaskDetailContent({
                       destructive: true,
                       icon: 'trash',
                       overflow: true,
-                      disabled: !lifecycle.enabled || lifecycle.busy || task.status === 'running',
+                      disabled:
+                        !lifecycle.enabled ||
+                        lifecycle.busy ||
+                        task.status === 'running' ||
+                        task.machineHandoff?.state === 'preparing',
                       onPress: lifecycle.deleteThread,
                     },
                     ...(task.sessionId
@@ -1649,7 +1656,6 @@ function TaskDetailContent({
                   startModes={startModes}
                   showFailure={!preparation?.failed}
                 >
-                  <BotMentionsStrip task={task} />
                   {!!task.watchCounts?.pipelines && (
                     <View style={{ paddingHorizontal: 20 }}>
                       <TaskPipelineProgress

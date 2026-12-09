@@ -10,11 +10,13 @@ export function ImageOcr({
   file,
   disabled,
   attachText,
+  compact = false,
 }: {
   taskId: string
   file: Attachment
   disabled?: boolean
   attachText?: (text: string, name: string) => Promise<void>
+  compact?: boolean
 }) {
   const { request, connected, connection } = useWorkspace()
   const [open, setOpen] = useState(false)
@@ -68,13 +70,17 @@ export function ImageOcr({
         type="button"
         size="icon"
         variant="ghost"
-        className="size-7 shrink-0 rounded-md text-muted-foreground [@media(pointer:coarse)]:size-11"
+        className={
+          compact
+            ? 'size-5 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7'
+            : 'size-7 shrink-0 rounded-md text-muted-foreground [@media(pointer:coarse)]:size-11'
+        }
         aria-label={`Extract text from ${file.name}`}
         title="Extract text"
         disabled={!connected || disabled}
         onClick={() => void extract()}
       >
-        <ScanText className="size-3.5" />
+        <ScanText className={compact ? 'size-3' : 'size-3.5'} />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85dvh] max-w-3xl overflow-auto">

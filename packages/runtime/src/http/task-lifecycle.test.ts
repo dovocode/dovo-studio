@@ -115,6 +115,27 @@ it('archives, restores and deletes the whole family while retaining unrelated th
   }
   expect((await action('delete')).status).toBe(200)
 })
+it('deletes an archived thread family directly without restoring it first', async () => {
+  const { store, db, action, activity } = await setup()
+  const ids = addChildren(store)
+  for (const id of ids) {
+    activity.add('tool', id, 'Archived family output')
+    db.prepare('INSERT INTO attachments VALUES (?, ?, ?, ?)').run(
+      `archived-attachment-${id}`,
+      id,
+      '{}',
+      Buffer.from('content'),
+    )
+  }
+  expect((await action('archive')).status).toBe(200)
+  for (const id of ids) expect(store.task(id).archivedAt).toBeTruthy()
+  expect((await action('delete')).status).toBe(200)
+  expect(store.get().tasks.map((entry) => entry.id)).toEqual(['other'])
+  for (const id of ids) {
+    expect(db.prepare('SELECT id FROM attachments WHERE task = ?').all(id)).toEqual([])
+    expect(activity.list('', '', 0, id).events).toEqual([])
+  }
+})
 it('rejects a family action before changing any member when a descendant is active', async () => {
   const { store, action } = await setup()
   const ids = addChildren(store)

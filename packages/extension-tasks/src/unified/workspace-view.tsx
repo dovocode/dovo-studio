@@ -1144,7 +1144,7 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
             className="studio-task-sidebar flex min-h-0 flex-col"
           >
             <SidebarHeader />
-            <div className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
+            <div className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-2 border-b px-3 pb-2 pt-3">
                 <div className="flex items-center gap-2">
                   <div className="studio-thread-search relative min-w-0 flex-1">
@@ -1407,7 +1407,7 @@ function WorkspaceContent({ browserTabId }: { browserTabId?: string }) {
               className="studio-workspace-home flex min-h-0 flex-1 flex-col"
               data-terminal-starter
             >
-              <div className="flex h-10 shrink-0 items-center justify-end border-b px-3">
+              <div className="flex h-10 shrink-0 items-center justify-end px-3">
                 <Button size="sm" variant="ghost" onClick={() => setCreatingTerminal(false)}>
                   {active ? 'Return to work' : 'Return to workspace'}
                 </Button>

@@ -179,7 +179,7 @@ function WorktreeList({ revision }: { revision: number }) {
         items.length ? (
           <section key={title} className="space-y-2">
             <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
-            <ul className="divide-y rounded-lg border">
+            <ul className="divide-y divide-border-hairline rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
               {items.map((item) => (
                 <li key={item.path} className="flex items-center gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">

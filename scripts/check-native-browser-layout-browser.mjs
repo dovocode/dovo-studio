@@ -9,8 +9,12 @@ const built = await bundleBrowser(
     stdin: {
       loader: 'ts',
       resolveDir: root,
-      contents: `import {nativeBrowserBounds,nativeBrowserOcclusion,observeNativeBrowserLayout,nativeBrowserHole} from './packages/extension-tasks/src/browser/native-browser-layout';
+      contents: `import {batchNativeBrowserHoles,nativeBrowserBounds,nativeBrowserOcclusion,observeNativeBrowserLayout,onNativeBrowserFrameLayout,updateNativeBrowserPreviewElement,nativeBrowserHole} from './packages/extension-tasks/src/browser/native-browser-layout';
 window.makeHole=nativeBrowserHole;
+window.batchHoles=batchNativeBrowserHoles;
+window.onFrameLayout=onNativeBrowserFrameLayout;
+window.updatePreviewElement=updateNativeBrowserPreviewElement;
+window.observeLayout=observeNativeBrowserLayout;
 window.start=()=>{
   const slot=document.getElementById('slot');
   let frame;
@@ -182,6 +186,74 @@ try {
     await page.evaluate(() => document.getElementById('floating').style.clipPath),
     '',
     'Fractional preview bounds must not leave a stale clip after cleanup',
+  )
+  await page.setContent(
+    '<style>html,body{margin:0}#root{position:fixed;inset:0;background:red}[data-browser-viewport]{position:fixed;inset:0}#bg{position:absolute;inset:0}#drag{position:absolute;left:200px;top:120px;width:500px;height:360px;background:black;z-index:40}#slot{position:absolute;left:0;top:40px;right:0;bottom:0}#menu{position:fixed;left:220px;top:170px;width:120px;height:80px;background:white;z-index:99}</style><div id="root" data-native-browser-layout><div data-browser-viewport><button id="bg" data-browser-preview-background></button><section id="drag" data-preview-overlay="true" data-preview-dragging="true"><div id="slot"></div></section></div><div id="menu" role="menu">Overlay</div></div>',
+  )
+  const dragMetrics = await page.evaluate(async () => {
+    const slot = document.getElementById('slot')
+    const bg = document.getElementById('bg')
+    const drag = document.getElementById('drag')
+    const rootEl = document.getElementById('root')
+    const childHole = window.makeHole(slot)
+    const bgHole = window.makeHole(bg)
+    let efp = 0
+    let qsa = 0
+    const origEfp = document.elementFromPoint.bind(document)
+    document.elementFromPoint = (...args) => {
+      efp++
+      return origEfp(...args)
+    }
+    const origQsa = rootEl.querySelectorAll.bind(rootEl)
+    rootEl.querySelectorAll = (...args) => {
+      qsa++
+      return origQsa(...args)
+    }
+    let occlusion
+    window.batchHoles(() => {
+      const childRect = slot.getBoundingClientRect()
+      occlusion = childHole.occlusion(childRect)
+      childHole.update(childRect)
+      bgHole.update(bg.getBoundingClientRect())
+    })
+    document.elementFromPoint = origEfp
+    rootEl.querySelectorAll = origQsa
+    const slotPoint = document.elementFromPoint(450, 300)?.id ?? ''
+    const menuPoint = document.elementFromPoint(260, 200)?.id ?? ''
+    let directCalls = 0
+    let observerCalls = 0
+    const stopFrame = window.onFrameLayout(() => directCalls++)
+    const stopObs = window.observeLayout(slot, () => observerCalls++)
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    observerCalls = 0
+    window.updatePreviewElement(drag, () => {
+      drag.style.left = '240px'
+    })
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    stopFrame()
+    stopObs()
+    childHole.dispose()
+    bgHole.dispose()
+    return { occlusion, efp, qsa, slotPoint, menuPoint, directCalls, observerCalls }
+  })
+  assert.equal(
+    dragMetrics.occlusion,
+    'overlay',
+    'Dragging preview immediately reports overlay occlusion',
+  )
+  assert.equal(dragMetrics.efp, 0, 'Batched drag layout performs zero elementFromPoint calls')
+  assert.equal(
+    dragMetrics.qsa,
+    1,
+    'Batched drag layout scans overlays only once across child and opener holes',
+  )
+  assert.equal(dragMetrics.slotPoint, '', 'Dragged slot remains transparent through the app root')
+  assert.equal(dragMetrics.menuPoint, 'menu', 'Real overlays stay visible above the dragged slot')
+  assert.equal(dragMetrics.directCalls, 1, 'Direct frame update notifies layout synchronously')
+  assert.equal(
+    dragMetrics.observerCalls,
+    0,
+    'Direct preview style update suppresses redundant MutationObserver frame',
   )
   assert.deepEqual(errors, [])
 } finally {

@@ -141,7 +141,13 @@ export function PullRow({
   return (
     <div className="@container/pr-row relative">
       <div
-        className={`group flex min-w-0 items-center rounded-xl border motion-safe:transition-colors ${selected ? 'studio-nav-selected forced-colors:outline forced-colors:outline-1' : 'border-transparent hover:bg-accent/50'}`}
+        className={`group flex min-w-0 items-center motion-safe:transition-colors ${
+          compact
+            ? `rounded-[var(--radius-control)] ${selected ? 'studio-nav-selected forced-colors:outline forced-colors:outline-1' : 'hover:bg-control-hover'}`
+            : selected
+              ? 'studio-nav-selected forced-colors:outline forced-colors:outline-1'
+              : 'hover:bg-control-hover'
+        }`}
       >
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>
@@ -173,9 +179,9 @@ export function PullRow({
               onBlur={(event) => {
                 if (!event.currentTarget.matches(':hover')) onIntent?.(false)
               }}
-              className="studio-collection-row min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+              className={`studio-collection-row studio-pr-row-trigger min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${compact ? 'px-2.5 py-2' : 'rounded-none px-4 py-2.5'}`}
             >
-              <div className="studio-collection-body grid gap-x-6 gap-y-2 @[64rem]/pr-row:grid-cols-[minmax(0,1fr)_14rem]">
+              <div className="studio-collection-body grid gap-x-6 gap-y-1.5 @[54rem]/pr-row:grid-cols-[minmax(0,1fr)_14rem]">
                 <div className="min-w-0" data-pull-context>
                   <div className="studio-collection-meta">
                     <span className={`studio-collection-status ${stateColor}`}>
@@ -191,7 +197,7 @@ export function PullRow({
                     {pull.title}
                   </p>
                   <div className="studio-collection-context">
-                    <span className="inline-flex min-w-0 max-w-full flex-[1_1_20rem] items-center gap-3">
+                    <span className="inline-flex min-w-0 max-w-full flex-[1_1_13rem] items-center gap-3">
                       <span
                         className="inline-flex min-w-0 max-w-32 shrink-0 items-center gap-1.5"
                         title={pull.author}
@@ -214,7 +220,7 @@ export function PullRow({
                     </span>
                     {pull.stack && (
                       <span
-                        className="inline-flex min-w-0 flex-wrap items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 [overflow-wrap:anywhere]"
+                        className="inline-flex min-w-0 flex-wrap items-center gap-1.5 rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[0.6875rem] text-ink-secondary [overflow-wrap:anywhere]"
                         title={
                           pull.stack.nativeId
                             ? 'Native GitHub stack'
@@ -291,7 +297,7 @@ export function PullRow({
                 </div>
                 {(hasStatus || needsAttention) && (
                   <div
-                    className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs @[64rem]/pr-row:flex-col @[64rem]/pr-row:items-start"
+                    className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs @[54rem]/pr-row:flex-col @[54rem]/pr-row:items-start @[54rem]/pr-row:gap-y-0.5"
                     role="group"
                     aria-label="PR readiness"
                     title={nextStep.label}
@@ -343,12 +349,12 @@ export function PullRow({
           </ContextMenu.Portal>
         </ContextMenu.Root>
         {showReviewActionColumn && !compact && (
-          <div className="mr-2 hidden w-32 shrink-0 justify-end @2xl/pr-row:flex">
+          <div className="mr-1.5 hidden w-32 shrink-0 justify-end @2xl/pr-row:flex">
             {(onReviewChanges || onFailedChecks) && selectionCount === 1 && (
               <Button
                 size="sm"
                 variant="outline"
-                className="max-w-full"
+                className="h-7 max-w-full rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs font-medium hover:bg-control-hover"
                 onClick={onReviewChanges ?? onFailedChecks}
               >
                 <span className="truncate">
@@ -363,7 +369,7 @@ export function PullRow({
             <button
               type="button"
               aria-label={`Actions for PR #${pull.number}`}
-              className="mr-2 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:opacity-100"
+              className="mr-2.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-ink-tertiary opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary hover:bg-control-hover hover:text-ink-primary [@media(pointer:coarse)]:opacity-100"
             >
               <MoreHorizontal aria-hidden className="size-3.5" />
             </button>

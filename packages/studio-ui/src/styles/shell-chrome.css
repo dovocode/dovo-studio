@@ -269,14 +269,19 @@
     z-index: var(--z-shell);
     width: var(--control-h-md);
     height: var(--control-h-md);
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-pill);
-    background-color: var(--surface-overlay-effective);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background-color: transparent;
     background-image: none;
+    color: var(--ink-secondary);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     box-shadow: none;
     -webkit-app-region: no-drag;
+  }
+  .studio-sidebar-toggle[data-slot='button']:hover {
+    background-color: var(--control-bg-hover);
+    color: var(--ink-primary);
   }
   .studio-sidebar-toggle[data-fallback] {
     position: fixed;

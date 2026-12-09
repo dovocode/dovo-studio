@@ -129,6 +129,9 @@ try {
   const creationCount = () =>
     page.evaluate(() => window.requests.filter((r) => r.path === '/api/workspace').length)
   await reasoning.waitFor()
+  assert.match(await reasoning.innerText(), /Codex · 6\.1 Sol/)
+  assert.match(await reasoning.innerText(), /\bExtra\b/)
+  assert.doesNotMatch(await reasoning.innerText(), /Extra High/)
   assert(await send.isDisabled(), 'Empty draft enabled dispatch')
   assert(
     await input.evaluate((element) => element === document.activeElement),
@@ -250,6 +253,45 @@ try {
     assert(
       Math.abs(daybreakLabel.x - speedLabel.x) <= 1 && Math.abs(speedLabel.x - accessLabel.x) <= 1,
       'Provider settings use aligned label rows in the pinned footer',
+    )
+    const footerControls = await footer.evaluate((element) => {
+      const daybreak = element
+        .querySelector('[aria-label="Daybreak mode"]')
+        ?.getBoundingClientRect()
+      const speedTrack = element
+        .querySelector('[role="radiogroup"][aria-label="Service tier"] > div')
+        ?.getBoundingClientRect()
+      const access = element
+        .querySelector('[aria-label="Configure thread permissions"]')
+        ?.getBoundingClientRect()
+      return {
+        daybreak: daybreak ? { x: daybreak.x, right: daybreak.right } : null,
+        speed: speedTrack ? { x: speedTrack.x, right: speedTrack.right } : null,
+        access: access ? { x: access.x, right: access.right } : null,
+      }
+    })
+    assert(
+      footerControls.daybreak &&
+        footerControls.speed &&
+        footerControls.access &&
+        Math.abs(footerControls.daybreak.right - footerControls.speed.right) <= 1 &&
+        Math.abs(footerControls.speed.right - footerControls.access.right) <= 1 &&
+        Math.abs(footerControls.daybreak.x - footerControls.speed.x) <= 1 &&
+        Math.abs(footerControls.speed.x - footerControls.access.x) <= 1,
+      'Pinned footer controls align along the same right column',
+    )
+    assert(
+      await popup.evaluate((element) => {
+        const harnesses = element.querySelector('[role="group"][aria-label="Harnesses"]')
+        if (!harnesses || harnesses.scrollWidth > harnesses.clientWidth + 1) return false
+        const efforts = Array.from(
+          element.querySelectorAll(
+            '[role="radiogroup"][aria-label="Reasoning level"] [role="radio"]',
+          ),
+        )
+        return efforts.every((radio) => radio.scrollWidth <= radio.clientWidth + 1)
+      }),
+      'Harnesses wrap without horizontal overflow and reasoning options avoid truncation',
     )
     assert(
       await popup.evaluate((element) => {

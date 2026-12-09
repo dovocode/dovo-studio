@@ -5,7 +5,7 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { randomUUID, validationMessages } from '@dovo/protocol'
 import { decodeResult, decode } from '@dovo/protocol'
 import { useEffect, useId, useRef } from 'react'
-import { FolderOpen, FolderPlus, GitBranch } from 'lucide-react'
+import { ArrowDownToLine, BookMarked, FolderOpen, GitBranch } from 'lucide-react'
 import { DirectoryPicker } from './directory-picker'
 import { GithubRepositoryPicker } from './github-repository-picker'
 import { ForgeRepositoryFields } from './forge-repository'
@@ -46,6 +46,25 @@ function defaultParentDirectory(
   const parts = existing.path.replace(/[\\/]+$/, '').split(/[\\/]/)
   return parts.length > 2 ? parts.slice(0, -1).join('/') : ''
 }
+
+function cloneFolderSegment(repositoryInput: string, fallbackName: string) {
+  const cleaned = repositoryInput
+    .trim()
+    .replace(/[\\/]+$/, '')
+    .replace(/\.git$/i, '')
+  const segment = cleaned.split(/[/:]/).filter(Boolean).at(-1)
+  return segment || fallbackName.trim()
+}
+
+const segmentedButtonClass = (active: boolean, compact = false) =>
+  `inline-flex ${compact ? 'h-7' : 'h-8'} min-w-0 flex-auto items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-control)-2px)] px-2.5 text-xs font-medium transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:text-ink-disabled ${
+    active
+      ? 'bg-surface-l3 text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
+      : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'
+  }`
+
+const subtleFieldActionClass =
+  'inline-flex items-center gap-1 rounded-[var(--radius-sm)] text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-50'
 
 function RepositoryDialogContent({
   onClose,
@@ -105,6 +124,7 @@ function RepositoryDialogContent({
   const [picker, setPicker] = useApplicationState<'directory' | 'github' | null>(null)
   const running = useRef(false)
   const pathId = useId()
+  const githubRepoId = useId()
   const slug = name.trim() ? projectFolderSlug(name) : ''
   const effectiveFolderName = (customFolderName ?? slug).trim()
   const effectiveGithubRepoName = (customGithubName ?? effectiveFolderName).trim()
@@ -145,11 +165,107 @@ function RepositoryDialogContent({
       setBusy(false)
     }
   }
+  const openSystemDialog = () =>
+    void act(async () => {
+      if (!pickDirectory || !connection) return
+      const selected = await pickDirectory(connection.address)
+      if (selected !== null) {
+        ;(source === 'local' ? setPath : setDirectory)(selected)
+        if (source === 'local' && !name.trim())
+          setName(selected.split(/[\\/]/).filter(Boolean).at(-1) ?? '')
+      }
+    })
   const previewDestination =
     effectiveFolderName &&
     (locationMode === 'custom' && directory.trim()
       ? `${directory.trim().replace(/[\\/]+$/, '')}/${effectiveFolderName}`
       : `~/.dovo/projects/${effectiveFolderName}`)
+  const cloneFolderName =
+    source === 'github'
+      ? cloneFolderSegment(repository, name)
+      : source === 'forge'
+        ? cloneFolderSegment(forge.repository, name)
+        : ''
+  const clonePreviewDestination =
+    directory.trim() && cloneFolderName
+      ? `${directory.trim().replace(/[\\/]+$/, '')}/${cloneFolderName}`
+      : ''
+  const sourceOptions: readonly {
+    id: 'new' | 'dovo' | 'local' | 'github' | 'forge'
+    label: string
+  }[] = [
+    projectCreationSupported
+      ? { id: 'new', label: 'New project' }
+      : { id: 'dovo', label: 'Dovo Project' },
+    { id: 'local', label: 'Local path' },
+    { id: 'github', label: 'GitHub' },
+    { id: 'forge', label: 'Connected provider' },
+  ]
+  const nameField = (
+    <FormField label={uiText('Name')}>
+      <Input
+        required
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="my-project"
+      />
+    </FormField>
+  )
+  const directoryField = (
+    <div className="grid gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={pathId} className="text-xs font-medium text-muted-foreground">
+          {source === 'local' ? 'Local path' : 'Clone parent folder'}
+        </label>
+        {pickDirectory && connection && (
+          <button
+            type="button"
+            className={subtleFieldActionClass}
+            aria-label="Use this computer’s system dialog…"
+            disabled={!connected}
+            onClick={openSystemDialog}
+          >
+            System dialog…
+          </button>
+        )}
+      </div>
+      <div className="flex min-w-0 items-center gap-2">
+        <Input
+          id={pathId}
+          required
+          className="min-w-0 flex-1"
+          value={source === 'local' ? path : directory}
+          onChange={(e) =>
+            source === 'local' ? setPath(e.target.value) : setDirectory(e.target.value)
+          }
+          placeholder={source === 'local' ? '~/Code/my-project' : '~/Code'}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        <Button
+          type="button"
+          variant="outline"
+          className="min-w-[5.75rem] shrink-0"
+          aria-label="Browse runtime folders…"
+          disabled={!connected}
+          onClick={() => setPicker('directory')}
+        >
+          <FolderOpen className="size-3.5" />
+          Browse
+        </Button>
+      </div>
+      {source !== 'local' &&
+        (clonePreviewDestination ? (
+          <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+            Clones into {clonePreviewDestination}
+          </p>
+        ) : (
+          <p className="text-[0.6875rem] text-muted-foreground">
+            Clones into a new folder inside this directory.
+          </p>
+        ))}
+    </div>
+  )
   return (
     <Dialog
       open
@@ -164,10 +280,10 @@ function RepositoryDialogContent({
         className={
           picker === 'directory'
             ? 'flex max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] w-[calc(100vw-2rem)] max-w-xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:rounded-2xl [&_[data-dialog-close]]:hidden'
-            : 'max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] overflow-y-auto'
+            : 'max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] overflow-y-auto sm:max-w-[33rem]'
         }
       >
-        <DialogHeader className={picker === 'directory' ? 'sr-only' : undefined}>
+        <DialogHeader className={picker === 'directory' ? 'sr-only' : 'space-y-1 text-left'}>
           <DialogTitle>
             {picker === 'directory'
               ? 'Choose folder'
@@ -176,8 +292,7 @@ function RepositoryDialogContent({
                 : 'Add repository'}
           </DialogTitle>
           <DialogDescription>
-            Create a new project (with optional Git & GitHub repo), open an existing folder, or
-            clone a repository on the connected computer.
+            Create, open, or clone a project on the connected computer.
           </DialogDescription>
         </DialogHeader>
         {picker === 'directory' ? (
@@ -287,452 +402,424 @@ function RepositoryDialogContent({
             }}
           >
             <fieldset disabled={busy} className="grid gap-4">
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Repository source">
-                {projectCreationSupported ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={source === 'new' ? 'studio-selected-surface' : undefined}
-                    aria-pressed={source === 'new'}
-                    autoFocus={source === 'new'}
-                    onClick={() => {
-                      setSource('new')
-                      setError('')
-                    }}
-                  >
-                    <FolderPlus className="size-3.5" />
-                    New project
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={source === 'dovo' ? 'studio-selected-surface' : undefined}
-                    aria-pressed={source === 'dovo'}
-                    autoFocus={source === 'dovo'}
-                    onClick={() => {
-                      setSource('dovo')
-                      setError('')
-                    }}
-                  >
-                    Dovo Project
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={source === 'local' ? 'studio-selected-surface' : undefined}
-                  aria-pressed={source === 'local'}
-                  autoFocus={source === 'local'}
-                  onClick={() => {
-                    setSource('local')
-                    setError('')
-                  }}
-                >
-                  Local path
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={source === 'github' ? 'studio-selected-surface' : undefined}
-                  aria-pressed={source === 'github'}
-                  autoFocus={source === 'github'}
-                  onClick={() => {
-                    setSource('github')
-                    setError('')
-                  }}
-                >
-                  GitHub
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className={source === 'forge' ? 'studio-selected-surface' : undefined}
-                  aria-pressed={source === 'forge'}
-                  autoFocus={source === 'forge'}
-                  onClick={() => {
-                    setSource('forge')
-                    setError('')
-                  }}
-                >
-                  Connected provider
-                </Button>
-                {snapshot?.workspaceMigrationSupported && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={source === 'migrate' ? 'studio-selected-surface' : undefined}
-                    aria-pressed={source === 'migrate'}
-                    onClick={() => {
-                      setSource('migrate')
-                      setError('')
-                    }}
-                  >
-                    Import from Orca / Conductor
-                  </Button>
-                )}
+              <div
+                className="grid grid-cols-2 gap-0.5 rounded-[var(--radius-control)] border border-border-default bg-surface-inset p-0.5 sm:flex sm:items-center"
+                role="group"
+                aria-label="Repository source"
+              >
+                {sourceOptions.map((option) => {
+                  const active = source === option.id
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      autoFocus={active}
+                      className={segmentedButtonClass(active)}
+                      onClick={() => {
+                        setSource(option.id)
+                        setError('')
+                      }}
+                    >
+                      <span className="truncate">{option.label}</span>
+                    </button>
+                  )
+                })}
               </div>
               {source === 'migrate' ? (
-                <WorkspaceMigrationWizard
-                  directoryPath={path}
-                  onDirectoryPathChange={setPath}
-                  onBrowse={() => setPicker('directory')}
-                  onCancel={onClose}
-                />
+                <div className="grid gap-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                      <ArrowDownToLine className="size-3.5 text-muted-foreground" />
+                      Import from Orca / Conductor
+                    </span>
+                    <button
+                      type="button"
+                      className={subtleFieldActionClass}
+                      onClick={() => {
+                        setSource(resolvedInitialSource)
+                        setError('')
+                      }}
+                    >
+                      {uiText('Back')}
+                    </button>
+                  </div>
+                  <WorkspaceMigrationWizard
+                    directoryPath={path}
+                    onDirectoryPathChange={setPath}
+                    onBrowse={() => setPicker('directory')}
+                    onCancel={onClose}
+                  />
+                </div>
               ) : (
                 <>
-                  <FormField label={uiText('Name')}>
-                    <Input
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="my-project"
-                    />
-                  </FormField>
                   {source === 'new' && (
-                    <>
-                      <div className="grid gap-2">
-                        <span className="text-xs font-medium text-muted-foreground">Location</span>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className={
-                              locationMode === 'dovo' ? 'studio-selected-surface' : undefined
-                            }
-                            aria-pressed={locationMode === 'dovo'}
-                            onClick={() => setLocationMode('dovo')}
+                    <div className="grid gap-3.5">
+                      {nameField}
+                      <div className="grid gap-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            Location
+                          </span>
+                          <div
+                            role="group"
+                            aria-label="Project location"
+                            className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border-default bg-surface-inset p-0.5"
                           >
-                            ~/.dovo/projects
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className={
-                              locationMode === 'custom' ? 'studio-selected-surface' : undefined
-                            }
-                            aria-pressed={locationMode === 'custom'}
-                            onClick={() => setLocationMode('custom')}
-                          >
-                            Custom folder
-                          </Button>
+                            <button
+                              type="button"
+                              aria-pressed={locationMode === 'dovo'}
+                              className={segmentedButtonClass(locationMode === 'dovo', true)}
+                              onClick={() => setLocationMode('dovo')}
+                            >
+                              ~/.dovo/projects
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={locationMode === 'custom'}
+                              className={segmentedButtonClass(locationMode === 'custom', true)}
+                              onClick={() => setLocationMode('custom')}
+                            >
+                              Custom folder
+                            </button>
+                          </div>
                         </div>
                         {locationMode === 'custom' && (
-                          <div className="flex min-w-0 items-center gap-2">
-                            <Input
-                              id={pathId}
-                              required
-                              className="min-w-0 flex-1"
-                              value={directory}
-                              onChange={(e) => setDirectory(e.target.value)}
-                              placeholder="~/Code"
-                              spellCheck={false}
-                              autoComplete="off"
-                            />
-                            <Button
-                              type="button"
-                              variant="outline"
-                              className="shrink-0"
-                              aria-label="Browse runtime folders…"
-                              disabled={!connected}
-                              onClick={() => setPicker('directory')}
-                            >
-                              <FolderOpen className="size-4" />
-                              Browse
-                            </Button>
-                          </div>
-                        )}
-                        {locationMode === 'custom' && pickDirectory && connection && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-auto justify-start justify-self-start px-0 text-xs text-muted-foreground"
-                            disabled={!connected}
-                            onClick={() =>
-                              void act(async () => {
-                                const selected = await pickDirectory(connection.address)
-                                if (selected !== null) setDirectory(selected)
-                              })
-                            }
-                          >
-                            Use this computer’s system dialog…
-                          </Button>
-                        )}
-                        <FormField label="Folder name">
-                          <Input
-                            value={customFolderName ?? slug}
-                            onChange={(e) => setCustomFolderName(e.target.value)}
-                            placeholder="my-project"
-                            spellCheck={false}
-                            autoComplete="off"
-                          />
-                        </FormField>
-                        {previewDestination && (
-                          <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
-                            Creates {previewDestination}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="grid gap-2 rounded-lg border bg-muted/20 p-3">
-                        <label className="flex items-center gap-2 text-xs font-medium">
-                          <Checkbox
-                            checked={initGit || alsoCreateGithub}
-                            disabled={alsoCreateGithub}
-                            onCheckedChange={(checked) => setInitGit(checked === true)}
-                          />
-                          Initialize Git repository (main branch)
-                        </label>
-                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <Checkbox
-                            checked={createReadme}
-                            onCheckedChange={(checked) => setCreateReadme(checked === true)}
-                          />
-                          Create starter README.md
-                        </label>
-                        <label className="flex items-center gap-2 border-t pt-2 text-xs font-medium">
-                          <Checkbox
-                            checked={alsoCreateGithub}
-                            onCheckedChange={(checked) => {
-                              const enabled = checked === true
-                              setAlsoCreateGithub(enabled)
-                              if (enabled) setInitGit(true)
-                            }}
-                          />
-                          <GitBranch className="size-3.5" />
-                          Also create a GitHub repository
-                        </label>
-                        {alsoCreateGithub && (
-                          <div className="mt-1 grid gap-2.5 border-t pt-2.5">
-                            {githubOwners ? (
-                              <FormField label="GitHub owner">
-                                <ChoicePicker
-                                  aria-label="GitHub owner"
-                                  value={githubOwner || githubOwners.login}
-                                  disabled={busy}
-                                  onValueChange={setGithubOwner}
+                          <div className="grid gap-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <label
+                                htmlFor={pathId}
+                                className="text-xs font-medium text-muted-foreground"
+                              >
+                                Parent folder
+                              </label>
+                              {pickDirectory && connection && (
+                                <button
+                                  type="button"
+                                  className={subtleFieldActionClass}
+                                  aria-label="Use this computer’s system dialog…"
+                                  disabled={!connected}
+                                  onClick={openSystemDialog}
                                 >
-                                  <option value={githubOwners.login}>
-                                    {githubOwners.login} (personal)
-                                  </option>
-                                  {githubOwners.organizations.map((org) => (
-                                    <option key={org} value={org}>
-                                      {org}
-                                    </option>
-                                  ))}
-                                </ChoicePicker>
-                              </FormField>
-                            ) : githubOwnersError ? (
-                              <p role="status" className="text-xs text-muted-foreground">
-                                {githubOwnersError}
-                              </p>
-                            ) : null}
-                            <FormField
-                              label={
-                                githubOwners ? 'Repository name' : 'Repository name or owner/name'
-                              }
-                            >
+                                  System dialog…
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex min-w-0 items-center gap-2">
                               <Input
+                                id={pathId}
                                 required
-                                value={customGithubName ?? effectiveFolderName}
-                                onChange={(e) => setCustomGithubName(e.target.value)}
-                                placeholder="my-project"
+                                className="min-w-0 flex-1"
+                                value={directory}
+                                onChange={(e) => setDirectory(e.target.value)}
+                                placeholder="~/Code"
                                 spellCheck={false}
                                 autoComplete="off"
                               />
-                            </FormField>
-                            <FormField label="Visibility">
-                              <ChoicePicker
-                                aria-label="Repository visibility"
-                                value={githubVisibility}
-                                disabled={busy}
-                                onValueChange={(value) =>
-                                  setGithubVisibility(value === 'public' ? 'public' : 'private')
-                                }
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="min-w-[5.75rem] shrink-0"
+                                aria-label="Browse runtime folders…"
+                                disabled={!connected}
+                                onClick={() => setPicker('directory')}
                               >
-                                <option value="private">Private</option>
-                                <option value="public">Public — visible to everyone</option>
-                              </ChoicePicker>
-                            </FormField>
-                            <FormField label="Description (optional)">
-                              <Input
-                                value={githubDescription}
-                                maxLength={350}
-                                placeholder="Short repository description"
-                                onChange={(e) => setGithubDescription(e.target.value)}
-                              />
-                            </FormField>
-                            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                              <Checkbox
-                                checked={githubPush}
-                                onCheckedChange={(checked) => setGithubPush(checked === true)}
-                              />
-                              Create initial commit and push to origin
-                            </label>
+                                <FolderOpen className="size-3.5" />
+                                Browse
+                              </Button>
+                            </div>
                           </div>
                         )}
+                        <div className="grid gap-1.5">
+                          <FormField label="Folder name">
+                            <Input
+                              value={customFolderName ?? slug}
+                              onChange={(e) => setCustomFolderName(e.target.value)}
+                              placeholder="my-project"
+                              spellCheck={false}
+                              autoComplete="off"
+                            />
+                          </FormField>
+                          {previewDestination && (
+                            <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+                              Creates {previewDestination}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </>
-                  )}
-                  {source === 'github' && (
-                    <>
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={!connected}
-                          onClick={() => setPicker('github')}
-                        >
-                          Choose from GitHub…
-                        </Button>
-                        {projectCreationSupported && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={!connected}
-                            onClick={() => {
-                              setSource('new')
-                              setInitGit(true)
-                              setAlsoCreateGithub(true)
-                              setError('')
-                            }}
-                          >
-                            <GitBranch className="size-3.5" />
-                            Create new GitHub repo
-                          </Button>
-                        )}
-                      </div>
-                      <FormField label="GitHub repository">
-                        <Input
-                          required
-                          value={repository}
-                          onChange={(e) => setRepository(e.target.value)}
-                          placeholder="owner/repo or https://github.com/owner/repo"
-                        />
-                      </FormField>
-                    </>
-                  )}
-                  {source === 'forge' && (
-                    <ForgeRepositoryFields
-                      value={forge}
-                      onChange={setForge}
-                      disabled={busy}
-                      onSelect={(repo) => {
-                        if (!name.trim()) setName(repo.name)
-                      }}
-                    />
-                  )}
-                  {source === 'local' && (
-                    <CreateGithub path={path} defaultName={name} disabled={busy} />
-                  )}
-                  {source !== 'dovo' && source !== 'new' && (
-                    <div className="grid gap-2">
-                      <label htmlFor={pathId} className="text-xs font-medium text-muted-foreground">
-                        {source === 'local' ? 'Local path' : 'Clone parent folder'}
-                      </label>
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Input
-                          id={pathId}
-                          required
-                          className="min-w-0 flex-1"
-                          value={source === 'local' ? path : directory}
-                          onChange={(e) =>
-                            source === 'local'
-                              ? setPath(e.target.value)
-                              : setDirectory(e.target.value)
-                          }
-                          placeholder={source === 'local' ? '~/Code/my-project' : '~/Code'}
-                          spellCheck={false}
-                          autoComplete="off"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="shrink-0"
-                          aria-label="Browse runtime folders…"
-                          disabled={!connected}
-                          onClick={() => setPicker('directory')}
-                        >
-                          <FolderOpen className="size-4" />
-                          Browse
-                        </Button>
+
+                      <div className="divide-y divide-border/60 overflow-hidden rounded-[var(--radius-control)] border border-border-default bg-surface-inset/50">
+                        <div className="grid gap-2.5 px-3.5 py-3">
+                          <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+                            <Checkbox
+                              checked={initGit || alsoCreateGithub}
+                              disabled={alsoCreateGithub}
+                              onCheckedChange={(checked) => setInitGit(checked === true)}
+                            />
+                            Initialize Git repository (main branch)
+                          </label>
+                          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <Checkbox
+                              checked={createReadme}
+                              onCheckedChange={(checked) => setCreateReadme(checked === true)}
+                            />
+                            Create starter README.md
+                          </label>
+                        </div>
+                        <div className="grid gap-3 px-3.5 py-3">
+                          <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+                            <Checkbox
+                              checked={alsoCreateGithub}
+                              onCheckedChange={(checked) => {
+                                const enabled = checked === true
+                                setAlsoCreateGithub(enabled)
+                                if (enabled) setInitGit(true)
+                              }}
+                            />
+                            <GitBranch className="size-3.5 text-muted-foreground" />
+                            Also create a GitHub repository
+                          </label>
+                          {alsoCreateGithub && (
+                            <div className="grid gap-3 border-t border-border/60 pt-3">
+                              {githubOwners ? (
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                  <FormField label="GitHub owner">
+                                    <ChoicePicker
+                                      aria-label="GitHub owner"
+                                      value={githubOwner || githubOwners.login}
+                                      disabled={busy}
+                                      onValueChange={setGithubOwner}
+                                    >
+                                      <option value={githubOwners.login}>
+                                        {githubOwners.login} (personal)
+                                      </option>
+                                      {githubOwners.organizations.map((org) => (
+                                        <option key={org} value={org}>
+                                          {org}
+                                        </option>
+                                      ))}
+                                    </ChoicePicker>
+                                  </FormField>
+                                  <FormField label="Visibility">
+                                    <ChoicePicker
+                                      aria-label="Repository visibility"
+                                      value={githubVisibility}
+                                      disabled={busy}
+                                      onValueChange={(value) =>
+                                        setGithubVisibility(
+                                          value === 'public' ? 'public' : 'private',
+                                        )
+                                      }
+                                    >
+                                      <option value="private">Private</option>
+                                      <option value="public">Public — visible to everyone</option>
+                                    </ChoicePicker>
+                                  </FormField>
+                                </div>
+                              ) : githubOwnersError ? (
+                                <p role="status" className="text-xs text-muted-foreground">
+                                  {githubOwnersError}
+                                </p>
+                              ) : null}
+                              <FormField
+                                label={
+                                  githubOwners ? 'Repository name' : 'Repository name or owner/name'
+                                }
+                              >
+                                <Input
+                                  required
+                                  value={customGithubName ?? effectiveFolderName}
+                                  onChange={(e) => setCustomGithubName(e.target.value)}
+                                  placeholder="my-project"
+                                  spellCheck={false}
+                                  autoComplete="off"
+                                />
+                              </FormField>
+                              {!githubOwners && (
+                                <FormField label="Visibility">
+                                  <ChoicePicker
+                                    aria-label="Repository visibility"
+                                    value={githubVisibility}
+                                    disabled={busy}
+                                    onValueChange={(value) =>
+                                      setGithubVisibility(value === 'public' ? 'public' : 'private')
+                                    }
+                                  >
+                                    <option value="private">Private</option>
+                                    <option value="public">Public — visible to everyone</option>
+                                  </ChoicePicker>
+                                </FormField>
+                              )}
+                              <FormField label="Description (optional)">
+                                <Input
+                                  value={githubDescription}
+                                  maxLength={350}
+                                  placeholder="Short repository description"
+                                  onChange={(e) => setGithubDescription(e.target.value)}
+                                />
+                              </FormField>
+                              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <Checkbox
+                                  checked={githubPush}
+                                  onCheckedChange={(checked) => setGithubPush(checked === true)}
+                                />
+                                Create initial commit and push to origin
+                              </label>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
-                  {source !== 'dovo' && source !== 'new' && pickDirectory && connection && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-auto justify-start justify-self-start px-0 text-xs text-muted-foreground"
-                      disabled={!connected}
-                      onClick={() =>
-                        void act(async () => {
-                          const selected = await pickDirectory(connection.address)
-                          if (selected !== null) {
-                            ;(source === 'local' ? setPath : setDirectory)(selected)
-                            if (source === 'local' && !name.trim())
-                              setName(selected.split(/[\\/]/).filter(Boolean).at(-1) ?? '')
-                          }
-                        })
-                      }
-                    >
-                      Use this computer’s system dialog…
-                    </Button>
+
+                  {source === 'dovo' && (
+                    <div className="grid gap-2">
+                      {nameField}
+                      <p className="text-xs text-muted-foreground">
+                        Creates a folder in ~/.dovo/projects. Chats in this project share its files.
+                      </p>
+                    </div>
                   )}
-                  <p className="text-xs text-muted-foreground">
-                    {source === 'new'
-                      ? alsoCreateGithub
-                        ? 'Creates the folder on the connected computer, initializes Git, creates the GitHub repo via gh, and opens it as a project.'
-                        : 'Creates a fresh folder on the connected computer and adds it as a project.'
-                      : source === 'dovo'
-                        ? 'Dovo creates a folder in ~/.dovo/projects on this computer. Chats in this project share its files. No Git setup needed.'
-                        : source !== 'local'
-                          ? 'Clones into a new repository folder inside this parent folder, then adds it as a project on the runtime.'
-                          : !connection
-                            ? 'Offline paths are saved as unverified drafts.'
-                            : 'Choose a project folder. Git controls appear when it contains a repository.'}
-                  </p>
+
+                  {source === 'local' && (
+                    <div className="grid gap-3.5">
+                      {directoryField}
+                      {nameField}
+                      <CreateGithub path={path} defaultName={name} disabled={busy} />
+                      {!connection && (
+                        <p className="text-xs text-muted-foreground">
+                          Offline paths are saved as unverified drafts.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {source === 'github' && (
+                    <div className="grid gap-3.5">
+                      <div className="grid gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor={githubRepoId}
+                            className="text-xs font-medium text-muted-foreground"
+                          >
+                            GitHub repository
+                          </label>
+                          {projectCreationSupported && (
+                            <button
+                              type="button"
+                              className={subtleFieldActionClass}
+                              disabled={!connected}
+                              onClick={() => {
+                                setSource('new')
+                                setInitGit(true)
+                                setAlsoCreateGithub(true)
+                                setError('')
+                              }}
+                            >
+                              <GitBranch className="size-3" />
+                              Create new GitHub repo
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Input
+                            id={githubRepoId}
+                            required
+                            className="min-w-0 flex-1"
+                            value={repository}
+                            onChange={(e) => setRepository(e.target.value)}
+                            placeholder="owner/repo or https://github.com/owner/repo"
+                            spellCheck={false}
+                            autoComplete="off"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-w-[5.75rem] shrink-0"
+                            aria-label="Choose from GitHub…"
+                            disabled={!connected}
+                            onClick={() => setPicker('github')}
+                          >
+                            <BookMarked className="size-3.5" />
+                            Choose
+                          </Button>
+                        </div>
+                      </div>
+                      {nameField}
+                      {directoryField}
+                    </div>
+                  )}
+
+                  {source === 'forge' && (
+                    <div className="grid gap-3.5">
+                      <ForgeRepositoryFields
+                        value={forge}
+                        onChange={setForge}
+                        disabled={busy}
+                        onSelect={(repo) => {
+                          if (!name.trim()) setName(repo.name)
+                        }}
+                      />
+                      {nameField}
+                      {directoryField}
+                    </div>
+                  )}
+
                   {source !== 'local' && !connected && (
                     <p className="text-xs text-muted-foreground">
                       Connect to a runtime to create or clone a project.
                     </p>
                   )}
-                  <DialogFooter>
-                    <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-                      {uiText('Cancel')}
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={
-                        busy ||
-                        ((source !== 'local' || !!connection) && !connected) ||
-                        (source === 'forge' && (!forge.connectionId || !forge.repository.trim())) ||
-                        (source === 'new' &&
-                          (!name.trim() ||
-                            (locationMode === 'custom' && !directory.trim()) ||
-                            (alsoCreateGithub && !effectiveGithubFullName)))
-                      }
-                    >
-                      {busy
-                        ? 'Working…'
-                        : source === 'new'
-                          ? alsoCreateGithub
-                            ? 'Create project & GitHub repo'
-                            : 'Create project'
-                          : source === 'dovo'
-                            ? 'Create project'
-                            : source !== 'local'
-                              ? projectLabels
-                                ? 'Clone and add project'
-                                : 'Clone and add repository'
-                              : projectLabels
-                                ? 'Add project'
-                                : 'Add repository'}
-                    </Button>
+
+                  <DialogFooter className="mt-1 flex flex-col-reverse gap-2 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    {snapshot?.workspaceMigrationSupported && (
+                      <button
+                        type="button"
+                        aria-pressed={false}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-sm)] py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus sm:justify-start"
+                        onClick={() => {
+                          setSource('migrate')
+                          setError('')
+                        }}
+                      >
+                        <ArrowDownToLine className="size-3.5 shrink-0" />
+                        Import from Orca / Conductor
+                      </button>
+                    )}
+                    <div className="flex flex-col-reverse gap-2 sm:ml-auto sm:flex-row sm:items-center">
+                      <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+                        {uiText('Cancel')}
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={
+                          busy ||
+                          ((source !== 'local' || !!connection) && !connected) ||
+                          (source === 'forge' &&
+                            (!forge.connectionId || !forge.repository.trim())) ||
+                          (source === 'new' &&
+                            (!name.trim() ||
+                              (locationMode === 'custom' && !directory.trim()) ||
+                              (alsoCreateGithub && !effectiveGithubFullName)))
+                        }
+                      >
+                        {busy
+                          ? 'Working…'
+                          : source === 'new'
+                            ? alsoCreateGithub
+                              ? 'Create project & GitHub repo'
+                              : 'Create project'
+                            : source === 'dovo'
+                              ? 'Create project'
+                              : source !== 'local'
+                                ? projectLabels
+                                  ? 'Clone and add project'
+                                  : 'Clone and add repository'
+                                : projectLabels
+                                  ? 'Add project'
+                                  : 'Add repository'}
+                      </Button>
+                    </div>
                   </DialogFooter>
                 </>
               )}

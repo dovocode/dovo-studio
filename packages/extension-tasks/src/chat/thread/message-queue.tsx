@@ -48,11 +48,13 @@ const rowActionClass =
 export function MessageQueue({
   task,
   pending,
+  onSteer,
   embedded = false,
 }: {
   task: Task
   embedded?: boolean
   pending?: readonly PendingMessage[] | null
+  onSteer?: () => void
 }) {
   const { request, connected, workspace, snapshot } = useWorkspace(),
     [error, setError] = useApplicationState(''),
@@ -188,6 +190,7 @@ export function MessageQueue({
     )
       return
     actionLock.current = true
+    if (action === 'steer') onSteer?.()
     const waitsForOrder = action === 'move' || action === 'duplicate'
     if (action === 'move' && messageId) {
       const ids = confirmed.map((message) => message.id).filter((id) => id !== messageId)

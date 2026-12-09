@@ -720,7 +720,14 @@ export function TaskFiles({
     </div>
   )
   return (
-    <section className="flex h-full min-w-0 flex-col bg-background" aria-label="Project files">
+    <section
+      className={
+        headerActionsTarget
+          ? 'flex h-full min-w-0 flex-col'
+          : 'flex h-full min-w-0 flex-col bg-background'
+      }
+      aria-label="Project files"
+    >
       {headerActionsTarget ? (
         createPortal(headerActions, headerActionsTarget)
       ) : (

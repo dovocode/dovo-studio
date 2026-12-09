@@ -1925,7 +1925,13 @@ export function Composer({
             Drop files to attach
           </div>
         )}
-        <div data-composer-attachments className={cn('px-3', pendingQuestion && 'hidden')}>
+        <div
+          data-composer-attachments
+          className={cn(
+            'flex flex-wrap items-center gap-2 empty:hidden',
+            pendingQuestion && 'hidden',
+          )}
+        >
           <MessageAttachments
             compact
             taskId={task.id}
@@ -1949,6 +1955,49 @@ export function Composer({
               attachments.busy
             }
           />
+          {!!attachments.uploading.length && (
+            <div
+              className="flex flex-wrap items-center gap-2 py-0.5"
+              role="status"
+              aria-label="Uploading attachments"
+            >
+              {attachments.uploading.map(({ attachment, url }) =>
+                url ? (
+                  <div
+                    key={attachment.id}
+                    className="relative size-16 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted/40"
+                    title={`${attachment.name} · Uploading…`}
+                  >
+                    <img
+                      src={url}
+                      alt={attachment.name}
+                      className="size-full object-cover opacity-55"
+                    />
+                    <span className="absolute inset-0 flex items-center justify-center p-1">
+                      <span className="animate-pulse rounded-md bg-background/85 px-1.5 py-0.5 text-[10px] font-medium text-foreground shadow-xs ring-1 ring-border/60 backdrop-blur-xs">
+                        Uploading…
+                      </span>
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    key={attachment.id}
+                    className="flex h-16 max-w-52 shrink-0 items-center gap-2.5 rounded-xl border border-border/70 bg-card/80 px-2.5 dark:bg-muted/30"
+                    title={attachment.name}
+                  >
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {attachment.name}
+                      </span>
+                      <span className="animate-pulse text-[11px] text-muted-foreground">
+                        Uploading…
+                      </span>
+                    </span>
+                  </div>
+                ),
+              )}
+            </div>
+          )}
         </div>
         {attachments.failedUploads.map((file) => (
           <div key={file.id} role="alert" className="flex items-center gap-2 px-3 py-1 text-xs">
@@ -1969,32 +2018,6 @@ export function Composer({
             </button>
           </div>
         ))}
-        {!!attachments.uploading.length && (
-          <div
-            className="flex flex-wrap gap-1.5 px-3 py-1"
-            role="status"
-            aria-label="Uploading attachments"
-          >
-            {attachments.uploading.map(({ attachment, url }) => (
-              <div
-                key={attachment.id}
-                className="flex h-7 min-w-0 max-w-52 items-center gap-1.5 rounded-md border bg-secondary/40 px-1.5 text-[0.6875rem]"
-              >
-                {url && (
-                  <img
-                    src={url}
-                    alt={attachment.name}
-                    className="size-5 shrink-0 rounded object-cover"
-                  />
-                )}
-                <span className="min-w-0 truncate" title={attachment.name}>
-                  {attachment.name}
-                </span>
-                <span className="animate-pulse text-muted-foreground">Uploading…</span>
-              </div>
-            ))}
-          </div>
-        )}
         {awaitingQueuedSubmission && !sending && (
           <span role="status" className="px-3 text-xs text-muted-foreground">
             Waiting for the queued prompt to appear before sending the next draft.

@@ -55,7 +55,14 @@ export function useHarnessCatalog(harness: TaskHarness, active: boolean) {
     () => null,
   )
   useEffect(() => {
-    void cachedCatalogs.ensure(scope)
+    let stopped = false
+    void cachedCatalogs.ensure(scope).then(() => {
+      const restored = cachedCatalogs.peek(scope)
+      if (!stopped && restored) modelLabels.save(connection?.address, harness, restored)
+    })
+    return () => {
+      stopped = true
+    }
   }, [key])
   useEffect(() => {
     if (!active) return

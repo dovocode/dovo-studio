@@ -28,6 +28,7 @@ import {
 } from '@dovo/studio-core'
 import {
   Button,
+  Disclosure,
   Select,
   SelectContent,
   SelectItem,
@@ -40,6 +41,7 @@ import {
   DialogTitle,
   FormField,
   Input,
+  SettingsGroup,
   Textarea,
 } from '@dovo/studio-ui'
 export function useForgeConnections() {
@@ -576,145 +578,158 @@ function ConnectionsContent({
       />
     )
   return (
-    <section className="grid gap-3" aria-label="Source control connections">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">Connections on this computer.</p>
-        <Button size="sm" disabled={!connected || busy} onClick={() => setEditing('new')}>
-          <Plus className="size-4" />
-          Add connection
-        </Button>
-      </div>
+    <div className="space-y-5" aria-label="Source control connections">
       {!connected && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           Offline · Showing saved accounts. Reconnect this computer to make changes.
         </p>
       )}
       {loading && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           Loading connections…
         </p>
       )}
-      <article
-        className="grid gap-3 rounded-lg border bg-card p-4"
-        aria-label="Automatic GitHub CLI connection"
+      <SettingsGroup
+        title="Automatic GitHub CLI"
+        description="Runtime default · No saved connection required."
       >
-        <div>
-          <h3 className="text-sm font-medium">Automatic GitHub CLI</h3>
-          <p className="text-xs text-muted-foreground">
-            Runtime default · No saved connection required.
-          </p>
-        </div>
-        <GithubConnectionStatus automatic />
-        <div className="grid gap-3 border-t pt-3">
-          <p className="text-xs font-medium">
-            Projects using automatic detection ({automaticProjects.length})
-          </p>
-          {!automaticProjects.length && (
-            <p className="text-xs text-muted-foreground">No projects use automatic detection.</p>
-          )}
-          {automaticProjects.map((repo) => (
-            <div
-              key={repo.id}
-              className="grid gap-2"
-              aria-label={`Automatic connection for ${repo.name}`}
-            >
-              <p className="break-words text-xs font-medium">{repo.name}</p>
-              <GithubConnectionStatus key={`${repo.id}:${repo.path}`} repositoryId={repo.id} />
+        <article className="grid gap-3 px-4 py-3" aria-label="Automatic GitHub CLI connection">
+          <GithubConnectionStatus automatic />
+          {automaticProjects.length > 0 ? (
+            <div className="border-t border-border-hairline pt-2">
+              <Disclosure
+                title={`Projects using automatic detection (${automaticProjects.length})`}
+              >
+                <div className="mt-2 divide-y divide-border-hairline">
+                  {automaticProjects.map((repo) => (
+                    <div
+                      key={repo.id}
+                      className="grid gap-1.5 py-2.5 first:pt-0 last:pb-0"
+                      aria-label={`Automatic connection for ${repo.name}`}
+                    >
+                      <p className="break-words text-xs font-medium">{repo.name}</p>
+                      <GithubConnectionStatus
+                        key={`${repo.id}:${repo.path}`}
+                        repositoryId={repo.id}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </Disclosure>
             </div>
-          ))}
+          ) : (
+            <p className="border-t border-border-hairline pt-2.5 text-xs text-muted-foreground">
+              No projects use automatic detection.
+            </p>
+          )}
+        </article>
+      </SettingsGroup>
+      <SettingsGroup
+        title="Saved connections"
+        description="Add an account to choose a specific GitHub user or another Git provider."
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <p className="text-xs text-muted-foreground">
+            {connections.length
+              ? `${connections.length} saved ${connections.length === 1 ? 'account' : 'accounts'} on this computer.`
+              : 'No saved connections yet.'}
+          </p>
+          <Button size="sm" disabled={!connected || busy} onClick={() => setEditing('new')}>
+            <Plus className="size-4" />
+            Add connection
+          </Button>
         </div>
-      </article>
-      {!loading && connected && !connections.length && !error && (
-        <p className="py-3 text-xs leading-relaxed text-muted-foreground">
-          No saved connections. Add one to select a specific account or another provider. Projects
-          using automatic GitHub CLI detection are shown above.
-        </p>
-      )}
-      <div className={connections.length ? 'divide-y rounded-lg border bg-card px-4' : undefined}>
         {connections.map((connection) => {
           const linked = workspace.repositories.filter(
             (r) => r.forge?.connectionId === connection.id,
           )
           return (
-            <article key={connection.id} className="flex flex-wrap items-center gap-3 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="break-words text-sm font-medium">{connection.name}</p>
-                <p className="break-all text-xs text-muted-foreground">
-                  {forgeLabels[connection.provider]} · {connection.baseUrl}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {linked.length
-                    ? `${linked.length} explicitly linked project${linked.length === 1 ? '' : 's'} · Unlink projects before removing`
-                    : 'No explicitly linked projects'}{' '}
-                  ·{' '}
-                  {connection.credential === 'gh'
-                    ? `GitHub CLI${connection.cliProfile ? ` · ${connection.cliProfile}` : ''}`
-                    : connection.credential === 'gh-wrapper'
-                      ? 'GitHub CLI wrapper · Environment selector'
-                      : connection.credential === 'environment'
-                        ? connection.tokenEnv
-                        : connection.credential === 'cli'
-                          ? `CLI · ${connection.cliProfile || connection.cliTool || 'az'}`
-                          : connection.credential === 'reference'
-                            ? `${secretReferenceProviders.find((item) => item.id === connection.secretProvider)?.name ?? 'Secret manager'} reference`
-                            : 'Token saved'}
-                </p>
-                {connection.provider === 'github' && (
-                  <div className="mt-3 grid gap-3">
-                    <GithubConnectionStatus
-                      key={connection.revision}
-                      connectionId={connection.id}
-                    />
-                    {linked.map((repo) => (
-                      <div
-                        key={repo.id}
-                        className="grid gap-2 border-t pt-3"
-                        aria-label={`Connection for ${repo.name}`}
-                      >
-                        <p className="break-words text-xs font-medium">
-                          {repo.name} · {repo.forge?.repository}
-                        </p>
-                        <GithubConnectionStatus
-                          key={`${connection.revision}:${repo.path}:${repo.forge?.repository}`}
-                          connectionId={connection.id}
-                          repositoryId={repo.id}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
+            <article key={connection.id} className="grid gap-2.5 px-4 py-3">
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-medium">{connection.name}</p>
+                  <p className="break-all text-xs text-muted-foreground">
+                    {forgeLabels[connection.provider]} · {connection.baseUrl}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {linked.length
+                      ? `${linked.length} explicitly linked project${linked.length === 1 ? '' : 's'} · Unlink projects before removing`
+                      : 'No explicitly linked projects'}{' '}
+                    ·{' '}
+                    {connection.credential === 'gh'
+                      ? `GitHub CLI${connection.cliProfile ? ` · ${connection.cliProfile}` : ''}`
+                      : connection.credential === 'gh-wrapper'
+                        ? 'GitHub CLI wrapper · Environment selector'
+                        : connection.credential === 'environment'
+                          ? connection.tokenEnv
+                          : connection.credential === 'cli'
+                            ? `CLI · ${connection.cliProfile || connection.cliTool || 'az'}`
+                            : connection.credential === 'reference'
+                              ? `${secretReferenceProviders.find((item) => item.id === connection.secretProvider)?.name ?? 'Secret manager'} reference`
+                              : 'Token saved'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!connected || busy}
+                    aria-label={`Edit ${connection.name}`}
+                    onClick={() => {
+                      setEditing(connection)
+                      setRemoving(null)
+                      setFailure('')
+                    }}
+                  >
+                    {uiText('Edit')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={!connected || busy || !!linked.length}
+                    aria-label={`Remove ${connection.name}`}
+                    title={
+                      linked.length
+                        ? 'Disconnect this account from its project settings first'
+                        : undefined
+                    }
+                    onClick={() => setRemoving(connection.id)}
+                  >
+                    {uiText('Remove')}
+                  </Button>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!connected || busy}
-                  aria-label={`Edit ${connection.name}`}
-                  onClick={() => {
-                    setEditing(connection)
-                    setRemoving(null)
-                    setFailure('')
-                  }}
-                >
-                  {uiText('Edit')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!connected || busy || !!linked.length}
-                  aria-label={`Remove ${connection.name}`}
-                  title={
-                    linked.length
-                      ? 'Disconnect this account from its project settings first'
-                      : undefined
-                  }
-                  onClick={() => setRemoving(connection.id)}
-                >
-                  {uiText('Remove')}
-                </Button>
-              </div>
+              {connection.provider === 'github' && (
+                <div className="grid gap-2 border-t border-border-hairline pt-2.5">
+                  <GithubConnectionStatus key={connection.revision} connectionId={connection.id} />
+                  {linked.length > 0 && (
+                    <div className="border-t border-border-hairline pt-2">
+                      <Disclosure title={`Linked projects (${linked.length})`}>
+                        <div className="mt-2 divide-y divide-border-hairline">
+                          {linked.map((repo) => (
+                            <div
+                              key={repo.id}
+                              className="grid gap-1.5 py-2.5 first:pt-0 last:pb-0"
+                              aria-label={`Connection for ${repo.name}`}
+                            >
+                              <p className="break-words text-xs font-medium">
+                                {repo.name} · {repo.forge?.repository}
+                              </p>
+                              <GithubConnectionStatus
+                                key={`${connection.revision}:${repo.path}:${repo.forge?.repository}`}
+                                connectionId={connection.id}
+                                repositoryId={repo.id}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </Disclosure>
+                    </div>
+                  )}
+                </div>
+              )}
               {removing === connection.id && (
-                <div className="flex w-full flex-wrap items-center justify-end gap-2">
+                <div className="flex w-full flex-wrap items-center justify-end gap-2 border-t border-border-hairline pt-2.5">
                   <span className="mr-auto text-xs">
                     {uiText('Remove')} {connection.name} from this runtime?
                   </span>
@@ -764,9 +779,9 @@ function ConnectionsContent({
             </article>
           )
         })}
-      </div>
+      </SettingsGroup>
       {(error || failure) && (
-        <p role="alert" className="break-words text-sm text-destructive">
+        <p role="alert" className="break-words text-xs text-destructive">
           {error || failure}
         </p>
       )}
@@ -775,7 +790,7 @@ function ConnectionsContent({
           {uiText('Retry')}
         </Button>
       )}
-    </section>
+    </div>
   )
 }
 export function ForgeConnections({
@@ -797,17 +812,25 @@ export function ForgeConnections({
 export function ForgeConnectionsButton({
   onChange,
   repositoryId,
+  className,
 }: {
   onChange?: () => void
   repositoryId?: string
+  className?: string
 }) {
   const uiText = useInterfaceText()
 
   const [open, setOpen] = useApplicationState(false)
   return (
     <>
-      <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(true)}>
-        <Link2 className="size-4" />
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className={className}
+        onClick={() => setOpen(true)}
+      >
+        <Link2 className="size-3.5" />
         {uiText('Connections')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

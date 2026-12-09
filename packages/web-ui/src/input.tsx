@@ -12,7 +12,7 @@ export interface InputProps extends Omit<React.ComponentProps<'input'>, 'size'> 
 const inputSizeClass: Record<NonNullable<InputProps['controlSize']>, string> = {
   xs: 'text-xs',
   sm: 'text-xs',
-  md: 'text-base md:text-[var(--type-label-control-size)]',
+  md: 'text-base md:text-[length:var(--type-label-control-size)]',
   lg: 'text-sm',
 }
 
@@ -24,7 +24,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
         data-slot="input"
         data-size={controlSize}
         className={cn(
-          'flex w-full min-w-0 pointer-coarse:min-h-[var(--touch-target)] file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-ink-primary focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus',
+          'flex w-full min-w-0 pointer-coarse:min-h-[var(--touch-target)] file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-ink-primary focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus',
           inputSizeClass[controlSize],
           className,
         )}
@@ -75,7 +75,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       <div
         data-slot="number-input"
         className={cn(
-          'inline-flex h-[var(--control-h-md)] items-stretch overflow-hidden rounded-[var(--radius-control)] border border-border-interactive bg-surface-inset focus-within:outline-[var(--focus-ring-width)] focus-within:outline-offset-2 focus-within:outline-border-focus',
+          'inline-flex h-[var(--control-h-md)] items-stretch overflow-hidden rounded-[var(--radius-control)] border border-border-interactive bg-surface-inset focus-within:outline-[length:var(--focus-ring-width)] focus-within:outline-offset-2 focus-within:outline-border-focus',
           disabled && 'bg-control-disabled border-border-hairline text-ink-disabled',
           className,
         )}

@@ -3,6 +3,7 @@ import type { Extension, ExtensionManifest } from '@dovo/client-runtime'
 
 export type StudioIcon =
   | 'tasks'
+  | 'inbox'
   | 'browser'
   | 'terminal'
   | 'workspace'

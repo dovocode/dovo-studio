@@ -22,11 +22,12 @@ const built = await bundleBrowser(
       import {Dialog,DialogTrigger,DialogContent,DialogTitle,DialogDescription} from '../web-ui/src/dialog';
       import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '../web-ui/src/select';
       import {ChoicePicker} from './src/choice-picker';
+      import {PromptInputTextarea} from './src/components/ai-elements/prompt-input';
       import {Checkbox} from './src/components/ui/checkbox';
       import {Switch} from './src/components/ui/switch';
       window.palettes=studioThemes;window.colors=accessibleThemeColors;
       function Density(){const [value,setValue]=useState('compact');return <Segmented label="Density" value={value} options={[["compact","Compact"],["comfortable","Comfortable"],["automatic","Automatic"]]} onChange={setValue}/>;}
-      createRoot(document.getElementById('app')).render(<main className="p-6 space-y-4"><Card className="space-y-4"><Density/><div className="studio-menu-surface bg-transparent" data-test="menu-override">Custom surface</div><div className="flex flex-wrap gap-2"><Button>Save</Button><Button variant="ghost">Ghost</Button><Button size="icon" aria-label="Icon">+</Button><Button disabled>Disabled</Button></div><Input aria-label="Field"/><Input aria-label="Custom" className="bg-transparent"/><Input aria-label="Invalid" aria-invalid="true"/><Input aria-label="Rounded search" type="search" className="rounded-full" placeholder="Search"/><Input aria-label="Rounded URL" type="url" className="rounded-full" placeholder="http://localhost:3000"/><Textarea aria-label="Notes"/><Select defaultValue="one"><SelectTrigger aria-label="Choice"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="one">One</SelectItem><SelectItem value="two">Two</SelectItem></SelectContent></Select><ChoicePicker aria-label="Computer" value="local" onValueChange={()=>{}}><option value="local">This computer</option></ChoicePicker><select aria-label="Native"><option>Native option</option></select><div className="flex gap-4"><Checkbox aria-label="Check" defaultChecked/><Switch aria-label="Switch" defaultChecked/></div><Dialog><DialogTrigger asChild><Button variant="outline">Open control dialog</Button></DialogTrigger><DialogContent><DialogTitle>Project settings</DialogTitle><DialogDescription>Shared controls in a production dialog.</DialogDescription><Input aria-label="Dialog name" defaultValue="Dovo Studio"/><Select defaultValue="one"><SelectTrigger aria-label="Dialog choice"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="one">One</SelectItem></SelectContent></Select><div className="flex justify-end gap-2"><Button disabled>Unavailable action</Button><Button>Save project</Button></div></DialogContent></Dialog></Card><div className="studio-sidebar-brand-row"><header className="studio-titlebar" data-sidebar-brand="true" data-test="sidebar-brand">Sidebar</header></div><div className="studio-window-header-content"><header className="studio-browser-header" data-test="window-browser"><div className="studio-browser-toolbar">Browser</div></header></div><div className="studio-page-surface"><header className="studio-page-header">Page</header><header className="studio-task-thread-header">Thread</header><header className="studio-settings-toolbar">Settings</header><header className="studio-agent-profile-header">Agent</header><div className="studio-thread-tools-panel"><header className="studio-thread-tools-header">Tools</header></div></div><section data-test="navigation" className="studio flex"><div className="studio-task-sidebar"><div data-pane="threads" className="studio-overview-pane"><div className="studio-sidebar-controls">Search</div><div className="studio-sidebar-list">Rows</div><div className="studio-thread-row" data-highlighted><button data-row="thread" className="studio-thread-card">Thread</button></div></div></div><div className="studio-navigation-sidebar"><div data-pane="browser" className="studio-overview-pane studio-browser-sidebar"><div data-row="browser" className="studio-browser-tab" data-active><button className="studio-browser-tab-select">Browser</button></div><div data-row="idle" className="studio-browser-tab"><button className="studio-browser-tab-select">Idle tab</button></div><div data-row="pin" className="studio-browser-tab" data-pinned><button className="studio-browser-tab-select">Pin</button></div></div></div><div className="studio-task-sidebar"><div data-pane="unified" className="studio-overview-pane"><div data-row="unified" className="studio-browser-tab" data-active><button className="studio-browser-tab-select">Unified</button></div></div></div><div className="studio-task-sidebar"><div data-pane="terminal" className="studio-overview-pane">Terminal</div></div><nav className="studio-navigation-sidebar" aria-label="Settings sections"><div data-pane="settings" className="studio-overview-pane">Settings</div></nav><div className="studio-browser-address"><input aria-label="Browser address" defaultValue="http://localhost:3000"/></div></section></main>);
+      createRoot(document.getElementById('app')).render(<main className="p-6 space-y-4"><Card className="space-y-4"><Density/><div className="studio-menu-surface bg-transparent" data-test="menu-override">Custom surface</div><div className="flex flex-wrap gap-2"><Button>Save</Button><Button variant="ghost">Ghost</Button><Button size="icon" aria-label="Icon">+</Button><Button disabled>Disabled</Button></div><Input aria-label="Field"/><Input aria-label="Custom" className="bg-transparent"/><Input aria-label="Invalid" aria-invalid="true"/><Input aria-label="Rounded search" type="search" className="rounded-full" placeholder="Search"/><Input aria-label="Rounded URL" type="url" className="rounded-full" placeholder="http://localhost:3000"/><Textarea aria-label="Notes"/><Select defaultValue="one"><SelectTrigger aria-label="Choice"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="one">One</SelectItem><SelectItem value="two">Two</SelectItem></SelectContent></Select><ChoicePicker aria-label="Computer" value="local" onValueChange={()=>{}}><option value="local">This computer</option></ChoicePicker><select aria-label="Native"><option>Native option</option></select><div className="flex gap-4"><Checkbox aria-label="Check" defaultChecked/><Switch aria-label="Switch" defaultChecked/></div><Dialog><DialogTrigger asChild><Button variant="outline">Open control dialog</Button></DialogTrigger><DialogContent><DialogTitle>Project settings</DialogTitle><DialogDescription>Shared controls in a production dialog.</DialogDescription><Input aria-label="Dialog name" defaultValue="Dovo Studio"/><Select defaultValue="one"><SelectTrigger aria-label="Dialog choice"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="one">One</SelectItem></SelectContent></Select><div className="flex justify-end gap-2"><Button disabled>Unavailable action</Button><Button>Save project</Button></div></DialogContent></Dialog></Card><div className="studio-settings-dialog" data-test="settings-dialog"><nav className="studio-navigation-sidebar"><div className="studio-overview-pane">Nav</div></nav><section className="studio-settings-page"><header className="studio-page-header">Settings / Speech</header><div className="studio-settings-toolbar">Scope</div><section className="studio-settings-group"><Card className="flex flex-wrap gap-2 p-4"><Select defaultValue="nemotron"><SelectTrigger aria-label="Settings speech engine"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="nemotron">Nemotron 3.5 ASR Streaming</SelectItem></SelectContent></Select><ChoicePicker aria-label="Settings agent" value="custom" onValueChange={()=>{}}><option value="custom">Custom</option></ChoicePicker><Button variant="outline">Download model again</Button></Card></section></section></div><div className="studio-sidebar-brand-row"><header className="studio-titlebar" data-sidebar-brand="true" data-test="sidebar-brand">Sidebar</header></div><div className="studio-window-header-content"><header className="studio-browser-header" data-test="window-browser"><div className="studio-browser-toolbar">Browser</div></header></div><div className="studio-page-surface"><header className="studio-page-header">Page</header><header className="studio-task-thread-header">Thread</header><header className="studio-settings-toolbar">Settings</header><header className="studio-agent-profile-header">Agent</header><div className="studio-thread-tools-panel"><header className="studio-thread-tools-header">Tools</header></div></div><section data-test="navigation" className="studio flex"><div className="studio-task-sidebar"><div data-pane="threads" className="studio-overview-pane"><div className="studio-sidebar-controls">Search</div><div className="studio-sidebar-list">Rows</div><div className="studio-thread-row" data-highlighted><button data-row="thread" className="studio-thread-card">Thread</button></div></div></div><div className="studio-navigation-sidebar"><div data-pane="browser" className="studio-overview-pane studio-browser-sidebar"><div data-row="browser" className="studio-browser-tab" data-active><button className="studio-browser-tab-select">Browser</button></div><div data-row="idle" className="studio-browser-tab"><button className="studio-browser-tab-select">Idle tab</button></div><div data-row="pin" className="studio-browser-tab" data-pinned><button className="studio-browser-tab-select">Pin</button></div></div></div><div className="studio-task-sidebar"><div data-pane="unified" className="studio-overview-pane"><div data-row="unified" className="studio-browser-tab" data-active><button className="studio-browser-tab-select">Unified</button></div></div></div><div className="studio-task-sidebar"><div data-pane="terminal" className="studio-overview-pane">Terminal</div></div><nav className="studio-navigation-sidebar" aria-label="Settings sections"><div data-pane="settings" className="studio-overview-pane">Settings</div></nav><div className="studio-browser-address"><input aria-label="Browser address" defaultValue="http://localhost:3000"/></div><div data-browser-workspace="" data-test="browser-workspace-header"><header className="studio-browser-header"><div className="studio-browser-toolbar studio-pane-header"><span className="studio-pane-shoulder"/></div></header></div><div className="studio-workspace-home" data-test="start-screen"><div className="startup-draft"><button type="button" className="startup-no-project" aria-pressed="true">No Project</button><div className="startup-project-selector"><ChoicePicker aria-label="Start project" className="h-9 w-auto border-0 bg-transparent bg-none text-sm shadow-none" value="" onValueChange={()=>{}}><option value="">Choose project</option></ChoicePicker></div><div className="task-composer"><form className="studio-composer"><div data-composer-input=""><Input aria-label="Start address" className="h-full min-w-0 border-0 bg-transparent bg-none text-left text-[13px] shadow-none focus-visible:outline-none focus-visible:ring-0"/></div><PromptInputTextarea aria-label="Start prompt" defaultValue=""/><div data-composer-footer=""><div data-composer-controls=""><ChoicePicker aria-label="Start destination" className="h-7 w-auto border-0 bg-transparent bg-none text-xs shadow-none" value="auto" onValueChange={()=>{}}><option value="auto">Auto</option></ChoicePicker></div></div></form><div data-composer-workspace="" className="studio-composer-workspace flex flex-wrap items-center text-muted-foreground"><ChoicePicker aria-label="Start computer" className="h-7 w-auto border-0 bg-transparent bg-none text-xs shadow-none" value="local" onValueChange={()=>{}}><option value="local">This computer</option></ChoicePicker></div></div></div></div><div className="studio-work-pane" data-test="active-thread"><div className="task-composer"><form className="studio-composer"><PromptInputTextarea aria-label="Thread prompt" defaultValue=""/></form><div data-composer-workspace="" className="studio-composer-workspace flex flex-wrap items-center text-muted-foreground"><ChoicePicker aria-label="Active thread scope" className="h-6 w-auto gap-1.5 border-0 bg-transparent bg-none px-2 text-[0.6875rem] shadow-none" value="default" onValueChange={()=>{}}><option value="default">Project defaults</option></ChoicePicker></div></div></div></section></main>);
     `,
       resolveDir: root + 'packages/studio-ui',
       loader: 'tsx',
@@ -141,10 +142,62 @@ try {
     )
     for (const selector of [
       '[aria-label="Field"]',
+      '[aria-label="Notes"]',
       '[aria-label="Choice"]',
       '[aria-label="Computer"]',
     ])
+      assert.equal(
+        await style(selector, 'fontSize'),
+        '13px',
+        `${selector}: desktop control text size`,
+      )
+    for (const selector of [
+      '[aria-label="Field"]',
+      '[aria-label="Choice"]',
+      '[aria-label="Computer"]',
+    ]) {
       assert.equal(await style(selector, 'borderRadius'), '10px', `${selector}: control radius`)
+      assert.equal(
+        (await page.locator(selector).first().boundingBox()).height,
+        32,
+        `${selector}: comfortable control height`,
+      )
+    }
+    assert.equal(
+      await style('[data-test="settings-dialog"] .studio-page-header', 'backgroundColor'),
+      'rgba(0, 0, 0, 0)',
+      'Settings dialog header inherits dialog surface',
+    )
+    assert.equal(
+      await style('[data-test="settings-dialog"] .studio-settings-toolbar', 'backgroundColor'),
+      await style('[data-test="settings-dialog"]', 'backgroundColor'),
+      'Settings dialog sticky toolbar matches dialog canvas',
+    )
+    assert.equal(
+      await style(
+        '[data-test="settings-dialog"] .studio-navigation-sidebar > .studio-overview-pane',
+        'borderTopWidth',
+      ),
+      '0px',
+      'Settings dialog sidebar omits nested overview border',
+    )
+    const settingsSelectBorder = await style(
+      '[aria-label="Settings speech engine"]',
+      'borderTopColor',
+    )
+    assert.equal(
+      await style('[aria-label="Settings agent"]', 'borderTopColor'),
+      settingsSelectBorder,
+      'Settings ChoicePicker matches SelectTrigger perimeter',
+    )
+    assert.equal(
+      await page
+        .locator('[data-test="settings-dialog"]')
+        .getByRole('button', { name: 'Download model again', exact: true })
+        .evaluate((el) => getComputedStyle(el).borderTopColor),
+      settingsSelectBorder,
+      'Settings outline Button matches SelectTrigger perimeter',
+    )
     for (const label of ['Rounded search', 'Rounded URL'])
       assert.ok(
         parseFloat(await style(`[aria-label="${label}"]`, 'borderRadius')) > 32,
@@ -236,6 +289,82 @@ try {
       await style('[data-test="window-browser"] .studio-browser-toolbar', 'boxShadow'),
       'none',
     )
+    assert.equal(
+      await style(
+        '[data-test="browser-workspace-header"] .studio-browser-header',
+        'backgroundColor',
+      ),
+      'rgba(0, 0, 0, 0)',
+      'Desktop browser workspace header exposes the continuous tray canvas',
+    )
+    assert.equal(
+      await style(
+        '[data-test="browser-workspace-header"] .studio-browser-toolbar',
+        'backgroundColor',
+      ),
+      await style('[data-test="navigation"]', 'backgroundColor'),
+      'Desktop browser toolbar continues the page canvas instead of painting an L2 bar over the shoulder',
+    )
+    assert.equal(
+      await style(
+        '[data-test="browser-workspace-header"] .studio-browser-toolbar',
+        'borderBottomColor',
+      ),
+      'rgba(0, 0, 0, 0)',
+      'Desktop browser toolbar omits a bottom divider across the concave shoulder',
+    )
+    assert.notEqual(
+      await style('[data-test="start-screen"]', 'backgroundColor'),
+      'rgba(0, 0, 0, 0)',
+      'Unified start screen paints the elevated L2 work pane surface',
+    )
+    assert.equal(
+      await style('[data-test="start-screen"] .studio-composer', 'backgroundImage'),
+      'none',
+      'Start screen composer uses a flat L3 surface without nested gradient banding',
+    )
+    assert.equal(
+      await style('[data-test="start-screen"] [data-composer-workspace]', 'borderBottomWidth'),
+      '0px',
+      'Start screen workspace bar has no attached tray border',
+    )
+    assert.equal(
+      await style('[data-test="start-screen"] [data-composer-workspace]', 'backgroundColor'),
+      'rgba(0, 0, 0, 0)',
+      'Start screen workspace bar stays transparent',
+    )
+    for (const selector of [
+      '[aria-label="Start address"]',
+      '[aria-label="Start prompt"]',
+      '[aria-label="Start project"]',
+      '[aria-label="Start destination"]',
+      '[aria-label="Start computer"]',
+      '[aria-label="Active thread scope"]',
+    ]) {
+      assert.equal(
+        await style(selector, 'backgroundColor'),
+        'rgba(0, 0, 0, 0)',
+        `${selector}: transparent surface without nested fill`,
+      )
+      assert.equal(
+        await style(selector, 'backgroundImage'),
+        'none',
+        `${selector}: no nested control or well gradient`,
+      )
+    }
+    const startPrompt = page.getByLabel('Start prompt', { exact: true })
+    await startPrompt.focus()
+    assert.equal(
+      await startPrompt.evaluate((node) => getComputedStyle(node).outlineStyle),
+      'none',
+      'Focused composer textarea does not paint an inner focus rectangle inside the composer card',
+    )
+    await compact.focus()
+    assert.notEqual(
+      await style('[data-test="active-thread"] [data-composer-workspace]', 'borderBottomColor'),
+      await style('[data-test="active-thread"] [data-composer-workspace]', 'color'),
+      'Active thread tucked workspace bar uses a hairline border instead of bright currentcolor ink',
+    )
     const viewport = page.viewportSize()
     assert.equal(
       await style('[data-test="navigation"]', 'backgroundSize'),
@@ -243,7 +372,7 @@ try {
     )
     for (const selector of [
       '.studio-page-surface',
-      '.studio-settings-toolbar',
+      '.studio-page-surface .studio-settings-toolbar',
       '.studio-agent-profile-header',
     ])
       for (const property of [
@@ -288,6 +417,13 @@ try {
           await style('[data-row="thread"]', property),
           `${mode}: ${row} and Threads share selected ${property}`,
         )
+    assert.equal(
+      await page
+        .locator('[data-row="browser"] .studio-browser-tab-select')
+        .evaluate((el) => getComputedStyle(el, '::before').content),
+      'none',
+      `${mode}: active browser tab omits the overlapping ::before accent bar`,
+    )
     for (const row of ['idle', 'pin']) {
       assert.equal(await style(`[data-row="${row}"]`, 'borderColor'), 'rgba(0, 0, 0, 0)')
       assert.equal(await style(`[data-row="${row}"]`, 'backgroundColor'), 'rgba(0, 0, 0, 0)')

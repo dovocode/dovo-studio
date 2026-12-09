@@ -6,7 +6,7 @@ import {
 } from '@dovo/studio-core'
 import { projectDisplayName, type LinearConnections } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, ChoicePicker, FormField, Input } from '@dovo/studio-ui'
+import { Button, ChoicePicker, Disclosure, FormField, Input, SettingsGroup } from '@dovo/studio-ui'
 import { useId } from 'react'
 
 export function LinearKeySettings() {
@@ -25,63 +25,80 @@ function LinearSettingsForm({ connections }: { connections?: LinearConnections }
   const uiText = useInterfaceText()
   const keyInput = useId()
   if (settings.source === undefined) return null
+  const statusCopy =
+    settings.source === 'saved'
+      ? uiText('A Linear API key is saved on this computer.')
+      : settings.source === 'environment'
+        ? uiText('This computer uses a Linear API key from its environment.')
+        : uiText('Add a read-only Linear API key to browse issues.')
   return (
-    <section className="space-y-2 rounded-lg border p-4">
-      <h3 className="text-sm font-semibold">Linear</h3>
-      <p className="text-sm text-muted-foreground">
-        {settings.source === 'saved'
-          ? uiText('A Linear API key is saved on this computer.')
-          : settings.source === 'environment'
-            ? uiText('This computer uses a Linear API key from its environment.')
-            : uiText('Add a read-only Linear API key to browse issues.')}
-      </p>
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (connected) void settings.change('save')
-        }}
-      >
-        <div className="min-w-40 flex-1">
-          <label htmlFor={keyInput} className="block text-sm">
-            {uiText('Linear API key')}
-          </label>
-          <Input
-            id={keyInput}
-            value={settings.key}
-            onChange={(event) => settings.setKey(event.target.value)}
-            type="password"
-            autoComplete="new-password"
-            maxLength={512}
-            disabled={!connected || settings.busy}
-          />
-        </div>
-        <Button type="submit" disabled={!connected || settings.busy || !settings.key.trim()}>
-          {settings.source === 'saved' ? uiText('Replace key') : uiText('Save key')}
-        </Button>
-        {settings.source === 'saved' && (
+    <SettingsGroup title="Linear" description={statusCopy}>
+      <div className="space-y-3 px-4 py-3">
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (connected) void settings.change('save')
+          }}
+        >
+          <div className="min-w-40 flex-1">
+            <label htmlFor={keyInput} className="mb-1 block text-xs font-medium">
+              {uiText('Linear API key')}
+            </label>
+            <Input
+              id={keyInput}
+              value={settings.key}
+              onChange={(event) => settings.setKey(event.target.value)}
+              type="password"
+              autoComplete="new-password"
+              maxLength={512}
+              disabled={!connected || settings.busy}
+            />
+          </div>
           <Button
-            type="button"
-            variant="outline"
-            disabled={!connected || settings.busy}
-            onClick={() => void settings.change('remove')}
+            type="submit"
+            size="sm"
+            disabled={!connected || settings.busy || !settings.key.trim()}
           >
-            {uiText('Remove key')}
+            {settings.source === 'saved' ? uiText('Replace key') : uiText('Save key')}
           </Button>
+          {settings.source === 'saved' && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!connected || settings.busy}
+              onClick={() => void settings.change('remove')}
+            >
+              {uiText('Remove key')}
+            </Button>
+          )}
+        </form>
+        {settings.message && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {settings.message}
+          </p>
         )}
-      </form>
-      {settings.message && (
-        <p role="status" className="text-sm">
-          {settings.message}
-        </p>
+        {settings.error && (
+          <p role="alert" className="text-xs text-destructive">
+            {settings.error}
+          </p>
+        )}
+      </div>
+      {connections && (
+        <div className="px-4 py-2.5">
+          <Disclosure
+            title={
+              connections.connections.length
+                ? `Named connections & project bindings (${connections.connections.length})`
+                : 'Named connections & project bindings'
+            }
+          >
+            <LinearConnectionsForm snapshot={connections} />
+          </Disclosure>
+        </div>
       )}
-      {settings.error && (
-        <p role="alert" className="text-sm">
-          {settings.error}
-        </p>
-      )}
-      {connections && <LinearConnectionsForm snapshot={connections} />}
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -92,7 +109,7 @@ function LinearConnectionsForm({ snapshot }: { snapshot: LinearConnections }) {
   const disabled = !connected || editor.busy
   const projects = workspace.repositories.filter((project) => project.kind !== 'scratch')
   return (
-    <div className="grid gap-3 border-t pt-3">
+    <div className="mt-3 grid gap-3">
       <form
         className="grid gap-2"
         onSubmit={(event) => {

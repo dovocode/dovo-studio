@@ -69,7 +69,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { X, Maximize2, Minimize2, Bot, FolderSymlink, FileDiff } from 'lucide-react'
+import { X, Maximize2, Minimize2, PictureInPicture2, FileDiff } from 'lucide-react'
 import { templateTaskFields } from '@dovo/protocol'
 import {
   createTask,
@@ -1905,7 +1905,7 @@ export default function TasksView({
                 browserDetached
                   ? 'contents'
                   : cn(
-                      'studio-page-surface min-h-0 min-w-0 flex-col bg-background',
+                      'studio-page-surface min-h-0 min-w-0 flex-col',
                       surface === 'chat' ? 'hidden' : 'flex',
                       compact
                         ? 'flex-1'
@@ -1930,6 +1930,45 @@ export default function TasksView({
                       : undefined
                   }
                   detailTitle={surface === 'files' ? savedFile?.path : undefined}
+                  actions={
+                    surface === 'changes' ? (
+                      <IconButton
+                        label={viewerExpanded ? 'Restore side panel' : 'Expand viewer'}
+                        aria-pressed={viewerExpanded}
+                        className="size-7"
+                        onClick={() => setViewerExpanded((value) => !value)}
+                      >
+                        {viewerExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                      </IconButton>
+                    ) : surface === 'browser' ? (
+                      <>
+                        <IconButton
+                          label="Float preview"
+                          className="size-7"
+                          onClick={() =>
+                            setBrowserPlacements((current) => ({
+                              ...current,
+                              [threadKey]: 'floating',
+                            }))
+                          }
+                        >
+                          <PictureInPicture2 size={14} />
+                        </IconButton>
+                        <IconButton
+                          label="Expand preview"
+                          className="size-7"
+                          onClick={() =>
+                            setBrowserPlacements((current) => ({
+                              ...current,
+                              [threadKey]: 'expanded',
+                            }))
+                          }
+                        >
+                          <Maximize2 size={14} />
+                        </IconButton>
+                      </>
+                    ) : undefined
+                  }
                   actionsRef={surface === 'files' ? setFileHeaderActions : undefined}
                   onSelect={(tab) => selectSurface(tab)}
                   onAdd={addRightTab}
@@ -1982,25 +2021,27 @@ export default function TasksView({
                       panes.current['bot-routines'] = node
                     }}
                   >
-                    <header className="studio-thread-tools-header flex items-center gap-2 border-b px-3 py-2 text-xs">
-                      <h2 className="flex-1 font-medium">
-                        {surface === 'bot-mcp'
-                          ? 'MCP servers'
-                          : surface === 'bot-skills'
-                            ? 'Skills'
-                            : surface === 'bot-memory'
-                              ? 'Memory'
-                              : surface === 'bot-routines'
-                                ? 'Routines'
-                                : 'Settings'}
-                      </h2>
-                      <IconButton
-                        label="Close Bot panel"
-                        onClick={() => selectSurface('chat', true)}
-                      >
-                        <X size={14} />
-                      </IconButton>
-                    </header>
+                    {compact && (
+                      <header className="studio-thread-tools-header flex items-center gap-2 border-b border-border-hairline px-3 py-2 text-xs">
+                        <h2 className="flex-1 font-medium">
+                          {surface === 'bot-mcp'
+                            ? 'MCP servers'
+                            : surface === 'bot-skills'
+                              ? 'Skills'
+                              : surface === 'bot-memory'
+                                ? 'Memory'
+                                : surface === 'bot-routines'
+                                  ? 'Routines'
+                                  : 'Settings'}
+                        </h2>
+                        <IconButton
+                          label="Close Bot panel"
+                          onClick={() => selectSurface('chat', true)}
+                        >
+                          <X size={14} />
+                        </IconButton>
+                      </header>
+                    )}
                     <Suspense fallback={null}>
                       <BotSettings
                         key={`${botScope(snapshot?.runtimeId ?? activeRuntimeId, store.connection)}:${task.id}`}
@@ -2030,8 +2071,8 @@ export default function TasksView({
                     </Suspense>
                   </div>
                 )}
-                {surface === 'changes' && (
-                  <header className="studio-thread-tools-header flex shrink-0 items-center gap-2 border-b px-3 py-2 text-xs">
+                {compact && surface === 'changes' && (
+                  <header className="studio-thread-tools-header flex shrink-0 items-center gap-2 border-b border-border-hairline px-3 py-2 text-xs">
                     <FileDiff size={16} className="text-muted-foreground" aria-hidden="true" />
                     <h2 className="min-w-0 flex-1 truncate font-medium">Changes</h2>
                     <IconButton
@@ -2044,29 +2085,6 @@ export default function TasksView({
                     </IconButton>
                     <IconButton
                       label="Close viewer"
-                      className="size-7"
-                      onClick={() => selectSurface('chat', true)}
-                    >
-                      <X size={14} />
-                    </IconButton>
-                  </header>
-                )}
-                {!compact && (surface === 'projects' || surface === 'agents') && (
-                  <header className="studio-thread-tools-header flex shrink-0 items-center gap-2 border-b px-3 py-2 text-xs">
-                    {surface === 'projects' ? (
-                      <FolderSymlink
-                        size={16}
-                        className="text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Bot size={16} className="text-muted-foreground" aria-hidden="true" />
-                    )}
-                    <h2 className="min-w-0 flex-1 truncate font-medium">
-                      {surface === 'projects' ? 'Linked projects' : 'Agents'}
-                    </h2>
-                    <IconButton
-                      label={surface === 'projects' ? 'Close linked projects' : 'Close agents'}
                       className="size-7"
                       onClick={() => selectSurface('chat', true)}
                     >
@@ -2087,7 +2105,7 @@ export default function TasksView({
                         key={threadKey}
                         task={task}
                         onPullLink={(url) => openPullPreview(task, url, 'linked-pulls')}
-                        onClose={() => selectSurface('chat', true)}
+                        onClose={compact ? () => selectSurface('chat', true) : undefined}
                       />
                     </Suspense>
                   </div>
@@ -2156,7 +2174,6 @@ export default function TasksView({
                     <SideThreadsPanel
                       key={task.id}
                       task={task}
-                      onClose={compact ? undefined : () => selectSurface('chat', true)}
                       openId={splitTask?.id}
                       onOpen={(childId) => openSideThread(threadKey, childId)}
                       onOpenThread={(childId) => openThread(childId, compact ? '' : task.id)}
@@ -2206,7 +2223,7 @@ export default function TasksView({
                             ? artifactSelection.id
                             : undefined
                         }
-                        onClose={() => selectSurface('chat', true)}
+                        onClose={compact ? () => selectSurface('chat', true) : undefined}
                       />
                     </Suspense>
                   </div>
@@ -2265,7 +2282,10 @@ export default function TasksView({
                   >
                     {surface === 'devices' ? (
                       <Suspense fallback={null}>
-                        <DevicesPane taskId={task.id} onClose={() => selectSurface('chat', true)} />
+                        <DevicesPane
+                          taskId={task.id}
+                          onClose={compact ? () => selectSurface('chat', true) : undefined}
+                        />
                       </Suspense>
                     ) : (
                       <FloatingPreview
@@ -2279,6 +2299,7 @@ export default function TasksView({
                           }))
                         }
                         inlineClassName="h-full"
+                        hideInlineHeader={!compact}
                         returnLabel="Dock preview"
                         onClose={() => selectSurface('chat', true)}
                       >

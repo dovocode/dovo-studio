@@ -292,6 +292,12 @@ try {
     assert.equal(bounds.sticky, 'sticky')
   }
   await assertIntroCue(page.getByText('This device · saved automatically', { exact: true }))
+  const pageJump = page.getByRole('navigation', { name: 'Page sections', exact: true })
+  await pageJump.waitFor()
+  await pageJump.getByRole('button', { name: 'Jump to Date & time', exact: true }).click()
+  await page.locator('.studio-settings-scroll').evaluate((el) => {
+    el.scrollTop = 0
+  })
   const headingScale = await page
     .getByRole('heading', { name: 'General', level: 1 })
     .evaluate((node) => {
@@ -884,7 +890,7 @@ try {
     .waitFor()
   if (process.env.DOVO_SETTINGS_SCREENSHOTS)
     await page
-      .getByRole('heading', { name: 'Thread lifecycle', exact: true, level: 2 })
+      .getByRole('heading', { name: 'Thread lifecycle', exact: true, level: 1 })
       .evaluate((element) => {
         element.scrollIntoView({ block: 'start' })
       })

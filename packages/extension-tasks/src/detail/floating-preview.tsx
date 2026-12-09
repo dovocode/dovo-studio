@@ -1,6 +1,18 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import { Grip, Globe, Maximize2, Minimize2, PanelRight, PictureInPicture2, X } from 'lucide-react'
 import { cn, IconButton } from '@dovo/studio-ui'
+import {
+  notifyNativeBrowserLayout,
+  updateNativeBrowserPreviewElement,
+} from '../browser/native-browser-layout'
 
 export type PreviewPlacement = 'inline' | 'floating' | 'expanded'
 type Frame = { x: number; y: number; width: number; height: number }
@@ -97,15 +109,21 @@ export function FloatingPreview({
   }, [contained])
   const constrain = (value: Frame) => bounds(value, viewport())
   const [frame, setFrame] = useState<Frame>(() => initialFrame(startCentered))
+  const liveFrame = useRef(frame)
   useLayoutEffect(() => {
     customized.current = false
-    setFrame(initialFrame(startCentered, viewport()))
+    const next = initialFrame(startCentered, viewport())
+    liveFrame.current = next
+    setFrame(next)
     const resized = () =>
-      setFrame((value) =>
-        startCentered && !customized.current
-          ? initialFrame(true, viewport())
-          : bounds(value, viewport()),
-      )
+      setFrame((value) => {
+        const updated =
+          startCentered && !customized.current
+            ? initialFrame(true, viewport())
+            : bounds(value, viewport())
+        if (!gesture.current) liveFrame.current = updated
+        return updated
+      })
     const parent = contained ? section.current?.parentElement : null
     const observer = parent ? new ResizeObserver(resized) : null
     if (parent) observer?.observe(parent)
@@ -116,8 +134,109 @@ export function FloatingPreview({
     }
   }, [startCentered, contained, viewport])
   const [dragging, setDragging] = useState(false)
-  const gesture = useRef<{ x: number; y: number; frame: Frame } | null>(null)
+  const gesture = useRef<{
+    mode: 'move' | 'resize'
+    x: number
+    y: number
+    frame: Frame
+    viewport: Viewport
+  } | null>(null)
+  const pendingFrame = useRef<Frame | null>(null)
+  const dragRaf = useRef<number | undefined>(undefined)
+  if (!gesture.current) liveFrame.current = frame
+  useEffect(
+    () => () => {
+      if (dragRaf.current !== undefined) cancelAnimationFrame(dragRaf.current)
+    },
+    [],
+  )
+  const applyFrameToElement = useCallback((next: Frame, resized: boolean) => {
+    liveFrame.current = next
+    const element = section.current
+    if (!element) return
+    updateNativeBrowserPreviewElement(element, () => {
+      element.style.left = `${next.x}px`
+      element.style.top = `${next.y}px`
+      if (resized) {
+        element.style.width = `${next.width}px`
+        element.style.height = `${next.height}px`
+      }
+    })
+  }, [])
+  const startGesture = (mode: 'move' | 'resize', event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.focus()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    customized.current = true
+    const startViewport = viewport()
+    const startFrame = bounds(liveFrame.current, startViewport)
+    liveFrame.current = startFrame
+    gesture.current = {
+      mode,
+      x: event.clientX,
+      y: event.clientY,
+      frame: startFrame,
+      viewport: startViewport,
+    }
+    pendingFrame.current = null
+    const element = section.current
+    if (element && element.dataset.previewDragging !== 'true') {
+      element.dataset.previewDragging = 'true'
+      notifyNativeBrowserLayout()
+    }
+    setDragging(true)
+  }
+  const moveGesture = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const start = gesture.current
+    if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    pendingFrame.current =
+      start.mode === 'move'
+        ? bounds({ ...start.frame, x: start.frame.x + dx, y: start.frame.y + dy }, start.viewport)
+        : bounds(
+            {
+              ...start.frame,
+              width: Math.min(start.viewport.width - start.frame.x - 8, start.frame.width + dx),
+              height: Math.min(start.viewport.height - start.frame.y - 8, start.frame.height + dy),
+            },
+            start.viewport,
+          )
+    if (dragRaf.current === undefined) {
+      dragRaf.current = requestAnimationFrame(() => {
+        dragRaf.current = undefined
+        const latest = pendingFrame.current
+        const active = gesture.current
+        if (!latest || !active) return
+        pendingFrame.current = null
+        applyFrameToElement(latest, active.mode === 'resize')
+      })
+    }
+  }
+  const finishGesture = () => {
+    const active = gesture.current
+    if (!active) return
+    if (dragRaf.current !== undefined) {
+      cancelAnimationFrame(dragRaf.current)
+      dragRaf.current = undefined
+    }
+    const latest = pendingFrame.current
+    pendingFrame.current = null
+    if (latest) applyFrameToElement(latest, active.mode === 'resize')
+    gesture.current = null
+    const element = section.current
+    if (element) delete element.dataset.previewDragging
+    setFrame(liveFrame.current)
+    setDragging(false)
+  }
+  const releaseGesture = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    else finishGesture()
+  }
   const floating = placement === 'floating'
+  const displayFrame = gesture.current ? liveFrame.current : frame
   return (
     <section
       ref={section}
@@ -126,7 +245,8 @@ export function FloatingPreview({
       data-preview-dragging={dragging ? true : undefined}
       data-preview-overlay={placement !== 'inline' ? true : undefined}
       className={cn(
-        'flex min-h-0 min-w-0 flex-col bg-background',
+        'flex min-h-0 min-w-0 flex-col',
+        hideInlineHeader && placement === 'inline' ? 'bg-transparent' : 'bg-background',
         placement === 'inline'
           ? inlineClassName
           : placement === 'expanded'
@@ -145,7 +265,12 @@ export function FloatingPreview({
           overflow: 'visible',
           color: 'inherit',
         }),
-        ...(floating && { left: frame.x, top: frame.y, width: frame.width, height: frame.height }),
+        ...(floating && {
+          left: displayFrame.x,
+          top: displayFrame.y,
+          width: displayFrame.width,
+          height: displayFrame.height,
+        }),
       }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && placement !== 'inline') {
@@ -175,31 +300,10 @@ export function FloatingPreview({
                 ? 'min-w-0 flex-1 gap-2 px-1 text-left text-xs'
                 : 'w-7 shrink-0 justify-center hover:bg-accent',
             )}
-            onPointerDown={(event) => {
-              if (event.button !== 0) return
-              event.preventDefault()
-              event.currentTarget.focus()
-              event.currentTarget.setPointerCapture(event.pointerId)
-              customized.current = true
-              gesture.current = { x: event.clientX, y: event.clientY, frame }
-              setDragging(true)
-            }}
-            onPointerMove={(event) => {
-              const start = gesture.current
-              if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-              setFrame(
-                constrain({
-                  ...start.frame,
-                  x: start.frame.x + event.clientX - start.x,
-                  y: start.frame.y + event.clientY - start.y,
-                }),
-              )
-            }}
-            onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
-            onLostPointerCapture={() => {
-              gesture.current = null
-              setDragging(false)
-            }}
+            onPointerDown={(event) => startGesture('move', event)}
+            onPointerMove={moveGesture}
+            onPointerUp={releaseGesture}
+            onLostPointerCapture={finishGesture}
             onKeyDown={(event) => {
               const step = event.shiftKey ? 50 : 10
               const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
@@ -274,37 +378,10 @@ export function FloatingPreview({
           aria-label={`Resize ${title} preview`}
           title="Drag to resize; use arrow keys when focused"
           className="absolute bottom-0 right-0 z-50 flex size-5 cursor-nwse-resize touch-none items-center justify-center rounded-br-xl text-muted-foreground/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-          onPointerDown={(event) => {
-            if (event.button !== 0) return
-            event.preventDefault()
-            event.currentTarget.focus()
-            event.currentTarget.setPointerCapture(event.pointerId)
-            customized.current = true
-            gesture.current = { x: event.clientX, y: event.clientY, frame }
-            setDragging(true)
-          }}
-          onPointerMove={(event) => {
-            const start = gesture.current
-            if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return
-            setFrame(
-              constrain({
-                ...start.frame,
-                width: Math.min(
-                  viewport().width - start.frame.x - 8,
-                  start.frame.width + event.clientX - start.x,
-                ),
-                height: Math.min(
-                  viewport().height - start.frame.y - 8,
-                  start.frame.height + event.clientY - start.y,
-                ),
-              }),
-            )
-          }}
-          onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
-          onLostPointerCapture={() => {
-            gesture.current = null
-            setDragging(false)
-          }}
+          onPointerDown={(event) => startGesture('resize', event)}
+          onPointerMove={moveGesture}
+          onPointerUp={releaseGesture}
+          onLostPointerCapture={finishGesture}
           onKeyDown={(event) => {
             const step = event.shiftKey ? 50 : 10
             const dw = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0

@@ -578,6 +578,7 @@ export function TaskAgents({
             key={branch.key}
             threads={branch.children}
             parent={branch}
+            showFinished={!hideFinishedSubagents}
             acknowledgedFailures={task.acknowledgedSubagentFailures}
             onAcknowledgeFailure={acknowledgeFailure}
           />

@@ -21,6 +21,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  cn,
 } from '@dovo/studio-ui'
 
 const EMPTY_DESTINATION_THREAD = '__empty__'
@@ -31,12 +32,14 @@ export function ArtifactLibraryActions({
   artifact,
   onDeleted,
   onOpenSource,
+  buttonClassName,
   renderMenu,
 }: {
   profile: RuntimeProfile
   artifact: ArtifactMetadata
   onDeleted: () => void
   onOpenSource?: () => void
+  buttonClassName?: string
   renderMenu: (menu: ReactNode) => ReactNode
 }) {
   const uiText = useInterfaceText()
@@ -113,6 +116,7 @@ export function ArtifactLibraryActions({
               ref={menuButton}
               variant="ghost"
               size="icon"
+              className={cn('size-7 rounded-[var(--radius-control)]', buttonClassName)}
               aria-label={`Artifact actions ${artifact.title}`}
             >
               <Ellipsis className="size-4" />
@@ -121,43 +125,48 @@ export function ArtifactLibraryActions({
           <DropdownMenu.Portal>
             <DropdownMenu.Content
               align="end"
-              sideOffset={4}
+              sideOffset={6}
               onCloseAutoFocus={(event) => {
                 if (action) event.preventDefault()
               }}
-              className="z-50 min-w-44 rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
+              className="z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
             >
               {onOpenSource && (
                 <DropdownMenu.Item
                   onSelect={onOpenSource}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none focus:bg-accent"
+                  className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] outline-none focus:bg-control-hover"
                 >
-                  <ArrowUpRight className="size-4" aria-hidden /> {uiText('Open source thread')}
+                  <ArrowUpRight className="size-3.5 text-ink-secondary" aria-hidden />{' '}
+                  {uiText('Open source thread')}
                 </DropdownMenu.Item>
               )}
               <DropdownMenu.Item
                 disabled={!runtime?.connected}
                 onSelect={add}
-                className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none focus:bg-accent data-[disabled]:opacity-40"
+                className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] outline-none focus:bg-control-hover data-[disabled]:opacity-40"
               >
-                <MessageSquarePlus className="size-4" /> Add to thread
+                <MessageSquarePlus className="size-3.5 text-ink-secondary" /> Add to thread
               </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1 h-px bg-border-hairline" />
               <DropdownMenu.Item
                 disabled={!runtime?.connected}
                 onSelect={remove}
-                className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive outline-none focus:bg-accent data-[disabled]:opacity-40"
+                className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-status-error outline-none focus:bg-status-error/10 data-[disabled]:opacity-40"
               >
-                <Trash2 className="size-4" /> Delete artifact
+                <Trash2 className="size-3.5" /> Delete artifact
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>,
       )}
       {added && (
-        <p role="status" className="w-full shrink-0 px-4 py-2 text-xs text-muted-foreground">
+        <p
+          role="status"
+          className="w-full shrink-0 border-t border-border-hairline bg-surface-l2/60 px-4 py-2 text-xs text-ink-secondary"
+        >
           Added to thread.{' '}
           <button
-            className="underline"
+            className="font-medium text-ink-accent underline-offset-2 hover:underline"
             onClick={() => {
               void switchRuntime(profile.id)
                 .then(() => host.navigate({ viewId: 'tasks', entityId: added }))
@@ -169,7 +178,10 @@ export function ArtifactLibraryActions({
         </p>
       )}
       {!action && error && (
-        <p role="alert" className="w-full shrink-0 px-4 py-2 text-xs text-destructive">
+        <p
+          role="alert"
+          className="w-full shrink-0 border-t border-status-error/20 bg-status-error/[0.06] px-4 py-2 text-xs text-status-error"
+        >
           {error}
         </p>
       )}
@@ -180,6 +192,7 @@ export function ArtifactLibraryActions({
         }}
       >
         <DialogContent
+          className="rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-2xl"
           onCloseAutoFocus={(event) => {
             if (menuButton.current) {
               event.preventDefault()

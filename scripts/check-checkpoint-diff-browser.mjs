@@ -126,21 +126,18 @@ try {
   const draft = page.getByLabel('Draft attachments', { exact: true })
   const draftImage = draft.locator('img')
   await draftImage.evaluate((image) => image.decode())
-  assert.equal(await draftImage.evaluate((image) => image.getBoundingClientRect().width), 20)
-  assert.ok((await draft.boundingBox()).height <= 36)
-  await draft.getByText('2 files', { exact: true }).waitFor()
+  const imageWidth = await draftImage.evaluate((image) => image.getBoundingClientRect().width)
+  assert.ok(imageWidth >= 56 && imageWidth <= 68, `Expected ~64px image preview, got ${imageWidth}`)
+  assert.ok((await draft.boundingBox()).height <= 80)
+  await draft.getByText('2 files', { exact: true }).waitFor({ state: 'attached' })
   for (const width of [390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 })
-    const row = await draftImage.evaluate((image) => {
+    const tile = await draftImage.evaluate((image) => {
       const box = image.closest('button').parentElement.getBoundingClientRect()
-      return {
-        width: box.width,
-        height: box.height,
-        available: image.closest('button').parentElement.parentElement.clientWidth,
-      }
+      return { width: box.width, height: box.height }
     })
-    assert.ok(row.width <= 208, 'Compact attachment chips keep filenames and controls within reach')
-    assert.ok(row.height <= 36)
+    assert.ok(tile.width >= 56 && tile.width <= 72, 'Draft image renders as a clean square preview')
+    assert.ok(tile.height >= 56 && tile.height <= 72)
     assert.equal(
       await draft.getByRole('button', { name: 'Remove notes.txt', exact: true }).innerText(),
       '',
@@ -165,23 +162,7 @@ try {
   assert.equal(
     await draft.getByText('1 file', { exact: true }).getAttribute('class'),
     'sr-only',
-    'A fully visible single attachment keeps its count available to screen readers',
-  )
-  await draft.evaluate((row) => {
-    row.style.width = '120px'
-  })
-  await page.waitForFunction(
-    () =>
-      !document
-        .querySelector('[aria-label="Draft attachments"] > span')
-        .classList.contains('sr-only'),
-  )
-  await draft.getByText('1 file', { exact: true }).waitFor()
-  await draft.evaluate((row) => {
-    row.style.removeProperty('width')
-  })
-  await page.waitForFunction(() =>
-    document.querySelector('[aria-label="Draft attachments"] > span').classList.contains('sr-only'),
+    'Draft attachment count stays available to screen readers without cluttering the thumbnail strip',
   )
   const sent = page.getByRole('region', { name: 'Sent message' })
   await sent.locator('img').waitFor()

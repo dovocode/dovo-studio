@@ -58,7 +58,7 @@ const DialogContent = React.forwardRef<
       <div className="dovo-dialog-close-anchor pointer-events-none z-10 h-0">
         <DialogPrimitive.Close
           data-dialog-close
-          className="pointer-events-auto absolute right-0 -top-1 flex size-[var(--control-h-md)] items-center justify-center rounded-[var(--radius-control)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:pointer-events-none max-sm:size-11"
+          className="pointer-events-auto absolute right-0 -top-1 flex size-[var(--control-h-md)] items-center justify-center rounded-[var(--radius-control)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:pointer-events-none max-sm:size-11"
         >
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>

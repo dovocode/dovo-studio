@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
+import { BookMarked, RefreshCw } from 'lucide-react'
 import {
   forgeLabels,
   forgeRepositoryPageSchema,
@@ -10,7 +11,7 @@ import {
   type ForgeRepositoryPage,
   type Repository,
 } from '@dovo/studio-core'
-import { Button, ChoicePicker, FormField, Input } from '@dovo/studio-ui'
+import { Button, ChoicePicker, Input } from '@dovo/studio-ui'
 import { ForgeConnectionsButton, useForgeConnections } from './forge-connections'
 type Binding = {
   connectionId: string
@@ -175,10 +176,35 @@ export function ForgeRepositoryFields({
   const { connected } = useWorkspace()
   const { connections, loading, error, reload } = useForgeConnections()
   const [browse, setBrowse] = useApplicationState(false)
+  const repoInputId = useId()
   const selected = connections.find((c) => c.id === value.connectionId)
   return (
-    <div className="grid gap-3">
-      <FormField label="Source control connection">
+    <div className="grid gap-3.5">
+      <div className="grid gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            Source control connection
+          </span>
+          <div className="flex items-center gap-2">
+            <ForgeConnectionsButton
+              onChange={reload}
+              repositoryId={repositoryId}
+              className="h-auto px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-auto px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+              aria-label="Refresh connections"
+              onClick={reload}
+              disabled={disabled || loading || !connected}
+            >
+              <RefreshCw className="size-3" />
+              Refresh
+            </Button>
+          </div>
+        </div>
         <ChoicePicker
           aria-label="Source control connection"
           disabled={disabled || !connected || loading}
@@ -205,18 +231,6 @@ export function ForgeRepositoryFields({
             </option>
           )}
         </ChoicePicker>
-      </FormField>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <ForgeConnectionsButton onChange={reload} repositoryId={repositoryId} />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={reload}
-          disabled={disabled || loading || !connected}
-        >
-          Refresh connections
-        </Button>
       </div>
       {error && (
         <p role="alert" className="break-words text-xs text-destructive">
@@ -225,45 +239,50 @@ export function ForgeRepositoryFields({
       )}
       {value.connectionId && (
         <>
-          <FormField
-            label={
-              selected?.provider === 'azure-devops'
+          <div className="grid gap-1.5">
+            <label htmlFor={repoInputId} className="text-xs font-medium text-muted-foreground">
+              {selected?.provider === 'azure-devops'
                 ? 'Project / repository'
                 : selected?.provider === 'bitbucket'
                   ? 'Workspace / repository'
-                  : 'Owner / repository'
-            }
-          >
-            <Input
-              required
-              disabled={disabled}
-              value={value.repository}
-              onChange={(e) =>
-                onChange({
-                  ...value,
-                  repository: e.target.value,
-                })
-              }
-              placeholder={
-                selected?.provider === 'azure-devops'
-                  ? 'Project/Repository'
-                  : selected?.provider === 'gitlab'
-                    ? 'group/subgroup/project'
-                    : 'owner/repository'
-              }
-              autoCapitalize="off"
-              spellCheck={false}
-            />
-          </FormField>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={disabled || !connected || !selected}
-            onClick={() => setBrowse((v) => !v)}
-          >
-            {browse ? 'Hide repositories' : 'Browse repositories…'}
-          </Button>
+                  : 'Owner / repository'}
+            </label>
+            <div className="flex min-w-0 items-center gap-2">
+              <Input
+                id={repoInputId}
+                required
+                className="min-w-0 flex-1"
+                disabled={disabled}
+                value={value.repository}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    repository: e.target.value,
+                  })
+                }
+                placeholder={
+                  selected?.provider === 'azure-devops'
+                    ? 'Project/Repository'
+                    : selected?.provider === 'gitlab'
+                      ? 'group/subgroup/project'
+                      : 'owner/repository'
+                }
+                autoCapitalize="off"
+                spellCheck={false}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="min-w-[5.75rem] shrink-0"
+                aria-label={browse ? 'Hide repositories' : 'Browse repositories…'}
+                disabled={disabled || !connected || !selected}
+                onClick={() => setBrowse((v) => !v)}
+              >
+                <BookMarked className="size-3.5" />
+                {browse ? 'Hide' : 'Browse'}
+              </Button>
+            </div>
+          </div>
           {browse && (
             <RepositoryResults
               key={`${value.connectionId}:${repositoryId ?? ''}`}

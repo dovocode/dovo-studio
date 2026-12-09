@@ -277,10 +277,10 @@ function hasPendingBrainWork(
 
 function extractCorruptedHistoryDetail(message: string): string {
   const match =
-    /(?:antigravity executor:\s*)?(?:invalid\s+gemini\s+function\s+call\s+history|functionCall\s+appears\s+before\s+\d+\s+pending\s+functionResponse)[^\p{Cc}]{0,300}/iu.exec(
+    /(?:antigravity executor:\s*)?(?:invalid\s+gemini\s+function\s+call\s+history|functionCall\s+appears\s+before\s+\d+\s+pending\s+functionResponse|expected\s+pending\s+tool\s+step\s+at\s+index\s+\d+,\s*got\s+status\s+CORTEX_STEP_STATUS_[A-Z0-9_]+|serializer\s+encountered\s+non-tool\s+step\s+\d+\s+of\s+type\s+CORTEX_STEP_TYPE_[A-Z0-9_]+\s+with\s+unexpected\s+status\s+CORTEX_STEP_STATUS_[A-Z0-9_]+)[^\p{Cc}]{0,300}/iu.exec(
       message,
     )
-  return match?.[0]?.trim() || 'Antigravity reported an invalid Gemini function call history.'
+  return match?.[0]?.trim() || 'Antigravity reported a corrupted provider history.'
 }
 
 function classifyStepError(payload: Buffer): Error {

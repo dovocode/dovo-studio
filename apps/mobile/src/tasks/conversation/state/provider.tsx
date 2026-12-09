@@ -47,6 +47,7 @@ type Conversation = {
     startInBackground?: Parameters<ReturnType<typeof useConversationActions>['submit']>[2],
   ) => void
   stop: () => void
+  followLatest: () => void
   openCheckpoint: (turnId: string, path?: string, checkoutId?: string) => void
   openTerminal: (terminalId: string) => void
   announcementSteps: ReturnType<typeof taskToolEvents>
@@ -61,7 +62,7 @@ const Context = createContext<ReturnType<typeof applicationState<Conversation>>[
 )
 const noPendingMessages: readonly PendingMessage[] = []
 const PendingContext = createContext(noPendingMessages)
-type ConversationControls = Pick<Conversation, 'actions' | 'send' | 'stop'>
+type ConversationControls = Pick<Conversation, 'actions' | 'send' | 'stop' | 'followLatest'>
 const ControlsContext = createContext<ConversationControls | null>(null)
 const wholeConversation = (value: Conversation) => value
 export function useConversationSelector<A>(selector: (value: Conversation) => A) {
@@ -366,6 +367,7 @@ export function ConversationProvider({
       }
     },
     stop: () => runtime.thread.cancelRun(),
+    followLatest: () => setFollowRequest((revision) => revision + 1),
   }
   const [{ atom }] = useState(() => applicationState(value))
   const registry = useContext(RegistryContext)

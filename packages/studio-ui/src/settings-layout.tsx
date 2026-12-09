@@ -54,6 +54,74 @@ export function SettingsPage({
   const content = useRef<HTMLDivElement>(null)
   const toolbarElement = useRef<HTMLDivElement>(null)
   const hasToolbar = !!toolbar
+  const [sections, setSections] = useState<string[]>([])
+  const [activeSection, setActiveSection] = useState('')
+  useEffect(() => {
+    const frame = content.current
+    if (!frame) return
+    const collect = () => {
+      const seen = new Set<string>()
+      const next: string[] = []
+      for (const node of frame.querySelectorAll<HTMLElement>(
+        '.studio-settings-group[data-setting-label]',
+      )) {
+        if (node.parentElement?.closest('.studio-settings-group')) continue
+        const label = node.dataset.settingLabel?.trim()
+        if (!label || seen.has(label)) continue
+        seen.add(label)
+        next.push(label)
+      }
+      setSections((prev) =>
+        prev.length === next.length && prev.every((item, index) => item === next[index])
+          ? prev
+          : next,
+      )
+      setActiveSection((prev) => (prev && next.includes(prev) ? prev : (next[0] ?? '')))
+    }
+    collect()
+    const observer = new MutationObserver(collect)
+    observer.observe(frame, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-setting-label'],
+    })
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    const frame = content.current
+    const scroll = frame?.parentElement
+    if (!frame || !scroll || sections.length < 3) return
+    const updateActive = () => {
+      const topOffset = scroll.getBoundingClientRect().top + 96
+      let current = sections[0] ?? ''
+      for (const label of sections) {
+        const node = [...frame.querySelectorAll<HTMLElement>('.studio-settings-group')].find(
+          (candidate) =>
+            !candidate.parentElement?.closest('.studio-settings-group') &&
+            candidate.dataset.settingLabel === label,
+        )
+        if (!node) continue
+        if (node.getBoundingClientRect().top <= topOffset) current = label
+      }
+      setActiveSection(current)
+    }
+    scroll.addEventListener('scroll', updateActive, { passive: true })
+    return () => scroll.removeEventListener('scroll', updateActive)
+  }, [sections])
+  const jumpToSection = (label: string) => {
+    const frame = content.current
+    if (!frame) return
+    const node = [...frame.querySelectorAll<HTMLElement>('.studio-settings-group')].find(
+      (candidate) =>
+        !candidate.parentElement?.closest('.studio-settings-group') &&
+        candidate.dataset.settingLabel === label,
+    )
+    if (!node) return
+    if (node instanceof HTMLDetailsElement) node.open = true
+    setActiveSection(label)
+    node.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
   useLayoutEffect(() => {
     const frame = content.current
     const bar = toolbarElement.current
@@ -95,7 +163,7 @@ export function SettingsPage({
         role="region"
         aria-label={`${title} settings`}
         tabIndex={0}
-        className="studio-settings-scroll min-h-0 flex-1 scroll-pt-[calc(var(--studio-settings-toolbar-height,0px)+var(--studio-settings-profile-height,0px)+0.75rem)] overflow-y-auto px-4 py-[var(--studio-settings-scroll-padding)] outline-none [--studio-settings-scroll-padding:1.75rem] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-10"
+        className="studio-settings-scroll min-h-0 flex-1 scroll-pt-[calc(var(--studio-settings-toolbar-height,0px)+var(--studio-settings-profile-height,0px)+0.75rem)] overflow-y-auto px-4 py-[var(--studio-settings-scroll-padding)] outline-none [--studio-settings-scroll-padding:1.25rem] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-8"
         onFocusCapture={(event) => {
           const target = event.target
           if (!(target instanceof HTMLElement) || target === event.currentTarget) return
@@ -131,9 +199,9 @@ export function SettingsPage({
       >
         <div
           ref={content}
-          className={`studio-settings-content ${wide ? 'max-w-6xl' : 'max-w-3xl'} space-y-6 pb-24`}
+          className={`studio-settings-content ${wide ? 'max-w-6xl' : 'max-w-3xl'} space-y-5 pb-20`}
         >
-          <div className="studio-settings-intro space-y-2">
+          <div className="studio-settings-intro space-y-1.5">
             <h1 className="text-xl leading-7 font-semibold tracking-tight">{title}</h1>
             {description && (
               <p className="max-w-[68ch] text-[0.8125rem] leading-relaxed text-muted-foreground">
@@ -149,11 +217,37 @@ export function SettingsPage({
               </div>
             )}
           </div>
+          {sections.length >= 3 && (
+            <nav
+              aria-label="Page sections"
+              className="studio-settings-jump flex flex-wrap items-center gap-1"
+            >
+              {sections.map((label) => {
+                const active = activeSection === label
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-label={`Jump to ${label}`}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => jumpToSection(label)}
+                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      active
+                        ? 'border-border-default bg-surface-selection font-medium text-foreground'
+                        : 'border-transparent bg-control-bg/50 text-muted-foreground hover:border-border-hairline hover:bg-control-hover hover:text-foreground'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </nav>
+          )}
           {beforeToolbar}
           {toolbar && (
             <div
               ref={toolbarElement}
-              className="studio-settings-toolbar sticky top-[calc(-1*var(--studio-settings-scroll-padding))] z-20 bg-background"
+              className="studio-settings-toolbar sticky top-[calc(-1*var(--studio-settings-scroll-padding))] z-20"
             >
               {toolbar}
             </div>
@@ -257,7 +351,7 @@ export function SettingRow({
     <div
       data-setting-label={label}
       tabIndex={-1}
-      className="studio-setting-row scroll-mt-4 px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[search-highlight]:bg-accent data-[search-highlight]:ring-2 data-[search-highlight]:ring-inset data-[search-highlight]:ring-ring"
+      className="studio-setting-row scroll-mt-4 px-4 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[search-highlight]:bg-accent data-[search-highlight]:ring-2 data-[search-highlight]:ring-inset data-[search-highlight]:ring-ring"
     >
       <div className="studio-setting-copy min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-1.5">

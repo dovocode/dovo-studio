@@ -265,7 +265,7 @@ export function PullPipelineRunsContent({
   } = state
   if (selected)
     return (
-      <div className="mb-5 min-w-0 rounded-xl border">
+      <div className="mb-4 min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
         <WorkContent
           key={selected.id}
           repositoryId={repositoryId}
@@ -284,12 +284,16 @@ export function PullPipelineRunsContent({
       </div>
     )
   return (
-    <section aria-label="Pull request pipeline runs" className="mb-5 min-w-0 rounded-xl border">
-      <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
+    <section
+      aria-label="Pull request pipeline runs"
+      className="mb-4 min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
+    >
+      <div className="flex flex-wrap items-center gap-3 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5">
         <div className="mr-auto">
-          <h3 className="text-sm font-medium">Linked pipeline runs</h3>
-          <p className="mt-1 text-xs text-muted-foreground">
-            For commit <code>{sha.slice(0, 8)}</code> · Tracked separately from check reports.
+          <h3 className="text-xs font-medium text-ink-primary">Linked pipeline runs</h3>
+          <p className="mt-0.5 text-xs text-ink-tertiary">
+            For commit <code className="font-mono">{sha.slice(0, 8)}</code> · Tracked separately
+            from check reports.
           </p>
         </div>
         <Button
@@ -306,9 +310,9 @@ export function PullPipelineRunsContent({
           {error}
         </p>
       )}
-      {notice && <p className="px-4 pt-3 text-xs text-muted-foreground">{notice}</p>}
+      {notice && <p className="px-4 pt-3 text-xs text-ink-secondary">{notice}</p>}
       {!runs.length && (
-        <p role="status" className="p-4 text-xs text-muted-foreground">
+        <p role="status" className="p-4 text-xs text-ink-secondary">
           {busy
             ? 'Looking for runs for this commit…'
             : !connected
@@ -318,29 +322,31 @@ export function PullPipelineRunsContent({
                 : 'No pipeline runs found for this commit.'}
         </p>
       )}
-      <div className="divide-y">
+      <div className="divide-y divide-border-hairline">
         {runs.map((run) => (
           <div key={run.id} className="flex min-w-0 items-center gap-2 px-2">
             <button
               type="button"
-              className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-primary"
+              className="group flex min-w-0 flex-1 items-center gap-3 rounded-[var(--radius-control)] px-2 py-2.5 text-left motion-safe:transition-colors hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-primary"
               onClick={() => setSelected({ id: run.id, url: run.url })}
             >
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <PipelineState status={run.status} />
-                  <span className="text-xs text-muted-foreground">#{run.number || run.id}</span>
+                  <span className="font-mono text-xs text-ink-tertiary">
+                    #{run.number || run.id}
+                  </span>
                 </div>
-                <p className="mt-1 truncate text-sm font-medium">{run.title}</p>
-                <p className="mt-1 truncate text-xs text-muted-foreground">
+                <p className="mt-1 truncate text-sm font-medium text-ink-primary">{run.title}</p>
+                <p className="mt-0.5 truncate text-xs text-ink-secondary">
                   {run.workflow ? `Workflow: ${run.workflow}` : `Branch: ${run.ref}`} ·{' '}
                   {formatDateTime(run.updatedAt)}
                 </p>
               </div>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              <ChevronRight className="size-4 shrink-0 text-ink-tertiary" />
             </button>
             <a
-              className="rounded p-2 text-muted-foreground hover:text-foreground"
+              className="rounded-[var(--radius-sm)] p-2 text-ink-tertiary hover:bg-control-hover hover:text-ink-primary"
               href={run.url}
               target="_blank"
               rel="noreferrer"
@@ -352,7 +358,7 @@ export function PullPipelineRunsContent({
         ))}
       </div>
       {next && (
-        <div className="border-t px-4 py-2">
+        <div className="border-t border-border-hairline px-4 py-2">
           <Button
             size="sm"
             variant="ghost"

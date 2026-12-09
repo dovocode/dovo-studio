@@ -102,12 +102,22 @@ export function ComposerEffortColumn({
           : []),
       ]
   const tabStop = choices.some((effort) => effort.id === current) ? current : choices[0]?.id
+  const extraAcpOptions =
+    catalog?.acp?.configOptions.filter(
+      (option) => option.id !== acpMode.configId && !acpModelSetting(option),
+    ) ?? []
+  const hasAcpControls =
+    modes &&
+    !automatic &&
+    value.provider === 'acp' &&
+    !!catalog?.acp &&
+    (catalog.acp.modes.length > 0 || extraAcpOptions.length > 0)
   return (
     <>
-      <div className="flex shrink-0 items-center gap-2 px-3 pt-2.5 text-[0.6875rem] font-medium text-muted-foreground">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2.5 text-[length:var(--type-caption-meta-size)] font-medium text-ink-secondary">
         <span>{automatic ? 'Task difficulty' : 'Reasoning effort'}</span>
       </div>
-      <div className="px-3 pb-2.5 pt-2">
+      <div className="px-3 pb-2.5 pt-1.5">
         {choices.length > 6 ? (
           <ChoicePicker
             aria-label={automatic ? 'Difficulty' : 'Reasoning level'}
@@ -130,7 +140,7 @@ export function ComposerEffortColumn({
           <div
             role="radiogroup"
             aria-label={automatic ? 'Difficulty' : 'Reasoning level'}
-            className="flex w-full items-center gap-0.5 rounded-lg bg-muted/50 p-0.5"
+            className="flex w-full flex-wrap items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-0.5"
             onKeyDown={(event) => {
               if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
               const rows = Array.from(
@@ -154,6 +164,14 @@ export function ComposerEffortColumn({
                 'description' in effort && typeof effort.description === 'string'
                   ? effort.description
                   : undefined
+              const shortLabel = !automatic && effort.id === '' ? 'Default' : effort.name
+              const tooltip = isDefault
+                ? description
+                  ? `${description} (Default)`
+                  : 'Default'
+                : !automatic && effort.id === ''
+                  ? 'Provider default'
+                  : description
               return (
                 <button
                   key={effort.id}
@@ -162,14 +180,12 @@ export function ComposerEffortColumn({
                   aria-checked={effort.id === current}
                   disabled={disabled || (automatic && !onSelectDifficulty)}
                   tabIndex={effort.id === tabStop ? 0 : -1}
-                  title={
-                    isDefault ? (description ? `${description} (Default)` : 'Default') : description
-                  }
+                  title={tooltip}
                   className={cn(
-                    'flex h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded-md px-1.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
+                    'flex h-7 min-w-fit flex-auto items-center justify-center gap-1 whitespace-nowrap rounded-[var(--radius-inner)] px-2 text-xs outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-40',
                     effort.id === current
-                      ? 'bg-background font-medium text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
+                      ? 'bg-surface-l3 font-medium text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
+                      : 'text-ink-secondary hover:bg-surface-l3/60 hover:text-ink-primary',
                   )}
                   onClick={() =>
                     void (automatic
@@ -178,19 +194,20 @@ export function ComposerEffortColumn({
                   }
                 >
                   {icons?.[effort.id]}
-                  <span className="truncate">{effort.name}</span>
+                  <span>{shortLabel}</span>
                 </button>
               )
             })}
           </div>
         )}
-        {modes && !automatic && value.provider === 'acp' && catalog?.acp && (
-          <div className="mt-2 grid gap-2 border-t px-2 pt-2 text-xs text-muted-foreground">
+        {hasAcpControls && catalog?.acp && (
+          <div className="mt-2.5 grid gap-2 border-t border-border-hairline pt-2.5 text-xs text-ink-secondary">
             {!!catalog.acp.modes.length && (
-              <label className="grid gap-1">
-                Agent mode
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <span className="min-w-0 truncate">Agent mode</span>
                 <ChoicePicker
                   aria-label="ACP mode"
+                  className="h-8 w-52 max-w-[65%]"
                   value={acpMode.value}
                   disabled={disabled}
                   onValueChange={(mode) => void onChange(acpMode.change(mode))}
@@ -206,56 +223,56 @@ export function ComposerEffortColumn({
                     </option>
                   ))}
                 </ChoicePicker>
-              </label>
+              </div>
             )}
-            {catalog.acp.configOptions
-              .filter((option) => option.id !== acpMode.configId && !acpModelSetting(option))
-              .map((option) => {
-                const current = value.acpConfig?.[option.id] ?? option.currentValue
-                const update = (next: string) =>
-                  void onChange({ ...value, acpConfig: { ...value.acpConfig, [option.id]: next } })
-                return (
-                  <label key={option.id} className="grid gap-1">
-                    {option.name}
-                    {option.options.length ? (
-                      <ChoicePicker
-                        aria-label={`ACP ${option.name}`}
-                        value={current}
-                        disabled={disabled}
-                        onValueChange={update}
-                      >
-                        {current && !option.options.some((item) => item.id === current) && (
-                          <option value={current}>{current}</option>
-                        )}
-                        {option.options.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </ChoicePicker>
-                    ) : (
-                      <Input
-                        aria-label={`ACP ${option.name}`}
-                        value={current}
-                        disabled={disabled}
-                        onChange={(event) => update(event.target.value)}
-                      />
-                    )}
-                  </label>
-                )
-              })}
+            {extraAcpOptions.map((option) => {
+              const current = value.acpConfig?.[option.id] ?? option.currentValue
+              const update = (next: string) =>
+                void onChange({ ...value, acpConfig: { ...value.acpConfig, [option.id]: next } })
+              return (
+                <div key={option.id} className="flex min-h-8 items-center justify-between gap-3">
+                  <span className="min-w-0 truncate">{option.name}</span>
+                  {option.options.length ? (
+                    <ChoicePicker
+                      aria-label={`ACP ${option.name}`}
+                      className="h-8 w-52 max-w-[65%]"
+                      value={current}
+                      disabled={disabled}
+                      onValueChange={update}
+                    >
+                      {current && !option.options.some((item) => item.id === current) && (
+                        <option value={current}>{current}</option>
+                      )}
+                      {option.options.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                  ) : (
+                    <Input
+                      aria-label={`ACP ${option.name}`}
+                      className="h-8 w-52 max-w-[65%]"
+                      value={current}
+                      disabled={disabled}
+                      onChange={(event) => update(event.target.value)}
+                    />
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
         {!automatic && efforts.length === 0 && !loading && (
-          <p className="px-2 py-2 text-xs text-muted-foreground">No effort levels advertised.</p>
+          <p className="px-1 pt-2 text-xs text-ink-secondary">No effort levels advertised.</p>
         )}
         {loading && (
-          <p role="status" className="px-2 py-2 text-xs text-muted-foreground">
+          <p role="status" className="px-1 pt-2 text-xs text-ink-secondary">
             Loading options…
           </p>
         )}
         {error && (
-          <p role="alert" className="px-2 py-2 text-xs text-destructive">
+          <p role="alert" className="px-1 pt-2 text-xs text-status-danger">
             {error}
           </p>
         )}
@@ -279,8 +296,8 @@ export function ComposerPickerDaybreak({
   const helpId = useId()
   if (value.provider !== 'codex') return null
   return (
-    <div className="space-y-2 text-xs text-muted-foreground">
-      <div className="flex min-h-7 items-center justify-between gap-3">
+    <div className="space-y-2 text-xs text-ink-secondary">
+      <div className="flex min-h-8 items-center justify-between gap-3">
         <span className="flex items-center gap-1">
           <span>Daybreak</span>
           <button
@@ -289,7 +306,7 @@ export function ComposerPickerDaybreak({
             aria-expanded={helpOpen}
             aria-controls={helpId}
             onClick={() => setHelpOpen((open) => !open)}
-            className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="rounded-[var(--radius-sm)] p-0.5 text-ink-secondary transition-colors hover:text-ink-primary focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-border-focus"
           >
             <CircleHelp className="size-3" aria-hidden="true" />
           </button>
@@ -297,7 +314,7 @@ export function ComposerPickerDaybreak({
         <ChoicePicker
           aria-label="Daybreak mode"
           aria-description="Optional Codex Daybreak access program. Automatic uses the provider default."
-          className="h-7 w-52 max-w-[65%]"
+          className="h-8 w-52 max-w-[65%]"
           value={value.cyberAccessProgram ?? ''}
           disabled={disabled}
           onValueChange={(program) =>
@@ -359,10 +376,10 @@ export function ComposerPickerSpeed({
     <div
       role="radiogroup"
       aria-label="Service tier"
-      className="flex min-h-7 flex-wrap items-center justify-between gap-1"
+      className="flex min-h-8 flex-wrap items-center justify-between gap-2"
     >
-      <span className="text-xs text-muted-foreground">Speed</span>
-      <div className="flex flex-wrap rounded-lg bg-accent/40 p-0.5">
+      <span className="text-xs text-ink-secondary">Speed</span>
+      <div className="flex w-52 max-w-[65%] items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset p-0.5">
         {tiers.map((tier) => {
           const checked = serviceTierValue(value.serviceTier) === tier.id
           return (
@@ -375,13 +392,15 @@ export function ComposerPickerSpeed({
               data-value={tier.id}
               disabled={disabled || tier.disabled}
               className={cn(
-                'flex min-h-7 items-center gap-1 rounded-md px-2 text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-                checked ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground',
+                'flex h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded-[var(--radius-inner)] px-2 text-xs outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-40',
+                checked
+                  ? 'bg-surface-l3 font-medium text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
+                  : 'text-ink-secondary hover:bg-surface-l3/60 hover:text-ink-primary',
               )}
               onClick={() => void onChange({ ...value, serviceTier: tier.id })}
             >
-              {isFastServiceTier(tier.id) && <Zap className="size-3" />}
-              {tier.name}
+              {isFastServiceTier(tier.id) && <Zap className="size-3 shrink-0" />}
+              <span className="truncate">{tier.name}</span>
             </button>
           )
         })}

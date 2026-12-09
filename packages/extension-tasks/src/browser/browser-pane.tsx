@@ -12,8 +12,10 @@ import { BrowserDownloadsPanel } from './browser-downloads-panel'
 import { browserPageFavicon } from '@dovo/protocol'
 import { createPortal, flushSync } from 'react-dom'
 import {
+  batchNativeBrowserHoles,
   nativeBrowserBounds,
   observeNativeBrowserLayout,
+  onNativeBrowserFrameLayout,
   nativeBrowserHole,
 } from './native-browser-layout'
 import { BrowserTabRow } from './browser-tab-row'
@@ -1798,21 +1800,79 @@ function BrowserContent({
     let frame: number | undefined
     let previousCommand = ''
     let failed = nativePageLost
+    type LayoutCommand = Parameters<typeof browser>[0]
+    let inFlight: { action: LayoutCommand['action']; id: number } | undefined
+    let nextRequestId = 0
+    let pending: { command: LayoutCommand; signature: string } | undefined
+    const dispatch = (command: LayoutCommand, signature: string) => {
+      if (inFlight && inFlight.action === command.action) {
+        pending = { command, signature }
+        return
+      }
+      pending = undefined
+      const id = ++nextRequestId
+      inFlight = { action: command.action, id }
+      void browser(command).then(
+        () => {
+          if (inFlight?.id === id) inFlight = undefined
+          if (alive && command.action === 'show' && signature === previousCommand)
+            setLoadError((previous) => (previous?.target === loadTarget ? undefined : previous))
+          if (alive && !inFlight && pending) {
+            const next = pending
+            pending = undefined
+            dispatch(next.command, next.signature)
+          }
+        },
+        (cause: unknown) => {
+          if (inFlight?.id === id) inFlight = undefined
+          if (!alive) return
+          const isCurrentShow =
+            command.action === 'show' &&
+            (signature === previousCommand || pending?.command.action === 'show')
+          if (isCurrentShow) {
+            pending = undefined
+            // Layout changes must not keep retrying a failed load. Hide the native view
+            // and let the user retry the same address without disturbing this tab's history.
+            failed = true
+            const message = cause instanceof Error ? cause.message : String(cause)
+            setLoadError({ target: loadTarget, message })
+            schedule()
+            return
+          }
+          if (!inFlight && pending) {
+            const next = pending
+            pending = undefined
+            dispatch(next.command, next.signature)
+            return
+          }
+          if (signature !== previousCommand) return
+          const message = cause instanceof Error ? cause.message : String(cause)
+          previousCommand = ''
+          setError(message)
+        },
+      )
+    }
     const hole = nativeBrowserHole(slot.current)
     const backgroundHole = nativeBrowserHole(previewSlot.current)
     const update = () => {
       frame = undefined
       if (!alive) return
-      const rect =
-        !failed && paneVisible && slot.current ? nativeBrowserBounds(slot.current) : undefined
-      const occlusion = slot.current && rect && hole.occlusion(rect)
+      let rect: DOMRect | undefined
+      let occlusion: 'tooltip' | 'overlay' | undefined
+      let backgroundRect: DOMRect | undefined
+      batchNativeBrowserHoles(() => {
+        rect =
+          !failed && paneVisible && slot.current ? nativeBrowserBounds(slot.current) : undefined
+        occlusion = slot.current && rect ? hole.occlusion(rect) : undefined
+        const obscured = !!occlusion
+        hole.update(obscured ? rect : undefined)
+        backgroundRect =
+          paneVisible && previewSourceKey && previewSlot.current
+            ? nativeBrowserBounds(previewSlot.current)
+            : undefined
+        backgroundHole.update(backgroundRect)
+      })
       const obscured = !!occlusion
-      hole.update(obscured ? rect : undefined)
-      const backgroundRect =
-        paneVisible && previewSourceKey && previewSlot.current
-          ? nativeBrowserBounds(previewSlot.current)
-          : undefined
-      backgroundHole.update(backgroundRect)
       const background =
         backgroundRect && previewSourceKey
           ? {
@@ -1876,40 +1936,37 @@ function BrowserContent({
       const signature = JSON.stringify(command)
       if (signature === previousCommand) return
       previousCommand = signature
-      void browser(command).then(
-        () => {
-          if (alive && command.action === 'show' && signature === previousCommand)
-            setLoadError((previous) => (previous?.target === loadTarget ? undefined : previous))
-        },
-        (cause: unknown) => {
-          if (!alive || signature !== previousCommand) return
-          const message = cause instanceof Error ? cause.message : String(cause)
-          if (command.action === 'show') {
-            // Layout changes must not keep retrying a failed load. Hide the native view
-            // and let the user retry the same address without disturbing this tab's history.
-            failed = true
-            setLoadError({ target: loadTarget, message })
-            schedule()
-          } else {
-            previousCommand = ''
-            setError(message)
-          }
-        },
-      )
+      dispatch(command, signature)
     }
     const schedule = () => {
       frame ??= requestAnimationFrame(update)
     }
+    const runFrame = () => {
+      if (frame !== undefined) {
+        cancelAnimationFrame(frame)
+        frame = undefined
+      }
+      update()
+    }
+    const stopFrame = onNativeBrowserFrameLayout(runFrame)
+    const slotRoot = slot.current?.closest('[data-native-browser-layout]') ?? slot.current
+    const previewRoot =
+      previewSlot.current?.closest('[data-native-browser-layout]') ?? previewSlot.current
     const stopLayout = slot.current ? observeNativeBrowserLayout(slot.current, schedule) : undefined
     const stopBackgroundLayout = previewSlot.current
-      ? observeNativeBrowserLayout(previewSlot.current, schedule)
+      ? observeNativeBrowserLayout(previewSlot.current, schedule, {
+          observeMutations: !slot.current || previewRoot !== slotRoot,
+        })
       : undefined
     update()
     return () => {
       alive = false
+      pending = undefined
+      inFlight = undefined
       hole.dispose()
       backgroundHole.dispose()
       if (frame !== undefined) cancelAnimationFrame(frame)
+      stopFrame()
       stopLayout?.()
       stopBackgroundLayout?.()
       void browser({
@@ -3892,20 +3949,18 @@ function BrowserContent({
               ))}
             </div>
           )}
-          {initialMode === 'devices' && (
-            <div className="studio-thread-tools-header flex h-12 shrink-0 items-center gap-2 border-b px-3 text-xs">
+          {initialMode === 'devices' && onClose && (
+            <div className="studio-thread-tools-header flex h-12 shrink-0 items-center gap-2 border-b border-border-hairline px-3 text-xs">
               <span className="inline-flex flex-1 items-center gap-2 font-medium">
                 <Smartphone size={16} className="text-muted-foreground" aria-hidden /> Devices
               </span>
-              {onClose && (
-                <IconButton
-                  label="Hide preview sidebar"
-                  className="size-7 shrink-0"
-                  onClick={onClose}
-                >
-                  <X size={14} />
-                </IconButton>
-              )}
+              <IconButton
+                label="Hide preview sidebar"
+                className="size-7 shrink-0"
+                onClick={onClose}
+              >
+                <X size={14} />
+              </IconButton>
             </div>
           )}
           {(mode === 'web' || mode === 'remote') &&
@@ -4015,11 +4070,11 @@ function BrowserContent({
             maxFraction={0.36}
             maxWidth={480}
             aria-label="Recent browser tabs"
-            className="studio-navigation-sidebar flex min-h-0 shrink-0 flex-col bg-background"
+            className="studio-navigation-sidebar flex min-h-0 shrink-0 flex-col"
           >
             <SidebarHeader enabled={!browserWindowId} />
             <div
-              className="studio-browser-sidebar studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar"
+              className="studio-browser-sidebar studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden"
               data-tab-density={tabDensity}
             >
               <div className="studio-browser-sidebar-library studio-sidebar-controls shrink-0 p-2">
@@ -4300,13 +4355,17 @@ function BrowserContent({
       )}
 
       {selectedTab.previewOf && <div className="@container/browser shrink-0">{navigation()}</div>}
-      {mode !== 'devices' && threadPreview && !browserPageOnly && !selectedTab.previewOf && (
-        <p className="shrink-0 break-words border-b bg-card px-3 py-1 text-xs text-muted-foreground">
-          Thread preview · {browserLocation} · {browserProfile}
-        </p>
-      )}
+      {mode !== 'devices' &&
+        threadPreview &&
+        !!url &&
+        !browserPageOnly &&
+        !selectedTab.previewOf && (
+          <p className="shrink-0 break-words border-b border-border-hairline bg-surface-l2/40 px-3 py-1 text-[11px] text-ink-tertiary">
+            Thread preview · {browserLocation} · {browserProfile}
+          </p>
+        )}
       {shared && !browserPageOnly && !selectedTab.previewOf && browserLocation !== browserOwner && (
-        <p className="shrink-0 break-words border-b bg-card px-3 py-1 text-xs text-muted-foreground">
+        <p className="shrink-0 break-words border-b border-border-hairline bg-surface-l2/40 px-3 py-1 text-[11px] text-ink-tertiary">
           {browserLocation}
         </p>
       )}
@@ -4549,7 +4608,7 @@ function BrowserContent({
               {shared && (
                 <ChoicePicker
                   aria-label="Browser computer"
-                  className="h-7 w-auto max-w-full border-0 bg-transparent text-xs shadow-none"
+                  className="h-7 w-auto max-w-full border-0 bg-transparent bg-none text-xs shadow-none"
                   value={
                     selectedTab.kind === 'web'
                       ? 'web'
@@ -4586,7 +4645,7 @@ function BrowserContent({
               )}
               <ChoicePicker
                 aria-label="Browser starter profile"
-                className="h-7 w-auto max-w-full border-0 bg-transparent text-xs shadow-none"
+                className="h-7 w-auto max-w-full border-0 bg-transparent bg-none text-xs shadow-none"
                 value={profileId}
                 disabled={
                   busy ||

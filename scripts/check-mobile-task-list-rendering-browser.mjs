@@ -58,11 +58,6 @@ const stubs = [
     contents: `export const requireOptionalNativeModule=()=>({setStringAsync:async text=>{(window.copiedStudioIds??=[]).push(text);return true}});`,
   },
   {
-    path: '../tasks/list/needs-you-inbox',
-    importer: mobile,
-    contents: 'export const NeedsYouInboxBar=()=>null;',
-  },
-  {
     path: './quick-open',
     importer: mobile + 'shell/',
     contents: 'export const openQuickOpen=()=>{};export const QuickOpenSheet=()=>null;',

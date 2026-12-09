@@ -4463,3 +4463,57 @@ it('clears saved session cookies for opted-out profiles from the saved app setti
     for (const partition of partitions(profileId))
       expect(existsSync(snapshot(partition))).toBe(true)
 })
+
+it('skips unchanged bounds and repeated throttling work during occluded drag moves', async () => {
+  const call = handler()
+  mocks.raiseOverlay.mockReturnValue(true)
+  const openerBounds = { x: 0, y: 40, width: 900, height: 660 }
+  const childBounds = { x: 180, y: 100, width: 500, height: 360 }
+  await call(event, { ...workspaceShow, key: 'opener', bounds: openerBounds })
+  await call(event, {
+    ...workspaceShow,
+    key: 'child',
+    bounds: childBounds,
+    background: { key: 'opener', bounds: openerBounds },
+  })
+  mocks.view.setBounds.mockClear()
+  mocks.contents.setBackgroundThrottling.mockClear()
+  const moved = { x: 210, y: 120, width: 500, height: 360 }
+  mocks.view.getBounds.mockReturnValueOnce(childBounds).mockReturnValueOnce(openerBounds)
+  await call(event, {
+    action: 'hide',
+    key: 'child',
+    occluded: true,
+    bounds: moved,
+    background: { key: 'opener', bounds: openerBounds },
+  })
+  expect(mocks.view.setBounds).toHaveBeenCalledTimes(1)
+  expect(mocks.view.setBounds).toHaveBeenLastCalledWith(moved)
+  expect(mocks.contents.setBackgroundThrottling).toHaveBeenCalledTimes(1)
+  mocks.view.setBounds.mockClear()
+  mocks.contents.setBackgroundThrottling.mockClear()
+  const movedAgain = { x: 240, y: 140, width: 500, height: 360 }
+  mocks.view.getBounds.mockReturnValueOnce(moved).mockReturnValueOnce(openerBounds)
+  await call(event, {
+    action: 'hide',
+    key: 'child',
+    occluded: true,
+    bounds: movedAgain,
+    background: { key: 'opener', bounds: openerBounds },
+  })
+  expect(mocks.view.setBounds).toHaveBeenCalledTimes(1)
+  expect(mocks.view.setBounds).toHaveBeenLastCalledWith(movedAgain)
+  expect(mocks.contents.setBackgroundThrottling).not.toHaveBeenCalled()
+  mocks.view.setBounds.mockClear()
+  const resizedOpener = { x: 0, y: 40, width: 880, height: 640 }
+  mocks.view.getBounds.mockReturnValueOnce(movedAgain).mockReturnValueOnce(openerBounds)
+  await call(event, {
+    action: 'hide',
+    key: 'child',
+    occluded: true,
+    bounds: movedAgain,
+    background: { key: 'opener', bounds: resizedOpener },
+  })
+  expect(mocks.view.setBounds).toHaveBeenCalledTimes(1)
+  expect(mocks.view.setBounds).toHaveBeenLastCalledWith(resizedOpener)
+})

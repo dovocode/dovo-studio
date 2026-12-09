@@ -3,7 +3,6 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { CreateBot } from '../bots/bot-create'
 import { BotStrip } from '../bots/bot-strip'
-import { NeedsYouInboxBar } from '../tasks/list/needs-you-inbox'
 import { requestMessageReveal } from '../tasks/conversation/message-reveal'
 import {
   taskIsWorking,
@@ -1105,7 +1104,6 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         ]}
         ListHeaderComponent={
           <View style={{ gap: 4 }}>
-            {!archived && !car && <NeedsYouInboxBar />}
             {!archived && !car && (
               <BotStrip
                 onCreate={() => setCreatingBot(true)}

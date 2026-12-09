@@ -55,132 +55,140 @@ export function CodeReviewReport({
     <div
       className={
         tab === 'diff' || presentation === 'controls'
-          ? 'shrink-0 border-b'
-          : 'flex min-h-0 flex-1 flex-col border-b'
+          ? 'shrink-0 border-b border-border-hairline bg-surface-l2/20'
+          : 'flex min-h-0 flex-1 flex-col border-b border-border-hairline'
       }
     >
       {presentation !== 'panel' && (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
           <Tabs
             value={tab}
             onValueChange={(value) => {
               if (value === 'diff' || value === 'findings' || value === 'verification') onTab(value)
             }}
           >
-            <TabsList aria-label="Code review" className="flex gap-1">
-              {(['diff', 'findings', 'verification'] as const).map((value) => (
-                <TabsTab
-                  key={value}
-                  value={value}
-                  render={
-                    <Button
-                      size="sm"
-                      variant={tab === value ? 'secondary' : 'ghost'}
-                      className="h-8 text-xs"
-                    />
-                  }
-                >
-                  {value === 'diff'
-                    ? 'Diff & comments'
-                    : value === 'findings'
-                      ? `Findings${selected ? ` (${open.length})` : ''}`
-                      : 'Verification'}
-                </TabsTab>
-              ))}
+            <TabsList
+              aria-label="Code review"
+              className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/80 p-0.5"
+            >
+              {(['diff', 'findings', 'verification'] as const).map((value) => {
+                const active = tab === value
+                return (
+                  <TabsTab
+                    key={value}
+                    value={value}
+                    className={`inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-xs font-medium outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+                      active
+                        ? 'bg-surface-l3 text-ink-primary shadow-xs'
+                        : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'
+                    }`}
+                  >
+                    {value === 'diff'
+                      ? 'Diff & comments'
+                      : value === 'findings'
+                        ? `Findings${selected ? ` (${open.length})` : ''}`
+                        : 'Verification'}
+                  </TabsTab>
+                )
+              })}
             </TabsList>
           </Tabs>
-          <ChoicePicker
-            className="h-8 w-auto max-w-60 text-xs"
-            aria-label="Reviewer configuration"
-            value={agentId}
-            disabled={disabled}
-            onValueChange={setAgentId}
-          >
-            <option value="">Thread model · fresh session</option>
-            {workspace.agents
-              .filter((agent) => supportsAccess(agent.provider, 'read-only'))
-              .map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name} · {agent.model || agent.provider}
-                </option>
-              ))}
-          </ChoicePicker>
-          <Button
-            size="sm"
-            className="h-8 text-xs"
-            disabled={disabled || (scope === 'working' && !task.files.length)}
-            onClick={() => {
-              onTab('findings')
-              void review.run('start', {
-                requestId: randomUUID(),
-                agentId: agentId || undefined,
-                scope,
-              })
-            }}
-          >
-            {latest?.status === 'running'
-              ? 'Reviewing…'
-              : latest
-                ? 'Re-review'
-                : 'Independent review'}
-          </Button>
-          {latest?.status === 'running' && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ChoicePicker
+              className="h-7 w-auto max-w-56 bg-surface-l2 text-xs"
+              aria-label="Reviewer configuration"
+              value={agentId}
+              disabled={disabled}
+              onValueChange={setAgentId}
+            >
+              <option value="">Thread model · fresh session</option>
+              {workspace.agents
+                .filter((agent) => supportsAccess(agent.provider, 'read-only'))
+                .map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name} · {agent.model || agent.provider}
+                  </option>
+                ))}
+            </ChoicePicker>
             <Button
               size="sm"
               variant="outline"
-              disabled={review.busy || !connected}
-              onClick={() => void review.run('stop', { reviewId: latest.id })}
+              className="h-7 px-2.5 text-xs"
+              disabled={disabled || (scope === 'working' && !task.files.length)}
+              onClick={() => {
+                onTab('findings')
+                void review.run('start', {
+                  requestId: randomUUID(),
+                  agentId: agentId || undefined,
+                  scope,
+                })
+              }}
             >
-              Stop review
+              {latest?.status === 'running'
+                ? 'Reviewing…'
+                : latest
+                  ? 'Re-review'
+                  : 'Independent review'}
             </Button>
-          )}
-          {selected && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 text-xs"
-              onClick={() => onSince(selected.id)}
-            >
-              Since {selected === latest ? 'last' : 'this'} review
-            </Button>
-          )}
-          {selected?.status === 'completed' &&
-            (approvalIsCurrent(selected) ? (
+            {latest?.status === 'running' && (
               <Button
                 size="sm"
                 variant="outline"
-                className="h-8 text-xs"
+                className="h-7 px-2.5 text-xs"
                 disabled={review.busy || !connected}
-                onClick={() =>
-                  void review.run('approve', { reviewId: selected.id, approved: false })
-                }
+                onClick={() => void review.run('stop', { reviewId: latest.id })}
               >
-                Approved · Undo
+                Stop review
               </Button>
-            ) : (
+            )}
+            {selected && (
               <Button
                 size="sm"
-                className="h-8 text-xs"
-                disabled={
-                  review.busy ||
-                  !connected ||
-                  !!open.length ||
-                  !(selected === latest && review.report?.current)
-                }
-                title={
-                  open.length
-                    ? 'Resolve or dismiss open findings first'
-                    : selected !== latest || !review.report?.current
-                      ? 'Review the current changes before approving'
-                      : undefined
-                }
-                onClick={() =>
-                  void review.run('approve', { reviewId: selected.id, approved: true })
-                }
+                variant="outline"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => onSince(selected.id)}
               >
-                Approve changes
+                Since {selected === latest ? 'last' : 'this'} review
               </Button>
-            ))}
+            )}
+            {selected?.status === 'completed' &&
+              (approvalIsCurrent(selected) ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={review.busy || !connected}
+                  onClick={() =>
+                    void review.run('approve', { reviewId: selected.id, approved: false })
+                  }
+                >
+                  Approved · Undo
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={
+                    review.busy ||
+                    !connected ||
+                    !!open.length ||
+                    !(selected === latest && review.report?.current)
+                  }
+                  title={
+                    open.length
+                      ? 'Resolve or dismiss open findings first'
+                      : selected !== latest || !review.report?.current
+                        ? 'Review the current changes before approving'
+                        : undefined
+                  }
+                  onClick={() =>
+                    void review.run('approve', { reviewId: selected.id, approved: true })
+                  }
+                >
+                  Approve changes
+                </Button>
+              ))}
+          </div>
         </div>
       )}
       {review.error && (

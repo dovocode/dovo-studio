@@ -226,6 +226,18 @@ it.each([
     true,
   ],
   [
+    '⚠ agent executor error: expected pending tool step at index 3533, got status CORTEX_STEP_STATUS_CANCELED--',
+    true,
+  ],
+  [
+    '⚠ agent executor error: expected pending tool step at index 793, got status CORTEX_STEP_STATUS_DONE',
+    true,
+  ],
+  [
+    'serializer encountered non-tool step 3475 of type CORTEX_STEP_TYPE_PLANNER_RESPONSE with unexpected status CORTEX_STEP_STATUS_GENERATING',
+    true,
+  ],
+  [
     'messages.14: `tool_use` ids were found without `tool_result` blocks immediately after: toolu_01',
     true,
   ],

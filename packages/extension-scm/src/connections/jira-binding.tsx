@@ -129,18 +129,21 @@ export function JiraSourcesDialog({
             </WorkspaceRuntimeScope>
           </>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             {runtimes.map((runtime) => {
               const sources =
                 (runtime.profile.id === activeRuntimeId ? workspace : runtime.snapshot?.workspace)
                   ?.jiraSources ?? []
               return (
-                <section key={runtime.profile.id} className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-sm font-medium">
+                <section
+                  key={runtime.profile.id}
+                  className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
+                >
+                  <div className="flex items-center justify-between gap-3 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5">
+                    <h3 className="text-sm font-medium text-ink-primary">
                       {runtime.name}
                       {!runtime.connected && (
-                        <span className="ml-2 text-xs text-muted-foreground">
+                        <span className="ml-2 text-xs font-normal text-ink-tertiary">
                           {uiText('Offline')}
                         </span>
                       )}
@@ -148,40 +151,50 @@ export function JiraSourcesDialog({
                     <Button
                       size="sm"
                       variant="outline"
+                      className="h-7 text-xs"
                       disabled={busy || !runtime.connected}
                       onClick={() => choose(runtime.profile.id)}
                     >
                       Connect Jira
                     </Button>
                   </div>
-                  {sources.map((source) => (
-                    <Button
-                      key={source.id}
-                      variant="ghost"
-                      className="h-auto w-full justify-start py-3 text-left"
-                      disabled={busy || !runtime.connected}
-                      onClick={() => choose(runtime.profile.id, source)}
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate">{source.name || source.project}</span>
-                        <span className="block truncate text-xs font-normal text-muted-foreground">
-                          {new URL(source.site).hostname} · {source.project}
+                  <div className="divide-y divide-border-hairline">
+                    {sources.map((source) => (
+                      <Button
+                        key={source.id}
+                        variant="ghost"
+                        className="h-auto w-full justify-between rounded-none px-4 py-3 text-left hover:bg-control-hover"
+                        disabled={busy || !runtime.connected}
+                        onClick={() => choose(runtime.profile.id, source)}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium text-ink-primary">
+                            {source.name || source.project}
+                          </span>
+                          <span className="block truncate text-xs font-normal text-ink-secondary">
+                            {new URL(source.site).hostname} · {source.project}
+                          </span>
                         </span>
-                      </span>
-                    </Button>
-                  ))}
-                  {!sources.length && (
-                    <p className="text-xs text-muted-foreground">No Jira sources connected.</p>
-                  )}
+                        <span className="shrink-0 rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-secondary">
+                          {source.project}
+                        </span>
+                      </Button>
+                    ))}
+                    {!sources.length && (
+                      <p className="px-4 py-3 text-xs text-ink-tertiary">
+                        No Jira sources connected.
+                      </p>
+                    )}
+                  </div>
                 </section>
               )
             })}
             {!runtimes.length && (
-              <p className="text-sm text-muted-foreground">
+              <p className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-4 py-6 text-center text-sm text-ink-secondary">
                 Connect a computer in Settings to use its signed-in Jira account.
               </p>
             )}
-            <p className="border-t pt-3 text-xs text-muted-foreground">
+            <p className="border-t border-border-hairline pt-3 text-xs text-ink-tertiary">
               Code-host issues are included automatically for your projects. Connecting Jira keeps
               those issue trackers available.
             </p>
@@ -299,9 +312,12 @@ function JiraForm({
         void save()
       }}
     >
-      <div className="rounded-lg border bg-muted/20 p-3 text-xs leading-relaxed text-muted-foreground">
+      <div className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 p-3.5 text-xs leading-relaxed text-ink-secondary">
         Uses the signed-in Atlassian CLI account on this computer. To sign in there, run{' '}
-        <code className="select-all text-foreground">acli jira auth login</code>.
+        <code className="select-all rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-ink-primary">
+          acli jira auth login
+        </code>
+        .
         <p className="mt-2">
           For WSL, install the Linux Atlassian CLI and sign in inside the distribution selected in
           Dovo. Your Windows sign-in is separate.
@@ -436,7 +452,7 @@ function JiraForm({
         <div
           role="alertdialog"
           aria-label="Remove Jira source?"
-          className="rounded-lg border p-3 text-sm"
+          className="rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 p-3.5 text-sm"
         >
           <p>
             {uiText('Remove')} {initial.name || initial.project} from Dovo? Issues in Jira stay

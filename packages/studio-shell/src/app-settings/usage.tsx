@@ -378,6 +378,7 @@ export default function UsageSettings() {
             <SettingsSelect
               label="Period"
               value={period}
+              className="sm:w-48"
               options={[
                 ['day', 'Last 24 hours'],
                 ['week', 'Last 7 days'],

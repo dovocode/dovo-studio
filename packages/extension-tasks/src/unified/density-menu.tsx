@@ -10,6 +10,45 @@ const DENSITIES = [
   { id: 'comfortable', label: 'Comfortable' },
 ] as const
 
+export function DensitySegmented({ label }: { label: string }) {
+  const uiText = useInterfaceText()
+  const preferences = useAppPreferences()
+  const density = preferences.threadDensity ?? 'compact'
+  return (
+    <div className="px-1.5 pb-1.5 pt-1">
+      <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium text-ink-secondary">
+        <Rows3 size={12} className="shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+      <div
+        role="radiogroup"
+        aria-label={label}
+        className="flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-control-bg/50 p-0.5"
+      >
+        {DENSITIES.map((item) => {
+          const selected = density === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => updateAppPreferences({ threadDensity: item.id })}
+              className={`flex h-7 min-w-fit flex-auto items-center justify-center whitespace-nowrap rounded-[var(--radius-inner)] px-2 text-xs outline-none transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+                selected
+                  ? 'bg-surface-l3 font-medium text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
+                  : 'text-ink-secondary hover:bg-surface-l3/60 hover:text-ink-primary'
+              }`}
+            >
+              {uiText(item.label)}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function DensityMenu({ label }: { label: string }) {
   const uiText = useInterfaceText()
   const preferences = useAppPreferences()
@@ -52,7 +91,7 @@ export function DensityMenu({ label }: { label: string }) {
         <div
           role="menu"
           aria-label={label}
-          className="absolute right-0 top-full z-50 mt-1 min-w-36 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+          className="studio-menu-surface absolute right-0 top-full z-50 mt-1.5 min-w-36 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
         >
           {DENSITIES.map((item) => {
             const selected = density === item.id
@@ -66,7 +105,7 @@ export function DensityMenu({ label }: { label: string }) {
                   updateAppPreferences({ threadDensity: item.id })
                   setOpen(false)
                 }}
-                className="flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none hover:bg-accent focus-visible:bg-accent"
+                className="flex w-full cursor-default items-center gap-2 rounded-[var(--radius-inner)] px-2 py-1.5 text-left text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] hover:bg-control-active/65 focus-visible:bg-control-active/65"
               >
                 <span className="flex size-3.5 items-center justify-center">
                   {selected && <Check size={12} aria-hidden="true" />}

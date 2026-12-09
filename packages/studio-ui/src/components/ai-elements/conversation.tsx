@@ -50,6 +50,7 @@ export function ConversationHistory({
   settled = false,
   positionKey,
   navigationKey,
+  followRequest,
   hasEarlier = false,
   loadingEarlier = false,
   onRestoreAnchor,
@@ -62,11 +63,14 @@ export function ConversationHistory({
   settled?: boolean
   positionKey?: string
   navigationKey?: string
+  /** Increments when the reader explicitly sends or steers from this device. */
+  followRequest?: number
   hasEarlier?: boolean
   loadingEarlier?: boolean
   onRestoreAnchor?: (id: string | undefined) => void
 }) {
-  const { scrollToBottom, scrollRef, escapedFromLock, stopScroll } = useStickToBottomContext()
+  const { scrollToBottom, scrollRef, escapedFromLock, stopScroll, state } =
+    useStickToBottomContext()
   const [ready, setReady] = useState(false)
   const [positioned, setPositioned] = useState(false)
   const restoring = useRef(false)
@@ -216,6 +220,26 @@ export function ConversationHistory({
   useLayoutEffect(() => {
     if (navigationKey) cancelRestoration.current?.()
   }, [navigationKey])
+  const previousFollow = useRef({ key: positionKey, value: followRequest })
+  useLayoutEffect(() => {
+    const before = previousFollow.current
+    previousFollow.current = { key: positionKey, value: followRequest }
+    // Only an explicit local send/steer leaves a manually scrolled reading position.
+    if (before.key !== positionKey || before.value === followRequest || !followRequest) return
+    cancelRestoration.current?.()
+    const root = scrollRef.current
+    root?.scrollTo({ top: root.scrollTop, behavior: 'instant' })
+    void scrollToBottom({ animation: 'instant', ignoreEscapes: true })
+    if (root) {
+      state.scrollTop = state.calculatedTargetScrollTop
+      if (positionKey)
+        readingPositions.remember(positionKey, {
+          anchorOffset: 0,
+          scrollOffset: root.scrollTop,
+          atEnd: true,
+        })
+    }
+  }, [positionKey, followRequest, scrollRef, scrollToBottom, state])
   useEffect(() => {
     const root = scrollRef.current
     if (!escapedFromLock || !onReadingHistory || !root) return

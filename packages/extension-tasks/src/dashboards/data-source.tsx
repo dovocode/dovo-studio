@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { RefreshCw, Timer } from 'lucide-react'
 import { SCRATCH_PROJECT_ID, type dashboardReadResultSchema } from '@dovo/protocol'
 import {
   studioReadingKey,
@@ -94,18 +95,23 @@ function DataSourceView({
         ? source.url
         : `${source.server} · ${source.tool}`
   return (
-    <div ref={host} className="min-w-0 space-y-2 text-sm">
-      {onData && <p className="font-medium">{source.title}</p>}
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-        {project && <span className="font-medium">{project}</span>}
-        <span className="min-w-0 truncate" title={detail}>
+    <div ref={host} className="min-w-0 space-y-2.5 text-sm">
+      {onData && <p className="text-xs font-medium text-ink-primary">{source.title}</p>}
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-ink-tertiary">
+        {project && (
+          <span className="rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-medium text-ink-secondary">
+            {project}
+          </span>
+        )}
+        <span className="min-w-0 truncate font-mono text-[11px] text-ink-tertiary" title={detail}>
           {detail}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button
           size="sm"
           variant="outline"
+          className="h-7 gap-1.5 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
           disabled={!supported || !connected || state.busy}
           onClick={async () => {
             if (
@@ -120,6 +126,10 @@ function DataSourceView({
               void state.refresh()
           }}
         >
+          <RefreshCw
+            className={`size-3 shrink-0 ${state.busy ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
           {state.busy
             ? uiText('Reading…')
             : source.kind === 'cli'
@@ -130,6 +140,7 @@ function DataSourceView({
           <Button
             size="sm"
             variant="outline"
+            className="h-7 rounded-[var(--radius-control)] border-border-default bg-surface-l2/60 px-2.5 text-xs hover:bg-control-hover"
             aria-pressed={autoLoad}
             disabled={policy.saving}
             onClick={async () => {
@@ -155,6 +166,7 @@ function DataSourceView({
           <Button
             size="sm"
             variant="outline"
+            className="h-7 gap-1 rounded-[var(--radius-control)] border-border-default bg-surface-l2/60 px-2.5 text-xs hover:bg-control-hover"
             disabled={!state.running && (!supported || !connected || state.busy)}
             onClick={async () => {
               if (state.running) state.stop()
@@ -173,6 +185,7 @@ function DataSourceView({
                 state.start()
             }}
           >
+            <Timer className="size-3 shrink-0" aria-hidden="true" />
             {state.running
               ? uiText('Stop auto refresh')
               : uiText('Start auto refresh ({seconds}s)', { seconds })}
@@ -180,7 +193,7 @@ function DataSourceView({
         )}
         {state.data && (
           <time
-            className="text-xs text-muted-foreground"
+            className="ml-auto text-[11px] tabular-nums text-ink-tertiary"
             dateTime={new Date(state.data.updatedAt).toISOString()}
           >
             {uiText(state.stale ? 'Last result {time} · stale' : 'Updated {time}', {
@@ -188,11 +201,18 @@ function DataSourceView({
             })}
           </time>
         )}
-        {!supported && <span>Update the paired computer to use these data displays.</span>}
-        {!connected && <span>Computer offline</span>}
+        {!supported && (
+          <span className="text-xs text-status-warning">
+            Update the paired computer to use these data displays.
+          </span>
+        )}
+        {!connected && <span className="text-xs text-status-warning">Computer offline</span>}
       </div>
       {(state.error || policy.error) && (
-        <p role="alert" className="text-destructive">
+        <p
+          role="alert"
+          className="rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-2.5 py-1.5 text-xs text-status-error"
+        >
           {state.error || policy.error}
         </p>
       )}

@@ -69,13 +69,13 @@ import {
   GitPullRequest,
   Globe,
   GripVertical,
+  LayoutList,
   Link,
   MessagesSquare,
   Monitor,
   Network,
   Plus,
   SquareTerminal,
-  SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -101,32 +101,48 @@ const fieldIcons: Partial<Record<WorkspaceRowField, LucideIcon>> = {
 export function WorkspaceRowLayoutSettings({
   initialKind = 'thread',
   compact = false,
+  trigger,
+  onTriggerClick,
   tabs,
   activeTabId,
 }: {
   initialKind?: WorkspaceRowKind
   compact?: boolean
+  trigger?: 'button' | 'icon' | 'menu-item'
+  onTriggerClick?: () => void
   tabs?: readonly WorkspaceRowPreviewTab[]
   activeTabId?: string
 }) {
   const uiText = useInterfaceText()
   const [open, setOpen] = useState(false)
   const label = uiText('Customize workspace rows')
+  const triggerKind = trigger ?? (compact ? 'icon' : 'button')
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {compact ? (
+        {triggerKind === 'menu-item' ? (
+          <button
+            type="button"
+            aria-label={label}
+            className="flex h-8 w-full cursor-default select-none items-center gap-2 rounded-[var(--radius-inner)] px-2.5 text-left text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] hover:bg-control-active/65 focus-visible:bg-control-active/65"
+            onClick={() => onTriggerClick?.()}
+          >
+            <LayoutList size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+          </button>
+        ) : triggerKind === 'icon' ? (
           <Button
             size="icon"
             variant="ghost"
             className="size-8 shrink-0"
             aria-label={label}
             title={label}
+            onClick={() => onTriggerClick?.()}
           >
-            <SlidersHorizontal size={14} aria-hidden />
+            <LayoutList size={14} aria-hidden />
           </Button>
         ) : (
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" onClick={() => onTriggerClick?.()}>
             {label}
           </Button>
         )}

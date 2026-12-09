@@ -77,7 +77,7 @@ export function MessageQueue({
   useEffect(() => {
     if (moveOverlay && (moveOverlay.order !== order || hasSteering)) setMoveOverlay(null)
   }, [order, hasSteering, moveOverlay])
-  const { actions } = useTaskConversation()
+  const { actions, followLatest } = useTaskConversation()
   const pendingMessages = actions.pendingMessages
   const authoritativeQueue = pendingQueue(task, pendingMessages)
   const pendingQueueSend = authoritativeQueue.some((message) =>
@@ -115,6 +115,7 @@ export function MessageQueue({
       setPendingOrder(order)
     }
     admitted.current = true
+    if (action === 'steer') followLatest?.()
     const duplicateMessageId = action === 'duplicate' ? randomUUID() : undefined
     void run(() =>
       callEffect(

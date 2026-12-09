@@ -20,7 +20,7 @@ const SelectTrigger = React.forwardRef<
     data-slot="select-trigger"
     ref={ref}
     className={cn(
-      'flex w-full min-w-0 pointer-coarse:min-h-[var(--touch-target)] items-center justify-between gap-2 whitespace-nowrap text-base md:text-[var(--type-label-control-size)] data-[placeholder]:text-ink-tertiary focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus [&>span]:line-clamp-1',
+      'flex w-full min-w-0 pointer-coarse:min-h-[var(--touch-target)] items-center justify-between gap-2 whitespace-nowrap text-[length:var(--type-label-control-size)] data-[placeholder]:text-ink-tertiary focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus [&>span]:line-clamp-1',
       className,
     )}
     {...props}
@@ -106,7 +106,7 @@ const SelectLabel = React.forwardRef<
   <SelectPrimitive.Label
     ref={ref}
     className={cn(
-      'px-2.5 py-1.5 text-[var(--type-caption-meta-size)] font-semibold text-ink-secondary',
+      'px-2.5 py-1.5 text-[length:var(--type-caption-meta-size)] font-semibold text-ink-secondary',
       className,
     )}
     {...props}
@@ -122,7 +122,7 @@ const SelectItem = React.forwardRef<
     data-slot="select-item"
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-default select-none items-center rounded-[var(--radius-inner)] py-1.5 pl-2.5 pr-8 text-[var(--type-label-control-size)] text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-hover focus:text-ink-primary data-[state=checked]:bg-surface-selection data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled',
+      'relative flex w-full cursor-default select-none items-center rounded-[var(--radius-inner)] py-1.5 pl-2.5 pr-8 text-[length:var(--type-label-control-size)] text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-hover focus:text-ink-primary data-[state=checked]:bg-surface-selection data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled',
       className,
     )}
     {...props}

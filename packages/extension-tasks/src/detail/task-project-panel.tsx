@@ -17,7 +17,11 @@ import {
 } from 'react'
 import { Schema } from 'effect'
 import {
+  acpHarnessName,
+  builtInAgentDefinition,
   canChangeTaskCheckout,
+  harnessDisplayName,
+  isFastServiceTier,
   runtimeComputerName,
   mutableStruct,
   repositoryOpenTargets,
@@ -28,9 +32,11 @@ import {
   resolveTaskAgent,
   resolveScopedAgents,
   modelDisplayName,
+  reasoningShortLabel,
 } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
+  providers,
   useAppPreferences,
   updateAppPreferences,
   useWorkspace,
@@ -41,6 +47,7 @@ import {
   type Task,
 } from '@dovo/studio-core'
 import {
+  AgentAvatar,
   Button,
   ProjectIcon,
   Dialog,
@@ -50,6 +57,7 @@ import {
   DropdownMenu,
   RepositoryOpenItems,
   IconButton,
+  useModelLabel,
 } from '@dovo/studio-ui'
 import {
   FolderOpen,
@@ -66,6 +74,11 @@ import {
   ArrowUp,
   Plus,
   Bot,
+  Layers,
+  Rocket,
+  SlidersHorizontal,
+  WandSparkles,
+  Zap,
 } from 'lucide-react'
 import { RepositoryActions } from '@dovo/extension-scm/repository-actions'
 import { gitPrimaryAction } from './git-primary-action'
@@ -214,13 +227,47 @@ export function TaskProjectPanel({
   if (task.pullStatus && !displayedPulls.some((pull) => pull.url === task.pullStatus?.url))
     displayedPulls.unshift({ ...task.pullStatus, title: task.title })
   const repo = workspace.repositories.find((r) => r.id === task.repositoryId)
-  const agent = resolveTaskAgent(
-    task,
-    resolveScopedAgents(snapshot?.defaults, task.bot ? undefined : repo, workspace.agents),
+  const scopedAgents = resolveScopedAgents(
+    snapshot?.defaults,
+    task.bot ? undefined : repo,
+    workspace.agents,
   )
-  const agentLabel = task.modelSelection
+  const agent = resolveTaskAgent(task, scopedAgents)
+  const displayHarness = task.pendingHarness?.harness ?? agent
+  const customAgent =
+    !task.pendingHarness && !!agent && !!task.agentId && !builtInAgentDefinition(task.agentId)
+  const savedModelName = useModelLabel(connection?.address, displayHarness)
+  const modelName = displayHarness ? modelDisplayName(displayHarness.model, savedModelName) : ''
+  const harnessName = displayHarness
+    ? (acpHarnessName(displayHarness, snapshot?.acpInstallations ?? []) ??
+      providers[displayHarness.provider]?.short ??
+      harnessDisplayName(displayHarness, snapshot?.acpInstallations ?? []))
+    : ''
+  const automaticSelection = task.modelSelection === 'auto' || task.modelSelection === 'smart'
+  const reasoning = automaticSelection
+    ? task.modelSelectionDifficulty || 'auto'
+    : task.modelSelection
+      ? ''
+      : displayHarness?.reasoning || ''
+  const reasoningLabel = reasoningShortLabel(reasoning)
+  const fastMode =
+    !task.modelSelection && !!displayHarness && isFastServiceTier(displayHarness.serviceTier)
+  const ModeIcon = task.modelSelection
+    ? { inherit: Layers, auto: SlidersHorizontal, smart: WandSparkles }[task.modelSelection]
+    : undefined
+  const modeLabel = task.modelSelection
     ? { inherit: 'Inherit', auto: 'Tune', smart: 'Maestro' }[task.modelSelection]
-    : agent && (modelDisplayName(agent.model) || agent.name)
+    : ''
+  const harnessLeadLabel = customAgent
+    ? [agent.name, harnessName && harnessName !== agent.name ? harnessName : '']
+        .filter(Boolean)
+        .join(' · ')
+    : harnessName
+  const agentTooltip = task.modelSelection
+    ? [modeLabel, reasoningLabel].filter(Boolean).join(' · ')
+    : displayHarness
+      ? [harnessLeadLabel, modelName, reasoningLabel].filter(Boolean).join(' · ')
+      : undefined
   const summarySection = (id: ThreadInfoSectionId) =>
     (threadInfoSummarySections.has(id) || id === 'lineage') &&
     (id !== 'pulls' || displayedPulls.length > 0) &&
@@ -461,13 +508,55 @@ export function TaskProjectPanel({
             variant="ghost"
             className="studio-project-row"
             aria-label="Agent & model"
+            title={agentTooltip}
             onClick={() => setDetailsScope(scope)}
           >
-            <Bot className="size-4 shrink-0 text-muted-foreground" />
-            <span className="shrink-0 text-muted-foreground">Agent & model</span>
-            <span className="min-w-0 flex-1 truncate text-right">
-              {agentLabel || 'Choose agent'}
-            </span>
+            {ModeIcon ? (
+              <>
+                <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                  <ModeIcon className="size-3.5" aria-hidden="true" />
+                </span>
+                <span className="shrink-0 text-muted-foreground">Agent & model</span>
+                <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+                  <span className="truncate">{modeLabel}</span>
+                  {reasoningLabel && (
+                    <span className="shrink-0 font-light text-muted-foreground">
+                      {reasoningLabel}
+                    </span>
+                  )}
+                </span>
+              </>
+            ) : displayHarness ? (
+              <>
+                <span className="flex size-4 shrink-0 items-center justify-center text-foreground">
+                  <AgentAvatar
+                    provider={displayHarness.provider}
+                    harness={displayHarness}
+                    customIcon={customAgent ? (agent.icon ?? 'bot') : agent?.icon}
+                    className="size-3.5"
+                  />
+                </span>
+                <span className="max-w-[45%] shrink-0 truncate text-muted-foreground">
+                  {harnessLeadLabel}
+                </span>
+                <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+                  <span className="truncate">{modelName || 'Default'}</span>
+                  {(fastMode || reasoningLabel) && (
+                    <span className="flex shrink-0 items-center gap-1 font-light text-muted-foreground">
+                      {fastMode && <Zap className="size-3 fill-current" aria-hidden="true" />}
+                      {reasoning === 'ultra' && <Rocket className="size-3" aria-hidden="true" />}
+                      {reasoningLabel || null}
+                    </span>
+                  )}
+                </span>
+              </>
+            ) : (
+              <>
+                <Bot className="size-4 shrink-0 text-muted-foreground" />
+                <span className="shrink-0 text-muted-foreground">Agent & model</span>
+                <span className="min-w-0 flex-1 truncate text-right">Choose agent</span>
+              </>
+            )}
             <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
           </Button>
         )}

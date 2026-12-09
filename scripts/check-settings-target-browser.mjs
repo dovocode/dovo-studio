@@ -162,9 +162,14 @@ try {
       await page.getByRole('button', { name: 'Agents page', exact: true }).click()
       await page.getByText('Viewing all projects on Empty', { exact: true }).waitFor()
       assert.equal(await profileSaveHint.count(), 0, 'Each page uses its own runtime capability')
-      await select(environments, '')
+      await page.getByRole('button', { name: 'Reset settings target', exact: true }).click()
       await page.getByRole('button', { name: 'Defaults page', exact: true }).click()
       await page.getByText('Editing all projects on all computers', { exact: true }).waitFor()
+      assert.equal(
+        await page.getByRole('button', { name: 'Reset settings target', exact: true }).count(),
+        0,
+        'Reset target hides when already on all scopes',
+      )
       await saveHint.waitFor()
       assert.equal(await page.evaluate(() => window.writes.length), 0)
     }
@@ -495,7 +500,7 @@ try {
           const heights = await fields.evaluateAll((elements) =>
             elements.map((element) => element.lastElementChild.getBoundingClientRect().height),
           )
-          assert.deepEqual(heights, [hasTouch ? 44 : 36, hasTouch ? 44 : 36, hasTouch ? 44 : 36])
+          assert.deepEqual(heights, [hasTouch ? 44 : 32, hasTouch ? 44 : 32, hasTouch ? 44 : 32])
           assert.equal(
             await target.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
             true,

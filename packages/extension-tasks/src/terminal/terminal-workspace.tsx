@@ -507,7 +507,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
         >
           <SidebarHeader />
           <div
-            className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar"
+            className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden"
             data-thread-density={density}
           >
             <div className="studio-thread-sidebar-controls studio-sidebar-controls space-y-1.5 px-3 pb-2 pt-3">

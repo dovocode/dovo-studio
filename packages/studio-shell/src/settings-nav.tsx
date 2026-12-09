@@ -122,7 +122,7 @@ function storageDescription(view?: StudioView) {
   if (view?.id === 'usage')
     return 'Usage and account limits come from paired computers. Choose a computer on this page to filter them.'
   if (!view?.settingsScope)
-    return 'Browse archived threads from paired computers and restore them when needed.'
+    return 'Browse archived threads from paired computers, restore them when needed, or delete them.'
   if (view.settingsScope === 'inherited')
     return 'Choose where defaults apply at the top of the page.'
   if (mixedPages.has(view.id))
@@ -130,6 +130,23 @@ function storageDescription(view?: StudioView) {
   return view.settingsScope === 'device'
     ? 'Saved automatically on this device.'
     : 'Each page shows the computer it uses. Changes are shared with its paired devices.'
+}
+
+function HighlightedText({ text, query }: { text: string; query: string }) {
+  const needle = query.trim()
+  if (!needle) return <>{text}</>
+  const lower = text.toLowerCase()
+  const idx = lower.indexOf(needle.toLowerCase())
+  if (idx < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded-sm bg-surface-selection px-0.5 text-foreground">
+        {text.slice(idx, idx + needle.length)}
+      </mark>
+      {text.slice(idx + needle.length)}
+    </>
+  )
 }
 
 /** Grouped desktop settings navigation, with searchable categories and storage indicators. */
@@ -372,13 +389,13 @@ export function SettingsNav({
       }}
       style={sidebarVisible ? undefined : { display: 'none' }}
       aria-label="Settings sections"
-      className="studio-navigation-sidebar studio-side-panel flex min-h-0 shrink-0 flex-col bg-background md:w-52 md:overflow-hidden lg:w-[280px]"
+      className="studio-navigation-sidebar studio-side-panel flex min-h-0 shrink-0 flex-col md:w-52 md:overflow-hidden lg:w-[280px]"
     >
       <SidebarHeader />
       <div className="studio-overview-pane flex min-h-0 flex-1 flex-col gap-3 overflow-hidden bg-sidebar px-4 py-3 md:px-1.5">
         <div className="md:hidden">
           <Select value={activeId} onValueChange={select}>
-            <SelectTrigger aria-label="Settings section" className="h-9">
+            <SelectTrigger aria-label="Settings section">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -435,14 +452,14 @@ export function SettingsNav({
                 }
                 if (event.key === 'Escape') clearSearch()
               }}
-              className="h-9 rounded-lg border-border/60 bg-background/60 pl-8 pr-8"
+              className="pl-8 pr-8"
             />
             {query ? (
               <button
                 type="button"
                 aria-label="Clear settings search"
                 onClick={clearSearch}
-                className="absolute right-1 top-1 rounded p-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="absolute right-1 top-1/2 -translate-y-1/2 rounded p-1.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <X className="size-3.5" />
               </button>
@@ -461,7 +478,13 @@ export function SettingsNav({
             {resultCount} {resultCount === 1 ? 'result' : 'results'}
           </p>
         ) : visibleHeadings.length > 2 ? (
-          <div aria-label="Settings quick jump" className="hidden flex-wrap gap-1 px-1.5 md:flex">
+          <div
+            aria-label="Settings quick jump"
+            style={{
+              maskImage: 'linear-gradient(to right, currentColor calc(100% - 18px), transparent)',
+            }}
+            className="hidden shrink-0 items-center gap-1 overflow-x-auto px-1.5 pr-5 pb-0.5 [scrollbar-width:none] md:flex"
+          >
             {visibleHeadings.map(([section, label]) => {
               const isCurrent = activeSection === section
               return (
@@ -470,10 +493,10 @@ export function SettingsNav({
                   type="button"
                   aria-label={`Jump to ${uiText(label)}`}
                   onClick={() => jumpToSection(section)}
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isCurrent
-                      ? 'bg-accent text-foreground'
-                      : 'bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground'
+                      ? 'bg-surface-selection text-foreground'
+                      : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
                   }`}
                 >
                   {uiText(label)}
@@ -532,7 +555,7 @@ export function SettingsNav({
                             aria-current={active ? 'page' : undefined}
                             aria-label={uiText(view.title)}
                             onClick={() => select(view.id)}
-                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-xl py-1 pl-2 text-left"
+                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-xl py-1 pl-3 text-left"
                           >
                             <Icon
                               size={16}
@@ -541,7 +564,7 @@ export function SettingsNav({
                               className={`shrink-0 ${active ? 'text-foreground' : 'text-muted-foreground/70'}`}
                             />
                             <span className="min-w-0 flex-1 break-words leading-snug">
-                              {uiText(view.title)}
+                              <HighlightedText text={uiText(view.title)} query={query} />
                             </span>
                           </button>
                           {Storage && label && (
@@ -551,7 +574,7 @@ export function SettingsNav({
                                   type="button"
                                   variant="ghost"
                                   size="sm"
-                                  className="size-7 shrink-0 p-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                                  className="size-7 shrink-0 rounded-lg p-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
                                   aria-label={`Settings scope for ${uiText(view.title)}`}
                                   title={label}
                                 >
@@ -584,22 +607,26 @@ export function SettingsNav({
                             </Popover.Root>
                           )}
                         </div>
-                        {fieldMatches.get(view.id)?.map((label) => (
-                          <button
-                            key={label}
-                            data-search-result
-                            type="button"
-                            onClick={() => openSetting(view.id, label)}
-                            className="ml-3 block min-h-8 w-[calc(100%-0.75rem)] rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            {uiText(label)}
-                            {view.settingsFieldRequirements?.[label] && (
-                              <span className="mt-0.5 block text-[11px]">
-                                {view.settingsFieldRequirements[label]}
-                              </span>
-                            )}
-                          </button>
-                        ))}
+                        {!!fieldMatches.get(view.id)?.length && (
+                          <div className="ml-4 mt-0.5 space-y-0.5 border-l border-border-hairline pl-2">
+                            {fieldMatches.get(view.id)?.map((label) => (
+                              <button
+                                key={label}
+                                data-search-result
+                                type="button"
+                                onClick={() => openSetting(view.id, label)}
+                                className="block min-h-7 w-full rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <HighlightedText text={uiText(label)} query={query} />
+                                {view.settingsFieldRequirements?.[label] && (
+                                  <span className="mt-0.5 block text-[11px] text-muted-foreground/80">
+                                    {view.settingsFieldRequirements[label]}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )
                   })}

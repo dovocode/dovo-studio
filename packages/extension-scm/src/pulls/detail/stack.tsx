@@ -21,8 +21,8 @@ export function PullStack({
       aria-label="Pull request stack"
       className={
         stack
-          ? 'space-y-3 rounded-lg border border-border/60 bg-card p-3 text-xs'
-          : 'border-t py-3 text-xs'
+          ? 'space-y-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-3.5 text-xs'
+          : 'space-y-2 text-xs'
       }
       title={
         !stack
@@ -31,13 +31,20 @@ export function PullStack({
       }
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Layers className="size-4 text-muted-foreground" aria-hidden />
-        <span className="mr-auto font-medium">
+        <Layers className="size-3.5 text-ink-tertiary" aria-hidden />
+        <span
+          className={
+            stack
+              ? 'mr-auto font-medium text-ink-primary'
+              : 'mr-auto text-[11px] font-medium uppercase tracking-wider text-ink-tertiary'
+          }
+        >
           {stack ? pullStackLabel(stack) : 'Build a stack'}
         </span>
         <Button
           size="sm"
           variant="outline"
+          className="h-7 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
           disabled={!connected || detail.pull.state !== 'open' || !pullHeadBranch(detail.pull)}
           onClick={onCreate}
         >
@@ -48,6 +55,7 @@ export function PullStack({
           <Button
             size="sm"
             variant="outline"
+            className="h-7 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
             disabled={!connected || detail.stale}
             onClick={onUpdate}
           >
@@ -59,7 +67,7 @@ export function PullStack({
       {stack ? (
         <>
           {!stack.complete && (
-            <p className="text-muted-foreground">
+            <p className="text-ink-secondary">
               Partial stack: refresh to verify all dependencies before updating.
             </p>
           )}
@@ -71,11 +79,13 @@ export function PullStack({
                   aria-current={pull.number === detail.pull.number ? 'true' : undefined}
                   disabled={pull.number === detail.pull.number}
                   onClick={() => onSelect(pull.number)}
-                  className={`flex w-full items-center gap-2 rounded-xl border border-transparent px-2 py-1.5 text-left hover:bg-accent/50 ${pull.number === detail.pull.number ? 'studio-selected-surface' : ''}`}
+                  className={`flex w-full items-center gap-2 rounded-[var(--radius-control)] border border-transparent px-2.5 py-1.5 text-left motion-safe:transition-colors hover:bg-control-hover ${pull.number === detail.pull.number ? 'studio-selected-surface' : ''}`}
                 >
-                  <span className="shrink-0 font-mono">#{pull.number}</span>
-                  <span className="min-w-0 flex-1 truncate">{pull.title}</span>
-                  <span className="shrink-0 text-muted-foreground">
+                  <span className="shrink-0 font-mono text-ink-tertiary">#{pull.number}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium text-ink-primary">
+                    {pull.title}
+                  </span>
+                  <span className="shrink-0 text-ink-tertiary">
                     {pull.parentNumber ? `on #${pull.parentNumber}` : 'Base PR'}
                     {pull.draft ? ' · Draft' : ''}
                   </span>
@@ -83,7 +93,7 @@ export function PullStack({
               </li>
             ))}
           </ol>
-          <p className="text-muted-foreground">
+          <p className="text-ink-tertiary">
             Review and merge parents before their dependent PRs. Update stack opens a draft for your
             agent.
           </p>

@@ -98,27 +98,27 @@ export function TaskRowMenu({
               }
             />
           )}
-          {!task.bot && (
-            <>
-              <Action
-                secondary
-                label={task.archivedAt ? uiText('Restore thread') : uiText('Archive thread')}
-                disabled={
-                  unavailable ||
-                  running ||
-                  (!!task.archivedAt && task.machineHandoff?.state === 'moved')
-                }
-                onPress={() => dismiss(actions.toggleArchived)}
-              />
-              <Action
-                secondary
-                destructive
-                label={uiText('Delete thread…')}
-                disabled={unavailable || running || task.machineHandoff?.state === 'preparing'}
-                onPress={() => dismiss(actions.deleteThread)}
-              />
-            </>
-          )}
+        </>
+      )}
+      {!task.bot && (actions.onCurrentRuntime || !!task.archivedAt) && (
+        <>
+          <Action
+            secondary
+            label={task.archivedAt ? uiText('Restore thread') : uiText('Archive thread')}
+            disabled={
+              unavailable ||
+              running ||
+              (!!task.archivedAt && task.machineHandoff?.state === 'moved')
+            }
+            onPress={() => dismiss(actions.toggleArchived)}
+          />
+          <Action
+            secondary
+            destructive
+            label={uiText('Delete thread…')}
+            disabled={unavailable || running || task.machineHandoff?.state === 'preparing'}
+            onPress={() => dismiss(actions.deleteThread)}
+          />
         </>
       )}
     </Sheet>

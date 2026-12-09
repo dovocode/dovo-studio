@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CodeXml, Eye, Layers, RotateCw } from 'lucide-react'
 import {
+  artifactLabel,
   artifactPreviewHtml,
   artifactResponseSchema,
   artifactBundleSource,
@@ -11,6 +12,7 @@ import { useWorkspace } from '@dovo/studio-core'
 import { Button, IconButton, MessageResponse, cn } from '@dovo/studio-ui'
 import { FloatingPreview, type PreviewPlacement } from '../detail/floating-preview'
 import { useArtifactPreviewTheme } from './preview-theme'
+import { ArtifactIcon } from './artifact-presentation'
 import { ArtifactSharedBadge } from './artifact-shared-badge'
 
 export function InlineArtifact({
@@ -75,7 +77,7 @@ export function InlineArtifact({
   return (
     <div
       ref={root}
-      className="my-3 min-w-0 overflow-visible rounded-xl border bg-card"
+      className="my-3 min-w-0 overflow-visible rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 shadow-2xs"
       data-inline-artifact={reference.id}
     >
       <FloatingPreview
@@ -149,8 +151,14 @@ export function InlineArtifact({
           </>
         )}
       </FloatingPreview>
-      <div className="rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-l1 px-3 py-1 text-[0.625rem] text-ink-secondary">
-        {reference.fileCount ? `${reference.fileCount} files · ` : ''}Version {reference.revision}
+      <div className="flex items-center justify-between gap-2 rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-l2/60 px-3.5 py-1.5 text-[11px] text-ink-tertiary">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ArtifactIcon format={reference.format} className="size-3.5 shrink-0" />
+          <span className="truncate font-medium text-ink-secondary">
+            {artifactLabel(reference)}
+          </span>
+        </span>
+        <span className="shrink-0 tabular-nums">Version {reference.revision}</span>
       </div>
     </div>
   )

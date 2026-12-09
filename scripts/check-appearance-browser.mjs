@@ -417,7 +417,7 @@ try {
           threadEdgeWidth: style('.studio-thread-card').borderLeftWidth,
           navigationMarkers: [
             ...document.querySelectorAll(
-              '[data-testid=effects] .studio-nav-selected, [data-testid=effects] .studio-browser-tab-select, [data-testid=effects] .studio-thread-card, [data-testid=effects] .studio-thread-child',
+              '[data-testid=effects] .studio-nav-selected, [data-testid=effects] .studio-thread-card, [data-testid=effects] .studio-thread-child',
             ),
           ].map((el) => {
             const marker = getComputedStyle(el, '::before')
@@ -428,6 +428,10 @@ try {
               content: marker.content,
             }
           }),
+          browserTabMarkerContent: getComputedStyle(
+            document.querySelector('[data-testid=effects] .studio-browser-tab-select'),
+            '::before',
+          ).content,
           sectionsMatch: [
             'backgroundImage',
             'borderColor',
@@ -485,7 +489,7 @@ try {
       )
       assert.equal(effects.threadEdgeWidth, '2px')
       assert.ok(
-        effects.navigationMarkers.length === 4 &&
+        effects.navigationMarkers.length === 3 &&
           effects.navigationMarkers.every(
             (marker) =>
               hexClose(marker.color, effects.accent) &&
@@ -498,6 +502,11 @@ try {
           scheme +
           ' navigation keeps 2px accent markers: ' +
           JSON.stringify(effects.navigationMarkers),
+      )
+      assert.equal(
+        effects.browserTabMarkerContent,
+        'none',
+        id + ' ' + scheme + ' active browser tabs omit the overlapping left accent line',
       )
       assert.ok(effects.sectionsMatch, id + ' ' + scheme + ' browser sections match threads')
       assert.equal(effects.dialog, 'none', 'Dialogs use a solid fill')
@@ -661,7 +670,7 @@ try {
       probe.remove()
       return [
         ...preview.querySelectorAll(
-          '.studio-navigation-item, .studio-nav-selected, .studio-browser-tab-select, .studio-thread-card, .studio-thread-child, .studio-settings-target',
+          '.studio-navigation-item, .studio-nav-selected, .studio-thread-card, .studio-thread-child, .studio-settings-target',
         ),
       ].map((element) => {
         const marker = getComputedStyle(element, '::before')
@@ -676,7 +685,7 @@ try {
       })
     })
     assert.ok(
-      markers.length === 7 &&
+      markers.length === 6 &&
         markers.every(
           (marker) =>
             marker.color === marker.highlight &&

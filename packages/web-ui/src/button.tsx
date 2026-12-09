@@ -8,7 +8,7 @@ import { Loader2 } from 'lucide-react'
 import { cn } from './utils.js'
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 select-none items-center whitespace-nowrap pointer-coarse:min-h-[var(--touch-target)] pointer-coarse:min-w-[var(--touch-target)] motion-reduce:transition-none focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus aria-invalid:border-status-danger-border aria-invalid:ring-[3px] aria-invalid:ring-status-danger-soft disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg:not([class*='size-']):where([width='24'],:not([width]))]:size-4 [&_svg]:shrink-0",
+  "group/button inline-flex shrink-0 select-none items-center whitespace-nowrap pointer-coarse:min-h-[var(--touch-target)] pointer-coarse:min-w-[var(--touch-target)] motion-reduce:transition-none focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus aria-invalid:border-status-danger-border aria-invalid:ring-[3px] aria-invalid:ring-status-danger-soft disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg:not([class*='size-']):where([width='24'],:not([width]))]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {

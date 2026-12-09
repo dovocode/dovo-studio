@@ -18,21 +18,38 @@ export function createConversationTurnKeys() {
       return keyed
     }
     const used = new Set<string>()
+    const assigned = new Array<string | undefined>(groups.length)
+    // A regrouping preserves the latest visible assistant reply first so an incoming steer
+    // prompt joining or splitting out of a running turn cannot unmount the active turn tree.
+    for (let index = groups.length - 1; index >= 0; index--) {
+      const group = groups[index]!
+      for (let messageIndex = group.messages.length - 1; messageIndex >= 0; messageIndex--) {
+        const message = group.messages[messageIndex]!
+        if (message.role !== 'assistant') continue
+        const existing = previous.get(message.id)
+        if (existing !== undefined && !used.has(existing)) {
+          used.add(existing)
+          assigned[index] = existing
+          break
+        }
+      }
+    }
     const next = new Map<string, string>()
-    // A regrouping preserves the latest visible reply when multiple old groups join or split.
-    const result = [...groups].reverse().map((group) => {
-      const existing = [...group.messages]
-        .reverse()
-        .map((message) => previous.get(message.id))
-        .find((key) => key !== undefined && !used.has(key))
-      const key = existing ?? String(sequence++)
-      used.add(key)
+    const result = groups.map((group, index) => {
+      let key = assigned[index]
+      if (key === undefined) {
+        const existing = group.messages
+          .map((message) => previous.get(message.id))
+          .find((candidate) => candidate !== undefined && !used.has(candidate))
+        key = existing ?? String(sequence++)
+        used.add(key)
+      }
       for (const message of group.messages) next.set(message.id, key)
       return { ...group, key }
     })
     previous = next
     previousTimeline = timeline
-    keyed = result.reverse()
+    keyed = result
     return keyed
   }
 }

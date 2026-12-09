@@ -41,7 +41,6 @@ import type { SelectRemoteProject } from '../chat/composer/composer-project'
 import { TaskEmptyState } from '../task-creation/task-empty-state'
 import { PreparationProgress } from '../chat/thread/preparation-progress'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
-import { BotMentionsStrip } from '../chat/thread/bot-mentions-strip'
 import { PlanApproval } from '../chat/thread/plan-approval'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { ActiveSubagentsStrip } from './active-subagents-strip'
@@ -154,6 +153,8 @@ export function TaskConversation({
       setComposerCollapsed(true)
   }, [collapseComposerOnScroll, minimalComposer])
   const [managePullTask, setManagePullTask] = useState<string | null>(null)
+  const [followRequest, setFollowRequest] = useState(0)
+  const followLatest = useCallback(() => setFollowRequest((revision) => revision + 1), [])
   const [pending, setPending] = useApplicationState<(PendingMessage & { scope: string })[]>([])
   const selectConversationWorkspace = useCallback(
     (store: WorkspaceContextValue) => ({
@@ -191,6 +192,8 @@ export function TaskConversation({
   const pendingScope = JSON.stringify([connection?.address, connection?.token, task.id])
   const onPending = useCallback(
     (message: PendingMessage | null) => {
+      if (message?.state === 'sending' && message.destination !== 'queue')
+        setFollowRequest((revision) => revision + 1)
       setPending((items) =>
         message
           ? [
@@ -247,6 +250,13 @@ export function TaskConversation({
     const filtered = visiblePending.filter((item) => item.destination !== 'queue')
     return filtered.length ? filtered : EMPTY_THREAD_PENDING
   }, [visiblePending])
+  const activeRunningTurnId = useMemo(
+    () =>
+      status === 'running'
+        ? [...(turns ?? [])].reverse().find((turn) => turn.status === 'running')?.id
+        : undefined,
+    [status, turns],
+  )
   const startingMessage = startingConversationMessage(task)
   const queueTask = useMemo(
     () => ({
@@ -265,7 +275,11 @@ export function TaskConversation({
           ? [
               ...messages,
               ...(startingMessage ? [startingMessage] : []),
-              ...threadPending.map((item) => item.message),
+              ...threadPending.map((item) =>
+                activeRunningTurnId && item.state !== 'failed' && !item.message.turnId
+                  ? { ...item.message, turnId: activeRunningTurnId }
+                  : item.message,
+              ),
             ]
           : messages,
       queue,
@@ -285,6 +299,7 @@ export function TaskConversation({
       status,
       compactions,
       threadPending,
+      activeRunningTurnId,
       startingMessage,
       task.archived,
       task.autoProjectFallback,
@@ -417,6 +432,7 @@ export function TaskConversation({
                   </>
                 }
                 active={visible}
+                followRequest={followRequest}
                 onReadingHistory={readingHistory}
                 onManagePulls={() => setManagePullTask(task.id)}
                 task={displayedTask}
@@ -507,7 +523,6 @@ export function TaskConversation({
               <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
               <ActiveSubagentsStrip task={task} onOpenAgents={onOpenAgents} />
-              <BotMentionsStrip task={task} />
             </>
           )}
           <div
@@ -530,7 +545,12 @@ export function TaskConversation({
                 onWorkspaceMoving={setProjectMoving}
                 onSelectRemote={onSelectRemote}
                 queuedMessages={
-                  <ComposerActivity key={task.id} task={queueTask} pending={visiblePending} />
+                  <ComposerActivity
+                    key={task.id}
+                    task={queueTask}
+                    pending={visiblePending}
+                    onSteer={followLatest}
+                  />
                 }
                 onPending={onPending}
                 onAside={onAside}

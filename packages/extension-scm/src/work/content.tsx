@@ -728,6 +728,7 @@ export function WorkContent({
             <Button
               size="icon"
               variant="ghost"
+              className="size-8"
               aria-label={preview && mode === 'pipelines' ? 'Back to runs' : `Back to ${mode}`}
               onClick={() => (onBack ? onBack() : setSelected(''))}
             >
@@ -738,23 +739,99 @@ export function WorkContent({
           <Button
             size="sm"
             variant="ghost"
+            className="h-8 gap-1.5 text-xs"
             disabled={!readConnected || busy}
             onClick={() => reload((v) => v + 1)}
           >
             <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} /> {uiText('Refresh')}
           </Button>
+          {(issue || pipeline) && (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <Button
+                  size="icon"
+                  className="size-8"
+                  variant="ghost"
+                  aria-label={issue ? 'Issue actions' : 'Pipeline actions'}
+                  disabled={!connected || busy || stale || !options || !!workOptionsError}
+                >
+                  <MoreHorizontal className="size-4" />
+                </Button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={6}
+                  className="z-50 min-w-44 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-xl"
+                >
+                  {issue && (
+                    <>
+                      <DropdownMenu.Item
+                        className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                        onSelect={() => setForm('edit')}
+                      >
+                        Edit issue
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                        onSelect={() => setForm('comment')}
+                      >
+                        Comment
+                      </DropdownMenu.Item>
+                      {options?.provider === 'jira' && (
+                        <DropdownMenu.Item
+                          className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                          onSelect={() => setForm('transition')}
+                        >
+                          Change status
+                        </DropdownMenu.Item>
+                      )}
+                    </>
+                  )}
+                  {pipeline && options?.pipelineActions.includes('run') && (
+                    <DropdownMenu.Item
+                      className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                      onSelect={() => setForm('run')}
+                    >
+                      Run pipeline
+                    </DropdownMenu.Item>
+                  )}
+                  {pipeline &&
+                    options?.pipelineActions
+                      .filter((action) => action !== 'run')
+                      .filter((action) => pipelineActionAllowed(action, pipeline.run.status))
+                      .map((action) => (
+                        <DropdownMenu.Item
+                          key={action}
+                          className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover data-[disabled]:opacity-40"
+                          disabled={
+                            (action === 'enable' || action === 'disable') &&
+                            !pipeline.run.definition
+                          }
+                          onSelect={() => {
+                            setError('')
+                            setConfirm(action)
+                          }}
+                        >
+                          {action[0]!.toUpperCase() + action.slice(1)}
+                        </DropdownMenu.Item>
+                      ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          )}
         </PageHeader>
       )}
       <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${pane ? 'studio-page-pane' : ''}`}>
         {!selected && collectionHeader}
-        <div className="px-5 py-4">
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            {!selected && (
+        <div className={selected ? 'px-5 py-5' : 'mx-auto max-w-5xl px-5 py-4'}>
+          {!selected && (
+            <div className="mb-4 flex flex-wrap items-center gap-2">
               <div className="relative min-w-48 flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-ink-tertiary" />
                 <Input
                   aria-label={`Search ${mode}`}
-                  className="h-9 pl-9 text-sm"
+                  className="h-9 bg-surface-l2 pl-9 text-sm"
                   placeholder={
                     mode === 'issues'
                       ? 'Search issues, people, labels…'
@@ -764,25 +841,22 @@ export function WorkContent({
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </div>
-            )}
-
-            {!selected && mode === 'issues' && (
-              <ChoicePicker
-                className="h-8 w-auto min-w-36"
-                aria-label="Issue state"
-                value={state}
-                onValueChange={(v) => {
-                  setState(v)
-                  setCursor(undefined)
-                }}
-              >
-                <option value="all">All states</option>
-                {options?.issueStates.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </ChoicePicker>
-            )}
-            {!selected && (
+              {mode === 'issues' && (
+                <ChoicePicker
+                  className="h-9 w-auto min-w-36 bg-surface-l2 text-xs"
+                  aria-label="Issue state"
+                  value={state}
+                  onValueChange={(v) => {
+                    setState(v)
+                    setCursor(undefined)
+                  }}
+                >
+                  <option value="all">All states</option>
+                  {options?.issueStates.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </ChoicePicker>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -792,104 +866,28 @@ export function WorkContent({
                 <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} />{' '}
                 {uiText('Refresh')}
               </Button>
-            )}
-
-            {!selected && mode === 'issues' && options?.issues && (
-              <Button
-                size="sm"
-                disabled={!connected || busy || stale || !options || !!workOptionsError}
-                onClick={() => setForm('create')}
-              >
-                New issue
-              </Button>
-            )}
-            {!selected && mode === 'pipelines' && options?.pipelineActions.includes('run') && (
-              <Button
-                size="sm"
-                disabled={!connected || busy || stale || !options || !!workOptionsError}
-                onClick={() => setForm('run')}
-              >
-                Run pipeline
-              </Button>
-            )}
-            {selected && (issue || pipeline) && (
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button
-                    size="icon"
-                    className="size-8"
-                    variant="ghost"
-                    aria-label={issue ? 'Issue actions' : 'Pipeline actions'}
-                    disabled={!connected || busy || stale || !options || !!workOptionsError}
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content
-                    align="end"
-                    sideOffset={6}
-                    className="z-50 min-w-44 rounded-lg border bg-popover p-1 shadow-xl"
-                  >
-                    {issue && (
-                      <>
-                        <DropdownMenu.Item
-                          className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent"
-                          onSelect={() => setForm('edit')}
-                        >
-                          Edit issue
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent"
-                          onSelect={() => setForm('comment')}
-                        >
-                          Comment
-                        </DropdownMenu.Item>
-                        {options?.provider === 'jira' && (
-                          <DropdownMenu.Item
-                            className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent"
-                            onSelect={() => setForm('transition')}
-                          >
-                            Change status
-                          </DropdownMenu.Item>
-                        )}
-                      </>
-                    )}
-                    {pipeline && options?.pipelineActions.includes('run') && (
-                      <DropdownMenu.Item
-                        className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent"
-                        onSelect={() => setForm('run')}
-                      >
-                        Run pipeline
-                      </DropdownMenu.Item>
-                    )}
-                    {pipeline &&
-                      options?.pipelineActions
-                        .filter((action) => action !== 'run')
-                        .filter((action) => pipelineActionAllowed(action, pipeline.run.status))
-                        .map((action) => (
-                          <DropdownMenu.Item
-                            key={action}
-                            className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
-                            disabled={
-                              (action === 'enable' || action === 'disable') &&
-                              !pipeline.run.definition
-                            }
-                            onSelect={() => {
-                              setError('')
-                              setConfirm(action)
-                            }}
-                          >
-                            {action[0]!.toUpperCase() + action.slice(1)}
-                          </DropdownMenu.Item>
-                        ))}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            )}
-          </div>
+              {mode === 'issues' && options?.issues && (
+                <Button
+                  size="sm"
+                  disabled={!connected || busy || stale || !options || !!workOptionsError}
+                  onClick={() => setForm('create')}
+                >
+                  New issue
+                </Button>
+              )}
+              {mode === 'pipelines' && options?.pipelineActions.includes('run') && (
+                <Button
+                  size="sm"
+                  disabled={!connected || busy || stale || !options || !!workOptionsError}
+                  onClick={() => setForm('run')}
+                >
+                  Run pipeline
+                </Button>
+              )}
+            </div>
+          )}
           {!selected && (
-            <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="mb-3 flex items-center gap-2 text-xs text-ink-tertiary">
               <span>
                 {visibleRows.length}
                 {search ? ` of ${rows.length}` : ''} on this page
@@ -901,88 +899,112 @@ export function WorkContent({
               )}
             </div>
           )}
-          {!connected && (
-            <p role="status" className="mb-3 text-sm text-muted-foreground">
-              {readConnected
-                ? 'Original computer offline · reading through an available source. Changes remain unavailable.'
-                : `Offline · showing loaded ${mode}. Connect to refresh or make changes.`}
-            </p>
-          )}
-          {busy && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading…
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="my-3 break-words text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          {error && selected === initialSelected && initialSourceURL && (
-            <a
-              data-dovo-external
-              href={initialSourceURL}
-              target="_blank"
-              rel="noreferrer"
-              className="my-3 inline-block text-sm underline"
-            >
-              Open original source
-            </a>
-          )}
-          {stale && !!(issue || pipeline || rows.length) && (
-            <p className="text-sm text-muted-foreground">
-              {connected
-                ? 'Showing cached results while checking for updates.'
-                : 'Showing saved results. Reconnect for live updates.'}
-            </p>
-          )}
-          {jiraSourceId && workOptionsError && (
-            <div role="alert" className="my-3 flex items-center gap-3 text-sm text-destructive">
-              <span>Issue actions: {workOptionsError}</span>
-              <Button size="sm" variant="outline" onClick={() => reloadOptions((v) => v + 1)}>
-                Retry actions
-              </Button>
-            </div>
-          )}
-          {message && (
-            <p role="status" className="my-3 text-sm">
-              {message}
-            </p>
-          )}
-          {!selected && (mode === 'issues' ? options?.issueNotice : options?.pipelineNotice) && (
-            <p role="status" className="mb-3 text-xs text-muted-foreground">
-              {mode === 'issues' ? options?.issueNotice : options?.pipelineNotice}
-            </p>
-          )}
+          <div
+            className={
+              selected ? 'mx-auto max-w-4xl space-y-2.5 empty:hidden' : 'space-y-2.5 empty:hidden'
+            }
+          >
+            {!connected && (
+              <p
+                role="status"
+                className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary"
+              >
+                {readConnected
+                  ? 'Original computer offline · reading through an available source. Changes remain unavailable.'
+                  : `Offline · showing loaded ${mode}. Connect to refresh or make changes.`}
+              </p>
+            )}
+            {busy && (
+              <p role="status" className="mb-3 text-xs text-ink-secondary">
+                Loading…
+              </p>
+            )}
+            {error && (
+              <p
+                role="alert"
+                className="mb-3 break-words rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
+              >
+                {error}
+              </p>
+            )}
+            {error && selected === initialSelected && initialSourceURL && (
+              <a
+                data-dovo-external
+                href={initialSourceURL}
+                target="_blank"
+                rel="noreferrer"
+                className="mb-3 inline-block text-xs font-medium text-ink-accent underline underline-offset-4"
+              >
+                Open original source
+              </a>
+            )}
+            {stale && !!(issue || pipeline || rows.length) && (
+              <p className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary">
+                {connected
+                  ? 'Showing cached results while checking for updates.'
+                  : 'Showing saved results. Reconnect for live updates.'}
+              </p>
+            )}
+            {jiraSourceId && workOptionsError && (
+              <div
+                role="alert"
+                className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
+              >
+                <span>Issue actions: {workOptionsError}</span>
+                <Button size="sm" variant="outline" onClick={() => reloadOptions((v) => v + 1)}>
+                  Retry actions
+                </Button>
+              </div>
+            )}
+            {message && (
+              <p
+                role="status"
+                className="mb-3 rounded-[var(--radius-control)] border border-status-success/25 bg-status-success/10 px-3.5 py-2 text-xs text-status-success"
+              >
+                {message}
+              </p>
+            )}
+            {!selected && (mode === 'issues' ? options?.issueNotice : options?.pipelineNotice) && (
+              <p role="status" className="mb-3 text-xs text-ink-secondary">
+                {mode === 'issues' ? options?.issueNotice : options?.pipelineNotice}
+              </p>
+            )}
+          </div>
           {!selected && (
-            <div className="divide-y">
+            <div
+              className={
+                visibleRows.length
+                  ? 'overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 divide-y divide-border-hairline'
+                  : ''
+              }
+            >
               {visibleRows.map((row) => (
                 <button
                   type="button"
                   key={row.id}
-                  className="block w-full min-w-0 rounded-xl p-3 text-left hover:bg-muted/50"
+                  className="block w-full min-w-0 px-4 py-3 text-left transition-colors hover:bg-control-hover"
                   onClick={() => setSelected(row.id)}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     {'status' in row ? (
                       <PipelineState status={row.status} />
                     ) : (
-                      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-ink-secondary">
                         <CircleDot className="size-3.5" />
                         {row.state}
                       </span>
                     )}
-                    <span className="text-xs text-muted-foreground">
+                    <span className="font-mono text-xs text-ink-tertiary">
                       {'status' in row ? `Run ${row.number || row.id}` : issueLabel(row.id)}
                     </span>
-                    <span className="ml-auto text-xs text-muted-foreground">
+                    <span className="ml-auto text-xs tabular-nums text-ink-tertiary">
                       {formatDate(row.updatedAt)}
                     </span>
                   </div>
-                  <span className="my-1.5 block break-words text-sm font-medium leading-relaxed">
+                  <span className="my-1.5 block break-words text-sm font-medium leading-snug text-ink-primary">
                     {row.title}
                   </span>
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary">
                     {'status' in row ? (
                       <>
                         <span className="inline-flex min-w-0 items-center gap-1">
@@ -996,17 +1018,20 @@ export function WorkContent({
                       <>
                         <span>{row.author}</span>
                         {row.priority && (
-                          <span className="rounded border border-primary/20 bg-primary/5 px-1.5 py-0.5 text-foreground">
+                          <span className="rounded border border-border-default bg-surface-l2 px-1.5 py-0.5 text-[11px] font-medium text-ink-primary">
                             Priority: {row.priority}
                           </span>
                         )}
-                        <span className="text-foreground/80">
+                        <span className="text-ink-secondary">
                           {(row.assigneeNames ?? row.assignees).length
                             ? `Assigned to ${(row.assigneeNames ?? row.assignees).join(', ')}`
                             : 'Unassigned'}
                         </span>
                         {row.labels.slice(0, 3).map((label) => (
-                          <span className="rounded bg-muted px-1.5 py-0.5" key={label}>
+                          <span
+                            className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px]"
+                            key={label}
+                          >
                             {label}
                           </span>
                         ))}
@@ -1021,7 +1046,7 @@ export function WorkContent({
                 </button>
               ))}
               {!busy && !error && visibleRows.length === 0 && (
-                <p className="py-8 text-muted-foreground">
+                <p className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 py-8 text-center text-sm text-ink-secondary">
                   {search
                     ? 'No matches on this page. Clear the search or load the next page.'
                     : `No ${mode} to show.`}

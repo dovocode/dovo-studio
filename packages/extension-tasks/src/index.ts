@@ -46,7 +46,7 @@ export const tasksExtension = defineStudioExtension(
     {
       id: 'activity-inbox',
       title: 'Inbox',
-      icon: 'tasks',
+      icon: 'inbox',
       order: -0.15,
       keywords: 'inbox attention approvals needs you triage notifications',
       load: () => import('./unified/activity-inbox-view'),

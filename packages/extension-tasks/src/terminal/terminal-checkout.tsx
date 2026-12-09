@@ -137,7 +137,7 @@ export function TerminalCheckoutControls({
   disabled: boolean
 }) {
   if (!checkout.repositoryId) return null
-  const className = 'h-7 w-auto max-w-full border-0 bg-transparent text-xs shadow-none'
+  const className = 'h-7 w-auto max-w-full border-0 bg-transparent bg-none text-xs shadow-none'
   return (
     <>
       <ChoicePicker

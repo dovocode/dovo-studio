@@ -80,6 +80,8 @@ type Entry = {
   workspace: boolean
   /** Selected page, including temporary menu underlays; independent of frame subscribers. */
   foreground: boolean
+  /** Studio UI is already raised above this live view while an overlay or preview drag is active. */
+  overlayRaised?: boolean
   /** Existing live opener retained beneath this preview and Studio's controls. */
   previewBackgroundKey?: string
   openedLinks: string[]
@@ -131,6 +133,16 @@ const MAX_OPENED_LINKS = 20
 const MAX_POPUPS = 2
 const MAX_EXTENSION_TAB_EVENTS = 20
 const SELECTION_TIMEOUT = 3000
+function setBoundsIfChanged(view: WebContentsView, bounds: Electron.Rectangle) {
+  const previous = view.getBounds()
+  if (
+    previous.x !== bounds.x ||
+    previous.y !== bounds.y ||
+    previous.width !== bounds.width ||
+    previous.height !== bounds.height
+  )
+    view.setBounds(bounds)
+}
 /** A live renderer can be shown while images or other subresources are still loading. */
 async function loadUntilReady(entry: Entry, url: string) {
   const cookiesReady = entry.cookiesReady?.()
@@ -310,6 +322,7 @@ export function registerBrowser(
     const foreground = visible || (occluded && entry.foreground)
     const selectionChanged = entry.foreground !== foreground
     entry.foreground = foreground
+    if (!visible) entry.overlayRaised = false
     syncBackgroundThrottling(entry)
     if (!entry.workspace && !entry.contents.isDestroyed()) {
       entry.contents.setAudioMuted(!visible && !occluded)
@@ -339,6 +352,7 @@ export function registerBrowser(
     // the live call in a hidden view until the renderer catches up with tab selection.
     if (entry.window.contentView.children.at(-1) !== entry.view)
       entry.window.contentView.addChildView(entry.view)
+    entry.overlayRaised = false
     entry.inactiveAt = undefined
     entry.restoreFocus = false
     setVisible(entry, true)
@@ -2234,6 +2248,10 @@ export function registerBrowser(
           if (background) setVisible(background, false)
           entry.previewBackgroundKey = undefined
         }
+        const wasOverlay = !!entry.overlayRaised
+        const wasVisible = entry.view.getVisible()
+        const wasForeground = entry.foreground
+        const wasFullscreen = !!entry.fullscreenBounds
         exitFullscreen(entry)
         entry.restoreFocus = !!(
           command.preserveFocus &&
@@ -2243,11 +2261,12 @@ export function registerBrowser(
         // focus and return it only if the user has not interacted with Studio meanwhile.
         // Raise the real Studio controls over the still-running page. Plain auxiliary
         // windows retain the old hide behavior; Studio windows have sibling UI views.
-        const overlay = command.occluded && entry.view.getVisible() && raiseStudioOverlay(window)
+        const overlay = command.occluded && wasVisible && raiseStudioOverlay(window)
+        entry.overlayRaised = !!overlay
         if (!overlay || !command.preserveFocus) focusStudio(entry)
         if (overlay && command.bounds) {
           const bounds = browserViewBounds(window, command.bounds)
-          if (bounds) entry.view.setBounds(bounds)
+          if (bounds) setBoundsIfChanged(entry.view, bounds)
         }
         if (
           overlay &&
@@ -2256,8 +2275,10 @@ export function registerBrowser(
         ) {
           const background = views.get(JSON.stringify([window.id, entry.previewBackgroundKey]))
           const bounds = browserViewBounds(window, command.background.bounds)
-          if (background && bounds) background.view.setBounds(bounds)
+          if (background && bounds) setBoundsIfChanged(background.view, bounds)
         }
+        if (wasOverlay && overlay && wasForeground && !wasFullscreen && !command.preserveFocus)
+          return
         setVisible(entry, !!overlay, command.occluded)
         if (!entry.foreground) entry.inactiveAt ??= Date.now()
         prune()
@@ -2297,7 +2318,7 @@ export function registerBrowser(
         const backgroundBounds = browserViewBounds(window, command.background.bounds)
         if (backgroundBounds) {
           retained.inactiveAt = undefined
-          retained.view.setBounds(backgroundBounds)
+          setBoundsIfChanged(retained.view, backgroundBounds)
           // Paint the live opener immediately, including while the child loads.
           setVisible(retained, true)
           raiseStudioOverlay(window)
@@ -2394,16 +2415,7 @@ export function registerBrowser(
         return
       }
       if (entry.fullscreenBounds) entry.fullscreenBounds = bounds
-      else {
-        const previous = entry.view.getBounds()
-        if (
-          previous.x !== bounds.x ||
-          previous.y !== bounds.y ||
-          previous.width !== bounds.width ||
-          previous.height !== bounds.height
-        )
-          entry.view.setBounds(bounds)
-      }
+      else setBoundsIfChanged(entry.view, bounds)
       const retrying = entry.failedLoadUrl === url
       if (entry.url !== url || retrying) {
         entry.failedLoadUrl = undefined
@@ -2466,6 +2478,7 @@ export function registerBrowser(
         entry.emulation = undefined
       }
       // Keep the selected page above retained siblings without reattaching it on every resize.
+      entry.overlayRaised = false
       if (window.contentView.children.at(-1) !== entry.view)
         window.contentView.addChildView(entry.view)
       setVisible(entry, true)

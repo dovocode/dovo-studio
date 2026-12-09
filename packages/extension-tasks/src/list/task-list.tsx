@@ -2,7 +2,7 @@ import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
 import { NeedsYouInbox } from './needs-you-inbox'
-import { DensityMenu } from '../unified/density-menu'
+import { DensitySegmented } from '../unified/density-menu'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
   addRecentSearch,
@@ -896,12 +896,12 @@ export function TaskList({
   }, [query])
   return (
     <aside
-      className="studio-task-sidebar flex h-full w-full min-w-0 flex-col bg-background"
+      className="studio-task-sidebar flex h-full w-full min-w-0 flex-col"
       aria-label="Thread sidebar"
       data-thread-density={density}
     >
       <SidebarHeader />
-      <div className="studio-overview-pane studio-thread-list-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-sidebar">
+      <div className="studio-overview-pane studio-thread-list-pane flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 px-3 pt-3 pb-2">
           <div className="flex items-center gap-1">
             <SearchField
@@ -1017,12 +1017,21 @@ export function TaskList({
                     hidden={!viewOptionsOpen}
                     align="end"
                     sideOffset={6}
-                    data-surface="solid"
-                    className="z-50 flex items-center gap-1 rounded-xl border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-lg"
+                    onCloseAutoFocus={(event) => {
+                      if (document.querySelector('[role="dialog"]')) event.preventDefault()
+                    }}
+                    className="studio-menu-surface z-[var(--z-popover)] w-64 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
                   >
-                    <DensityMenu label={uiText('Thread density')} />
-                    <SectionOrderDialog />
-                    <WorkspaceRowLayoutSettings initialKind="thread" compact />
+                    <DensitySegmented label={uiText('Thread density')} />
+                    <div className="my-1.5 border-t border-border-hairline" />
+                    <div className="grid gap-0.5">
+                      <SectionOrderDialog menuItem onOpen={() => setViewOptionsOpen(false)} />
+                      <WorkspaceRowLayoutSettings
+                        initialKind="thread"
+                        trigger="menu-item"
+                        onTriggerClick={() => setViewOptionsOpen(false)}
+                      />
+                    </div>
                   </Popover.Content>
                 </Popover.Portal>
               </Popover.Root>

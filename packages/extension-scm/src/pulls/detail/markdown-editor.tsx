@@ -30,14 +30,17 @@ export function PullMarkdownEditor({
     })
   }
   return (
-    <div className="overflow-hidden rounded-xl border focus-within:border-primary">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b p-2">
-        <div className="flex shrink-0 gap-1" aria-label="Editor mode">
+    <div className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 focus-within:border-border-focus">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3 py-2">
+        <div
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 p-0.5"
+          aria-label="Editor mode"
+        >
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className={!preview ? 'studio-selected-surface' : undefined}
+            className={`h-6 px-2.5 text-xs ${!preview ? 'bg-surface-l3 text-ink-primary shadow-xs hover:bg-surface-l3' : 'text-ink-secondary hover:text-ink-primary'}`}
             aria-pressed={!preview}
             disabled={disabled}
             onClick={() => setPreview(false)}
@@ -48,7 +51,7 @@ export function PullMarkdownEditor({
             type="button"
             size="sm"
             variant="ghost"
-            className={preview ? 'studio-selected-surface' : undefined}
+            className={`h-6 px-2.5 text-xs ${preview ? 'bg-surface-l3 text-ink-primary shadow-xs hover:bg-surface-l3' : 'text-ink-secondary hover:text-ink-primary'}`}
             aria-pressed={preview}
             onClick={() => setPreview(true)}
           >
@@ -88,14 +91,14 @@ export function PullMarkdownEditor({
         )}
       </div>
       {preview ? (
-        <div className="min-h-40 p-4 text-sm">
+        <div className="min-h-36 p-4 text-sm">
           <MessageResponse baseURL={baseURL}>{value || 'Nothing to preview.'}</MessageResponse>
         </div>
       ) : (
         <Textarea
           ref={input}
           aria-label="PR action body"
-          className="min-h-40 rounded-none border-0 shadow-none focus-visible:ring-0"
+          className="min-h-36 rounded-none border-0 bg-transparent px-4 py-3 text-sm shadow-none focus-visible:ring-0"
           value={value}
           disabled={disabled}
           maxLength={60000}

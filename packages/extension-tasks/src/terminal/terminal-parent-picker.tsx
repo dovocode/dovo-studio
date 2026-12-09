@@ -17,7 +17,7 @@ export function TerminalParentPicker({
   return (
     <ChoicePicker
       aria-label="Parent terminal"
-      className="h-7 w-auto max-w-44 border-0 bg-transparent text-xs shadow-none"
+      className="h-7 w-auto max-w-44 border-0 bg-transparent bg-none text-xs shadow-none"
       value={value}
       onValueChange={onChange}
       disabled={disabled}

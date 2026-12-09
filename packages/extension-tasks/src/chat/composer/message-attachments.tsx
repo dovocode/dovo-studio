@@ -8,7 +8,7 @@ import {
 } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { EditChatImage } from './chat-image-edit-context'
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef } from 'react'
 import { ConversationVisibilityContext } from '../conversation-visibility'
 import { File, FileImage, X, Pencil } from 'lucide-react'
 import {
@@ -51,23 +51,6 @@ export function MessageAttachments({
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const generation = useRef(0)
-  const compactRow = useRef<HTMLDivElement>(null)
-  const strip = useRef<HTMLDivElement>(null)
-  const [overflowing, setOverflowing] = useState(false)
-  useEffect(() => {
-    const row = compactRow.current
-    const list = strip.current
-    if (!compact || files.length !== 1 || !row || !list) {
-      setOverflowing(false)
-      return
-    }
-    const measure = () => setOverflowing(list.scrollWidth > row.clientWidth)
-    const observer = new ResizeObserver(measure)
-    observer.observe(row)
-    observer.observe(list)
-    measure()
-    return () => observer.disconnect()
-  }, [compact, files])
   const [preview, setPreview] = useApplicationState<AttachmentRead | null>(null),
     [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false)
@@ -141,112 +124,210 @@ export function MessageAttachments({
   if (!files.length) return null
   return (
     <div
-      ref={compactRow}
       data-compact-attachments={compact || undefined}
-      className={`flex min-w-0 py-0.5 ${compact ? 'flex-row items-center gap-2' : 'flex-col gap-1'}`}
+      className={`flex min-w-0 ${compact ? 'flex-row items-center gap-2 py-0.5' : 'flex-col gap-1 py-0.5'}`}
       aria-label={remove ? 'Draft attachments' : 'Message attachments'}
     >
       {compact && (
-        <span
-          className={
-            files.length > 1 || overflowing
-              ? 'shrink-0 text-[0.6875rem] tabular-nums text-muted-foreground'
-              : 'sr-only'
-          }
-        >
+        <span className="sr-only">
           {files.length} {files.length === 1 ? 'file' : 'files'}
         </span>
       )}
       <div
-        ref={strip}
         className={
           compact
-            ? 'flex min-w-0 flex-1 flex-row flex-nowrap! gap-1 overflow-x-auto overscroll-contain'
+            ? 'flex min-w-0 flex-1 flex-row flex-wrap items-center gap-2'
             : 'flex max-h-40 min-w-0 flex-col gap-1 overflow-y-auto overscroll-contain'
         }
       >
-        {files.map((file) => (
-          <div
-            key={file.id}
-            className={`flex min-w-0 shrink-0 items-center border ${compact ? 'max-w-52 rounded-md border-border/50 bg-muted/20 px-0.5' : 'w-full rounded-lg border-border/60 bg-muted/30 px-1'}`}
-          >
-            <button
-              type="button"
-              className={`flex min-w-0 flex-1 items-center rounded-md px-1 [@media(pointer:coarse)]:min-h-11 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 ${compact ? 'min-h-7 gap-1.5' : 'min-h-8 gap-2'}`}
-              disabled={!connected || busy || disabled}
-              onClick={() => void open(file)}
-              aria-label={`Preview ${file.name}`}
-              title={`${file.name} · ${fileSizeLabel(file.size)}`}
-            >
-              {isImageAttachment(file) ? (
-                previews?.get(file.id) ? (
-                  <img
-                    src={previews.get(file.id)}
-                    alt={file.name}
-                    className={`${compact ? 'size-5 rounded' : 'size-7 rounded-md'} shrink-0 border border-border object-cover`}
+        {files.map((file) => {
+          const isImage = isImageAttachment(file)
+          const canEditImage =
+            !!edit && ['image/png', 'image/jpeg', 'image/webp'].includes(file.mime)
+          if (compact && isImage) {
+            return (
+              <div
+                key={file.id}
+                className="group relative size-16 shrink-0 rounded-xl border border-border/70 bg-muted/40 shadow-xs transition-colors hover:border-border"
+              >
+                <button
+                  type="button"
+                  className="block size-full overflow-hidden rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
+                  disabled={!connected || busy || disabled}
+                  onClick={() => void open(file)}
+                  aria-label={`Preview ${file.name}`}
+                  title={`${file.name} · ${fileSizeLabel(file.size)}`}
+                >
+                  {previews?.get(file.id) ? (
+                    <img
+                      src={previews.get(file.id)}
+                      alt={file.name}
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <AttachmentThumbnail taskId={taskId} file={file} compact />
+                  )}
+                </button>
+                {remove && (
+                  <button
+                    type="button"
+                    className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-background/85 text-foreground/85 shadow-xs ring-1 ring-border/70 backdrop-blur-xs transition-colors hover:bg-background hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
+                    aria-label={`Remove ${file.name}`}
+                    title={`Remove ${file.name}`}
+                    disabled={!connected || busy || disabled}
+                    onClick={() => void remove(file.id)}
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+                <div className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-0.5 rounded-lg bg-background/85 p-0.5 opacity-0 shadow-xs ring-1 ring-border/60 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+                  <ImageOcr
+                    compact
+                    taskId={taskId}
+                    file={file}
+                    disabled={disabled || busy}
+                    attachText={attachText}
                   />
+                  {canEditImage && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-5 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7"
+                      aria-label={`Edit ${file.name}`}
+                      title={`Edit ${file.name}`}
+                      disabled={!connected || busy || disabled}
+                      onClick={() => void edit(file.id)}
+                    >
+                      <Pencil className="size-3" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )
+          }
+          if (compact) {
+            return (
+              <div
+                key={file.id}
+                className="group relative flex h-16 max-w-52 shrink-0 items-center rounded-xl border border-border/70 bg-card/80 transition-colors hover:border-border hover:bg-accent/40 dark:bg-muted/30 dark:hover:bg-muted/45"
+              >
+                <button
+                  type="button"
+                  className="flex size-full min-w-0 items-center gap-2.5 rounded-[inherit] pl-2.5 pr-8 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40"
+                  disabled={!connected || busy || disabled}
+                  onClick={() => void open(file)}
+                  aria-label={`Preview ${file.name}`}
+                  title={`${file.name} · ${fileSizeLabel(file.size)}`}
+                >
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-muted/70 text-muted-foreground">
+                    <File className="size-4" />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {file.name}
+                    </span>
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      {fileSizeLabel(file.size)}
+                    </span>
+                  </span>
+                </button>
+                {remove && (
+                  <button
+                    type="button"
+                    className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
+                    aria-label={`Remove ${file.name}`}
+                    title={`Remove ${file.name}`}
+                    disabled={!connected || busy || disabled}
+                    onClick={() => void remove(file.id)}
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
+            )
+          }
+          return (
+            <div
+              key={file.id}
+              className="flex w-full min-w-0 shrink-0 items-center rounded-lg border border-border/60 bg-muted/30 px-1"
+            >
+              <button
+                type="button"
+                className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+                disabled={!connected || busy || disabled}
+                onClick={() => void open(file)}
+                aria-label={`Preview ${file.name}`}
+                title={`${file.name} · ${fileSizeLabel(file.size)}`}
+              >
+                {isImage ? (
+                  previews?.get(file.id) ? (
+                    <img
+                      src={previews.get(file.id)}
+                      alt={file.name}
+                      className="size-7 shrink-0 rounded-md border border-border object-cover"
+                    />
+                  ) : (
+                    <AttachmentThumbnail taskId={taskId} file={file} compact={false} />
+                  )
                 ) : (
-                  <AttachmentThumbnail taskId={taskId} file={file} compact={compact} />
-                )
-              ) : (
-                <span
-                  className={`flex ${compact ? 'size-5 rounded' : 'size-7 rounded-md'} shrink-0 items-center justify-center bg-muted text-muted-foreground`}
-                >
-                  <File className="size-4" />
-                </span>
-              )}
-              <span className="flex min-w-0 flex-1 items-center gap-2">
-                <span
-                  className={`min-w-0 flex-1 truncate ${compact ? 'text-xs' : 'text-[0.8125rem] font-medium'}`}
-                >
-                  {file.name}
-                </span>
-                {!compact && (
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                    <File className="size-4" />
+                  </span>
+                )}
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
+                    {file.name}
+                  </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {fileSizeLabel(file.size)}
                   </span>
-                )}
-              </span>
-            </button>
-            {isImageAttachment(file) && (
-              <ImageOcr
-                taskId={taskId}
-                file={file}
-                disabled={disabled || busy}
-                attachText={attachText}
-              />
-            )}
-            {edit && ['image/png', 'image/jpeg', 'image/webp'].includes(file.mime) && (
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="size-7 shrink-0 rounded-md text-muted-foreground [@media(pointer:coarse)]:size-11"
-                aria-label={`Edit ${file.name}`}
-                disabled={!connected || busy || disabled}
-                onClick={() => void edit(file.id)}
-              >
-                <Pencil className="size-3.5" />
-              </Button>
-            )}
-            {!remove && isImageAttachment(file) && (
-              <EditChatImage compact source={{ taskId, attachmentId: file.id }} label={file.name} />
-            )}
-            {remove && (
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="size-7 shrink-0 rounded-md text-muted-foreground [@media(pointer:coarse)]:size-11"
-                aria-label={`Remove ${file.name}`}
-                disabled={!connected || busy || disabled}
-                onClick={() => void remove(file.id)}
-              >
-                <X className="size-3.5" />
-              </Button>
-            )}
-          </div>
-        ))}
+                </span>
+              </button>
+              {isImage && (
+                <ImageOcr
+                  taskId={taskId}
+                  file={file}
+                  disabled={disabled || busy}
+                  attachText={attachText}
+                />
+              )}
+              {canEditImage && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 shrink-0 rounded-md text-muted-foreground [@media(pointer:coarse)]:size-11"
+                  aria-label={`Edit ${file.name}`}
+                  disabled={!connected || busy || disabled}
+                  onClick={() => void edit(file.id)}
+                >
+                  <Pencil className="size-3.5" />
+                </Button>
+              )}
+              {!remove && isImage && (
+                <EditChatImage
+                  compact
+                  source={{ taskId, attachmentId: file.id }}
+                  label={file.name}
+                />
+              )}
+              {remove && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 shrink-0 rounded-md text-muted-foreground [@media(pointer:coarse)]:size-11"
+                  aria-label={`Remove ${file.name}`}
+                  disabled={!connected || busy || disabled}
+                  onClick={() => void remove(file.id)}
+                >
+                  <X className="size-3.5" />
+                </Button>
+              )}
+            </div>
+          )
+        })}
       </div>
       {!!error && (
         <p role="alert" className="text-destructive">
@@ -417,13 +498,17 @@ function AttachmentThumbnail({
   return (
     <span
       ref={ref}
-      className={`flex ${compact ? 'size-5 rounded' : 'size-7 rounded-md'} shrink-0 items-center justify-center overflow-hidden border border-border bg-muted text-muted-foreground`}
+      className={
+        compact
+          ? 'flex size-full items-center justify-center overflow-hidden bg-muted text-muted-foreground'
+          : 'flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground'
+      }
     >
       {src ? (
         <img src={src} alt={file.name} className="size-full object-cover" />
       ) : (
         <FileImage
-          className="size-4"
+          className={compact ? 'size-5' : 'size-4'}
           aria-label={failed ? 'Preview unavailable' : 'Loading image preview'}
         />
       )}

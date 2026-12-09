@@ -220,6 +220,16 @@ try {
   await workingSummary.getByText('Current', { exact: true }).waitFor({ state: 'hidden' })
   if (!(await page.getByRole('button', { name: 'Organize sections', exact: true }).isVisible()))
     await page.getByRole('button', { name: 'Display options', exact: true }).click()
+  const densityGroup = page.getByRole('radiogroup', { name: 'Thread density', exact: true })
+  await densityGroup.waitFor()
+  await densityGroup.getByRole('radio', { name: 'Comfortable', exact: true }).click()
+  assert.equal(
+    await densityGroup
+      .getByRole('radio', { name: 'Comfortable', exact: true })
+      .getAttribute('aria-checked'),
+    'true',
+  )
+  await densityGroup.getByRole('radio', { name: 'Compact', exact: true }).click()
   await page.getByRole('button', { name: 'Organize sections', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Organize sections', exact: true })
   const resetOrder = dialog.getByRole('button', { name: 'Reset section order', exact: true })

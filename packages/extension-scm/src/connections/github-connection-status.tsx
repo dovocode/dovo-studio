@@ -85,17 +85,7 @@ export function GithubConnectionStatus({
             : 'Account has not been verified.'
           : '')
   return (
-    <div className="grid gap-2 text-xs" aria-label="GitHub connection status" aria-busy={busy}>
-      <p
-        role={error ? 'alert' : 'status'}
-        className={`min-h-4 break-words ${error ? 'text-status-warning' : 'text-muted-foreground'}`}
-      >
-        {status || (
-          <span aria-hidden="true" className="invisible">
-            Checking GitHub connection…
-          </span>
-        )}
-      </p>
+    <div className="grid gap-1.5 text-xs" aria-label="GitHub connection status" aria-busy={busy}>
       {result && (
         <p
           role={
@@ -105,46 +95,53 @@ export function GithubConnectionStatus({
                 : 'status'
               : undefined
           }
-          className={`break-words ${result.status === 'failed' ? 'text-status-warning' : 'text-muted-foreground'}`}
+          className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 break-words ${result.status === 'failed' ? 'text-status-warning' : 'text-muted-foreground'}`}
         >
           {result.login && (
             <span className="font-medium text-foreground">
               @{result.login} · {result.host}
-              <br />
             </span>
           )}
-          {result.repository && <span className="block">{result.repository}</span>}
-          {result.message}
-          <span className="mt-1 block">Checked {new Date(result.checkedAt).toLocaleString()}</span>
+          {result.repository && <span>{result.repository}</span>}
+          <span>{result.message}</span>
+          <span className="text-muted-foreground/80">
+            Checked {new Date(result.checkedAt).toLocaleString()}
+          </span>
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!connected || busy}
+          aria-busy={busy}
+          onClick={() => {
+            if (pending.current) return
+            pending.current = true
+            setAttempt((value) => value + 1)
+          }}
+        >
+          <RefreshCw aria-hidden="true" className={busy ? 'motion-safe:animate-spin' : undefined} />
+          {repositoryId ? 'Test project connection' : 'Test connection'}
+        </Button>
+        {automatic && (
+          <span className="text-muted-foreground">
+            Uses GitHub CLI on this computer. Project checkouts can resolve a different account.
+          </span>
+        )}
+      </div>
+      {status && (
+        <p
+          role={error ? 'alert' : 'status'}
+          className={`break-words ${error ? 'text-status-warning' : 'text-muted-foreground'}`}
+        >
+          {status}
         </p>
       )}
       {lastVerifiedAt && (error || result?.status !== 'verified') && (
         <p className="text-muted-foreground">
           Last successful check {new Date(lastVerifiedAt).toLocaleString()}
-        </p>
-      )}
-      {!repositoryId && (
-        <p className="text-muted-foreground">Account checked in the runtime default context.</p>
-      )}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        className="justify-self-start"
-        disabled={!connected || busy}
-        aria-busy={busy}
-        onClick={() => {
-          if (pending.current) return
-          pending.current = true
-          setAttempt((value) => value + 1)
-        }}
-      >
-        <RefreshCw aria-hidden="true" className={busy ? 'motion-safe:animate-spin' : undefined} />
-        {repositoryId ? 'Test project connection' : 'Test connection'}
-      </Button>
-      {automatic && (
-        <p className="text-muted-foreground">
-          Uses GitHub CLI on this computer. A project checkout can resolve a different account.
         </p>
       )}
     </div>

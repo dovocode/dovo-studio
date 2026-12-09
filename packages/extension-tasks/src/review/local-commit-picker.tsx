@@ -64,6 +64,7 @@ export function LocalCommitPicker({
       <Button
         size="sm"
         variant="ghost"
+        className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
         disabled={disabled || !connected}
         onClick={() => {
           setCursor(undefined)

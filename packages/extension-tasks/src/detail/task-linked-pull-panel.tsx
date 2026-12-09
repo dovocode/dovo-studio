@@ -14,7 +14,7 @@ export function TaskLinkedPullPanel({
 }: {
   task: Task
   onPullLink: (url: string) => boolean
-  onClose: () => void
+  onClose?: () => void
 }) {
   const { connected } = useWorkspace()
   const [linking, setLinking] = useState(false)
@@ -22,16 +22,22 @@ export function TaskLinkedPullPanel({
   return (
     <section
       aria-label="Thread pull requests"
-      className="studio-side-panel flex min-h-0 min-w-0 flex-1 flex-col"
+      className={
+        onClose
+          ? 'studio-side-panel flex min-h-0 min-w-0 flex-1 flex-col'
+          : 'flex min-h-0 min-w-0 flex-1 flex-col'
+      }
     >
-      <header className="studio-thread-tools-header flex h-10 shrink-0 items-center gap-2 border-b px-3 text-xs">
-        <GitPullRequest size={15} />
-        <h2 className="min-w-0 flex-1 truncate">Linked pull requests</h2>
-        <span className="text-muted-foreground">{pulls.length}</span>
-        <IconButton label="Close linked pull requests" className="size-7" onClick={onClose}>
-          <X size={14} />
-        </IconButton>
-      </header>
+      {onClose && (
+        <header className="studio-thread-tools-header flex h-10 shrink-0 items-center gap-2 border-b border-border-hairline px-3 text-xs">
+          <GitPullRequest size={15} />
+          <h2 className="min-w-0 flex-1 truncate">Linked pull requests</h2>
+          <span className="text-muted-foreground">{pulls.length}</span>
+          <IconButton label="Close linked pull requests" className="size-7" onClick={onClose}>
+            <X size={14} />
+          </IconButton>
+        </header>
+      )}
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {pulls.map((pull) => (
           <div key={pull.url} className="studio-project-card p-3">

@@ -98,7 +98,7 @@ export const ErrorState = React.forwardRef<HTMLDivElement, ErrorStateProps>(
       <div className="flex size-9 items-center justify-center rounded-full border border-status-danger-border bg-surface-l2 text-status-danger">
         <AlertTriangle className="size-4" aria-hidden="true" />
       </div>
-      <h3 className="text-[var(--type-title-section-size)] font-semibold text-ink-primary">
+      <h3 className="text-[length:var(--type-title-section-size)] font-semibold text-ink-primary">
         {title}
       </h3>
       {description && (
@@ -160,7 +160,7 @@ export function SegmentedControl<T extends string>({
             disabled={opt.disabled}
             onClick={() => onValueChange(opt.value)}
             className={cn(
-              'inline-flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2.5 text-xs font-medium transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:text-ink-disabled',
+              'inline-flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2.5 text-xs font-medium transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:text-ink-disabled',
               fullWidth && 'flex-1 min-w-0',
               active
                 ? 'bg-surface-l3 text-ink-primary shadow-[var(--skin-shadow-elevation-1)] ring-1 ring-inset ring-border-default'
@@ -236,7 +236,7 @@ export const RadioGroupItem = React.forwardRef<HTMLButtonElement, RadioGroupItem
         disabled={isDisabled}
         onClick={() => ctx.onValueChange?.(value)}
         className={cn(
-          'inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-[var(--motion-instant)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed disabled:bg-control-disabled disabled:border-border-hairline',
+          'inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed disabled:bg-control-disabled disabled:border-border-hairline',
           checked
             ? 'border-action bg-action text-action-foreground'
             : 'border-border-interactive bg-surface-inset hover:border-border-strong',
@@ -267,7 +267,7 @@ export const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
         onValueChange?.(Number(e.target.value))
       }}
       className={cn(
-        'h-2 w-full cursor-pointer appearance-none rounded-full bg-surface-inset border border-border-hairline accent-[var(--action-solid)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed disabled:bg-control-disabled',
+        'h-2 w-full cursor-pointer appearance-none rounded-full bg-surface-inset border border-border-hairline accent-[var(--action-solid)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed disabled:bg-control-disabled',
         className,
       )}
       {...props}

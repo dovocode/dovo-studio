@@ -22,7 +22,6 @@ import {
   ComposerTextarea,
   ComposerWorkspaceBar,
   ProjectIcon,
-  cn,
 } from '@dovo/studio-ui'
 
 export function TerminalStarter({
@@ -93,7 +92,7 @@ export function TerminalStarter({
   }, [runtimeId, connected, shellRetry, readRuntime])
   const shells = catalog.ownerId === runtimeId ? catalog.data?.shells : undefined
   const shellReady = !!shells?.some((shell) => shell.id === shellId)
-  const pickerClass = 'h-7 w-auto max-w-full border-0 bg-transparent text-xs shadow-none'
+  const pickerClass = 'h-7 w-auto max-w-full border-0 bg-transparent bg-none text-xs shadow-none'
   return (
     <div className="startup-draft flex h-full min-h-0 w-full flex-col overflow-y-auto text-left">
       <StartupHeading heading="Start a terminal">
@@ -111,19 +110,13 @@ export function TerminalStarter({
               setRepositoryId('')
               setError('')
             }}
-            className={cn(
-              'startup-no-project inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
-              !repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
-            )}
+            className="startup-no-project inline-flex items-center justify-center gap-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
             <House className="size-4" aria-hidden="true" /> Home folder
           </button>
           <div
             data-selected={!!repositoryId || undefined}
-            className={cn(
-              'startup-project-selector inline-flex min-w-0 max-w-full items-stretch rounded-lg border transition-colors',
-              repositoryId ? 'border-primary bg-primary/5' : 'border-border bg-card',
-            )}
+            className="startup-project-selector inline-flex min-w-0 max-w-full items-stretch transition-colors"
           >
             <ChoicePicker
               aria-label="Terminal working directory"
@@ -134,7 +127,7 @@ export function TerminalStarter({
                   <ProjectIcon repository={repo} className="size-4" />,
                 ]),
               ])}
-              className="h-9 w-auto max-w-full border-0 bg-transparent text-sm shadow-none"
+              className="h-9 w-auto max-w-full border-0 bg-transparent bg-none text-sm shadow-none"
               value={repositoryId}
               disabled={busy || !connected}
               onValueChange={(id) => {

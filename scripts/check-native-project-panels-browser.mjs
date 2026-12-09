@@ -13,19 +13,23 @@ const mocks = {
   'react-native':
     controls +
     `export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={e=>onValueChange(e.target.checked)}/>;`,
+  'react-native-svg': `export default function Svg({children,width,height,viewBox,fill}){return <svg data-rn-svg="" width={width} height={height} viewBox={viewBox} fill={fill}>{children}</svg>};export const Path=props=><path {...props}/>;`,
   '@react-native-async-storage/async-storage': `export default {getItem:async key=>localStorage.getItem(key),setItem:async(key,value)=>localStorage.setItem(key,value)};`,
   './harness-settings': `import {useState} from 'react';export function HarnessSettings(){const[draft,setDraft]=useState('');return <div><p>Model controls</p><input aria-label="Model draft fixture" value={draft} onChange={e=>setDraft(e.target.value)}/></div>}`,
   'expo-router': `export const useLocalSearchParams=()=>({approvalId:window.approvalId});export const router={push:href=>{window.route=href;window.childNavigation.push('route')},setParams:({approvalId})=>window.setApprovalRoute(approvalId)};`,
   'lucide-react-native': `export * from 'lucide-react';`,
-  'expo-crypto': `let n=0;export const randomUUID=()=>'00000000-0000-4000-8000-'+String(++n).padStart(12,'0');`,
+  'expo-crypto': `let n=0;export const randomUUID=()=>'00000000-0000-4000-8000-'+String(++n).padStart(12,'0');export const CryptoDigestAlgorithm={SHA256:'SHA-256'};export const digestStringAsync=async(_alg,text)=>{const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')};`,
   'expo-document-picker': `export const getDocumentAsync=async()=>({canceled:true});`,
   'expo-file-system': `export class File{size=0;async base64(){return ''}};`,
   '../../runtime/connection/context': 'export const useRuntime=()=>window.runtime;',
   './thread-pressable': 'export {Pressable} from "react-native";',
+  '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=select=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));`,
   '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=select=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));`,
   '../../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=select=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));`,
+  '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
+  '../runtime/state/app-active': `export const useAppActive=()=>true;`,
   '../../ui/controls/use-action': `import {useState} from 'react';import {Effect} from 'effect';export const useAction=()=>{const[busy,setBusy]=useState(false),[error,setError]=useState('');return{busy,error,act:async f=>{setBusy(true);setError('');try{const result=f();await (Effect.isEffect(result)?Effect.runPromise(result):result)}catch(error){setError(String(error))}finally{setBusy(false)}}}};`,
   '../conversation/state/provider':
     'export const useConversationSelector=select=>select({visible:true});',
@@ -144,8 +148,9 @@ try {
     'Compact mobile info must fit within 320px',
   )
   await page.screenshot({ path: '/tmp/dovo-thread-info-compact-mobile.png' })
-  await page.getByText('6.1 Sol', { exact: true }).waitFor()
+  await page.getByText('Codex · 6.1 Sol · Medium', { exact: true }).waitFor()
   const modelToggle = page.getByRole('button', { name: 'Agent & model', exact: true })
+  assert.equal(await modelToggle.locator('svg[data-rn-svg]').count(), 1)
   assert.ok((await modelToggle.boundingBox()).height >= 44)
   await modelToggle.click()
   await page.getByText('Model controls', { exact: true }).waitFor()

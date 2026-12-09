@@ -431,11 +431,12 @@ export function TerminalPane({
       }),
     )
   }, [connected, shellReady, taskId, sessions, focusId, visible])
+  const dockedRight = dock?.side === 'right'
   return (
     <section
       className={cn(
         'studio-terminal-pane flex h-full min-h-0 min-w-0 flex-col overflow-hidden text-foreground',
-        inset ? 'bg-card' : 'border-t bg-background',
+        dockedRight ? 'bg-transparent' : inset ? 'bg-card' : 'border-t bg-background',
       )}
       aria-label={uiText('Terminal')}
       onKeyDownCapture={(event) => {
@@ -477,7 +478,10 @@ export function TerminalPane({
       )}
       <header
         aria-label={scopedSession ? 'Terminal controls' : 'Terminal tabs and controls'}
-        className="studio-pane-header studio-terminal-pane-header flex h-8 shrink-0 items-center gap-1 overflow-x-auto border-b px-2"
+        className={cn(
+          'studio-terminal-pane-header flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border-hairline px-2',
+          dockedRight ? 'h-9 bg-transparent' : 'studio-pane-header h-8',
+        )}
       >
         {!scopedSession &&
           groups.map((tab, index) => {
@@ -549,7 +553,10 @@ export function TerminalPane({
         >
           <Plus size={12} />
         </IconButton>
-        <span className="studio-pane-shoulder flex-1" aria-hidden="true" />
+        <span
+          className={dockedRight ? 'flex-1' : 'studio-pane-shoulder flex-1'}
+          aria-hidden="true"
+        />
         {/* Layout controls and the location appear on hover or focus; touch shows them always. */}
         <div className="studio-header-reveal flex shrink-0 items-center gap-1">
           <IconButton
@@ -678,9 +685,11 @@ export function TerminalPane({
             )}
           </div>
         )}
-        <IconButton label="Hide terminal pane" className="size-6 shrink-0" onClick={onClose}>
-          <ChevronDown size={12} />
-        </IconButton>
+        {!dockedRight && (
+          <IconButton label="Hide terminal pane" className="size-6 shrink-0" onClick={onClose}>
+            <ChevronDown size={12} />
+          </IconButton>
+        )}
       </header>
       {!!sessions.length && (
         <div

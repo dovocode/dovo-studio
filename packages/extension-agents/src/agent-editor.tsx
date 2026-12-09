@@ -239,7 +239,13 @@ export function AgentEditor({
                 </section>
               )}
               {(step === 1 || !creating) && (
-                <section className="space-y-4">
+                <section
+                  className={
+                    inline
+                      ? 'space-y-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4'
+                      : 'space-y-4'
+                  }
+                >
                   {!creating && !inline && <h3 className="text-sm font-semibold">Profile</h3>}
                   <FormField layout="settings" label={uiText('Name')}>
                     <Input
@@ -260,7 +266,7 @@ export function AgentEditor({
                           )
                         }
                       >
-                        <SelectTrigger aria-label="Provider" className="h-9 text-xs">
+                        <SelectTrigger aria-label="Provider">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -309,7 +315,13 @@ export function AgentEditor({
               )}
               {step === 2 && (
                 <>
-                  <section className="space-y-4 border-t pt-5">
+                  <section
+                    className={
+                      inline
+                        ? 'space-y-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4'
+                        : 'space-y-4 border-t pt-5'
+                    }
+                  >
                     {agent.provider === 'acp' && (
                       <AcpRegistry agent={agent} onChange={setAgent} showRegistry={false} />
                     )}
@@ -331,11 +343,7 @@ export function AgentEditor({
                             )
                           }}
                         >
-                          <SelectTrigger
-                            aria-label="Access mode"
-                            aria-describedby={accessHelpId}
-                            className="h-9 text-xs"
-                          >
+                          <SelectTrigger aria-label="Access mode" aria-describedby={accessHelpId}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -385,7 +393,6 @@ export function AgentEditor({
                             <SelectTrigger
                               aria-label="Cloud integrations"
                               aria-describedby={cloudHelpId}
-                              className="h-9 text-xs"
                             >
                               <SelectValue />
                             </SelectTrigger>
@@ -570,7 +577,7 @@ export function AgentEditor({
           data-settings-sticky-actions={
             inline && (creating || dirty || busy || error) ? '' : undefined
           }
-          className={`min-w-0 shrink-0 pt-3 ${inline ? 'mt-5' : 'studio-scroll-gutter-match -mx-1 -mb-1 px-1 pb-1'} ${inline && (creating || dirty || busy || error) ? 'sticky bottom-[calc(-1*var(--studio-settings-scroll-padding,0px))] z-10 bg-background pb-[var(--studio-settings-scroll-padding,0px)]' : ''}`}
+          className={`min-w-0 shrink-0 pt-3 ${inline ? 'mt-5' : 'studio-scroll-gutter-match -mx-1 -mb-1 px-1 pb-1'} ${inline && (creating || dirty || busy || error) ? 'studio-settings-sticky-footer sticky bottom-[calc(-1*var(--studio-settings-scroll-padding,0px))] z-10 pb-[var(--studio-settings-scroll-padding,0px)]' : ''}`}
         >
           <fieldset
             disabled={busy || !connected}
