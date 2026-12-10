@@ -1462,9 +1462,10 @@ it.each([
     }
     expect(destination.services.projectTransfers.status(input.id, 'owner').discarded).toBe(true)
     expect((await source.post(action, { id: input.id })).status).toBe(200)
-    await waitForRuntime(() =>
-      expect(source.services.store.task(task.id).machineHandoff).toBeUndefined(),
-    )
+    await waitForRuntime(() => {
+      expect(source.services.store.task(task.id).machineHandoff).toBeUndefined()
+      expect(source.services.projectTransfers.list()[0]?.error).toMatch(/source is available again/)
+    })
     const restored = source.services.store.task(task.id)
     expect(restored.archived).toBe(wasSettled)
     expect(restored.messages.map((message) => message.text)).toEqual([
@@ -1474,7 +1475,6 @@ it.each([
     expect(restored.draft).toBe('Unsent follow-up')
     expect(restored.nativeTodos).toHaveLength(1)
     expect(await readFile(join(path, 'readme.txt'), 'utf8')).toBe('unstaged changes')
-    expect(source.services.projectTransfers.list()[0]?.error).toMatch(/source is available again/)
     expect(destination.services.store.get().tasks).toHaveLength(0)
   },
 )
