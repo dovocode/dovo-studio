@@ -4,8 +4,18 @@ import { readAppPreferences, updateAppPreferences, useAppPreferences } from '@do
 import { Button, IconButton } from '@dovo/studio-ui'
 import { composerSelection } from './composer-input'
 
+type RichEditor = (typeof import('./rich-composer-editor'))['default']
+let loadedRichComposer: RichEditor | undefined
+
 /** The rich editor loads on demand, so Markdown source users never download it. */
-export const loadRichComposer = () => import('./rich-composer-editor')
+export const loadRichComposer = () =>
+  import('./rich-composer-editor').then((module) => {
+    loadedRichComposer = module.default
+    return module
+  })
+
+/** Synchronous access once the rich editor chunk has already loaded in this session. */
+export const cachedRichComposer = () => loadedRichComposer
 if (readAppPreferences().richTextComposer)
   void loadRichComposer().catch(() => {
     // The composer reports the error and keeps Markdown source available.

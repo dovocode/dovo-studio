@@ -21,6 +21,7 @@ import { useFileMentions, type ComposerCommandId } from './file-mentions'
 import type { createComposerDraft } from './composer-draft'
 import { composerSelection, selectComposerInput } from './composer-input'
 import {
+  cachedRichComposer,
   loadRichComposer,
   rememberModeCaret,
   takeModeCaret,
@@ -131,11 +132,21 @@ export const ComposerEditor = memo(function ComposerEditor({
     editor?: RichEditor
     error?: string
     reloadError?: string
-  }>({})
+  }>(() => {
+    const editor = cachedRichComposer()
+    return editor ? { editor } : {}
+  })
   const RichComposerEditor = editorLoad.editor
   const rich = wantsRich && !!RichComposerEditor
+  const mounted = useRef(false)
   useEffect(() => {
-    if (!wantsRich) return
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  useEffect(() => {
+    if (!wantsRich || RichComposerEditor) return
     let disposed = false
     void loadRichComposer()
       .then((module) => {
@@ -153,7 +164,7 @@ export const ComposerEditor = memo(function ComposerEditor({
     return () => {
       disposed = true
     }
-  }, [wantsRich, controller, input])
+  }, [wantsRich, RichComposerEditor, controller, input])
   const reloadEditor = () => {
     try {
       controller.flush()
@@ -304,11 +315,14 @@ export const ComposerEditor = memo(function ComposerEditor({
     selectComposerInput(input.current, 0)
     mentions.track()
   })
-  // After switching modes, focus and the caret move to the same place in the other editor.
+  // After switching modes, focus and the caret move to the same place in the other editor
+  // unless focus already moved to another interactive control before the swap committed.
   useLayoutEffect(() => {
     const caret = takeModeCaret(input)
     if (!caret || !input.current) return
-    if (caret.focused) input.current.focus()
+    const active = document.activeElement
+    const focusAvailable = !active || active === document.body || active === input.current
+    if (caret.focused && focusAvailable) input.current.focus()
     selectComposerInput(input.current, caret.start, caret.end)
     mentions.track()
   }, [rich])
@@ -406,7 +420,7 @@ export const ComposerEditor = memo(function ComposerEditor({
   const source = (
     <ComposerTextarea
       ref={attachSource}
-      autoFocus={autoFocus}
+      autoFocus={autoFocus && !mounted.current}
       {...attributes}
       hidden={hidden}
       value={shown}
@@ -453,7 +467,7 @@ export const ComposerEditor = memo(function ComposerEditor({
           readOnly={submitBusy}
           disabled={disabled}
           hidden={hidden}
-          autoFocus={autoFocus}
+          autoFocus={autoFocus && !mounted.current}
           placeholder={placeholder}
           attributes={attributes}
         />
