@@ -482,11 +482,11 @@ try {
       ),
     )
     await agentRow.getByText('Antigravity', { exact: true }).waitFor()
-    await agentRow.getByText('Gemini 4 Neon', { exact: true }).waitFor()
+    await agentRow.getByText('4 Neon', { exact: true }).waitFor()
     await agentRow.getByText('Extra', { exact: true }).waitFor()
     assert.equal(await agentRow.getByText('Extra High').count(), 0)
     assert.equal(await agentRow.locator('svg[data-harness="antigravity"]').count(), 1)
-    assert.equal(await agentRow.getAttribute('title'), 'Antigravity · Gemini 4 Neon · Extra')
+    assert.equal(await agentRow.getAttribute('title'), 'Antigravity · 4 Neon · Extra')
     if (stylesheet && !mobile)
       await info.screenshot({ path: '/tmp/dovo-thread-info-antigravity-desktop.png' })
     await page.evaluate(() =>

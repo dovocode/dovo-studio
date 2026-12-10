@@ -119,6 +119,11 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       contents: 'export const Icon=()=>null;',
     },
     {
+      path: '../controls/icon',
+      importer: mobile + 'ui/content/',
+      contents: 'export const Icon=()=>null;',
+    },
+    {
       path: '../ui/controls/switch',
       importer: mobile + 'bots/',
       contents:
@@ -654,7 +659,7 @@ export const Image=()=>null;
 export const FlatList=({data,renderItem,keyExtractor,ListEmptyComponent})=><main>{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>;
 `
 const preferences =
-  "export const carZoom=1.4;export const useCarMode=()=>false;export const useMobilePreferences=()=>({threadDensity:'comfortable'});"
+  "export const carZoom=1.4;export const useCarMode=()=>false;export const useMobilePreferences=()=>({threadDensity:'comfortable'});export const readMobilePreferences=()=>({interfaceLanguage:'en-US'});"
 const createBuilt = await bundleBrowser(
   {
     stdin: {
@@ -822,6 +827,8 @@ export function RuntimeScope({runtimeId,children}){useSyncExternalStore(window.s
     })),
     ...[
       ['../ui/controls/icon', mobile + 'bots/'],
+      ['../ui/controls/icon', mobile + 'workspace/'],
+      ['../controls/icon', mobile + 'ui/content/'],
       ['./icon', mobile + 'ui/controls/'],
     ].map(([path, importer]) => ({
       path,

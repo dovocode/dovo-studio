@@ -59,7 +59,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const preferences = useMobilePreferences()
   const { navigate, focused } = useNavigation()
   const more = useMoreActions(navigate)
-  const { styles, colors } = useTheme()
+  const { styles, colors, highContrast } = useTheme()
   const { view, setView, scroll: savedScroll } = useWorkspaceView(unified)
   const query = useDeferredValue(view.search.trim().toLowerCase())
   const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
@@ -259,34 +259,54 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     }
   }
   const renderRow = (item: WorkspaceItem, cardPosition: 'single' | 'first' | 'middle' | 'last') => {
-    if (item.kind !== 'thread')
-      return (
+    const content =
+      item.kind !== 'thread' ? (
         <StandaloneRow
           item={item}
           cardPosition={cardPosition}
+          borderless
           profile={item.kind === 'browser' ? tabProfile(item.tab) : undefined}
           workspaceType={unified}
           onOpen={() => open(item)}
           onActions={() => setActions(item)}
         />
+      ) : (
+        (() => {
+          const data = threadRows.get(runtimeResourceKey(item.runtimeId, item.task.id))
+          return data ? (
+            <TaskListRow
+              row={data.row}
+              needsInput={threadRoots.get(data.row.key)?.needsInput ?? data.row.needsInput}
+              owner={data.owner}
+              thread={tree.nodes.get(data.row.key)}
+              commands={threadCommands}
+              now={now}
+              testID={`Workspace thread ${item.title}`}
+              disabled={false}
+              density={preferences.threadDensity}
+              cardPosition={cardPosition}
+              borderless
+              showDevice={runtime.profiles.length > 1}
+              showTypeIndicator={unified}
+            />
+          ) : null
+        })()
       )
-    const data = threadRows.get(runtimeResourceKey(item.runtimeId, item.task.id))
-    return data ? (
-      <TaskListRow
-        row={data.row}
-        needsInput={threadRoots.get(data.row.key)?.needsInput ?? data.row.needsInput}
-        owner={data.owner}
-        thread={tree.nodes.get(data.row.key)}
-        commands={threadCommands}
-        now={now}
-        testID={`Workspace thread ${item.title}`}
-        disabled={false}
-        density={preferences.threadDensity}
-        cardPosition={cardPosition}
-        showDevice={runtime.profiles.length > 1}
-        showTypeIndicator={unified}
-      />
-    ) : null
+    if (!content) return null
+    if (item.section === 'needs-input') {
+      return (
+        <View
+          style={{
+            paddingLeft: 4,
+            borderLeftWidth: 2,
+            borderLeftColor: colors.warning,
+          }}
+        >
+          {content}
+        </View>
+      )
+    }
+    return content
   }
   const filtered = !!(query || view.kind !== 'all' || view.computer !== 'all')
   return (
@@ -353,7 +373,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           }
           contentContainerStyle={{
             ...contentColumn.collection,
-            paddingHorizontal: 16,
+            paddingHorizontal: 8,
             paddingBottom: 24,
             flexGrow: 1,
           }}
@@ -416,77 +436,97 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           }
           renderItem={({ item: row, index }) =>
             row.kind === 'section' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('{value0}, {value1} items', {
-                  value0: row.title,
-                  value1: row.count,
-                })}
-                accessibilityState={{
-                  expanded: !!query || !preferences.collapsedThreadSections.includes(row.id),
-                }}
-                onPress={() =>
-                  setMobileThreadSectionCollapsed(
-                    row.id,
-                    !preferences.collapsedThreadSections.includes(row.id),
-                  )
-                }
-                style={{
-                  minHeight: 40,
-                  flexDirection: 'row',
-                  gap: 7,
-                  alignItems: 'center',
-                  paddingTop: 10,
-                  paddingBottom: 6,
-                  paddingHorizontal: 6,
-                }}
-              >
-                <Icon
-                  name={preferences.collapsedThreadSections.includes(row.id) ? 'next' : 'down'}
-                  size={11}
-                  color={colors.muted}
-                />
-                <View
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 3,
-                    backgroundColor:
-                      row.id === 'needs-input' || row.id === 'waiting'
-                        ? colors.warning
-                        : row.id === 'working' || row.id === 'pinned'
-                          ? colors.accent
-                          : row.id === 'settled'
-                            ? colors.success
-                            : colors.muted,
+              <View>
+                {index > 0 && (
+                  <View
+                    style={{
+                      height: highContrast ? 1 : 0.5,
+                      backgroundColor: colors.border,
+                      marginTop: 6,
+                      marginBottom: 2,
+                      marginHorizontal: 8,
+                    }}
+                  />
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('{value0}, {value1} items', {
+                    value0: row.title,
+                    value1: row.count,
+                  })}
+                  accessibilityState={{
+                    expanded: !!query || !preferences.collapsedThreadSections.includes(row.id),
                   }}
-                />
-                <Text
-                  style={{
-                    flex: 1,
-                    fontWeight: '600',
-                    color:
-                      row.id === 'needs-input'
-                        ? colors.warning
-                        : row.id === 'working'
-                          ? colors.accent
-                          : colors.muted,
-                    fontSize: 11.5,
-                    letterSpacing: 0.4,
-                    textTransform: 'uppercase',
-                  }}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  onPress={() =>
+                    setMobileThreadSectionCollapsed(
+                      row.id,
+                      !preferences.collapsedThreadSections.includes(row.id),
+                    )
+                  }
+                  style={({ pressed }) => ({
+                    minHeight: 34,
+                    flexDirection: 'row',
+                    gap: 6,
+                    alignItems: 'center',
+                    paddingVertical: 6,
+                    paddingHorizontal: 8,
+                    borderRadius: 8,
+                    opacity: pressed ? 0.65 : 1,
+                  })}
                 >
-                  {row.title}
-                </Text>
-                <Text
-                  style={[
-                    styles.muted,
-                    { fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
-                  ]}
-                >
-                  {row.count}
-                </Text>
-              </Pressable>
+                  <Icon
+                    name={preferences.collapsedThreadSections.includes(row.id) ? 'next' : 'down'}
+                    size={11}
+                    color={colors.muted}
+                  />
+                  {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(row.id) && (
+                    <View
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 3,
+                        backgroundColor:
+                          row.id === 'needs-input' || row.id === 'waiting'
+                            ? colors.warning
+                            : row.id === 'working'
+                              ? colors.accent
+                              : row.id === 'settled'
+                                ? colors.success
+                                : colors.muted,
+                      }}
+                    />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.muted,
+                      {
+                        flexShrink: 1,
+                        fontWeight: '500',
+                        fontSize: 12,
+                        lineHeight: 16,
+                      },
+                    ]}
+                  >
+                    {row.title}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.muted,
+                      {
+                        fontSize: 11.5,
+                        lineHeight: 16,
+                        fontWeight: '500',
+                        opacity: highContrast ? 1 : 0.65,
+                        fontVariant: ['tabular-nums'],
+                      },
+                    ]}
+                  >
+                    {row.count}
+                  </Text>
+                </Pressable>
+              </View>
             ) : row.kind === 'pages' ? (
               <View
                 style={{
@@ -495,8 +535,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                   gap: 8,
                   padding: 8,
                   marginBottom: 8,
-                  borderRadius: 16,
-                  borderWidth: 1,
+                  borderRadius: 12,
+                  borderWidth: highContrast ? 1 : 0.5,
                   borderColor: colors.border,
                   backgroundColor: colors.surface,
                 }}

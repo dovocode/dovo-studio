@@ -28,6 +28,7 @@ import {
   CloudOff,
   FilePenLine,
   Hourglass,
+  MessageCircleDashed,
   MessageCircleQuestion,
   Network,
   Pin,
@@ -113,10 +114,12 @@ function TaskListRowView({
   cardPosition,
   borderless = false,
   showTypeIndicator = false,
+  hideProject = false,
 }: {
   /** Which computer ran a task is noise when only one computer is saved. */
   showDevice?: boolean
   showTypeIndicator?: boolean
+  hideProject?: boolean
   density: MobilePreferences['threadDensity']
   cardPosition?: 'single' | 'first' | 'middle' | 'last'
   borderless?: boolean
@@ -202,6 +205,8 @@ function TaskListRowView({
     else if (pulls.length > 1) setPullsOpen(true)
   }
   const pullColor = usePullRequestColor(pullStatus?.state, pullStatus?.draft)
+  const failedChecks = pullStatus?.state === 'open' && pullStatus.checks === 'failed'
+  const effectivePullColor = failedChecks ? colors.error : pullColor
   const executionDevice = row.runtimeName
   const { modelName, catalog } = useCachedModelCatalog(agent, owner.profile)
   const providerName = agent
@@ -280,6 +285,7 @@ function TaskListRowView({
     task.checkoutBranch ??
     (task.execution === 'worktree' ? 'Worktree' : repository?.branch) ??
     'Project checkout'
+  const branchDisplay = branch.replace(/^dovo\//, '')
   const icon = projectIcon(displayProject)
   const StatusIcon = !row.online
     ? CloudOff
@@ -326,14 +332,10 @@ function TaskListRowView({
           justifyContent: 'center',
         }}
       >
-        <View
-          style={{
-            width: settled || minimal ? 6 : 8,
-            height: settled || minimal ? 6 : 8,
-            borderRadius: 4,
-            backgroundColor: generalDotColor,
-            opacity: working || needsInput || failed || done ? 1 : 0.45,
-          }}
+        <MessageCircleDashed
+          size={settled || minimal ? 14 : comfortable ? 18 : 16}
+          color={generalDotColor}
+          style={{ opacity: working || needsInput || failed || done ? 1 : 0.72 }}
         />
       </View>
     ) : (
@@ -382,21 +384,27 @@ function TaskListRowView({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 3,
-            paddingHorizontal: 6,
-            paddingVertical: 1,
-            borderRadius: 999,
+            paddingHorizontal: 5,
+            paddingVertical: 1.5,
+            borderRadius: 5,
             backgroundColor: colors.elevated,
           }}
         >
-          <PullRequestIcon state={pullStatus?.state} draft={pullStatus?.draft} size={11} />
+          <PullRequestIcon
+            state={pullStatus?.state}
+            draft={pullStatus?.draft}
+            size={11}
+            color={failedChecks ? colors.error : undefined}
+          />
           {!layout?.iconOnly.includes('pulls') && (
             <Text
               numberOfLines={1}
               style={{
-                color: pullColor,
+                color: effectivePullColor,
                 fontWeight: '600',
                 fontVariant: ['tabular-nums'],
-                ...contextText,
+                fontSize: 10.5,
+                lineHeight: 13,
               }}
             >
               {pulls.length > 1
@@ -408,9 +416,9 @@ function TaskListRowView({
       )}
       {pulls.length <= 1 && task.pullStatus?.stack && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-          <Icon name="stack" size={12} color={pullColor} />
+          <Icon name="stack" size={12} color={effectivePullColor} />
           {!layout?.iconOnly.includes('pulls') && (
-            <Text numberOfLines={1} style={{ color: pullColor, ...contextText }}>
+            <Text numberOfLines={1} style={{ color: effectivePullColor, ...contextText }}>
               {pullStackLabel(task.pullStatus.stack)}
             </Text>
           )}
@@ -494,7 +502,7 @@ function TaskListRowView({
         color: selected || current || unread ? colors.text : colors.muted,
         fontSize: minimal ? 14 : dense ? 15 : 16,
         lineHeight: minimal ? 18 : dense ? 18 : 20,
-        letterSpacing: comfortable ? -0.2 : 0,
+        letterSpacing: -0.15,
         fontWeight: unread ? '600' : settled ? '400' : '500',
       }}
     >
@@ -518,7 +526,7 @@ function TaskListRowView({
               paddingHorizontal: 7,
               paddingVertical: 1.5,
               borderRadius: 999,
-              backgroundColor: colors.elevated,
+              backgroundColor: colors.selection,
             }
           : {}),
       }}
@@ -561,10 +569,10 @@ function TaskListRowView({
       label: [statusLabel, age].filter(Boolean).join(' · '),
       icon: <RowStatusIcon size={12} color={stateColor} />,
     },
-    project: { text: projectName },
+    project: !hideProject || task.bot || general ? { text: projectName } : undefined,
     branch: general
       ? undefined
-      : { text: branch, icon: <Icon name="changes" size={12} color={colors.muted} /> },
+      : { text: branchDisplay, icon: <Icon name="changes" size={12} color={colors.muted} /> },
     computer: {
       text: executionDevice,
       icon: (
@@ -636,8 +644,8 @@ function TaskListRowView({
   const groupedCard = !!cardPosition
   const isCardFirst = !cardPosition || cardPosition === 'single' || cardPosition === 'first'
   const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
-  const cardTopRadius = flat ? 0 : groupedCard ? (isCardFirst ? 16 : 0) : 14
-  const cardBottomRadius = flat ? 0 : groupedCard ? (isCardLast ? 16 : 0) : 14
+  const cardTopRadius = flat ? 12 : groupedCard ? (isCardFirst ? 16 : 0) : 14
+  const cardBottomRadius = flat ? 12 : groupedCard ? (isCardLast ? 16 : 0) : 14
   const highlighted = selected || current
   const rowMargin = dense || minimal ? 2 : 3
   const sectionGap = compactGroup ? 2 : 10
@@ -917,24 +925,26 @@ function TaskListRowView({
                       gap: 4,
                     }}
                   >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.muted,
-                        { flexShrink: 1, maxWidth: general ? '100%' : '42%', ...metadataText },
-                      ]}
-                    >
-                      {projectName}
-                    </Text>
+                    {(!hideProject || task.bot || general) && (
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.muted,
+                          { flexShrink: 1, maxWidth: general ? '100%' : '42%', ...metadataText },
+                        ]}
+                      >
+                        {projectName}
+                      </Text>
+                    )}
                     {!general && (
                       <>
-                        <Text style={[styles.muted, metadataText]}>·</Text>
+                        {!hideProject && <Text style={[styles.muted, metadataText]}>·</Text>}
                         <Text
                           numberOfLines={1}
                           ellipsizeMode="middle"
                           style={[styles.muted, { flex: 1, minWidth: 0, ...metadataText }]}
                         >
-                          {branch}
+                          {branchDisplay}
                         </Text>
                       </>
                     )}
@@ -951,6 +961,7 @@ function TaskListRowView({
                         minWidth: 44,
                         flexDirection: 'row',
                         alignItems: 'center',
+                        justifyContent: 'flex-end',
                         gap: 3,
                         opacity: pullPosition ? 0 : 1,
                       }}
@@ -968,6 +979,7 @@ function TaskListRowView({
                         alignItems: 'center',
                         justifyContent: 'flex-end',
                         gap: 5,
+                        opacity: highContrast ? 1 : 0.78,
                       }}
                     >
                       {!!agent && (

@@ -26,6 +26,7 @@ export function StandaloneRow({
   tile = false,
   workspaceType = false,
   cardPosition,
+  borderless = false,
   onOpen,
   onActions,
 }: {
@@ -34,6 +35,7 @@ export function StandaloneRow({
   tile?: boolean
   workspaceType?: boolean
   cardPosition?: 'single' | 'first' | 'middle' | 'last'
+  borderless?: boolean
   onOpen: () => void
   onActions: () => void
 }) {
@@ -170,28 +172,28 @@ export function StandaloneRow({
             },
           }
       : undefined
-  const groupedCard = !tile && !!cardPosition
+  const groupedCard = !tile && !borderless && !!cardPosition
   const isCardFirst = !cardPosition || cardPosition === 'single' || cardPosition === 'first'
   const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
-  const cardTopRadius = groupedCard ? (isCardFirst ? 16 : 0) : 14
-  const cardBottomRadius = groupedCard ? (isCardLast ? 16 : 0) : 14
+  const cardTopRadius = borderless ? 12 : groupedCard ? (isCardFirst ? 16 : 0) : 14
+  const cardBottomRadius = borderless ? 12 : groupedCard ? (isCardLast ? 16 : 0) : 14
   const showStatus =
     item.kind === 'terminal' || item.offline || settled || item.section === 'snoozed'
   const content = (
     <View
       style={{
-        marginTop: tile ? 0 : groupedCard ? 0 : dense || minimal ? 2 : 3,
-        marginBottom: tile ? 0 : groupedCard ? (isCardLast ? 10 : 0) : dense || minimal ? 2 : 3,
+        marginTop: tile ? 0 : groupedCard ? 0 : dense || minimal ? 1 : 2,
+        marginBottom: tile ? 0 : groupedCard ? (isCardLast ? 10 : 0) : dense || minimal ? 1 : 2,
         borderTopLeftRadius: tile ? 12 : cardTopRadius,
         borderTopRightRadius: tile ? 12 : cardTopRadius,
         borderBottomLeftRadius: tile ? 12 : cardBottomRadius,
         borderBottomRightRadius: tile ? 12 : cardBottomRadius,
-        borderLeftWidth: tile ? 0 : 1,
-        borderRightWidth: tile ? 0 : 1,
-        borderTopWidth: tile ? 0 : isCardFirst ? 1 : 0,
-        borderBottomWidth: tile ? 0 : 1,
+        borderLeftWidth: tile || borderless ? 0 : 1,
+        borderRightWidth: tile || borderless ? 0 : 1,
+        borderTopWidth: tile || borderless ? 0 : isCardFirst ? 1 : 0,
+        borderBottomWidth: tile || borderless ? 0 : 1,
         borderColor: item.section === 'needs-input' ? colors.warning : colors.border,
-        backgroundColor: tile ? colors.elevated : colors.surface,
+        backgroundColor: tile ? colors.elevated : borderless ? 'transparent' : colors.surface,
         overflow: 'hidden',
       }}
     >

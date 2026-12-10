@@ -110,7 +110,7 @@ const selectTasksScreenRuntime = (runtime: Runtime) => ({
 export default function TasksScreen({ archived = false }: { archived?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const panes = useTaskPanes()
   const { width } = useWindowDimensions()
 
@@ -596,87 +596,99 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         : key === 'settled'
           ? colors.success
           : colors.muted
-  const renderSectionHeader = (item: Extract<TaskListItem, { kind: 'group' }>) => {
+  const renderSectionHeader = (
+    item: Extract<TaskListItem, { kind: 'group' }>,
+    showDivider = false,
+  ) => {
     const dotColor = sectionDotColor(item.key)
-    const accentLabel =
-      item.key === 'needs-input'
-        ? colors.warning
-        : item.key === 'working'
-          ? colors.accent
-          : colors.muted
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={uiText('{value0}, {value1} tasks', {
-          value0: item.name,
-          value1: item.count,
-        })}
-        accessibilityState={{
-          expanded: !collapsed.has(sectionKey(item.key)),
-        }}
-        onPress={() => {
-          const key = sectionKey(item.key)
-          const closing = !collapsed.has(key)
-          setMobileThreadSectionCollapsed(key, closing)
-          if (closing && key === 'settled') {
-            setShowAllSettled(false)
-            setSettledLimit(settledSummaryPageSize)
-          }
-        }}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 7,
-          minHeight: 40,
-          paddingTop: 10,
-          paddingBottom: 6,
-          paddingHorizontal: 6,
-        }}
-      >
-        <Icon
-          name={collapsed.has(sectionKey(item.key)) ? 'next' : 'down'}
-          size={11}
-          color={colors.muted}
-        />
-        {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(item.key) && (
+      <View>
+        {showDivider && (
           <View
             style={{
-              width: 6,
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: dotColor,
+              height: highContrast ? 1 : 0.5,
+              backgroundColor: colors.border,
+              marginTop: 6,
+              marginBottom: 2,
+              marginHorizontal: 8,
             }}
           />
         )}
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.muted,
-            {
-              flex: 1,
-              fontSize: 11.5,
-              fontWeight: '600',
-              letterSpacing: 0.4,
-              textTransform: 'uppercase',
-              color: accentLabel,
-            },
-          ]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={uiText('{value0}, {value1} tasks', {
+            value0: item.name,
+            value1: item.count,
+          })}
+          accessibilityState={{
+            expanded: !collapsed.has(sectionKey(item.key)),
+          }}
+          hitSlop={{ top: 4, bottom: 4 }}
+          onPress={() => {
+            const key = sectionKey(item.key)
+            const closing = !collapsed.has(key)
+            setMobileThreadSectionCollapsed(key, closing)
+            if (closing && key === 'settled') {
+              setShowAllSettled(false)
+              setSettledLimit(settledSummaryPageSize)
+            }
+          }}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            minHeight: 34,
+            paddingVertical: 6,
+            paddingHorizontal: 8,
+            borderRadius: 8,
+            opacity: pressed ? 0.65 : 1,
+          })}
         >
-          {item.name}
-        </Text>
-        <Text
-          style={[
-            styles.muted,
-            {
-              fontSize: 11,
-              fontWeight: '600',
-              fontVariant: ['tabular-nums'],
-            },
-          ]}
-        >
-          {item.count}
-        </Text>
-      </Pressable>
+          <Icon
+            name={collapsed.has(sectionKey(item.key)) ? 'next' : 'down'}
+            size={11}
+            color={colors.muted}
+          />
+          {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(item.key) && (
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: dotColor,
+              }}
+            />
+          )}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.muted,
+              {
+                flexShrink: 1,
+                fontSize: 12,
+                lineHeight: 16,
+                fontWeight: '500',
+              },
+            ]}
+          >
+            {item.name}
+          </Text>
+          <Text
+            style={[
+              styles.muted,
+              {
+                fontSize: 11.5,
+                lineHeight: 16,
+                fontWeight: '500',
+                opacity: highContrast ? 1 : 0.65,
+                fontVariant: ['tabular-nums'],
+              },
+            ]}
+          >
+            {item.count}
+          </Text>
+        </Pressable>
+      </View>
     )
   }
   const bulk = async (
@@ -1098,7 +1110,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           contentColumn.collection,
           {
             gap: 0,
-            paddingTop: 0,
+            paddingHorizontal: 8,
+            paddingTop: 4,
             flexGrow: 1,
           },
         ]}
@@ -1233,7 +1246,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
               secondary
             />
           ) : item.kind === 'group' ? (
-            renderSectionHeader(item)
+            renderSectionHeader(item, index > 0)
           ) : (
             (() => {
               const previous = expandedItems[index - 1]
@@ -1251,17 +1264,24 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       : 'middle'
               return (
                 <View
-                  style={
+                  style={[
                     !archived &&
-                    (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
-                      paddingTop: 2,
-                    }
-                  }
+                      (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
+                        paddingTop: 2,
+                      },
+                    !archived &&
+                      item.section === 'needs-input' && {
+                        paddingLeft: 4,
+                        borderLeftWidth: 2,
+                        borderLeftColor: colors.warning,
+                      },
+                  ]}
                 >
                   <TaskListRow
                     density={preferences.threadDensity ?? 'compact'}
                     cardPosition={cardPosition}
                     borderless
+                    hideProject={!!project}
                     row={rowData.get(item.entry.key)!.row}
                     needsInput={item.entry.needsInput}
                     thread={tree.nodes.get(item.entry.key)}
@@ -1293,8 +1313,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         ListFooterComponent={
           collapsedHeaders.length ? (
             <View accessibilityLabel={uiText('Collapsed thread categories')}>
-              {collapsedHeaders.map((item) => (
-                <View key={item.key}>{renderSectionHeader(item)}</View>
+              {collapsedHeaders.map((item, idx) => (
+                <View key={item.key}>
+                  {renderSectionHeader(item, expandedItems.length > 0 || idx > 0)}
+                </View>
               ))}
             </View>
           ) : undefined

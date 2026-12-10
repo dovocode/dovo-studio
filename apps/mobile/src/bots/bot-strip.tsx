@@ -22,7 +22,7 @@ export function BotStrip({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const { botLayout, botsInThreads } = useMobilePreferences()
   const rows = botLayout === 'rows'
   const horizontal = botLayout === 'horizontal'
@@ -60,19 +60,20 @@ export function BotStrip({
           accessibilityHint={uiText('Choose a computer and create a Bot.')}
           disabled={createDisabled}
           onPress={onCreate}
+          hitSlop={horizontal ? { top: 6, bottom: 6 } : undefined}
           style={({ pressed }) =>
             horizontal
               ? {
                   flexDirection: 'row',
                   alignItems: 'center',
-                  height: 36,
-                  paddingHorizontal: 11,
-                  gap: 6,
+                  height: 32,
+                  paddingHorizontal: 10,
+                  gap: 5,
                   borderRadius: 999,
                   borderStyle: 'dashed',
-                  borderWidth: 1,
+                  borderWidth: highContrast ? 1 : 0.5,
                   borderColor: colors.border,
-                  backgroundColor: colors.background,
+                  backgroundColor: 'transparent',
                   opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
                 }
               : {
@@ -128,7 +129,18 @@ export function BotStrip({
     <View
       testID={`Bot layout ${botLayout}`}
       accessibilityLabel={uiText('Bots')}
-      style={{ gap: 6, paddingTop: 2, paddingBottom: horizontal ? 6 : 10 }}
+      style={{
+        gap: 6,
+        paddingTop: 2,
+        paddingBottom: horizontal ? 6 : 8,
+        marginBottom: horizontal ? 2 : 4,
+        ...(horizontal
+          ? {}
+          : {
+              borderBottomWidth: highContrast ? 1 : 0.5,
+              borderBottomColor: colors.border,
+            }),
+      }}
     >
       {horizontal ? (
         <ScrollView
@@ -162,7 +174,7 @@ function BotTile({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const lifecycle = useTaskLifecycle(row.task, row.runtimeId)
   const unread = hasUnreadTaskActivity(row.task)
   const attention = row.needsInput
@@ -196,17 +208,18 @@ function BotTile({
             { text: uiText('Cancel'), style: 'cancel' },
           ])
         }
+        hitSlop={capsule ? { top: 6, bottom: 6 } : undefined}
         style={({ pressed }) =>
           capsule
             ? {
                 flexDirection: 'row',
                 alignItems: 'center',
-                height: 36,
+                height: 32,
                 paddingLeft: 4,
-                paddingRight: 11,
-                gap: 7,
+                paddingRight: 10,
+                gap: 6,
                 borderRadius: 999,
-                borderWidth: 1,
+                borderWidth: attention || unread ? 1 : highContrast ? 1 : 0.5,
                 borderColor: attention ? attentionColor : unread ? colors.accent : colors.border,
                 backgroundColor: pressed ? colors.selection : colors.surface,
               }
@@ -240,7 +253,7 @@ function BotTile({
             avatar={row.task.bot?.avatar}
             name={row.task.title}
             round
-            size={capsule ? 26 : rows ? 36 : 56}
+            size={capsule ? 22 : rows ? 36 : 56}
           />
           {attention && (
             <View

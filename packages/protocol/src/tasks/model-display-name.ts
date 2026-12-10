@@ -1,8 +1,8 @@
-/** Keep catalogue labels, with compact OpenAI names; IDs are never changed. */
+/** Keep catalogue labels, with compact OpenAI and Gemini names; IDs are never changed. */
 export function modelDisplayName(id: string, name?: string) {
   if (name && name !== id)
     return name
-      .replace(/^(?:GPT[- ]?)(?=\d)/i, '')
+      .replace(/^(?:GPT|Gemini)[- ]?(?=\d)/i, '')
       .replace(/^(\d[^ ]*)-(Sol|Astra|Luna)\b/i, '$1 $2')
   const claude = id.replace(
     /(^|\/)claude-(opus|sonnet|haiku)-(\d+)-(\d+)(?:-\d{8})?$/i,
@@ -12,7 +12,7 @@ export function modelDisplayName(id: string, name?: string) {
   const gemini = claude.replace(
     /(^|\/)gemini-(\d[^/]+)/i,
     (_match, prefix: string, suffix: string) =>
-      `${prefix}Gemini ${suffix.replace(/-([a-z])/gi, (_match, letter: string) => ` ${letter.toUpperCase()}`)}`,
+      `${prefix}${suffix.replace(/-([a-z])/gi, (_match, letter: string) => ` ${letter.toUpperCase()}`)}`,
   )
   return gemini.replace(
     /(^|\/)gpt-(\d[^/]+)/i,

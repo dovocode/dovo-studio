@@ -22,14 +22,17 @@ export function PullRequestIcon({
   state,
   draft,
   size = 18,
+  color: colorOverride,
 }: {
   state?: string
   draft?: boolean
   size?: number
+  color?: string
 }) {
   const uiText = useInterfaceText()
 
-  const color = usePullRequestColor(state, draft)
+  const defaultColor = usePullRequestColor(state, draft)
+  const color = colorOverride ?? defaultColor
   const Glyph =
     state === 'merged'
       ? GitMerge
