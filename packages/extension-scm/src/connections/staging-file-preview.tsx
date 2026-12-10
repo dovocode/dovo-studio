@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
+import { Virtualizer } from '@pierre/diffs/react'
 import {
   RuntimeRequestError,
   filePreviewSchema,
@@ -8,7 +9,6 @@ import {
 } from '@dovo/protocol'
 import { useWorkspace } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
-import { useDiffOptions } from '@dovo/studio-ui/code-themes'
 import { PullPatch } from '../pulls/detail/patch'
 
 export function StagingFilePreview({
@@ -31,8 +31,6 @@ export function StagingFilePreview({
   const uiText = useInterfaceText()
 
   const { request, connected, snapshot } = useWorkspace()
-  const diffs = useDiffOptions()
-  const [split, setSplit] = useState(diffs.defaultSplit)
   const [fullPath, setFullPath] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<{
@@ -109,48 +107,34 @@ export function StagingFilePreview({
         <Button ref={back} size="sm" variant="ghost" onClick={onBack}>
           ← Back to staging
         </Button>
-        <div className="flex items-center gap-2">
-          {complete && patch && (
-            <Button
-              size="sm"
-              variant={split ? 'secondary' : 'ghost'}
-              className="h-7 px-2 text-xs"
-              aria-label="Split diff"
-              aria-pressed={split}
-              onClick={() => setSplit((value) => !value)}
-            >
-              Split
-            </Button>
-          )}
-          <nav
-            aria-label={`${comparison === 'staged' ? 'Staged' : 'Unstaged'} file navigation`}
-            className="flex items-center gap-2"
+        <nav
+          aria-label={`${comparison === 'staged' ? 'Staged' : 'Unstaged'} file navigation`}
+          className="flex items-center gap-2"
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!previous}
+            onClick={() => {
+              if (previous) onNavigate(previous)
+            }}
           >
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!previous}
-              onClick={() => {
-                if (previous) onNavigate(previous)
-              }}
-            >
-              {uiText('Previous')}
-            </Button>
-            <span aria-live="polite" aria-atomic="true" className="text-xs text-muted-foreground">
-              {position >= 0 ? `${position + 1} of ${paths.length}` : 'File no longer listed'}
-            </span>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!next}
-              onClick={() => {
-                if (next) onNavigate(next)
-              }}
-            >
-              {uiText('Next')}
-            </Button>
-          </nav>
-        </div>
+            {uiText('Previous')}
+          </Button>
+          <span aria-live="polite" aria-atomic="true" className="text-xs text-muted-foreground">
+            {position >= 0 ? `${position + 1} of ${paths.length}` : 'File no longer listed'}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!next}
+            onClick={() => {
+              if (next) onNavigate(next)
+            }}
+          >
+            {uiText('Next')}
+          </Button>
+        </nav>
       </div>
       <div className="shrink-0">
         <h3 className="break-all font-mono text-xs font-medium">{path}</h3>
@@ -182,84 +166,81 @@ export function StagingFilePreview({
         <p role="status" className="text-xs text-muted-foreground">
           Loading comparison…
         </p>
+      ) : complete && patch ? (
+        <Virtualizer className="studio-code max-h-[70dvh] min-h-0 min-w-0 flex-1 overflow-auto rounded-lg border [overflow-anchor:none]">
+          <PullPatch
+            file={{
+              path,
+              patch,
+              status: !preview.before ? 'added' : !preview.after ? 'removed' : 'modified',
+              additions: 0,
+              deletions: 0,
+            }}
+            split={false}
+            allowInlineComment={false}
+            allowInlineRange={false}
+          />
+        </Virtualizer>
       ) : (
-        <div className="flex max-h-[70dvh] min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border">
-          {complete && patch ? (
-            <PullPatch
-              file={{
-                path,
-                patch,
-                status: !preview.before ? 'added' : !preview.after ? 'removed' : 'modified',
-                additions: 0,
-                deletions: 0,
-              }}
-              split={split}
-              virtualized
-              allowInlineComment={false}
-              allowInlineRange={false}
-            />
-          ) : (
-            <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3 text-xs">
-              {truncatedText && supportsFastPatch && !full && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setFullPath(`${comparison}:${path}`)}
-                  >
-                    Load full diff
-                  </Button>
-                  <span className="text-muted-foreground">
-                    Files over 2 MB show a compact preview. Full diffs support up to 8 MB per side.
-                  </span>
-                </div>
-              )}
-              {noTextChanges && (
-                <p className="text-muted-foreground">
-                  No text changes. The file mode or type may have changed.
-                </p>
-              )}
-              {(['before', 'after'] as const).map((name) => {
-                const side = preview[name]
-                return (
-                  <section key={name} className="min-w-0 space-y-2">
-                    <h4 className="font-medium">
-                      {name === 'before'
-                        ? comparison === 'staged'
-                          ? 'HEAD'
-                          : 'Index'
-                        : comparison === 'staged'
-                          ? 'Index'
-                          : 'Working file'}
-                      {side && ` · ${fileSizeLabel(side.size)}`}
-                    </h4>
-                    {!side ? (
-                      <p className="text-muted-foreground">File absent.</p>
-                    ) : side.image ? (
-                      <img
-                        src={side.image}
-                        alt={`${name} preview of ${path}`}
-                        className="max-h-64 max-w-full object-contain"
-                      />
-                    ) : side.text !== undefined ? (
-                      <pre className="overflow-auto whitespace-pre rounded-md border p-2.5 font-mono">
-                        {side.text || '(empty file)'}
-                      </pre>
-                    ) : (
-                      <p className="text-muted-foreground">
-                        {side.notice ?? 'Binary file. No text preview available.'}
-                      </p>
-                    )}
-                    {side?.truncated && (
-                      <p className="text-muted-foreground">
-                        First 64 KB shown. This compact preview omits the rest of this side.
-                      </p>
-                    )}
-                  </section>
-                )
-              })}
+        <div className="max-h-[70dvh] min-h-0 min-w-0 flex-1 space-y-3 overflow-auto rounded-lg border p-3 text-xs">
+          {truncatedText && supportsFastPatch && !full && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setFullPath(`${comparison}:${path}`)}
+              >
+                Load full diff
+              </Button>
+              <span className="text-muted-foreground">
+                Files over 2 MB show a compact preview. Full diffs support up to 8 MB per side.
+              </span>
             </div>
           )}
+          {noTextChanges && (
+            <p className="text-muted-foreground">
+              No text changes. The file mode or type may have changed.
+            </p>
+          )}
+          {(['before', 'after'] as const).map((name) => {
+            const side = preview[name]
+            return (
+              <section key={name} className="min-w-0 space-y-2">
+                <h4 className="font-medium">
+                  {name === 'before'
+                    ? comparison === 'staged'
+                      ? 'HEAD'
+                      : 'Index'
+                    : comparison === 'staged'
+                      ? 'Index'
+                      : 'Working file'}
+                  {side && ` · ${fileSizeLabel(side.size)}`}
+                </h4>
+                {!side ? (
+                  <p className="text-muted-foreground">File absent.</p>
+                ) : side.image ? (
+                  <img
+                    src={side.image}
+                    alt={`${name} preview of ${path}`}
+                    className="max-h-64 max-w-full object-contain"
+                  />
+                ) : side.text !== undefined ? (
+                  <pre className="overflow-auto whitespace-pre rounded-md border p-2.5 font-mono">
+                    {side.text || '(empty file)'}
+                  </pre>
+                ) : (
+                  <p className="text-muted-foreground">
+                    {side.notice ?? 'Binary file. No text preview available.'}
+                  </p>
+                )}
+                {side?.truncated && (
+                  <p className="text-muted-foreground">
+                    First 64 KB shown. This compact preview omits the rest of this side.
+                  </p>
+                )}
+              </section>
+            )
+          })}
         </div>
       )}
     </section>

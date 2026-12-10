@@ -79,20 +79,16 @@ export function SavedFilePreview({
       : undefined
   const supportsFastPatch = snapshot?.fastPatchPreviewSupported === true
   const metadataAutoEligible = canAutoHighlightPreview(file.preview)
-  const knownMetadataSizes = Boolean(file.preview?.before || file.preview?.after)
   const forcedCompact = compactKey === ownerKey
   const manualFull = manualFullKey === ownerKey
-  const autoUpgradedFull = autoUpgradeKey === ownerKey
+  const autoUpgradedPatch = supportsFastPatch && autoUpgradeKey === ownerKey
   const autoPatchOnly =
-    !forcedCompact && !manualFull && !checkpointKey && supportsFastPatch && metadataAutoEligible
-  const autoLegacyFull =
     !forcedCompact &&
     !manualFull &&
     !checkpointKey &&
-    !supportsFastPatch &&
-    metadataAutoEligible &&
-    knownMetadataSizes
-  const full = manualFull || autoUpgradedFull || autoLegacyFull
+    supportsFastPatch &&
+    (metadataAutoEligible || autoUpgradedPatch)
+  const full = manualFull
   const patchOnly = autoPatchOnly
 
   // Review progress can recreate equal file objects after a request flushes workspace edits.
@@ -245,9 +241,10 @@ export function SavedFilePreview({
       (loaded) => {
         if (!active) return
         if (!full && !patchOnly && loaded && !checkpointKey) setCompact({ scope, preview: loaded })
-        // Older runtimes without fastPatchPreviewSupported may not include sizes on `deferred`
-        // metadata; once the compact response reports <= 2 MB per side, auto-load the full diff.
+        // Deferred/side-thread previews may not include sizes in metadata; on runtimes that
+        // support fast patch previews, auto-upgrade once the compact response reports <= 2 MB.
         if (
+          supportsFastPatch &&
           !forcedCompact &&
           !full &&
           !patchOnly &&

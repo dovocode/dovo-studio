@@ -208,6 +208,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     [legacyDraftRuntimeId, setLegacyDraftRuntimeId] = useApplicationState<string | null>(null)
   const [previews, setPreviews] = useApplicationState<OptimisticTask[]>([])
   const networkAvailable = useRef(true)
+  const wakeSelectedLive = useRef<(() => void) | undefined>(undefined)
   const wakeSelectedFallback = useRef<(() => void) | undefined>(undefined)
   const [networkConnected, setNetworkConnected] = useApplicationState(true)
   const mutationRecoveryWorker = useRef<{
@@ -247,6 +248,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
           void preconnectPeerConnection(selected.connection.address).catch(() => {})
         }
         retryRuntimeSync(selected.connection)
+        wakeSelectedLive.current?.()
+        wakeSelectedFallback.current?.()
         sharedStateSync.current?.retry()
       }
       mutationRecoveryWorker.current?.refresh(selected?.connection)
@@ -1557,9 +1560,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       },
     )
     wakeFallback = polling.refresh
+    wakeSelectedLive.current = live.refresh
     wakeSelectedFallback.current = wakeFallback
     return () => {
       stopped = true
+      if (wakeSelectedLive.current === live.refresh) wakeSelectedLive.current = undefined
       if (wakeSelectedFallback.current === wakeFallback) wakeSelectedFallback.current = undefined
       live.stop()
       void polling.stop()

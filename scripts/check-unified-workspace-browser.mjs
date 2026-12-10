@@ -166,7 +166,8 @@ export const ChoicePicker=({onValueChange,icons,...props})=><select {...props} o
     {
       path: './saved-file-diff',
       importer: root + '/packages/extension-tasks/src/files/saved-file-preview.tsx',
-      contents: 'export const CheckpointDiff=()=>null;',
+      contents:
+        'export const CheckpointDiff=()=>null;export const HighlightedCodeExcerpt=({contents,label})=><pre aria-label={label}>{contents||"(empty file)"}</pre>;',
     },
     {
       path: '../view',

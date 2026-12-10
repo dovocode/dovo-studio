@@ -5,9 +5,6 @@
   :root:has(.studio:is([data-platform='win32'], [data-platform='linux'])) {
     --studio-window-top-inset: env(titlebar-area-height, 52px);
   }
-  :root:has(.studio[data-platform='darwin']) {
-    --studio-window-top-inset: var(--studio-header-height, 52px);
-  }
   .studio-preview-expanded {
     top: calc(var(--studio-window-top-inset, 0px) + var(--space-2));
   }

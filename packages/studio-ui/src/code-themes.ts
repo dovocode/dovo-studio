@@ -1,12 +1,11 @@
 import { pierreTheme } from '@dovo/studio-core/pierre-theme'
 import { resolveCodeTheme } from '@dovo/studio-core/code-themes'
+import { studioSyntaxTheme, studioThemeIds } from '@dovo/studio-core/themes'
 import {
-  studioSyntaxTheme,
-  studioThemeIds,
   readAppPreferences,
   useAppPreferences,
   useDiffOptions as useCoreDiffOptions,
-} from '@dovo/studio-core'
+} from '@dovo/studio-core/preferences'
 import { preloadHighlighter, registerCustomTheme, type SupportedLanguages } from '@pierre/diffs'
 
 const themes = studioThemeIds.flatMap((id) =>
@@ -36,7 +35,11 @@ export function useDiffOptions() {
 }
 
 /** Prepare the active palette; Pierre resolves other registered palettes on theme changes. */
-export function preloadStudioHighlighter(language: SupportedLanguages) {
+export function preloadStudioHighlighter(
+  language: SupportedLanguages,
+  options?: { offThread?: boolean },
+) {
+  if (options?.offThread) requestStudioDiffWorker()
   const preferences = readAppPreferences()
   registerImportedThemes(preferences.importedCodeThemes)
   const mode =
@@ -56,4 +59,21 @@ export function preloadStudioHighlighter(language: SupportedLanguages) {
     themes: [theme.name],
     langs: [language],
   })
+}
+
+let diffWorkerRequested = false
+const diffWorkerListeners = new Set<() => void>()
+
+/** Ask the mounted StudioDiffWorkerProvider to initialize its off-thread pool on first large diff. */
+export function requestStudioDiffWorker() {
+  diffWorkerRequested = true
+  for (const listener of diffWorkerListeners) listener()
+}
+
+export function onStudioDiffWorkerNeeded(listener: () => void) {
+  if (diffWorkerRequested) listener()
+  diffWorkerListeners.add(listener)
+  return () => {
+    diffWorkerListeners.delete(listener)
+  }
 }

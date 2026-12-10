@@ -13,7 +13,7 @@ const mocks = {
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export const FileBrowserTree=({files,onSelect})=><nav>{files.map(file=><button key={file.path} onClick={()=>onSelect(file.path)}>{file.path}</button>)}</nav>;
   `,
-  './saved-file-diff': `export const CheckpointDiff=({file})=><div data-preview={file.path}>{file.path}: {file.before} → {file.after}</div>;`,
+  './saved-file-diff': `export const CheckpointDiff=({file})=><div data-preview={file.path}>{file.path}: {file.before} → {file.after}</div>;export const HighlightedCodeExcerpt=({contents,label})=><pre aria-label={label}>{contents||"(empty file)"}</pre>;`,
 }
 const built = await build({
   conditions: ['development'],

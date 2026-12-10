@@ -20,7 +20,7 @@ import {
   getFiletypeFromFileName,
   parsePatchFiles,
 } from '@pierre/diffs'
-import { FileDiff, Virtualizer } from '@pierre/diffs/react'
+import { FileDiff, Virtualizer, useVirtualizer } from '@pierre/diffs/react'
 import type { PullDetail } from '@dovo/studio-core'
 import { forgeLabels, pullFilePatch, type ForgeProvider } from '@dovo/studio-core'
 import { githubWithheldPatch } from '@dovo/protocol'
@@ -28,6 +28,7 @@ import type { PullCommentStatus } from '@dovo/protocol'
 import { emptyPullLineDraft, type PullLineDraft, type PullLineSelection } from './line-drafts'
 
 const diffMetrics = { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: 22 }
+const WORKER_PATCH_CHARS = 24 * 1024
 
 function patchCacheKey(path: string, patch: string) {
   let hash = 2166136261
@@ -99,6 +100,7 @@ export function PullPatch({
   readSubmission?: (id: string) => Promise<PullCommentStatus>
 }) {
   const uiText = useInterfaceText()
+  const parentVirtualizer = useVirtualizer()
   const keyboardPicker = useRef<HTMLDetailsElement>(null)
   const keyboardSelection = useRef(false)
   const focusKeyboardComment = useCallback((node: HTMLTextAreaElement | null) => {
@@ -252,6 +254,7 @@ export function PullPatch({
     reviewContext,
     binary,
   ])
+  const offThread = (draftFile.patch?.length ?? 0) > WORKER_PATCH_CHARS
   useEffect(() => {
     let stopped = false
     setReady(false)
@@ -261,7 +264,9 @@ export function PullPatch({
       getFiletypeFromFileName(draftFile.path),
       getFiletypeFromFileName(draftFile.previousPath ?? draftFile.path),
     ])
-    void Promise.all([...languages].map(preloadStudioHighlighter))
+    void Promise.all(
+      [...languages].map((language) => preloadStudioHighlighter(language, { offThread })),
+    )
       .then(() => {
         if (!stopped) setReady(true)
       })
@@ -271,7 +276,7 @@ export function PullPatch({
     return () => {
       stopped = true
     }
-  }, [draftFile.path, draftFile.previousPath, highlightAttempt, binary])
+  }, [draftFile.path, draftFile.previousPath, highlightAttempt, binary, offThread])
   const recoveredText = (recoveredDraft || (selectionStale && !draftFile.patch)) && (
     <div className="space-y-2 border-b px-3 py-2 text-xs">
       <p role="status">Saved line comment. Select lines in the current diff to continue.</p>
@@ -334,9 +339,11 @@ export function PullPatch({
   return (
     <div
       className={
-        virtualized
+        virtualized && !parentVirtualizer
           ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
-          : 'min-w-0 overflow-auto'
+          : parentVirtualizer
+            ? 'min-w-0'
+            : 'min-w-0 overflow-auto'
       }
       title={
         onComment
@@ -438,7 +445,7 @@ export function PullPatch({
           const diffNode = (
             <FileDiff
               fileDiff={parsed.diff}
-              metrics={virtualized ? diffMetrics : undefined}
+              metrics={virtualized || parentVirtualizer ? diffMetrics : undefined}
               selectedLines={
                 focusedLine && {
                   start: focusedLine.number,
@@ -577,7 +584,7 @@ export function PullPatch({
               }}
             />
           )
-          return virtualized ? (
+          return virtualized && !parentVirtualizer ? (
             <Virtualizer className="studio-code h-full min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]">
               {diffNode}
             </Virtualizer>

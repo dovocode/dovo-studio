@@ -86,7 +86,7 @@ window.showAnchored=()=>rootView.render(<main className="studio dark flex flex-c
           loader: 'tsx',
           contents:
             (await readFile(path, 'utf8'))
-              .replace('parsePatchFiles }', 'parsePatchFiles as originalParsePatchFiles }')
+              .replace(/\bparsePatchFiles\b/, 'parsePatchFiles as originalParsePatchFiles')
               .replace(
                 'onGutterUtilityClick: (range) => {',
                 'onGutterUtilityClick: (window.inlineSelections ??= {})[file.path] = (range) => {',

@@ -247,7 +247,7 @@ it('opens native deep links with the correct platform transport and destination 
       '--device',
       'phone',
       '--timeout',
-      '15',
+      '30',
       '--payload-url',
       url,
       'com.dovo.app',

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { ThemedToken } from '@pierre/highlights'
-import { useAppPreferences, useResolvedTheme } from '@dovo/studio-core'
+import { useAppPreferences, useResolvedTheme } from '@dovo/studio-core/preferences'
 import { resolveCodeTheme } from '@dovo/studio-core/code-themes'
 import {
   highlightCodeLines,

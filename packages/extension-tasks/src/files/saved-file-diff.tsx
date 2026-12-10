@@ -21,6 +21,9 @@ import { parseSavedFileDiff } from './saved-file-diff-job'
 
 // Match .studio-code so virtualized unrendered rows match measured row heights.
 const diffMetrics = { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: 22 }
+const VIRTUALIZE_DIFF_LINES = 1000
+const VIRTUALIZE_DIFF_CHARS = 64 * 1024
+const WORKER_DIFF_CHARS = 24 * 1024
 
 function fastFingerprint(text: string): string {
   let hash = 2166136261
@@ -175,6 +178,14 @@ export function CheckpointDiff({
   const diff = patchMode ? (patchResult?.diff ?? null) : fullDiff
   const parseError = patchMode ? Boolean(patchResult?.error) : Boolean(current?.error)
   const noTextChanges = patchMode ? patch.trim().length === 0 : file.before === file.after
+  const diffChars = patchMode ? patch.length : file.before.length + file.after.length
+  const diffLines = useMemo(
+    () =>
+      diff ? diff.hunks.reduce((sum, hunk) => sum + hunk.additionCount + hunk.deletionCount, 0) : 0,
+    [diff],
+  )
+  const virtualize = diffLines > VIRTUALIZE_DIFF_LINES || diffChars > VIRTUALIZE_DIFF_CHARS
+  const offThread = diffChars > WORKER_DIFF_CHARS
 
   const separator = file.path.lastIndexOf('/')
   const name = file.path.slice(separator + 1)
@@ -205,7 +216,7 @@ export function CheckpointDiff({
     let active = true
     setReady(false)
     setError('')
-    void preloadStudioHighlighter(getFiletypeFromFileName(file.path))
+    void preloadStudioHighlighter(getFiletypeFromFileName(file.path), { offThread })
       .then(() => {
         if (active) setReady(true)
       })
@@ -215,7 +226,7 @@ export function CheckpointDiff({
     return () => {
       active = false
     }
-  }, [file.path, attempt])
+  }, [file.path, attempt, offThread])
 
   const loadDiffFiles = useMemo<FileDiffContentsLoader | undefined>(() => {
     if (!loadFullFiles) return undefined
@@ -285,10 +296,14 @@ export function CheckpointDiff({
       <div
         role="region"
         aria-label="Saved file diff"
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        className={
+          ready && diff && virtualize
+            ? 'flex min-h-0 min-w-0 flex-1 flex-col'
+            : 'studio-code min-h-0 min-w-0 flex-1 overflow-auto'
+        }
       >
         {error || parseError ? (
-          <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3 text-xs">
+          <div className="space-y-3 p-3 text-xs">
             <p role="alert" className="break-words text-destructive">
               {error
                 ? `Highlighting unavailable. ${error}`
@@ -325,9 +340,13 @@ export function CheckpointDiff({
             No text changes. This file was added, removed, or its file mode changed.
           </p>
         ) : ready && diff ? (
-          <Virtualizer className="studio-code min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]">
-            <FileDiff fileDiff={diff} metrics={diffMetrics} options={diffOptions} />
-          </Virtualizer>
+          virtualize ? (
+            <Virtualizer className="studio-code min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]">
+              <FileDiff fileDiff={diff} metrics={diffMetrics} options={diffOptions} />
+            </Virtualizer>
+          ) : (
+            <FileDiff fileDiff={diff} options={diffOptions} />
+          )
         ) : (
           <p role="status" className="p-4 text-xs text-muted-foreground">
             Loading diff…
