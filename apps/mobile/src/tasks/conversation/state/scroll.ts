@@ -14,6 +14,9 @@ export function createConversationScroll({ inverted = false }: { inverted?: bool
     get following() {
       return following
     },
+    get interacting() {
+      return interacting
+    },
     content(height: number) {
       if (height === contentHeight) return undefined
       contentHeight = height

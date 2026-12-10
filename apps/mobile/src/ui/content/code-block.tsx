@@ -224,8 +224,9 @@ export function CodeBlock({
         nestedScrollEnabled
         showsVerticalScrollIndicator
         initialNumToRender={35}
-        maxToRenderPerBatch={35}
-        windowSize={7}
+        maxToRenderPerBatch={20}
+        updateCellsBatchingPeriod={30}
+        windowSize={11}
         getItemLayout={
           !wrap
             ? (_, index) => ({

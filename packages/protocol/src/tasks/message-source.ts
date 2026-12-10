@@ -53,7 +53,23 @@ export function messageSourceFor(message: {
 }): MessageSource | undefined {
   if (message.source) return message.source
   const watch = watchMessage(message)
-  return watch ? { kind: watch.kind, url: watch.url } : undefined
+  if (!watch) return undefined
+  if (watch.kind === 'thread')
+    return watch.thread
+      ? {
+          kind: 'thread',
+          runtimeId: watch.thread.runtimeId,
+          ...(watch.thread.runtimeIdentity
+            ? { runtimeIdentity: watch.thread.runtimeIdentity }
+            : {}),
+          threadId: watch.thread.threadId,
+          title: watch.title.slice(0, 400),
+          ...(watch.thread.computerName
+            ? { computerName: watch.thread.computerName.slice(0, 200) }
+            : {}),
+        }
+      : undefined
+  return watch.url ? { kind: watch.kind, url: watch.url } : undefined
 }
 
 export function messageSourceLabel(source?: MessageSource): string {

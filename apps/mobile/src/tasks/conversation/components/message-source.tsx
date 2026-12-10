@@ -1,6 +1,7 @@
+import { memo, type ReactNode } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { messageSourceLabel, type MessageSource as Source } from '@dovo/protocol'
-import { Alert, Pressable } from 'react-native'
+import { Alert, Pressable, type StyleProp, type ViewStyle } from 'react-native'
 import { router } from 'expo-router'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
@@ -11,7 +12,17 @@ import { openAppLink } from '../../../ui/content/open-link'
 import { useLinkOrigin } from '../../../ui/content/link-origin'
 import { useSheetNavigation } from '../../../ui/layout/sheet'
 
-export function MessageSource({ source, taskId }: { source: Source; taskId: string }) {
+export const MessageSource = memo(function MessageSource({
+  source,
+  taskId,
+  children,
+  style,
+}: {
+  source: Source
+  taskId: string
+  children?: ReactNode
+  style?: StyleProp<ViewStyle>
+}) {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
@@ -60,11 +71,17 @@ export function MessageSource({ source, taskId }: { source: Source; taskId: stri
       accessibilityRole="link"
       accessibilityLabel={uiText('Open source: {value0}', { value0: label })}
       onPress={open}
-      style={{ minHeight: 44, justifyContent: 'center', minWidth: 0 }}
+      style={
+        children
+          ? ({ pressed }) => [{ opacity: pressed ? 0.65 : 1 }, style]
+          : { minHeight: 44, justifyContent: 'center', minWidth: 0 }
+      }
     >
-      <Text numberOfLines={1} style={{ color: colors.accent, fontSize: 12 }}>
-        {label}
-      </Text>
+      {children ?? (
+        <Text numberOfLines={1} style={{ color: colors.accent, fontSize: 12 }}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   )
-}
+})

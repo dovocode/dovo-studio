@@ -14,7 +14,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import { markdownParts } from './markdown-parts'
 import { RichFile, TemplateCard } from './rich-file'
-import { memo, lazy, Suspense, useMemo, useState } from 'react'
+import { memo, lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { Alert, Platform, View } from 'react-native'
 import { EnrichedMarkdownText, type MarkdownStyle } from 'react-native-enriched-markdown'
 import { resolveMarkdownLink, localMarkdownPath, markdownFileName } from '@dovo/protocol'
@@ -216,10 +216,42 @@ function createMarkdownStyles({ colors, styles, code, typography }: MobileTheme)
   return {
     markdownStyle,
     chatMarkdownStyle,
-    carMarkdownStyle: zoomMarkdown(markdownStyle),
-    carChatMarkdownStyle: zoomMarkdown(chatMarkdownStyle),
   }
 }
+type CachedMarkdownStyles = {
+  markdownStyle: MarkdownStyle
+  chatMarkdownStyle: MarkdownStyle
+  carMarkdownStyle?: MarkdownStyle
+  carChatMarkdownStyle?: MarkdownStyle
+}
+const markdownStylesCache = new WeakMap<MobileTheme, CachedMarkdownStyles>()
+function resolveMarkdownStyle(
+  theme: MobileTheme,
+  variant: 'default' | 'chat',
+  car: boolean,
+): MarkdownStyle {
+  let cached = markdownStylesCache.get(theme)
+  if (!cached) {
+    cached = createMarkdownStyles(theme)
+    markdownStylesCache.set(theme, cached)
+  }
+  if (!car) return variant === 'chat' ? cached.chatMarkdownStyle : cached.markdownStyle
+  if (variant === 'chat') {
+    cached.carChatMarkdownStyle ??= zoomMarkdown(cached.chatMarkdownStyle)
+    return cached.carChatMarkdownStyle
+  }
+  cached.carMarkdownStyle ??= zoomMarkdown(cached.markdownStyle)
+  return cached.carMarkdownStyle
+}
+const markdownWrapperStyle = { width: '100%' as const, gap: 8 }
+const enrichedContainerStyle = {
+  width: '100%' as const,
+  maxWidth: '100%' as const,
+  minWidth: 0,
+  flexShrink: 1,
+}
+const md4cFlagsDefault = { latexMath: false, hardSoftBreaks: false }
+const md4cFlagsHardBreaks = { latexMath: false, hardSoftBreaks: true }
 /** Car mode: the same styles with every font size and line height enlarged. */
 function zoomMarkdown(style: MarkdownStyle): MarkdownStyle {
   return Object.fromEntries(
@@ -288,25 +320,107 @@ export const Markdown = memo(function Markdown({
         : undefined,
     [onQuoteSelection, uiText],
   )
-  const { markdownStyle, chatMarkdownStyle, carMarkdownStyle, carChatMarkdownStyle } = useMemo(
-    () => createMarkdownStyles(theme),
-    [theme],
-  )
   const parts = useMemo(
     () => markdownParts(text, !!taskId && !baseURL && !fileBaseURL, streaming),
     [text, taskId, baseURL, fileBaseURL, streaming],
   )
   const car = useCarMode()
-  const style =
-    variant === 'chat'
-      ? car
-        ? carChatMarkdownStyle
-        : chatMarkdownStyle
-      : car
-        ? carMarkdownStyle
-        : markdownStyle
+  const style = resolveMarkdownStyle(theme, variant, car)
+  const md4cFlags = preserveLineBreaks ? md4cFlagsHardBreaks : md4cFlagsDefault
+  const linkHandlerState = useRef({
+    taskId,
+    baseURL,
+    fileBaseURL,
+    previewFile,
+    navigateAfterSheet,
+    onLinkPress,
+    onLinkLongPress,
+    origin,
+    uiText,
+  })
+  linkHandlerState.current = {
+    taskId,
+    baseURL,
+    fileBaseURL,
+    previewFile,
+    navigateAfterSheet,
+    onLinkPress,
+    onLinkLongPress,
+    origin,
+    uiText,
+  }
+  const handleLinkPress = useCallback(({ url }: { url: string }) => {
+    const {
+      taskId,
+      baseURL,
+      fileBaseURL,
+      previewFile,
+      navigateAfterSheet,
+      onLinkPress,
+      origin,
+      uiText,
+    } = linkHandlerState.current
+    if (taskId && !baseURL && !fileBaseURL && localMarkdownPath(url) !== undefined) {
+      void previewFile(url).catch((error: unknown) =>
+        Alert.alert(
+          uiText('Could not preview file'),
+          error instanceof Error ? error.message : String(error),
+        ),
+      )
+      return
+    }
+    const target = resolveMarkdownLink(url, baseURL, fileBaseURL)
+    if (target) {
+      void runClientEffect(
+        nativeEffect(() =>
+          navigateAfterSheet(() => {
+            if (onLinkPress) {
+              onLinkPress(target)
+              return
+            }
+            void openAppLink(target, false, origin).catch((error: unknown) =>
+              Alert.alert(uiText('Could not open link'), String(error)),
+            )
+          }),
+        ).pipe(
+          Effect.catch((error) =>
+            nativeEffect(() => Alert.alert(uiText('Could not open link'), String(error))),
+          ),
+        ),
+      )
+    } else {
+      Alert.alert(uiText('Desktop link'), uiText('Open this file or link on your desktop.'))
+    }
+  }, [])
+  const handleLinkLongPress = useCallback(({ url }: { url: string }) => {
+    const {
+      taskId,
+      baseURL,
+      fileBaseURL,
+      previewFile,
+      navigateAfterSheet,
+      onLinkLongPress,
+      origin,
+      uiText,
+    } = linkHandlerState.current
+    if (taskId && !baseURL && !fileBaseURL && localMarkdownPath(url) !== undefined) {
+      void previewFile(url).catch((error: unknown) =>
+        Alert.alert(uiText('Could not preview file'), String(error)),
+      )
+      return
+    }
+    const target = resolveMarkdownLink(url, baseURL, fileBaseURL)
+    if (!target) return
+    navigateAfterSheet(() => {
+      if (onLinkLongPress) onLinkLongPress(target)
+      else
+        void openAppLink(target, false, origin).catch((error: unknown) =>
+          Alert.alert(uiText('Could not open link'), String(error)),
+        )
+    })
+  }, [])
   return (
-    <View style={{ width: '100%', gap: 8 }}>
+    <View style={markdownWrapperStyle}>
       {previewPath && (
         <RichFile
           key={previewPath}
@@ -396,69 +510,10 @@ export const Markdown = memo(function Markdown({
             allowFontScaling
             lineBreakStrategyIOS="standard"
             enableTaskListItemToggle={false}
-            md4cFlags={{
-              latexMath: false,
-              hardSoftBreaks: preserveLineBreaks,
-            }}
-            containerStyle={{
-              width: '100%',
-              maxWidth: '100%',
-              minWidth: 0,
-              flexShrink: 1,
-            }}
-            onLinkPress={({ url }) => {
-              if (taskId && !baseURL && !fileBaseURL && localMarkdownPath(url) !== undefined) {
-                void previewFile(url).catch((error: unknown) =>
-                  Alert.alert(
-                    uiText('Could not preview file'),
-                    error instanceof Error ? error.message : String(error),
-                  ),
-                )
-                return
-              }
-              const target = resolveMarkdownLink(url, baseURL, fileBaseURL)
-              if (target) {
-                void runClientEffect(
-                  nativeEffect(() =>
-                    navigateAfterSheet(() => {
-                      if (onLinkPress) {
-                        onLinkPress(target)
-                        return
-                      }
-                      void openAppLink(target, false, origin).catch((error: unknown) =>
-                        Alert.alert(uiText('Could not open link'), String(error)),
-                      )
-                    }),
-                  ).pipe(
-                    Effect.catch((error) =>
-                      nativeEffect(() => Alert.alert(uiText('Could not open link'), String(error))),
-                    ),
-                  ),
-                )
-              } else {
-                Alert.alert(
-                  uiText('Desktop link'),
-                  uiText('Open this file or link on your desktop.'),
-                )
-              }
-            }}
-            onLinkLongPress={({ url }) => {
-              if (taskId && !baseURL && !fileBaseURL && localMarkdownPath(url) !== undefined) {
-                void previewFile(url).catch((error: unknown) =>
-                  Alert.alert(uiText('Could not preview file'), String(error)),
-                )
-                return
-              }
-              const target = resolveMarkdownLink(url, baseURL, fileBaseURL)
-              if (!target) return
-              navigateAfterSheet(() => {
-                if (onLinkLongPress) onLinkLongPress(target)
-                else
-                  void openAppLink(target, false, origin).catch((error: unknown) =>
-                    Alert.alert(uiText('Could not open link'), String(error)),
-                  )
-              })
-            }}
+            md4cFlags={md4cFlags}
+            containerStyle={enrichedContainerStyle}
+            onLinkPress={handleLinkPress}
+            onLinkLongPress={handleLinkLongPress}
           />
         ),
       )}

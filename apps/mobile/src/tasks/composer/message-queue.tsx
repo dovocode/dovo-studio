@@ -682,7 +682,7 @@ export function MessageQueue({
             title={uiText('Queued message {value0}', { value0: selectedIndex + 1 })}
             onClose={() => setSelectedId(null)}
           >
-            {selectedSource && selectedSource.kind !== 'user' && (
+            {!selectedWatch && selectedSource && selectedSource.kind !== 'user' && (
               <MessageSource source={selectedSource} taskId={task.id} />
             )}
             {(task.queuePaused ||
@@ -697,7 +697,34 @@ export function MessageQueue({
               </Text>
             )}
             {selectedWatch ? (
-              <WatchMessageCard update={selectedWatch} taskId={task.id} />
+              <WatchMessageCard
+                update={selectedWatch}
+                taskId={task.id}
+                renderTitle={
+                  selectedWatch.kind === 'thread' && selectedWatch.thread
+                    ? (content) => (
+                        <MessageSource
+                          source={{
+                            kind: 'thread',
+                            runtimeId: selectedWatch.thread!.runtimeId,
+                            ...(selectedWatch.thread!.runtimeIdentity
+                              ? { runtimeIdentity: selectedWatch.thread!.runtimeIdentity }
+                              : {}),
+                            threadId: selectedWatch.thread!.threadId,
+                            title: selectedWatch.title,
+                            ...(selectedWatch.thread!.computerName
+                              ? { computerName: selectedWatch.thread!.computerName }
+                              : {}),
+                          }}
+                          taskId={task.id}
+                          style={{ minHeight: 36, minWidth: 0, justifyContent: 'center' }}
+                        >
+                          {content}
+                        </MessageSource>
+                      )
+                    : undefined
+                }
+              />
             ) : (
               <Text selectable style={styles.text}>
                 {selected.text || selected.attachments?.map((file) => file.name).join(', ')}

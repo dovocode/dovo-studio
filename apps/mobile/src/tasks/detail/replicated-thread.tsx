@@ -36,6 +36,9 @@ const ReplicaMessage = memo(function ReplicaMessage({ message }: { message: Mess
 const renderMessage: ListRenderItem<Message> = ({ item }) => <ReplicaMessage message={item} />
 const messageKey = (message: Message) => message.id
 
+const preserveReadingPosition = { minIndexForVisible: 0 }
+const listContentStyle = { paddingHorizontal: 16, paddingVertical: 8 }
+
 export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => void }) {
   const uiText = useInterfaceText()
 
@@ -47,6 +50,27 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [following, setFollowing] = useState(true)
+  const followingRef = useRef(true)
+  const [scrolling, setScrolling] = useState(false)
+  const scrollingRef = useRef(false)
+  const momentumFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clearMomentumFallback = useCallback(() => {
+    if (momentumFallback.current !== undefined) {
+      clearTimeout(momentumFallback.current)
+      momentumFallback.current = undefined
+    }
+  }, [])
+  useEffect(() => clearMomentumFallback, [clearMomentumFallback])
+  const syncFollowing = useCallback((next: boolean) => {
+    if (followingRef.current === next) return
+    followingRef.current = next
+    setFollowing(next)
+  }, [])
+  const syncScrolling = useCallback((next: boolean) => {
+    if (scrollingRef.current === next) return
+    scrollingRef.current = next
+    setScrolling(next)
+  }, [])
   const list = useRef<FlatList<Message>>(null)
   const shown = useRef(view.messages)
   const shownView = useRef(view)
@@ -114,13 +138,64 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
     const previous = shown.current
     shown.current = view.messages
     if (!replacedReplicaWindow(previous, view.messages)) return
-    setFollowing(true)
+    clearMomentumFallback()
+    syncScrolling(false)
+    syncFollowing(true)
     list.current?.scrollToOffset({ offset: 0, animated: false })
-  }, [view.messages])
+  }, [view.messages, clearMomentumFallback, syncScrolling, syncFollowing])
   const recordScroll = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) =>
-      setFollowing(nativeEvent.contentOffset.y <= followDistance),
-    [],
+      syncFollowing(nativeEvent.contentOffset.y <= followDistance),
+    [syncFollowing],
+  )
+  const beginDrag = useCallback(() => {
+    clearMomentumFallback()
+    syncScrolling(true)
+  }, [clearMomentumFallback, syncScrolling])
+  const beginMomentum = useCallback(() => {
+    clearMomentumFallback()
+    syncScrolling(true)
+  }, [clearMomentumFallback, syncScrolling])
+  const endDrag = useCallback(
+    ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = nativeEvent.contentOffset.y
+      const velocity = nativeEvent.velocity?.y ?? 0
+      const target = nativeEvent.targetContentOffset?.y ?? y
+      syncFollowing(y <= followDistance)
+      const decelerating = Math.abs(velocity) > 0.01 || Math.abs(target - y) > 1
+      clearMomentumFallback()
+      if (decelerating) {
+        momentumFallback.current = setTimeout(() => {
+          momentumFallback.current = undefined
+          syncScrolling(false)
+        }, 150)
+      } else {
+        syncScrolling(false)
+      }
+    },
+    [clearMomentumFallback, syncFollowing, syncScrolling],
+  )
+  const endMomentum = useCallback(
+    ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      clearMomentumFallback()
+      syncFollowing(nativeEvent.contentOffset.y <= followDistance)
+      syncScrolling(false)
+    },
+    [clearMomentumFallback, syncFollowing, syncScrolling],
+  )
+  const loadOlder = useCallback(() => {
+    if (connected && !error) void older()
+  }, [connected, error, older])
+  const listFooter = useMemo(
+    () =>
+      before ? (
+        <Action
+          label={uiText('Load older messages')}
+          disabled={!connected || paging}
+          onPress={() => void older()}
+        />
+      ) : undefined,
+    [before, uiText, connected, paging, older],
   )
   return (
     <View style={styles.screen}>
@@ -159,32 +234,30 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
       <FlatList
         ref={list}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8 }}
+        contentContainerStyle={listContentStyle}
         data={newestFirst}
         inverted
         renderItem={renderMessage}
         keyExtractor={messageKey}
         initialNumToRender={12}
-        maxToRenderPerBatch={8}
-        windowSize={9}
-        // Reading history keeps its place while new replies arrive below it.
-        maintainVisibleContentPosition={following ? undefined : { minIndexForVisible: 0 }}
+        maxToRenderPerBatch={4}
+        updateCellsBatchingPeriod={30}
+        windowSize={11}
+        // Keep native MVCP active while paused on older messages, but disable during
+        // active drag/deceleration so Fabric never kills iOS scroll momentum mid-flick.
+        maintainVisibleContentPosition={
+          following || scrolling ? undefined : preserveReadingPosition
+        }
+        onScrollBeginDrag={beginDrag}
+        onMomentumScrollBegin={beginMomentum}
         onScroll={recordScroll}
+        onScrollEndDrag={endDrag}
+        onMomentumScrollEnd={endMomentum}
         scrollEventThrottle={100}
-        onEndReached={() => {
-          if (connected && !error) void older()
-        }}
+        onEndReached={loadOlder}
         onEndReachedThreshold={1.5}
         // An inverted list renders its footer above the oldest loaded message.
-        ListFooterComponent={
-          before ? (
-            <Action
-              label={uiText('Load older messages')}
-              disabled={!connected || paging}
-              onPress={() => void older()}
-            />
-          ) : undefined
-        }
+        ListFooterComponent={listFooter}
       />
     </View>
   )

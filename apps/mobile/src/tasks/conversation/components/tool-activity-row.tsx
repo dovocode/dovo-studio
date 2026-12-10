@@ -4,14 +4,13 @@ import { useMobilePreferences } from '../../../runtime/preferences/app-preferenc
 import { useConversationSelector } from '../state/provider'
 import { usePreviewActive } from '../../preview/use-preview-active'
 import { mcpAppReferences, artifactReferences, type McpAppReference } from '@dovo/protocol'
-import { lazy, Suspense } from 'react'
+import { lazy, memo, Suspense, useState } from 'react'
 const McpAppView = lazy(() =>
   import('../../../ui/content/mcp-app').then((module) => ({ default: module.McpAppView })),
 )
 const ArtifactCard = lazy(() =>
   import('../../../ui/content/artifacts').then((module) => ({ default: module.ArtifactCard })),
 )
-import { useApplicationState } from '../../../runtime/state/application-state'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { toolPresentation } from '@dovo/protocol'
 import { Text } from '../../../ui/content/text'
@@ -77,7 +76,7 @@ function MobileDiffText({
     </>
   )
 }
-export function ToolActivityRow({
+export const ToolActivityRow = memo(function ToolActivityRow({
   event,
   compact = false,
 }: {
@@ -88,7 +87,7 @@ export function ToolActivityRow({
 
   const { colors, styles } = useTheme()
 
-  const [open, setOpen] = useApplicationState(false)
+  const [open, setOpen] = useState(false)
   const { showToolDetails } = useMobilePreferences()
   const detail = toolPresentation(event.payload, event.summary, event.inputPayload)
   const expandable =
@@ -236,8 +235,12 @@ export function ToolActivityRow({
       )}
     </View>
   )
-}
-export function ReasoningActivity({ events }: { events: TaskToolEvent[] }) {
+})
+export const ReasoningActivity = memo(function ReasoningActivity({
+  events,
+}: {
+  events: TaskToolEvent[]
+}) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
   const summaries = events.flatMap((event) => {
@@ -268,4 +271,4 @@ export function ReasoningActivity({ events }: { events: TaskToolEvent[] }) {
       </View>
     </View>
   )
-}
+})

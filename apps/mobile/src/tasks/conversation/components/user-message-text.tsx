@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import {
   messageReferences,
   resolveScopedAgents,
@@ -25,7 +25,70 @@ const selectResources = (value: ReturnType<typeof useRuntime>) => ({
   defaults: value.snapshot?.defaults,
 })
 
-export function UserMessageText({ text, onLink }: { text: string; onLink: (url: string) => void }) {
+const referenceSigil = /[@$`]/
+
+function appendLinkParts(value: string, parts: { text: string; url?: string }[]) {
+  if (!value.includes('http://') && !value.includes('https://')) {
+    parts.push({ text: value })
+    return
+  }
+  for (const part of value.split(/(https?:\/\/[^\s<>"'`]+)/gi)) {
+    const url = part.replace(/[.,;:!?)\]}]+$/, '')
+    if (threadPullLink(url) || threadLocalPreviewOrigin(url))
+      parts.push({ text: url, url }, { text: part.slice(url.length) })
+    else parts.push({ text: part })
+  }
+}
+
+const PlainUserMessageText = memo(function PlainUserMessageText({
+  text,
+  onLink,
+}: {
+  text: string
+  onLink: (url: string) => void
+}) {
+  const { styles, colors } = useTheme()
+  const parts = useMemo(() => {
+    if (!text.includes('http://') && !text.includes('https://')) return null
+    const next: { text: string; url?: string }[] = []
+    appendLinkParts(text, next)
+    return next.some((part) => !!part.url) ? next : null
+  }, [text])
+  if (!parts)
+    return (
+      <Text selectable style={styles.chatText}>
+        {text}
+      </Text>
+    )
+  return (
+    <Text selectable style={styles.chatText}>
+      {parts.map((part, index) => {
+        const url = part.url
+        return url ? (
+          <Text
+            key={index}
+            accessibilityRole="link"
+            style={{ color: colors.accent }}
+            onPress={() => onLink(url)}
+            onLongPress={() => onLink(url)}
+          >
+            {part.text}
+          </Text>
+        ) : (
+          part.text
+        )
+      })}
+    </Text>
+  )
+})
+
+const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
+  text,
+  onLink,
+}: {
+  text: string
+  onLink: (url: string) => void
+}) {
   const { styles, colors } = useTheme()
   const id = useConversationSelector((value) => value.task.id)
   const bot = useConversationSelector((value) => value.task.bot)
@@ -83,21 +146,13 @@ export function UserMessageText({ text, onLink }: { text: string; onLink: (url: 
   const references = useMemo(() => messageReferences(text, resources), [text, resources])
   const parts = useMemo(() => {
     const parts: { text: string; url?: string }[] = []
-    const appendText = (value: string) => {
-      for (const part of value.split(/(https?:\/\/[^\s<>"'`]+)/gi)) {
-        const url = part.replace(/[.,;:!?)\]}]+$/, '')
-        if (threadPullLink(url) || threadLocalPreviewOrigin(url))
-          parts.push({ text: url, url }, { text: part.slice(url.length) })
-        else parts.push({ text: part })
-      }
-    }
     let offset = 0
     for (const reference of references) {
-      appendText(text.slice(offset, reference.start))
+      appendLinkParts(text.slice(offset, reference.start), parts)
       parts.push({ text: text.slice(reference.start, reference.end) })
       offset = reference.end
     }
-    appendText(text.slice(offset))
+    appendLinkParts(text.slice(offset), parts)
     return parts
   }, [text, references])
   const links = useMemo(() => {
@@ -132,4 +187,15 @@ export function UserMessageText({ text, onLink }: { text: string; onLink: (url: 
       })}
     </Text>
   )
-}
+})
+
+export const UserMessageText = memo(function UserMessageText({
+  text,
+  onLink,
+}: {
+  text: string
+  onLink: (url: string) => void
+}) {
+  if (!referenceSigil.test(text)) return <PlainUserMessageText text={text} onLink={onLink} />
+  return <ReferencedUserMessageText text={text} onLink={onLink} />
+})

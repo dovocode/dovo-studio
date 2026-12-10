@@ -10,9 +10,17 @@ export function createNotificationViewport(measureViewport: Measure) {
     remove?: () => void
   }>()
   let revision = 0
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined
+  const cancelScheduled = () => {
+    if (pendingTimer !== undefined) {
+      clearTimeout(pendingTimer)
+      pendingTimer = undefined
+    }
+  }
   const refresh = () => {
-    const current = ++revision
+    cancelScheduled()
     if (!entries.size) return
+    const current = ++revision
     for (const entry of entries) {
       entry.remove?.()
       entry.remove = undefined
@@ -35,8 +43,17 @@ export function createNotificationViewport(measureViewport: Measure) {
       }
     })
   }
+  const scheduleRefresh = (delayMs = 150) => {
+    if (!entries.size || pendingTimer !== undefined) return
+    pendingTimer = setTimeout(() => {
+      pendingTimer = undefined
+      refresh()
+    }, delayMs)
+  }
   return {
     refresh,
+    scheduleRefresh,
+    cancel: cancelScheduled,
     observe(input: AccessibleNotificationInput, measure: Measure) {
       const entry: { input: AccessibleNotificationInput; measure: Measure; remove?: () => void } = {
         input,

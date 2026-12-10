@@ -32,11 +32,13 @@ import { useApplicationState } from '../../runtime/state/application-state'
 import { mutableStruct, mutableArray } from '@dovo/protocol'
 import { decode } from '@dovo/protocol'
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useMemo,
+  useState,
   type ReactNode,
   type ComponentRef,
 } from 'react'
@@ -96,11 +98,25 @@ const checkpointSchema = mutableStruct({
   omitted: Schema.Number.pipe(Schema.check(Schema.isFinite())),
   error: Schema.optional(Schema.String),
 })
-function ConversationThreadActions({ messageId }: { messageId?: string }) {
+const selectHasThreadActions = (value: {
+  task: { threadActions?: readonly { state?: string }[] }
+}) => !!value.task.threadActions?.some((action) => action.state !== 'dismissed')
+
+function ConversationThreadActionsInner({ messageId }: { messageId?: string }) {
   const task = useConversationSelector((value) => value.task)
   const openTerminal = useConversationSelector((value) => value.openTerminal)
   return <ThreadActionCards task={task} messageId={messageId} onTerminal={openTerminal} />
 }
+
+const ConversationThreadActions = memo(function ConversationThreadActions({
+  messageId,
+}: {
+  messageId?: string
+}) {
+  const hasActions = useConversationSelector(selectHasThreadActions)
+  if (!hasActions) return null
+  return <ConversationThreadActionsInner messageId={messageId} />
+})
 function AttachmentPart({ data }: DataMessagePartProps<unknown>) {
   const taskId = useConversationSelector((value) => value.task.id)
   const setAttaching = useConversationSelector((value) => value.actions.setAttaching)
@@ -344,7 +360,7 @@ const userParts = {
   ...parts,
   Text: UserText,
 }
-function AssistantParts({ footer = false }: { footer?: boolean }) {
+const AssistantParts = memo(function AssistantParts({ footer = false }: { footer?: boolean }) {
   const { colors, styles } = useTheme()
 
   const id = useAuiState((state) => state.message.id)
@@ -463,8 +479,8 @@ function AssistantParts({ footer = false }: { footer?: boolean }) {
           )}
     </>
   )
-}
-function Message() {
+})
+const Message = memo(function Message() {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
@@ -509,7 +525,7 @@ function Message() {
   const source = useConversationSelector(useCallback((value) => value.messageSources.get(id), [id]))
   const watch = user ? watchMessage({ id, text, source }) : null
   const car = useCarMode()
-  const [showActions, setShowActions] = useApplicationState(false)
+  const [showActions, setShowActions] = useState(false)
   const time = createdAt && formatTime(createdAt, { hour: '2-digit', minute: '2-digit' })
   if (!showContent && !presentation?.header) return null
   return (
@@ -525,7 +541,34 @@ function Message() {
         <MessageSource source={source} taskId={taskId} />
       )}
       {watch ? (
-        <WatchMessageCard update={watch} taskId={taskId} />
+        <WatchMessageCard
+          update={watch}
+          taskId={taskId}
+          renderTitle={
+            watch.kind === 'thread' && watch.thread
+              ? (content) => (
+                  <MessageSource
+                    source={{
+                      kind: 'thread',
+                      runtimeId: watch.thread!.runtimeId,
+                      ...(watch.thread!.runtimeIdentity
+                        ? { runtimeIdentity: watch.thread!.runtimeIdentity }
+                        : {}),
+                      threadId: watch.thread!.threadId,
+                      title: watch.title,
+                      ...(watch.thread!.computerName
+                        ? { computerName: watch.thread!.computerName }
+                        : {}),
+                    }}
+                    taskId={taskId}
+                    style={{ minHeight: 36, minWidth: 0, justifyContent: 'center' }}
+                  >
+                    {content}
+                  </MessageSource>
+                )
+              : undefined
+          }
+        />
       ) : (
         <Pressable
           // Keep rich assistant text, links and tool controls independently accessible.
@@ -594,16 +637,41 @@ function Message() {
       {!user && <AssistantParts footer />}
     </MessagePrimitive.Root>
   )
-}
+})
 const messageComponents = { Message }
-const renderConversationMessage = ({ item }: { item: string }) => (
-  <ThreadPrimitive.Unstable_MessageById messageId={item} components={messageComponents} />
-)
 const messageKey = (id: string) => id
 // Inverted lists anchor naturally at offset 0 (the visual bottom) when following.
-// Keep native MVCP only while reading earlier messages so new replies or header
-// growth on reopen never push the viewport upward away from the latest message.
+// Keep native MVCP only while paused on earlier messages so new replies or header
+// growth on reopen never push the viewport upward, and disable during active scroll
+// or momentum deceleration so Fabric never cancels iOS UIScrollView velocity mid-flick.
 const preserveReadingPosition = { minIndexForVisible: 0 }
+
+const ConversationRow = memo(function ConversationRow({
+  item,
+  handoff,
+  cellViews,
+  scheduleRestore,
+}: {
+  item: string
+  handoff: HarnessHandoffMarker | undefined
+  cellViews: { current: Map<string, ComponentRef<typeof View>> }
+  scheduleRestore: () => void
+}) {
+  const setRef = useCallback(
+    (node: ComponentRef<typeof View> | null) => {
+      if (node) cellViews.current.set(item, node)
+      else cellViews.current.delete(item)
+    },
+    [cellViews, item],
+  )
+  return (
+    <View collapsable={false} ref={setRef} onLayout={scheduleRestore}>
+      {handoff && <HarnessHandoffDivider {...handoff} />}
+      <ThreadPrimitive.Unstable_MessageById messageId={item} components={messageComponents} />
+      <ConversationThreadActions messageId={item} />
+    </View>
+  )
+})
 
 function HarnessHandoffDivider({ provider, previousProvider }: HarnessHandoffMarker) {
   const { colors } = useTheme()
@@ -696,6 +764,30 @@ export function Conversation({
   )
   const scroll = useMemo(() => createConversationScroll({ inverted: true }), [positionKey])
   const [following, setFollowing] = useApplicationState(true)
+  const followingRef = useRef(following)
+  followingRef.current = following
+  const [scrolling, setScrolling] = useState(false)
+  const scrollingRef = useRef(false)
+  const momentumFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const clearMomentumFallback = useCallback(() => {
+    if (momentumFallback.current !== undefined) {
+      clearTimeout(momentumFallback.current)
+      momentumFallback.current = undefined
+    }
+  }, [])
+  const syncFollowing = useCallback(
+    (next: boolean) => {
+      if (followingRef.current === next) return
+      followingRef.current = next
+      setFollowing(next)
+    },
+    [setFollowing],
+  )
+  const syncScrolling = useCallback((next: boolean) => {
+    if (scrollingRef.current === next) return
+    scrollingRef.current = next
+    setScrolling(next)
+  }, [])
   const [revealStatus, setRevealStatus] = useApplicationState({
     key: '',
     message: '',
@@ -745,8 +837,15 @@ export function Conversation({
     pendingOffset.current = undefined
     clearTimeout(indexRetry.current)
     indexRetry.current = undefined
-  }, [])
-  useEffect(() => cancelMove, [cancelMove])
+    clearMomentumFallback()
+  }, [clearMomentumFallback])
+  useEffect(
+    () => () => {
+      cancelMove()
+      viewport.cancel()
+    },
+    [cancelMove, viewport],
+  )
   const move = useCallback((offset: number | undefined) => {
     if (offset === undefined) return
     pendingOffset.current = offset
@@ -760,10 +859,12 @@ export function Conversation({
     })
   }, [])
   const latest = useCallback(() => {
+    clearMomentumFallback()
     cancelRestore()
     move(scroll.latest())
-    setFollowing(true)
-  }, [move, scroll, cancelRestore])
+    syncScrolling(false)
+    syncFollowing(true)
+  }, [clearMomentumFallback, move, scroll, cancelRestore, syncScrolling, syncFollowing])
   const previousFollow = useRef({ key: positionKey, value: followRequest })
   useEffect(() => {
     const before = previousFollow.current
@@ -803,7 +904,8 @@ export function Conversation({
     cancelRestore()
     cancelMove()
     scroll.pause()
-    setFollowing(false)
+    syncScrolling(false)
+    syncFollowing(false)
     const position: ConversationReadingPosition = {
       anchorId: reveal.messageId,
       anchorOffset: 0,
@@ -828,7 +930,8 @@ export function Conversation({
     cancelRestore,
     cancelMove,
     scroll,
-    setFollowing,
+    syncFollowing,
+    syncScrolling,
     history.hasMore,
     history.busy,
     history.load,
@@ -951,46 +1054,266 @@ export function Conversation({
     },
   )
   const renderMessage = useCallback(
-    ({ item }: { item: string }) => {
-      const handoff = handoffs.before.get(item)
-      return (
-        <View
-          collapsable={false}
-          ref={(node) => {
-            if (node) cellViews.current.set(item, node)
-            else cellViews.current.delete(item)
-          }}
-          onLayout={() => {
-            scheduleRestore()
-          }}
-        >
-          {handoff && <HarnessHandoffDivider {...handoff} />}
-          {renderConversationMessage({ item })}
-          <ConversationThreadActions messageId={item} />
-        </View>
-      )
-    },
+    ({ item }: { item: string }) => (
+      <ConversationRow
+        item={item}
+        handoff={handoffs.before.get(item)}
+        cellViews={cellViews}
+        scheduleRestore={scheduleRestore}
+      />
+    ),
     [scheduleRestore, handoffs.before],
   )
-  const recordScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    viewport.refresh()
-    offset.current = nativeEvent.contentOffset.y
-    scroll.scroll(nativeEvent.contentOffset.y)
-    setFollowing(scroll.following)
+  const scrollEnv = useRef({
+    visible,
+    recentReady,
+    connected,
+    history,
+    scroll,
+    messageCount,
+    onRecentLayout,
+    reduceMotion,
+  })
+  scrollEnv.current = {
+    visible,
+    recentReady,
+    connected,
+    history,
+    scroll,
+    messageCount,
+    onRecentLayout,
+    reduceMotion,
+  }
+  const handleEndReached = useCallback(() => {
+    const { visible, recentReady, connected, history, scroll } = scrollEnv.current
+    // Native end events during measurement must not drain older history.
+    // Additional pages follow an actual reader interaction with the list.
     if (
       visible &&
-      !historyInteraction.current &&
-      scroll.following &&
-      !restoration.current &&
-      nativeEvent.contentOffset.y > 1
+      historyInteraction.current &&
+      !scroll.following &&
+      recentReady &&
+      history.hasMore &&
+      !history.busy &&
+      !history.error &&
+      connected
     )
-      move(0)
-  }
-  const endInteraction = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    offset.current = nativeEvent.contentOffset.y
-    scroll.endInteraction(nativeEvent.contentOffset.y)
-    setFollowing(scroll.following)
-  }
+      void history.load()
+  }, [])
+  const handleScrollToIndexFailed = useCallback(
+    ({ index, averageItemLength }: { index: number; averageItemLength: number }) => {
+      const { scroll, reduceMotion } = scrollEnv.current
+      if (restoration.current) {
+        restoration.current.started = false
+        list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+        scheduleRestore()
+        return
+      }
+      if (scroll.following) {
+        latest()
+        return
+      }
+      list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
+      indexRetry.current = setTimeout(
+        () =>
+          list.current?.scrollToIndex({
+            index,
+            animated: !reduceMotion,
+            viewPosition: 0.3,
+          }),
+        100,
+      )
+    },
+    [latest, scheduleRestore],
+  )
+  const handleContentSizeChange = useCallback(
+    (_width: number, height: number) => {
+      viewport.scheduleRefresh()
+      move(scrollEnv.current.scroll.content(height))
+      scheduleRestore()
+    },
+    [viewport, move, scheduleRestore],
+  )
+  const handleLayout = useCallback(
+    ({ nativeEvent }: { nativeEvent: { layout: { height: number } } }) => {
+      viewport.refresh()
+      move(scrollEnv.current.scroll.viewport(nativeEvent.layout.height))
+      scheduleRestore()
+      if (!scrollEnv.current.messageCount) scrollEnv.current.onRecentLayout()
+    },
+    [viewport, move, scheduleRestore],
+  )
+  const handleScrollBeginDrag = useCallback(() => {
+    historyInteraction.current = true
+    cancelRestore()
+    cancelMove()
+    scrollEnv.current.scroll.beginInteraction()
+    syncScrolling(true)
+  }, [cancelRestore, cancelMove, syncScrolling])
+  const handleMomentumScrollBegin = useCallback(() => {
+    clearMomentumFallback()
+    scrollEnv.current.scroll.beginMomentum()
+    syncScrolling(scrollEnv.current.scroll.interacting)
+  }, [clearMomentumFallback, syncScrolling])
+  const recordScroll = useCallback(
+    ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { visible, scroll } = scrollEnv.current
+      viewport.scheduleRefresh()
+      offset.current = nativeEvent.contentOffset.y
+      scroll.scroll(nativeEvent.contentOffset.y)
+      syncFollowing(scroll.following)
+      if (
+        visible &&
+        !historyInteraction.current &&
+        scroll.following &&
+        !restoration.current &&
+        nativeEvent.contentOffset.y > 1
+      )
+        move(0)
+    },
+    [viewport, syncFollowing, move],
+  )
+  const handleScrollEndDrag = useCallback(
+    ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { scroll } = scrollEnv.current
+      offset.current = nativeEvent.contentOffset.y
+      scroll.endDrag(
+        nativeEvent.contentOffset.y,
+        nativeEvent.velocity?.y,
+        nativeEvent.targetContentOffset?.y,
+      )
+      syncFollowing(scroll.following)
+      clearMomentumFallback()
+      if (scroll.interacting) {
+        syncScrolling(true)
+        // If UIKit decides not to decelerate after announcing a small velocity, settle MVCP cleanly.
+        momentumFallback.current = setTimeout(() => {
+          momentumFallback.current = undefined
+          scrollEnv.current.scroll.endInteraction(offset.current)
+          syncFollowing(scrollEnv.current.scroll.following)
+          syncScrolling(false)
+          viewport.refresh()
+        }, 150)
+      } else {
+        syncScrolling(false)
+        viewport.refresh()
+      }
+    },
+    [clearMomentumFallback, syncFollowing, syncScrolling, viewport],
+  )
+  const endInteraction = useCallback(
+    ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { scroll } = scrollEnv.current
+      clearMomentumFallback()
+      offset.current = nativeEvent.contentOffset.y
+      scroll.endInteraction(nativeEvent.contentOffset.y)
+      syncFollowing(scroll.following)
+      syncScrolling(false)
+      viewport.refresh()
+    },
+    [clearMomentumFallback, syncFollowing, syncScrolling, viewport],
+  )
+  const contentContainerStyle = useMemo(
+    () => [
+      styles.content,
+      emptyDraft && { flexGrow: 1 },
+      {
+        // Status pills float over the list. Toggling them must not resize its content.
+        paddingTop: 44,
+        paddingHorizontal: 20,
+        paddingBottom: 12,
+      },
+    ],
+    [styles.content, emptyDraft],
+  )
+  const listEmpty = useMemo(
+    () =>
+      emptyDraft ? (
+        // FlatList applies its inversion and measurement props to this native view.
+        <View style={{ flex: 1 }}>
+          {task.bot ? (
+            <View style={{ gap: 8, padding: 16 }}>
+              <Text style={styles.title}>{task.title}</Text>
+              <Text>{task.bot.role}</Text>
+              <Text>
+                <InterfaceText>{'Send a message to this Bot to start work.'}</InterfaceText>
+              </Text>
+            </View>
+          ) : (
+            <TaskEmptyState
+              startModes={startModes}
+              projectName={project?.kind !== 'scratch' ? project?.name : undefined}
+            />
+          )}
+        </View>
+      ) : undefined,
+    [emptyDraft, task.bot, task.title, styles.title, startModes, project?.kind, project?.name],
+  )
+  const showHistoryBusy = history.busy && (!following || !messageCount)
+  const listFooter = useMemo(
+    () => (
+      <View style={{ padding: 12, minHeight: 44, alignItems: 'center' }}>
+        {!task.bot && task.autoProjectFallback && (
+          <Text style={[styles.muted, { fontSize: 12 }]}>
+            <InterfaceText>
+              {'Scope found no matching project; continued without a project.'}
+            </InterfaceText>
+          </Text>
+        )}
+        {showHistoryBusy && <ActivityIndicator size="small" color={colors.muted} />}
+        {history.hasMore && !!history.error && (
+          <IconButton
+            icon="history"
+            label={uiText('Retry loading earlier messages')}
+            variant="plain"
+            color={colors.accent}
+            disabled={history.busy || !connected}
+            onPress={() => void history.load()}
+          />
+        )}
+        {!!history.error && <Text style={styles.error}>{history.error}</Text>}
+        {!!history.cacheError && <Text style={styles.error}>{history.cacheError}</Text>}
+      </View>
+    ),
+    [
+      task.bot,
+      task.autoProjectFallback,
+      styles.muted,
+      styles.error,
+      showHistoryBusy,
+      colors.muted,
+      colors.accent,
+      history.hasMore,
+      history.error,
+      history.busy,
+      history.load,
+      history.cacheError,
+      connected,
+      uiText,
+    ],
+  )
+  const listHeader = useMemo(
+    () => (
+      <View
+        style={{
+          gap: 10,
+        }}
+      >
+        {handoffs.latest && <HarnessHandoffDivider {...handoffs.latest} />}
+        <ConversationThreadActions />
+        {!car && <TaskActivity task={task} events={legacyEvents} error={activityError} />}
+        {!car && visible && !task.replica && (
+          <ThreadMcpSignIn taskId={task.id} status={task.status} />
+        )}
+        <TaskApprovals taskId={task.id} />
+        {showFailure && (task.error || task.status === 'failed') && <FailedTaskRetry task={task} />}
+        {/* The inverted list's header follows the latest message. Expanded task panels
+        share its scroll space, leaving the composer outside the scroll view. */}
+        {children && <View style={{ marginHorizontal: -20, gap: 6 }}>{children}</View>}
+      </View>
+    ),
+    [handoffs.latest, car, task, legacyEvents, activityError, visible, showFailure, children],
+  )
   const conversation = (
     <ThreadPrimitive.Root
       style={{
@@ -1025,7 +1348,8 @@ export function Conversation({
                 cancelRestore()
                 cancelMove()
                 scroll.pause()
-                setFollowing(false)
+                syncScrolling(false)
+                syncFollowing(false)
                 const index = newestFirst.indexOf(messageId)
                 if (index >= 0) {
                   list.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition: 0.3 })
@@ -1075,161 +1399,33 @@ export function Conversation({
             renderItem={renderMessage}
             onViewableItemsChanged={viewability.current}
             keyExtractor={messageKey}
-            maintainVisibleContentPosition={following ? undefined : preserveReadingPosition}
-            initialNumToRender={8}
-            maxToRenderPerBatch={6}
-            windowSize={7}
-            onEndReached={() => {
-              // Native end events during measurement must not drain older history.
-              // Additional pages follow an actual reader interaction with the list.
-              if (
-                visible &&
-                historyInteraction.current &&
-                !scroll.following &&
-                recentReady &&
-                history.hasMore &&
-                !history.busy &&
-                !history.error &&
-                connected
-              )
-                void history.load()
-            }}
+            maintainVisibleContentPosition={
+              following || scrolling ? undefined : preserveReadingPosition
+            }
+            initialNumToRender={10}
+            maxToRenderPerBatch={3}
+            updateCellsBatchingPeriod={30}
+            windowSize={11}
+            onEndReached={handleEndReached}
             onEndReachedThreshold={0.5}
             ref={list}
-            onScrollToIndexFailed={({ index, averageItemLength }) => {
-              if (restoration.current) {
-                restoration.current.started = false
-                list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
-                scheduleRestore()
-                return
-              }
-              if (scroll.following) {
-                latest()
-                return
-              }
-              list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false })
-              indexRetry.current = setTimeout(
-                () =>
-                  list.current?.scrollToIndex({
-                    index,
-                    animated: !reduceMotion,
-                    viewPosition: 0.3,
-                  }),
-                100,
-              )
-            }}
+            onScrollToIndexFailed={handleScrollToIndexFailed}
             testID="Conversation messages"
             // Offset zero is the latest reply, independent of older Markdown measurements.
-            onContentSizeChange={(_width, height) => {
-              viewport.refresh()
-              move(scroll.content(height))
-              scheduleRestore()
-            }}
-            onLayout={({ nativeEvent }) => {
-              viewport.refresh()
-              move(scroll.viewport(nativeEvent.layout.height))
-              scheduleRestore()
-              if (!messageCount) onRecentLayout()
-            }}
-            onScrollBeginDrag={() => {
-              historyInteraction.current = true
-              cancelRestore()
-              cancelMove()
-              scroll.beginInteraction()
-            }}
-            onMomentumScrollBegin={() => scroll.beginMomentum()}
+            onContentSizeChange={handleContentSizeChange}
+            onLayout={handleLayout}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            onMomentumScrollBegin={handleMomentumScrollBegin}
             onScroll={recordScroll}
-            onScrollEndDrag={({ nativeEvent }) => {
-              offset.current = nativeEvent.contentOffset.y
-              scroll.endDrag(
-                nativeEvent.contentOffset.y,
-                nativeEvent.velocity?.y,
-                nativeEvent.targetContentOffset?.y,
-              )
-              setFollowing(scroll.following)
-            }}
+            onScrollEndDrag={handleScrollEndDrag}
             onMomentumScrollEnd={endInteraction}
-            scrollEventThrottle={16}
+            scrollEventThrottle={64}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[
-              styles.content,
-              emptyDraft && { flexGrow: 1 },
-              {
-                // Status pills float over the list. Toggling them must not resize its content.
-                paddingTop: 44,
-                paddingHorizontal: 20,
-                paddingBottom: 12,
-              },
-            ]}
-            ListEmptyComponent={
-              emptyDraft ? (
-                // FlatList applies its inversion and measurement props to this native view.
-                <View style={{ flex: 1 }}>
-                  {task.bot ? (
-                    <View style={{ gap: 8, padding: 16 }}>
-                      <Text style={styles.title}>{task.title}</Text>
-                      <Text>{task.bot.role}</Text>
-                      <Text>
-                        <InterfaceText>{'Send a message to this Bot to start work.'}</InterfaceText>
-                      </Text>
-                    </View>
-                  ) : (
-                    <TaskEmptyState
-                      startModes={startModes}
-                      projectName={project?.kind !== 'scratch' ? project?.name : undefined}
-                    />
-                  )}
-                </View>
-              ) : undefined
-            }
-            ListFooterComponent={
-              <View style={{ padding: 12, minHeight: 44, alignItems: 'center' }}>
-                {!task.bot && task.autoProjectFallback && (
-                  <Text style={[styles.muted, { fontSize: 12 }]}>
-                    <InterfaceText>
-                      {'Scope found no matching project; continued without a project.'}
-                    </InterfaceText>
-                  </Text>
-                )}
-                {history.busy && (!following || !messageCount) && (
-                  <ActivityIndicator size="small" color={colors.muted} />
-                )}
-                {history.hasMore && !!history.error && (
-                  <IconButton
-                    icon="history"
-                    label={uiText('Retry loading earlier messages')}
-                    variant="plain"
-                    color={colors.accent}
-                    disabled={history.busy || !connected}
-                    onPress={() => void history.load()}
-                  />
-                )}
-                {!!history.error && <Text style={styles.error}>{history.error}</Text>}
-                {!!history.cacheError && <Text style={styles.error}>{history.cacheError}</Text>}
-              </View>
-            }
-            ListHeaderComponent={
-              <View
-                style={{
-                  gap: 10,
-                }}
-              >
-                {handoffs.latest && <HarnessHandoffDivider {...handoffs.latest} />}
-                <ConversationThreadActions />
-                {!car && <TaskActivity task={task} events={legacyEvents} error={activityError} />}
-                {!car && visible && !task.replica && (
-                  <ThreadMcpSignIn taskId={task.id} status={task.status} />
-                )}
-                <TaskApprovals taskId={task.id} />
-                {showFailure && (task.error || task.status === 'failed') && (
-                  <FailedTaskRetry task={task} />
-                )}
-                {/* The inverted list's header follows the latest message. Expanded task panels
-                share its scroll space, leaving the composer outside the scroll view. */}
-                {children && <View style={{ marginHorizontal: -20, gap: 6 }}>{children}</View>}
-              </View>
-            }
+            contentContainerStyle={contentContainerStyle}
+            ListEmptyComponent={listEmpty}
+            ListFooterComponent={listFooter}
+            ListHeaderComponent={listHeader}
           />
         </View>
       </NotificationViewportContext.Provider>

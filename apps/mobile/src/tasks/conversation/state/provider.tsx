@@ -32,6 +32,10 @@ import { AppState, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import { useRef } from 'react'
 import { createTaskToolEvents, type taskToolEvents, type ToolEvents } from './tool-events'
+import { LinkOriginProvider } from '../../../ui/content/link-origin'
+import { useRuntimeSelector, type useRuntime } from '../../../runtime/connection/provider'
+
+const selectActiveRuntimeId = (runtime: ReturnType<typeof useRuntime>) => runtime.activeId
 type Conversation = {
   visible: boolean
   recentReady: boolean
@@ -375,27 +379,38 @@ export function ConversationProvider({
   useLayoutEffect(() => {
     registry.set(atom, value)
   })
+  const activeRuntimeId = useRuntimeSelector(selectActiveRuntimeId)
+  const linkOrigin = useMemo(
+    () => ({
+      runtimeId: activeRuntimeId ?? undefined,
+      repositoryId: task.repositoryId,
+      taskId: task.id,
+    }),
+    [activeRuntimeId, task.repositoryId, task.id],
+  )
   return (
-    <Context.Provider value={atom}>
-      <PendingContext.Provider value={pendingMessages}>
-        <AssistantRuntimeProvider runtime={runtime}>
-          <ChatImageEditProvider
-            key={task.id}
-            upload={actions.attachmentPicker.upload}
-            busy={actions.attaching}
-            onBusy={actions.setAttaching}
-            disabled={
-              !actions.connected ||
-              !!task.archivedAt ||
-              !!task.example ||
-              actions.busy ||
-              (!!actions.editing && !actions.snapshot?.fullTurnSettingsSupported)
-            }
-          >
-            <ControlsContext.Provider value={value}>{children}</ControlsContext.Provider>
-          </ChatImageEditProvider>
-        </AssistantRuntimeProvider>
-      </PendingContext.Provider>
-    </Context.Provider>
+    <LinkOriginProvider origin={linkOrigin}>
+      <Context.Provider value={atom}>
+        <PendingContext.Provider value={pendingMessages}>
+          <AssistantRuntimeProvider runtime={runtime}>
+            <ChatImageEditProvider
+              key={task.id}
+              upload={actions.attachmentPicker.upload}
+              busy={actions.attaching}
+              onBusy={actions.setAttaching}
+              disabled={
+                !actions.connected ||
+                !!task.archivedAt ||
+                !!task.example ||
+                actions.busy ||
+                (!!actions.editing && !actions.snapshot?.fullTurnSettingsSupported)
+              }
+            >
+              <ControlsContext.Provider value={value}>{children}</ControlsContext.Provider>
+            </ChatImageEditProvider>
+          </AssistantRuntimeProvider>
+        </PendingContext.Provider>
+      </Context.Provider>
+    </LinkOriginProvider>
   )
 }

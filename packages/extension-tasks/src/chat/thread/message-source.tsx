@@ -1,8 +1,17 @@
+import type { ReactNode } from 'react'
 import { messageSourceLabel, type MessageSource as Source } from '@dovo/protocol'
 import { useStudioHost, useWorkspaceSelector } from '@dovo/studio-core'
 import { selectActiveRuntimeId } from './workspace-selection'
 
-export function MessageSource({ source }: { source: Source }) {
+export function MessageSource({
+  source,
+  children,
+  className: customClassName,
+}: {
+  source: Source
+  children?: ReactNode
+  className?: string
+}) {
   const host = useStudioHost()
   const activeRuntimeId = useWorkspaceSelector(selectActiveRuntimeId)
   const label = messageSourceLabel(source)
@@ -10,20 +19,22 @@ export function MessageSource({ source }: { source: Source }) {
   if (source.kind === 'pipeline' || source.kind === 'pull-request')
     return (
       <a
-        className={`${className} hover:underline`}
+        className={customClassName ?? `${className} hover:underline`}
         href={source.url}
         target="_blank"
         rel="noreferrer"
         aria-label={`Open source: ${label}`}
       >
-        {label}
+        {children ?? label}
       </a>
     )
   if (source.kind === 'thread')
     return (
       <button
         type="button"
-        className={`${className} text-left hover:underline disabled:no-underline`}
+        className={
+          customClassName ?? `${className} text-left hover:underline disabled:no-underline`
+        }
         title={label}
         aria-label={`Open source thread: ${label}`}
         disabled={!host.openThread}
@@ -36,20 +47,20 @@ export function MessageSource({ source }: { source: Source }) {
           })
         }
       >
-        {label}
+        {children ?? label}
       </button>
     )
   if (source.kind === 'automation')
     return (
       <button
         type="button"
-        className={`${className} text-left hover:underline`}
+        className={customClassName ?? `${className} text-left hover:underline`}
         title={label}
         aria-label={`Open source: ${label}`}
         onClick={() => host.navigate({ viewId: 'jobs', entityId: source.runId })}
       >
-        {label}
+        {children ?? label}
       </button>
     )
-  return <span className={className}>{label}</span>
+  return <span className={customClassName ?? className}>{children ?? label}</span>
 }

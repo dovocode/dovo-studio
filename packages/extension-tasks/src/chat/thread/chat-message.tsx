@@ -218,7 +218,32 @@ export const ChatMessage = memo(function ChatMessage({
           <MessageSource source={message.source} />
         )}
         {watch ? (
-          <WatchMessageCard update={watch} />
+          <WatchMessageCard
+            update={watch}
+            renderTitle={
+              watch.kind === 'thread' && watch.thread
+                ? (content) => (
+                    <MessageSource
+                      source={{
+                        kind: 'thread',
+                        runtimeId: watch.thread!.runtimeId,
+                        ...(watch.thread!.runtimeIdentity
+                          ? { runtimeIdentity: watch.thread!.runtimeIdentity }
+                          : {}),
+                        threadId: watch.thread!.threadId,
+                        title: watch.title,
+                        ...(watch.thread!.computerName
+                          ? { computerName: watch.thread!.computerName }
+                          : {}),
+                      }}
+                      className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-[13.5px] leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                    >
+                      {content}
+                    </MessageSource>
+                  )
+                : undefined
+            }
+          />
         ) : timeline ? (
           <>
             {(message.file || message.attachments?.length || message.review || message.plan) && (

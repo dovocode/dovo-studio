@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useCallback, useEffect, useRef, useMemo, type ComponentProps } from 'react'
+import { memo, useCallback, useEffect, useRef, useMemo, type ComponentProps } from 'react'
 import { Alert } from 'react-native'
 import { responseSelectionReply, responses, threadPullLink } from '@dovo/protocol'
 import {
@@ -18,7 +18,16 @@ const selectLinkActions = (value: ReturnType<typeof useRuntime>) => ({
   connected: value.connected,
 })
 
-export function ThreadMarkdown({
+function textHasPullLink(text: string) {
+  if (!text.includes('http://') && !text.includes('https://')) return false
+  for (const part of text.split(/(https?:\/\/[^\s<>"'`]+)/gi)) {
+    const url = part.replace(/[.,;:!?)\]}]+$/, '')
+    if (threadPullLink(url)) return true
+  }
+  return false
+}
+
+export const ThreadMarkdown = memo(function ThreadMarkdown({
   plainText = false,
   quoteMessageId,
   ...props
@@ -50,68 +59,66 @@ export function ThreadMarkdown({
     (value) => !!value.task.archived || !!value.task.archivedAt,
   )
   const { call, connected } = useRuntimeSelector(selectLinkActions, sameRuntimeFields)
-  // Keep user text literal. The native Markdown parser drops HTML entities,
-  // including the encoded spaces/newlines previously used around PR links.
-  const plainParts = useMemo(
-    () =>
-      props.text
-        .split(/(https?:\/\/[^\s<>"'`]+)/gi)
-        .flatMap<{ text: string; url?: string }>((part) => {
-          const url = part.replace(/[.,;:!?)\]}]+$/, '')
-          return threadPullLink(url)
-            ? [{ text: url, url }, { text: part.slice(url.length) }]
-            : [{ text: part }]
-        }),
-    [props.text],
+  const hasPullLink = useMemo(
+    () => (plainText ? false : textHasPullLink(props.text)),
+    [plainText, props.text],
   )
-  const hasPullLink = plainParts.some((part) => !!part.url)
-  const choose = (url: string) => {
-    const pull = threadPullLink(url)
-    if (!pull) return false
-    const linked =
-      pullRequest?.url === pull.url || linkedPullRequests?.some((item) => item.url === pull.url)
-    void openAppLink(url, false, origin, [
-      {
-        signal: linkActions.current?.signal,
-        label: linked ? uiText('Already linked to this thread') : uiText('Link to this thread'),
-        disabled: !!linked || !connected || archived || (linkedPullRequests?.length ?? 0) >= 20,
-        run: () => call('/api/scm/pulls/link-thread', { id: taskId, pulls: [pull] }, responses.ok),
-      },
-    ]).catch((cause: unknown) => Alert.alert(uiText('Could not open link'), String(cause)))
-    return true
+  const linkState = useRef({
+    pullRequest,
+    linkedPullRequests,
+    origin,
+    uiText,
+    connected,
+    archived,
+    call,
+    taskId,
+  })
+  linkState.current = {
+    pullRequest,
+    linkedPullRequests,
+    origin,
+    uiText,
+    connected,
+    archived,
+    call,
+    taskId,
   }
-  const open = (url: string) => {
+  const handleLink = useCallback((url: string) => {
+    const { pullRequest, linkedPullRequests, origin, uiText, connected, archived, call, taskId } =
+      linkState.current
+    const pull = threadPullLink(url)
+    if (pull) {
+      const linked =
+        pullRequest?.url === pull.url || linkedPullRequests?.some((item) => item.url === pull.url)
+      void openAppLink(url, false, origin, [
+        {
+          signal: linkActions.current?.signal,
+          label: linked ? uiText('Already linked to this thread') : uiText('Link to this thread'),
+          disabled: !!linked || !connected || archived || (linkedPullRequests?.length ?? 0) >= 20,
+          run: () =>
+            call('/api/scm/pulls/link-thread', { id: taskId, pulls: [pull] }, responses.ok),
+        },
+      ]).catch((cause: unknown) => Alert.alert(uiText('Could not open link'), String(cause)))
+      return
+    }
     void openAppLink(url, false, origin).catch((cause: unknown) => {
       Alert.alert(uiText('Could not open link'), String(cause))
     })
-  }
+  }, [])
   return (
     <>
       {plainText ? (
-        <UserMessageText
-          text={props.text}
-          onLink={(url) => {
-            if (!choose(url)) open(url)
-          }}
-        />
+        <UserMessageText text={props.text} onLink={handleLink} />
       ) : (
         <Markdown
           {...props}
           taskId={taskId}
           onUseTemplate={appendTemplate}
           onQuoteSelection={quoteMessageId ? quoteSelection : undefined}
-          onLinkPress={(url) => {
-            if (!choose(url)) open(url)
-          }}
-          onLinkLongPress={
-            hasPullLink
-              ? (url) => {
-                  if (!choose(url)) open(url)
-                }
-              : undefined
-          }
+          onLinkPress={handleLink}
+          onLinkLongPress={hasPullLink ? handleLink : undefined}
         />
       )}
     </>
   )
-}
+})

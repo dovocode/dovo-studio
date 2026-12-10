@@ -1097,7 +1097,9 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           )
         }}
         initialNumToRender={12}
-        windowSize={7}
+        maxToRenderPerBatch={8}
+        updateCellsBatchingPeriod={30}
+        windowSize={11}
         keyExtractor={(item) =>
           item.kind === 'history'
             ? 'settled-history'

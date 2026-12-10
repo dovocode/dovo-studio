@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   parsePipelineDetailBlocks,
   parsePipelineJobHighlight,
@@ -5,7 +6,15 @@ import {
   type PipelineSignal,
   type WatchMessage,
 } from '@dovo/protocol'
-import { ChevronRight, ExternalLink, GitPullRequest, Workflow } from 'lucide-react'
+import {
+  ArrowUpRight,
+  ChevronRight,
+  ExternalLink,
+  GitPullRequest,
+  MessageSquare,
+  Monitor,
+  Workflow,
+} from 'lucide-react'
 
 function toneDotClass(tone: PipelineSignal['tone']) {
   switch (tone) {
@@ -37,11 +46,28 @@ function toneTextClass(tone: PipelineSignal['tone']) {
   }
 }
 
-export function WatchMessageCard({ update }: { update: WatchMessage }) {
-  const Icon = update.kind === 'pipeline' ? Workflow : GitPullRequest
-  const tone: PipelineSignal['tone'] = update.status
-    ? pipelineSignal(update.status).tone
-    : 'neutral'
+function formatSubstatus(value: string) {
+  return value ? value[0]!.toUpperCase() + value.slice(1) : value
+}
+
+export function WatchMessageCard({
+  update,
+  renderTitle,
+}: {
+  update: WatchMessage
+  renderTitle?: (content: ReactNode) => ReactNode
+}) {
+  const Icon =
+    update.kind === 'pipeline'
+      ? Workflow
+      : update.kind === 'thread'
+        ? MessageSquare
+        : GitPullRequest
+  const tone: PipelineSignal['tone'] =
+    update.tone ?? (update.status ? pipelineSignal(update.status).tone : 'neutral')
+  const thread = update.kind === 'thread' ? update.thread : undefined
+  const showSubstatus =
+    thread?.substatus && thread.substatus.toLowerCase() !== thread.phase.toLowerCase()
   const visibleHighlights = update.highlights.slice(0, 4)
   const parsedJobs =
     update.kind === 'pipeline'
@@ -53,6 +79,12 @@ export function WatchMessageCard({ update }: { update: WatchMessage }) {
     update.details && update.kind === 'pipeline'
       ? parsePipelineDetailBlocks(update.details, update.title)
       : []
+  const detailsLabel =
+    update.kind === 'pipeline'
+      ? 'job results'
+      : update.kind === 'thread'
+        ? 'child details'
+        : 'feedback'
   return (
     <section
       aria-label={update.label}
@@ -80,19 +112,91 @@ export function WatchMessageCard({ update }: { update: WatchMessage }) {
             {update.watching ? 'Watching' : 'Watch ended'}
           </span>
         </div>
-        <a
-          href={update.url}
-          target="_blank"
-          rel="noreferrer"
-          className="group flex min-w-0 items-start justify-between gap-2 text-[13.5px] leading-snug font-semibold text-foreground hover:text-primary"
-        >
-          <span className="min-w-0 break-words group-hover:underline">{update.title}</span>
-          <ExternalLink
-            size={13}
-            className="mt-0.5 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
-            aria-hidden="true"
-          />
-        </a>
+        {update.url ? (
+          <a
+            href={update.url}
+            target="_blank"
+            rel="noreferrer"
+            className="group flex min-w-0 items-start justify-between gap-2 text-[13.5px] leading-snug font-semibold text-foreground hover:text-primary"
+          >
+            <span className="min-w-0 break-words group-hover:underline">{update.title}</span>
+            <ExternalLink
+              size={13}
+              className="mt-0.5 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
+              aria-hidden="true"
+            />
+          </a>
+        ) : renderTitle ? (
+          renderTitle(
+            <>
+              <span className="min-w-0 break-words group-hover:underline">{update.title}</span>
+              <ArrowUpRight
+                size={14}
+                className="mt-0.5 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
+                aria-hidden="true"
+              />
+            </>,
+          )
+        ) : (
+          <p className="min-w-0 break-words text-[13.5px] leading-snug font-semibold text-foreground">
+            {update.title}
+          </p>
+        )}
+        {thread &&
+          (thread.computerName ||
+            showSubstatus ||
+            thread.model ||
+            thread.failedChecks > 0 ||
+            thread.activePipelines > 0 ||
+            thread.activePullRequests > 0) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+              {thread.computerName && (
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] font-medium text-foreground/85">
+                  <Monitor
+                    size={11}
+                    aria-hidden="true"
+                    className="shrink-0 text-muted-foreground"
+                  />
+                  <span className="truncate">{thread.computerName}</span>
+                </span>
+              )}
+              {showSubstatus && thread.substatus && (
+                <span className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[11px]">
+                  {formatSubstatus(thread.substatus)}
+                </span>
+              )}
+              {thread.model && (
+                <span className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px]">
+                  {thread.model}
+                </span>
+              )}
+              {thread.failedChecks > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-status-danger-border bg-status-danger-soft px-2 py-0.5 text-[11px] font-medium text-status-error">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-status-error"
+                  />
+                  {thread.failedChecks === 1
+                    ? '1 failed check'
+                    : `${thread.failedChecks} failed checks`}
+                </span>
+              )}
+              {thread.activePipelines > 0 && (
+                <span className="rounded-md border border-status-info-border bg-status-info-soft px-2 py-0.5 text-[11px] font-medium text-status-info">
+                  {thread.activePipelines === 1
+                    ? '1 pipeline watch'
+                    : `${thread.activePipelines} pipeline watches`}
+                </span>
+              )}
+              {thread.activePullRequests > 0 && (
+                <span className="rounded-md border border-status-info-border bg-status-info-soft px-2 py-0.5 text-[11px] font-medium text-status-info">
+                  {thread.activePullRequests === 1
+                    ? '1 PR watch'
+                    : `${thread.activePullRequests} PR watches`}
+                </span>
+              )}
+            </div>
+          )}
         {(update.commit || update.attempt) && (
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
             {update.commit && (
@@ -164,7 +268,7 @@ export function WatchMessageCard({ update }: { update: WatchMessage }) {
       {!!update.details && (
         <details className="group border-t border-border-hairline">
           <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-l2/60 hover:text-foreground [&::-webkit-details-marker]:hidden">
-            <span>View {update.kind === 'pipeline' ? 'job results' : 'feedback'}</span>
+            <span>View {detailsLabel}</span>
             <ChevronRight
               size={13}
               aria-hidden="true"

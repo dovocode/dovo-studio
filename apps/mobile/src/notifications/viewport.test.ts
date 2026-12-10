@@ -84,3 +84,34 @@ it('does not cross the native measurement bridge when no notification cards are 
   viewport.refresh()
   expect(measure).toHaveBeenCalledTimes(1)
 })
+
+it('coalesces scheduled scroll refreshes and flushes immediately on explicit refresh', () => {
+  vi.useFakeTimers()
+  try {
+    const measure = vi.fn<Measure>((callback) => callback({ x: 0, y: 0, width: 300, height: 400 }))
+    const viewport = createNotificationViewport(measure)
+    viewport.scheduleRefresh(150)
+    vi.advanceTimersByTime(200)
+    expect(measure).not.toHaveBeenCalled()
+    const remove = viewport.observe(
+      { runtimeId: 'host', taskId: 'task', inputId: 'input', inputType: 'question' },
+      (callback) => callback({ x: 10, y: 10, width: 200, height: 100 }),
+    )
+    expect(measure).toHaveBeenCalledTimes(1)
+    viewport.scheduleRefresh(150)
+    viewport.scheduleRefresh(150)
+    viewport.scheduleRefresh(150)
+    vi.advanceTimersByTime(149)
+    expect(measure).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    expect(measure).toHaveBeenCalledTimes(2)
+    viewport.scheduleRefresh(150)
+    viewport.refresh()
+    expect(measure).toHaveBeenCalledTimes(3)
+    vi.advanceTimersByTime(200)
+    expect(measure).toHaveBeenCalledTimes(3)
+    remove()
+  } finally {
+    vi.useRealTimers()
+  }
+})

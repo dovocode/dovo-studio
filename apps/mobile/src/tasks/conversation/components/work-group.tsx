@@ -1,8 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { formatTurnDuration } from '@dovo/protocol'
 import { useMobilePreferences } from '../../../runtime/preferences/app-preferences'
-import { useApplicationState } from '../../../runtime/state/application-state'
-import { useEffect, type PropsWithChildren } from 'react'
+import { memo, useEffect, useState, type PropsWithChildren } from 'react'
 import { Pressable, View } from 'react-native'
 import { activitySchema, activitySummary, decodeResult, mutableStruct } from '@dovo/protocol'
 import { Schema } from 'effect'
@@ -23,7 +22,7 @@ const toolSchema = mutableStruct({
   inputPayload: Schema.optional(Schema.String),
 })
 
-export function ConversationWorkGroup({
+export const ConversationWorkGroup = memo(function ConversationWorkGroup({
   children,
   startIndex,
   endIndex,
@@ -49,7 +48,7 @@ export function ConversationWorkGroup({
     turn?.status === 'running' && message.status?.type !== 'running' ? 'interrupted' : turn?.status
   // Settings → General → Tool activity.
   const { toolActivity } = useMobilePreferences()
-  const [open, setOpen] = useApplicationState(toolActivity === 'expanded')
+  const [open, setOpen] = useState(toolActivity === 'expanded')
   const active = !open ? activeToolTitle(groupEvents, workStatus === 'running') : undefined
   const summary = [
     active ? uiText('Working: {value0}', { value0: active }) : activitySummary(groupEvents),
@@ -120,4 +119,4 @@ export function ConversationWorkGroup({
       {!open && images}
     </View>
   )
-}
+})

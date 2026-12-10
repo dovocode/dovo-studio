@@ -760,7 +760,34 @@ export function MessageQueue({
       >
         <DialogContent>
           <DialogTitle>Queued update</DialogTitle>
-          {selectedWatch && <WatchMessageCard update={selectedWatch} />}
+          {selectedWatch && (
+            <WatchMessageCard
+              update={selectedWatch}
+              renderTitle={
+                selectedWatch.kind === 'thread' && selectedWatch.thread
+                  ? (content) => (
+                      <MessageSource
+                        source={{
+                          kind: 'thread',
+                          runtimeId: selectedWatch.thread!.runtimeId,
+                          ...(selectedWatch.thread!.runtimeIdentity
+                            ? { runtimeIdentity: selectedWatch.thread!.runtimeIdentity }
+                            : {}),
+                          threadId: selectedWatch.thread!.threadId,
+                          title: selectedWatch.title,
+                          ...(selectedWatch.thread!.computerName
+                            ? { computerName: selectedWatch.thread!.computerName }
+                            : {}),
+                        }}
+                        className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-[13.5px] leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                      >
+                        {content}
+                      </MessageSource>
+                    )
+                  : undefined
+              }
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>

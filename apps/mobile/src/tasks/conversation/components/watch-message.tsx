@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useState } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { Alert, Pressable, View } from 'react-native'
 import {
   parsePipelineDetailBlocks,
@@ -13,16 +13,30 @@ import { useTheme } from '../../../ui/theme'
 import { openAppLink } from '../../../ui/content/open-link'
 import { useLinkOrigin } from '../../../ui/content/link-origin'
 
-export function WatchMessageCard({ update, taskId }: { update: WatchMessage; taskId: string }) {
+function formatSubstatus(value: string) {
+  return value ? value[0]!.toUpperCase() + value.slice(1) : value
+}
+
+export const WatchMessageCard = memo(function WatchMessageCard({
+  update,
+  taskId,
+  renderTitle,
+}: {
+  update: WatchMessage
+  taskId: string
+  renderTitle?: (content: ReactNode) => ReactNode
+}) {
   const uiText = useInterfaceText()
 
   const { colors, styles, highContrast, typography } = useTheme()
   const hairline = highContrast ? 1 : 0.5
   const [expanded, setExpanded] = useState(false)
   const origin = useLinkOrigin(taskId)
-  const tone: PipelineSignal['tone'] = update.status
-    ? pipelineSignal(update.status).tone
-    : 'neutral'
+  const tone: PipelineSignal['tone'] =
+    update.tone ?? (update.status ? pipelineSignal(update.status).tone : 'neutral')
+  const thread = update.kind === 'thread' ? update.thread : undefined
+  const showSubstatus =
+    thread?.substatus && thread.substatus.toLowerCase() !== thread.phase.toLowerCase()
   const toneColor = (value: PipelineSignal['tone']) =>
     value === 'danger'
       ? colors.error
@@ -123,25 +137,85 @@ export function WatchMessageCard({ update, taskId }: { update: WatchMessage; tas
             </Text>
           </View>
         </View>
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel={uiText('Open {value0}', { value0: update.title })}
-          onPress={() => open(update.url)}
-          style={({ pressed }) => ({
-            minHeight: 36,
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 8,
-            opacity: pressed ? 0.65 : 1,
-          })}
-        >
+        {update.url ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={uiText('Open {value0}', { value0: update.title })}
+            onPress={() => open(update.url!)}
+            style={({ pressed }) => ({
+              minHeight: 36,
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 8,
+              opacity: pressed ? 0.65 : 1,
+            })}
+          >
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.text,
+                {
+                  flex: 1,
+                  fontSize: 14,
+                  lineHeight: 19,
+                  fontWeight: '600',
+                  color: colors.text ?? colors.accent,
+                },
+              ]}
+            >
+              {update.title}
+            </Text>
+            <Text
+              style={[
+                styles.muted,
+                { fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 0 },
+              ]}
+            >
+              ↗
+            </Text>
+          </Pressable>
+        ) : renderTitle ? (
+          renderTitle(
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.text,
+                  {
+                    flex: 1,
+                    fontSize: 14,
+                    lineHeight: 19,
+                    fontWeight: '600',
+                    color: colors.text ?? colors.accent,
+                  },
+                ]}
+              >
+                {update.title}
+              </Text>
+              <Text
+                style={[
+                  styles.muted,
+                  { fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 0 },
+                ]}
+              >
+                ↗
+              </Text>
+            </View>,
+          )
+        ) : (
           <Text
             numberOfLines={2}
             style={[
               styles.text,
               {
-                flex: 1,
                 fontSize: 14,
                 lineHeight: 19,
                 fontWeight: '600',
@@ -151,15 +225,153 @@ export function WatchMessageCard({ update, taskId }: { update: WatchMessage; tas
           >
             {update.title}
           </Text>
-          <Text
-            style={[
-              styles.muted,
-              { fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 0 },
-            ]}
-          >
-            ↗
-          </Text>
-        </Pressable>
+        )}
+        {thread &&
+          (thread.computerName ||
+            showSubstatus ||
+            thread.model ||
+            thread.failedChecks > 0 ||
+            thread.activePipelines > 0 ||
+            thread.activePullRequests > 0) && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              {thread.computerName && (
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: insetBg,
+                    borderWidth: hairline,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.text,
+                      { fontSize: 11.5, fontWeight: '500', color: colors.text ?? colors.muted },
+                    ]}
+                  >
+                    {thread.computerName}
+                  </Text>
+                </View>
+              )}
+              {showSubstatus && thread.substatus && (
+                <View
+                  style={{
+                    paddingHorizontal: 7,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: insetBg,
+                    borderWidth: hairline,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text style={[styles.muted, { fontSize: 11 }]}>
+                    {formatSubstatus(thread.substatus)}
+                  </Text>
+                </View>
+              )}
+              {thread.model && (
+                <View
+                  style={{
+                    paddingHorizontal: 7,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: insetBg,
+                    borderWidth: hairline,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.muted,
+                      { fontSize: 11, fontFamily: typography?.monospaceFontFamily },
+                    ]}
+                  >
+                    {thread.model}
+                  </Text>
+                </View>
+              )}
+              {thread.failedChecks > 0 && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: insetBg,
+                    borderWidth: hairline,
+                    borderColor: colors.error,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: colors.error,
+                    }}
+                  />
+                  <Text
+                    style={[styles.muted, { fontSize: 11, fontWeight: '600', color: colors.error }]}
+                  >
+                    {thread.failedChecks === 1
+                      ? uiText('{value0} failed check', { value0: thread.failedChecks })
+                      : uiText('{value0} failed checks', { value0: thread.failedChecks })}
+                  </Text>
+                </View>
+              )}
+              {thread.activePipelines > 0 && (
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: colors.selection ?? insetBg,
+                    borderWidth: hairline,
+                    borderColor: colors.accent,
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.muted,
+                      { fontSize: 11, fontWeight: '500', color: colors.accent },
+                    ]}
+                  >
+                    {thread.activePipelines === 1
+                      ? uiText('{value0} pipeline watch', { value0: thread.activePipelines })
+                      : uiText('{value0} pipeline watches', { value0: thread.activePipelines })}
+                  </Text>
+                </View>
+              )}
+              {thread.activePullRequests > 0 && (
+                <View
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 6,
+                    backgroundColor: colors.selection ?? insetBg,
+                    borderWidth: hairline,
+                    borderColor: colors.accent,
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.muted,
+                      { fontSize: 11, fontWeight: '500', color: colors.accent },
+                    ]}
+                  >
+                    {thread.activePullRequests === 1
+                      ? uiText('{value0} PR watch', { value0: thread.activePullRequests })
+                      : uiText('{value0} PR watches', { value0: thread.activePullRequests })}
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
         {(update.commit || update.attempt) && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {update.commit && (
@@ -343,7 +555,12 @@ export function WatchMessageCard({ update, taskId }: { update: WatchMessage; tas
               {expanded
                 ? uiText('Hide details')
                 : uiText('View {value0}', {
-                    value0: update.kind === 'pipeline' ? 'job results' : 'feedback',
+                    value0:
+                      update.kind === 'pipeline'
+                        ? 'job results'
+                        : update.kind === 'thread'
+                          ? 'child details'
+                          : 'feedback',
                   })}
             </Text>
             <Text style={[styles.muted, { fontSize: 11 }]}>{expanded ? '▾' : '▸'}</Text>
@@ -435,4 +652,4 @@ export function WatchMessageCard({ update, taskId }: { update: WatchMessage; tas
       )}
     </View>
   )
-}
+})

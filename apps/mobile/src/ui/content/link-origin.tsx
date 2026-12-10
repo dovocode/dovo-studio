@@ -1,4 +1,4 @@
-import { createContext, useContext, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useCallback, useMemo, type ReactNode } from 'react'
 import { useRuntimeSelector, sameRuntimeFields } from '../../runtime/connection/provider'
 
 import type { LinkOrigin } from '@dovo/studio-core/links'
@@ -22,21 +22,31 @@ export function useLinkOrigin(
   jiraSourceId?: string,
 ): LinkOrigin {
   const origin = useContext(Origin)
+  const needsActiveId = !origin.runtimeId
+  const needsTaskRepository =
+    !repositoryId && !!taskId && !(origin.taskId === taskId && origin.repositoryId !== undefined)
   const { activeId, taskRepositoryId } = useRuntimeSelector(
     useCallback(
       (value) => ({
-        activeId: value.activeId,
-        taskRepositoryId: value.snapshot?.workspace.tasks.find((task) => task.id === taskId)
-          ?.repositoryId,
+        activeId: needsActiveId ? value.activeId : undefined,
+        taskRepositoryId: needsTaskRepository
+          ? value.snapshot?.workspace.tasks.find((task) => task.id === taskId)?.repositoryId
+          : undefined,
       }),
-      [taskId],
+      [needsActiveId, needsTaskRepository, taskId],
     ),
     sameRuntimeFields,
   )
-  return {
-    runtimeId: origin.runtimeId ?? activeId ?? undefined,
-    repositoryId: repositoryId ?? taskRepositoryId ?? origin.repositoryId,
-    jiraSourceId: jiraSourceId ?? origin.jiraSourceId,
-    taskId,
-  }
+  const resolvedRuntimeId = origin.runtimeId ?? activeId ?? undefined
+  const resolvedRepositoryId = repositoryId ?? taskRepositoryId ?? origin.repositoryId
+  const resolvedJiraSourceId = jiraSourceId ?? origin.jiraSourceId
+  return useMemo(
+    () => ({
+      runtimeId: resolvedRuntimeId,
+      repositoryId: resolvedRepositoryId,
+      jiraSourceId: resolvedJiraSourceId,
+      taskId,
+    }),
+    [resolvedRuntimeId, resolvedRepositoryId, resolvedJiraSourceId, taskId],
+  )
 }

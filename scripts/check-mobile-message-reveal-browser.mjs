@@ -50,7 +50,7 @@ stubs.push({
 import {useImperativeHandle,useRef,useLayoutEffect} from 'react';export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
 export function View({children,ref,onLayout}){useImperativeHandle(ref,()=>({measureInWindow:callback=>callback(0,0,390,700)}),[]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{children}</div>}
 export const ScrollView=View;export const Pressable=({children,onPress})=><button onClick={onPress}>{children}</button>;export const ActivityIndicator=()=>null;
-export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout,onScroll,onScrollBeginDrag,onScrollEndDrag,onViewableItemsChanged,maintainVisibleContentPosition}){window.listAnchor=maintainVisibleContentPosition;window.scrollUp=(y=500)=>{onViewableItemsChanged?.({viewableItems:data.map(item=>({item,isViewable:true}))});onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:0}}})};window.nativeDrift=y=>onScroll?.({nativeEvent:{contentOffset:{y}}});useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:({offset})=>window.offsets.push(offset)}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
+export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout,onScroll,onScrollBeginDrag,onMomentumScrollBegin,onScrollEndDrag,onMomentumScrollEnd,onViewableItemsChanged,maintainVisibleContentPosition}){window.listAnchor=maintainVisibleContentPosition;window.scrollUp=(y=500)=>{onViewableItemsChanged?.({viewableItems:data.map(item=>({item,isViewable:true}))});onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:0}}})};window.flickUp=(y=220,target=900)=>{onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:2.4},targetContentOffset:{y:target}}});onMomentumScrollBegin?.()};window.settleFlick=(y=900)=>{onMomentumScrollEnd?.({nativeEvent:{contentOffset:{y}}})};window.nativeDrift=y=>onScroll?.({nativeEvent:{contentOffset:{y}}});useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:({offset})=>window.offsets.push(offset)}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
 `,
 })
 const built = await bundleBrowser(
@@ -88,6 +88,13 @@ try {
   await page.waitForFunction(() => window.seek)
   // Following starts at the bottom without MVCP anchoring on index 0 so new messages/header growth never push up.
   assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  // Keep MVCP off during an active flick/momentum coast so Fabric never stops iOS deceleration,
+  // then re-enable MVCP once momentum settles.
+  await page.evaluate(() => window.flickUp(220, 900))
+  await page.getByTestId('Latest message').waitFor()
+  assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  await page.evaluate(() => window.settleFlick(900))
+  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
   // Reopening a thread after scrolling up starts back at the bottom rather than restoring a stale mid-thread anchor.
   await page.evaluate(() => window.scrollUp(520))
   await page.getByTestId('Latest message').waitFor()

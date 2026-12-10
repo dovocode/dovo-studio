@@ -2,7 +2,7 @@ import { useReducedMotion } from './use-reduced-motion'
 import { useAppearanceAccessibility } from './use-appearance-accessibility'
 import { resolveCodeTheme } from '@dovo/studio-core/code-themes'
 import { useEffect, useMemo, type ReactNode } from 'react'
-import { Appearance, useColorScheme } from 'react-native'
+import { Appearance, useColorScheme, useWindowDimensions } from 'react-native'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { createMobileTheme, MobileThemeContext } from './theme'
 
@@ -23,6 +23,7 @@ export function MobileAppearance({ children }: { children: ReactNode }) {
   } = useMobilePreferences()
   const reduceMotion = useReducedMotion()
   const accessibility = useAppearanceAccessibility()
+  const { fontScale } = useWindowDimensions()
   const system = useColorScheme()
   const mode = theme === 'system' ? (system === 'dark' ? 'dark' : 'light') : theme
   const value = useMemo(
@@ -47,6 +48,7 @@ export function MobileAppearance({ children }: { children: ReactNode }) {
         },
       ),
       reduceMotion,
+      fontScale,
     }),
     [
       themePalette,
@@ -62,6 +64,7 @@ export function MobileAppearance({ children }: { children: ReactNode }) {
       uiTextSize,
       terminalFontFamily,
       reduceMotion,
+      fontScale,
       accessibility.highContrast,
       accessibility.reduceTransparency,
     ],
