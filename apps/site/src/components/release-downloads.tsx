@@ -6,9 +6,23 @@ import { useEffect, useState } from 'react'
 import { releases, repository } from './site-links'
 import { HomebrewInstall } from './homebrew-install'
 
-type Nightly = { name: string; url: string; publishedAt: string }
+type Nightly = { name: string; url: string; publishedAt: string; hasWindows: boolean }
+type NightlySelection = { latest: Nightly; windows: Nightly | null }
 
-function newestNightly(value: unknown): Nightly | null {
+function releaseHasWindowsAsset(item: object): boolean {
+  if (!('assets' in item) || !Array.isArray(item.assets)) return true
+  return item.assets.some(
+    (asset: unknown) =>
+      asset &&
+      typeof asset === 'object' &&
+      'name' in asset &&
+      typeof asset.name === 'string' &&
+      (/^Dovo-Studio(?:-Nightly)?-.*-windows-x64\.exe$/.test(asset.name) ||
+        asset.name === 'nightly.yml'),
+  )
+}
+
+function newestNightly(value: unknown): NightlySelection | null {
   if (!Array.isArray(value)) throw new Error('Invalid release response')
   const entries: readonly unknown[] = value
   const candidates: Nightly[] = []
@@ -35,9 +49,16 @@ function newestNightly(value: unknown): Nightly | null {
       name: item.tag_name.slice(1),
       url: item.html_url,
       publishedAt: item.published_at,
+      hasWindows: releaseHasWindowsAsset(item),
     })
   }
-  return candidates.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0] ?? null
+  candidates.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+  const latest = candidates[0]
+  if (!latest) return null
+  return {
+    latest,
+    windows: candidates.find((candidate) => candidate.hasWindows) ?? null,
+  }
 }
 
 const platforms = [
@@ -67,7 +88,7 @@ const nightlyReleases = `${repository}/releases?q=nightly&expanded=true`
 
 export function ReleaseDownloads() {
   const [channel, setChannel] = useState<'stable' | 'nightly'>('stable')
-  const [nightly, setNightly] = useState<Nightly | null>(null)
+  const [nightly, setNightly] = useState<NightlySelection | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading')
 
   useEffect(() => {
@@ -97,7 +118,10 @@ export function ReleaseDownloads() {
   }, [])
 
   const isNightly = channel === 'nightly'
-  const url = isNightly ? (nightly?.url ?? nightlyReleases) : releases
+  const url = isNightly ? (nightly?.latest.url ?? nightlyReleases) : releases
+  const windowsUrl = isNightly
+    ? (nightly?.windows?.url ?? nightly?.latest.url ?? nightlyReleases)
+    : releases
   return (
     <>
       <div className="release-channels" role="group" aria-label="Release channel">
@@ -133,11 +157,17 @@ export function ReleaseDownloads() {
             </p>
             {status === 'ready' && nightly && (
               <p>
-                <a href={nightly.url}>Latest nightly: {nightly.name} ↗</a> · Published{' '}
-                {new Date(nightly.publishedAt).toLocaleDateString('en', {
+                <a href={nightly.latest.url}>Latest nightly: {nightly.latest.name} ↗</a> · Published{' '}
+                {new Date(nightly.latest.publishedAt).toLocaleDateString('en', {
                   dateStyle: 'medium',
                   timeZone: 'UTC',
                 })}
+                {nightly.windows && nightly.windows.name !== nightly.latest.name && (
+                  <>
+                    {' '}
+                    · Windows nightly: <a href={nightly.windows.url}>{nightly.windows.name} ↗</a>
+                  </>
+                )}
               </p>
             )}
             {status === 'loading' && (
@@ -173,12 +203,16 @@ export function ReleaseDownloads() {
                 {platform.formats}
               </p>
               <Button asChild size="touch">
-                <a href={url}>
+                <a href={platform.name === 'Windows' ? windowsUrl : url}>
                   View {platform.name} {isNightly ? 'nightlies' : 'downloads'}{' '}
                   <span aria-hidden="true">↗</span>
                 </a>
               </Button>
-              <small>{platform.detail}</small>
+              <small>
+                {platform.name === 'Windows' && isNightly
+                  ? `${platform.detail} Built nightly.`
+                  : platform.detail}
+              </small>
             </article>
           </Card>
         ))}

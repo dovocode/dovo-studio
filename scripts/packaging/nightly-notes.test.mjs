@@ -126,3 +126,52 @@ await test('nightly notes lead with changelog fragments added since the previous
     await rm(cwd, { recursive: true, force: true })
   }
 })
+
+await test('nightly notes note macOS/Linux-only daytime builds and summarize Windows catch-up releases', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'dovo-nightly-win-notes-'))
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  const commit = async (path, text) => {
+    await writeFile(join(cwd, path), text)
+    git('add', '.')
+    git('commit', '-m', text)
+  }
+  try {
+    git('init', '-b', 'main')
+    git('config', 'user.name', 'Fixture')
+    git('config', 'user.email', 'fixture@example.com')
+    await commit('source', 'Initial Windows nightly')
+    git('tag', 'v1.0.0-nightly.1')
+    await commit('source', 'Add daytime feature')
+    git('tag', 'v1.0.0-nightly.2')
+    await mkdir(join(cwd, 'Formula'))
+    await commit('Formula/dovo-server-nightly.rb', 'Update Homebrew distribution definitions')
+
+    const releases = [
+      { tagName: 'v1.0.0-nightly.2', isDraft: false, hasWindows: false },
+      { tagName: 'v1.0.0-nightly.1', isDraft: false, hasWindows: true },
+    ]
+    const daytime = nightlyNotes({
+      cwd,
+      target: 'v1.0.0-nightly.2',
+      repository: 'dovocode/dovo-studio',
+      releases: [releases[1]],
+      includeWindows: false,
+    })
+    assert.match(
+      daytime,
+      /Includes macOS and Linux packages\. Windows installers are published in the nightly Windows build\./,
+    )
+
+    const catchup = nightlyNotes({
+      cwd,
+      target: 'HEAD',
+      repository: 'dovocode/dovo-studio',
+      releases,
+      includeWindows: true,
+    })
+    assert.ok(catchup.includes('Add daytime feature'))
+    assert.match(catchup, /Includes the nightly Windows x64 installer.*v1\.0\.0-nightly\.2/)
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
+})

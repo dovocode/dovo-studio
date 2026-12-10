@@ -158,27 +158,35 @@ To inspect local cache hits, repeat `pnpm build` or `pnpm typecheck`, then run
 before changing package-store caching; large native stores can take longer to restore than small
 task results. Cold runs after dependency or toolchain updates remain necessary.
 
-The Release workflow checks `main` every three hours (at minute 17 UTC) and can be run manually with
-an empty tag to build a nightly. Both triggers build only when application commits exist since the
-most recent published Stable or Nightly release on that branch. Distribution-only commits in
-`Formula` and `Casks` are ignored; failed drafts do not advance the baseline. Pushes to `main` run
-checks but no longer start release builds. Nightlies publish as `vX.Y.Z-nightly.N` after all
-platform artifacts and the Check workflow pass verification. **Publish nightly** reacts to
-completion of either workflow and validates the exact commit and release provenance before
-publishing; a slow Check run leaves a verified draft pending. Retry publication of a verified
-manifest-bearing draft with `gh workflow run publish-nightly.yml -f sha=COMMIT_SHA`. For a draft
-created before manifest verification, run **Release** again from the current default branch with an
-empty tag. That builds a fresh Nightly with a new tag and waits for Check on its exact commit.
-Already-published tags are skipped to avoid duplicate distribution runs. If distribution dispatch
-fails after publication, rerun Distribution directly with that tag. Nightly releases are GitHub
-prereleases and do not replace the latest Stable release. Their release notes start with the
-`changelog.d/` fragments added since the previous published nightly. Without new fragments,
-highlights from commit titles come first. The notes then list commit messages since that nightly,
-including direct commits to main. Failed draft builds do not advance that baseline. They include
-separate signed **Dovo Studio (Nightly)** Mac bundles, Windows/Linux installers, server archives,
-update metadata, Homebrew definitions, and a pinned mise config. The Stable release remains an
-explicit review and publish step. When preparing the next Stable version, update the
-`version_prefix` for both Nightly tools in `distribution/mise.toml` to the new base version.
+The Release workflow checks `main` every three hours at minute 17 UTC and can be run manually at any
+time with an empty tag to build a nightly. Daytime scheduled runs (`17 5,8,11,14,17,20,23 * * *`
+UTC) and default manual nightly runs (`include_windows: false`) package macOS and Linux only. The
+once-per-night `17 2 * * *` UTC schedule (as well as stable `v*` tags and explicit manual runs with
+`include_windows: true`) includes Windows x64 packaging, Azure Artifact Signing (subject to the
+5,000 signing-actions/month bucket in [Windows signing setup](windows-signing.md)) and Windows
+verification. Daytime triggers build only when application commits exist since the most recent
+published Stable or Nightly release on `main`; the nightly Windows schedule builds when application
+commits exist since the most recent published release that included Windows assets.
+Distribution-only commits in `Formula` and `Casks` are ignored; failed drafts do not advance the
+baseline. Pushes to `main` run checks but no longer start release builds. Nightlies publish as
+`vX.Y.Z-nightly.N` after all expected platform artifacts and the Check workflow pass verification.
+**Publish nightly** reacts to completion of either workflow and validates the exact commit and
+release provenance before publishing; a slow Check run leaves a verified draft pending. Retry
+publication of a verified manifest-bearing draft with
+`gh workflow run publish-nightly.yml -f sha=COMMIT_SHA`. For a draft created before manifest
+verification, run **Release** again from the current default branch with an empty tag. That builds a
+fresh Nightly with a new tag and waits for Check on its exact commit. Already-published tags are
+skipped to avoid duplicate distribution runs. If distribution dispatch fails after publication,
+rerun Distribution directly with that tag. Nightly releases are GitHub prereleases and do not
+replace the latest Stable release. Their release notes start with the `changelog.d/` fragments added
+since the previous published nightly. Without new fragments, highlights from commit titles come
+first. The notes then list commit messages since that nightly, including direct commits to main.
+Failed draft builds do not advance that baseline. They include separate signed **Dovo Studio
+(Nightly)** Mac bundles, Linux installers, server archives, update metadata, Homebrew definitions, a
+pinned mise config, and (on nightly Windows runs) signed Windows x64 installers and server archives.
+The Stable release remains an explicit review and publish step. When preparing the next Stable
+version, update the `version_prefix` for both Nightly tools in `distribution/mise.toml` to the new
+base version.
 
 Use Node 26, `pnpm build`, then `pnpm exec node scripts/packaging/package-desktop.mjs` on the target
 OS and architecture. Append `--dir` for an unpacked build. Linux packaging requires Ruby/FPM and RPM

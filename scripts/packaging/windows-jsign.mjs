@@ -9,6 +9,7 @@ import {
   signedPeCacheKey,
   storeSignedPeInCache,
 } from './windows-signing-cache.mjs'
+import { openSigningBudget } from './windows-signing-budget.mjs'
 import { windowsSigningOptions } from './windows-signing.mjs'
 
 export const JSIGN_VERSION = '7.6'
@@ -87,10 +88,13 @@ export async function signFileWithJsign(
     cacheDir,
     verifySignature,
     requireTimestamp,
+    budgetFile,
+    requireBudget,
   } = {},
 ) {
   const executable = command || env.DOVO_JSIGN?.trim() || 'jsign'
   const resolved = resolve(filePath)
+  const budget = openSigningBudget(budgetFile, { requireBudget, env })
   const activeCacheDir = resolveCacheDir(cacheDir, env)
   const cacheOptions = {
     cacheDir: activeCacheDir,
@@ -102,6 +106,7 @@ export async function signFileWithJsign(
   if (activeCacheDir && isCacheableWindowsBinary(resolved)) {
     const restored = await restoreSignedPeFromCache(resolved, signing, cacheOptions)
     if (restored) {
+      await budget.recordCacheReuse(resolved)
       console.log(`[jsign] Reused cached signed binary: ${basename(resolved)}`)
       return { cached: true }
     }
@@ -116,12 +121,22 @@ export async function signFileWithJsign(
     try {
       await copyFile(resolved, copy)
       const args = jsignArgs(signing, copy, env)
-      const { exitCode, stderr } = await spawnProcess(executable, args, env)
+      const action = await budget.acquireAction({ file: resolved, attempt })
+      let exitCode
+      let stderr
+      try {
+        ;({ exitCode, stderr } = await spawnProcess(executable, args, env))
+      } catch (error) {
+        await budget.recordOutcome(action.index, 'failed')
+        throw error
+      }
       if (exitCode === 0) {
+        await budget.recordOutcome(action.index, 'success')
         await rename(copy, resolved)
         if (cacheEntry) await storeSignedPeInCache(resolved, cacheEntry, signing, cacheOptions)
         return { cached: false }
       }
+      await budget.recordOutcome(action.index, 'failed')
       const transient = TRANSIENT_JSIGN_ERROR.test(stderr)
       if (transient && attempt <= retries) {
         const delayMs = baseDelayMs * 2 ** (attempt - 1)
@@ -160,7 +175,8 @@ export async function signFilesWithJsign(files, signing, { concurrency = 4, ...o
       }
     }
   })
-  await Promise.all(workers)
+  await Promise.allSettled(workers)
+  if (failure) throw failure
   return { reused, signed }
 }
 

@@ -14,10 +14,11 @@ const tagPattern = /^v\d+\.\d+\.\d+(?:-nightly\.\d+)?$/
 const filename = /^[\w.-]+$/
 const verifierPath = 'scripts/packaging/desktop-release-manifest.mjs'
 
-export function releaseFiles(tag) {
+export function releaseFiles(tag, { includeWindows = true } = {}) {
   if (!tagPattern.test(tag)) throw new Error('Expected a Stable or Nightly desktop release tag')
   const version = tag.slice(1)
   const nightly = tag.includes('-nightly.')
+  if (!includeWindows && !nightly) throw new Error('Stable releases must include Windows assets')
   const studio = nightly ? 'Dovo-Studio-Nightly' : 'Dovo-Studio'
   const server = nightly ? 'Dovo-Server-Nightly' : 'Dovo-Server'
   const channel = nightly ? 'nightly' : 'latest'
@@ -29,7 +30,7 @@ export function releaseFiles(tag) {
   const linuxArm64 = [`${linux}-arm64.AppImage`, `${linux}-arm64.deb`, `${linux}-aarch64.rpm`]
   const feeds = {
     [`${channel}-mac.yml`]: [macZip, macDmg],
-    [`${channel}.yml`]: [windows],
+    ...(includeWindows ? { [`${channel}.yml`]: [windows] } : {}),
     [`${channel}-linux.yml`]: linuxX64,
     [`${channel}-linux-arm64.yml`]: linuxArm64,
   }
@@ -47,13 +48,14 @@ export function releaseFiles(tag) {
     studio,
     server,
     channel,
+    includeWindows,
     required: [
       ...distributionFiles,
       macDmg,
-      windows,
+      ...(includeWindows ? [windows] : []),
       ...linuxX64,
       ...linuxArm64,
-      `${server}-${version}-windows-x64.zip`,
+      ...(includeWindows ? [`${server}-${version}-windows-x64.zip`] : []),
       ...Object.keys(feeds),
     ],
   }
@@ -80,7 +82,10 @@ export function validateSource(tag, sha, tags, { allowMissing = false } = {}) {
 }
 
 export function validatePublished(manifest, tag, assets, tags, { sha, draft = false } = {}) {
-  const { required } = releaseFiles(tag)
+  if (manifest.windows !== undefined && typeof manifest.windows !== 'boolean')
+    throw new Error('Release manifest has an invalid windows flag')
+  const includeWindows = manifest.windows !== false
+  const { required } = releaseFiles(tag, { includeWindows })
   if (manifest.version !== 1 || manifest.tag !== tag || (sha && manifest.sha !== sha))
     throw new Error('Release manifest does not match the expected tag and source')
   validateSource(tag, manifest.sha, tags, { allowMissing: draft })
@@ -131,8 +136,8 @@ async function validateFeeds(version, feeds, assetPath) {
   }
 }
 
-export async function buildManifest(directory, tag, sha) {
-  const { version, feeds, required } = releaseFiles(tag)
+export async function buildManifest(directory, tag, sha, { includeWindows = true } = {}) {
+  const { version, feeds, required } = releaseFiles(tag, { includeWindows })
   if (!commit.test(sha)) throw new Error('Expected a complete release source SHA')
   const names = (await readdir(directory)).filter((name) => name !== manifestName).sort()
   for (const name of required)
@@ -144,7 +149,7 @@ export async function buildManifest(directory, tag, sha) {
       throw new Error(`Unexpected release asset: ${name}`)
     assets[name] = `sha256:${await digest(join(directory, name), 'sha256', 'hex')}`
   }
-  return { version: 1, tag, sha, assets }
+  return { version: 1, tag, sha, ...(includeWindows ? {} : { windows: false }), assets }
 }
 
 const run = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim()
@@ -288,12 +293,14 @@ export async function verify(tag, { draftSha, publishedOnly, localDirectory }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [action, tag, expected, directory] = process.argv.slice(2)
+  const rawArgs = process.argv.slice(2)
+  const includeWindows = !rawArgs.includes('--no-windows')
+  const [action, tag, expected, directory] = rawArgs.filter((arg) => arg !== '--no-windows')
   if (action === 'source') {
-    releaseFiles(tag)
+    releaseFiles(tag, { includeWindows })
     validateSource(tag, expected, tagRefs(tag), { allowMissing: true })
   } else if (action === 'build') {
-    const manifest = await buildManifest(directory, tag, expected)
+    const manifest = await buildManifest(directory, tag, expected, { includeWindows })
     await writeFile(join(directory, manifestName), JSON.stringify(manifest, null, 2) + '\n')
   } else if (action === 'verify' || action === 'published') {
     console.log(
@@ -305,7 +312,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     )
   } else {
     throw new Error(
-      'Usage: desktop-release-manifest.mjs source|build|verify|published TAG [SHA] [DIRECTORY]',
+      'Usage: desktop-release-manifest.mjs source|build|verify|published TAG [SHA] [DIRECTORY] [--no-windows]',
     )
   }
 }

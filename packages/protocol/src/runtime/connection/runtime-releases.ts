@@ -2,6 +2,16 @@ import type { RuntimeSnapshot } from './runtime.js'
 
 export type RuntimeRelease = { version: string; notes: string; url: string }
 export type RuntimeReleases = { stable?: RuntimeRelease; nightly?: RuntimeRelease }
+export type FetchRuntimeReleasesOptions = {
+  /** Require a specific published release asset name per channel when GitHub API asset lists are present. */
+  requiredAssets?: Partial<Record<'stable' | 'nightly', string>>
+}
+
+type PublishedReleaseItem = {
+  channel: 'stable' | 'nightly'
+  release: RuntimeRelease
+  assets?: readonly string[]
+}
 
 function versionParts(value: string) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-nightly\.(\d+))?$/.exec(value)
@@ -19,7 +29,21 @@ export function newerRuntimeVersion(a: string, b: string) {
   return false
 }
 
-async function fetchGitHubReleases(fetcher: typeof fetch): Promise<RuntimeReleases> {
+function selectRuntimeReleases(
+  items: readonly PublishedReleaseItem[],
+  requiredAssets?: Partial<Record<'stable' | 'nightly', string>>,
+): RuntimeReleases {
+  const result: RuntimeReleases = {}
+  for (const { channel, release, assets } of items) {
+    const required = requiredAssets?.[channel]
+    if (required && assets && !assets.includes(required)) continue
+    if (!result[channel] || newerRuntimeVersion(release.version, result[channel].version))
+      result[channel] = release
+  }
+  return result
+}
+
+async function fetchGitHubReleaseItems(fetcher: typeof fetch): Promise<PublishedReleaseItem[]> {
   const options: RequestInit = {
     cache: 'no-store',
     credentials: 'omit',
@@ -36,7 +60,7 @@ async function fetchGitHubReleases(fetcher: typeof fetch): Promise<RuntimeReleas
     throw new Error(`Stable release check failed (HTTP ${stableResponse.status})`)
   const value: unknown = await response.json()
   if (!Array.isArray(value)) throw new Error('Unexpected release list')
-  const result: RuntimeReleases = {}
+  const items: PublishedReleaseItem[] = []
   for (const item of [...value, ...(stableResponse.ok ? [await stableResponse.json()] : [])]) {
     if (
       !item ||
@@ -58,14 +82,21 @@ async function fetchGitHubReleases(fetcher: typeof fetch): Promise<RuntimeReleas
       url: item.html_url,
     }
     if (!versionParts(release.version)) continue
-    if (!result[channel] || newerRuntimeVersion(release.version, result[channel].version))
-      result[channel] = release
+    const assets =
+      'assets' in item && Array.isArray(item.assets)
+        ? item.assets.flatMap((asset: unknown) =>
+            asset && typeof asset === 'object' && 'name' in asset && typeof asset.name === 'string'
+              ? [asset.name]
+              : [],
+          )
+        : undefined
+    items.push({ channel, release, assets })
   }
-  return result
+  return items
 }
 
 /** Published tap definitions remain readable when the unauthenticated REST API is rate limited. */
-async function publishedRuntimeReleases(): Promise<RuntimeReleases> {
+async function publishedRuntimeReleases(): Promise<PublishedReleaseItem[]> {
   const channels = ['stable', 'nightly'] as const
   const entries = await Promise.all(
     channels.map(async (channel) => {
@@ -88,19 +119,20 @@ async function publishedRuntimeReleases(): Promise<RuntimeReleases> {
       const url = `https://github.com/dovocode/dovo-studio/releases/tag/v${version}`
       if (!source.includes(`/releases/download/v${version}/`))
         throw new Error(`Invalid published ${channel} release address`)
-      return [channel, { version, notes: '', url }] as const
+      return { channel, release: { version, notes: '', url } } as PublishedReleaseItem
     }),
   )
-  if (!entries.some(Boolean)) throw new Error('No published release metadata is available')
-  return Object.fromEntries(entries.filter((entry) => entry !== undefined))
+  const items = entries.filter((entry): entry is PublishedReleaseItem => entry !== undefined)
+  if (!items.length) throw new Error('No published release metadata is available')
+  return items
 }
+const pendingRaw = new Map<typeof fetch, Promise<PublishedReleaseItem[]>>()
 const pending = new Map<typeof fetch, Promise<RuntimeReleases>>()
-/** Discover public releases without an account, cookies or a host credential transport. */
-export function fetchRuntimeReleases(): Promise<RuntimeReleases> {
-  const fetcher = fetch
-  const current = pending.get(fetcher)
+
+function loadReleaseItems(fetcher: typeof fetch): Promise<PublishedReleaseItem[]> {
+  const current = pendingRaw.get(fetcher)
   if (current) return current
-  const request = fetchGitHubReleases(fetcher).catch(async (cause: unknown) => {
+  const request = fetchGitHubReleaseItems(fetcher).catch(async (cause: unknown) => {
     try {
       return await publishedRuntimeReleases()
     } catch (fallback: unknown) {
@@ -110,12 +142,33 @@ export function fetchRuntimeReleases(): Promise<RuntimeReleases> {
       )
     }
   })
-  pending.set(fetcher, request)
+  pendingRaw.set(fetcher, request)
   const clear = () => {
-    if (pending.get(fetcher) === request) pending.delete(fetcher)
+    if (pendingRaw.get(fetcher) === request) pendingRaw.delete(fetcher)
   }
   void request.then(clear, clear)
   return request
+}
+
+/** Discover public releases without an account, cookies or a host credential transport. */
+export function fetchRuntimeReleases(
+  options?: FetchRuntimeReleasesOptions,
+): Promise<RuntimeReleases> {
+  const fetcher = fetch
+  const requiredAssets = options?.requiredAssets
+  const hasFilter = Boolean(requiredAssets && (requiredAssets.stable || requiredAssets.nightly))
+  if (!hasFilter) {
+    const current = pending.get(fetcher)
+    if (current) return current
+    const request = loadReleaseItems(fetcher).then((items) => selectRuntimeReleases(items))
+    pending.set(fetcher, request)
+    const clear = () => {
+      if (pending.get(fetcher) === request) pending.delete(fetcher)
+    }
+    void request.then(clear, clear)
+    return request
+  }
+  return loadReleaseItems(fetcher).then((items) => selectRuntimeReleases(items, requiredAssets))
 }
 
 export function runtimeUpdate(

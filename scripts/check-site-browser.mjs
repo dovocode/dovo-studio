@@ -169,6 +169,30 @@ try {
   )
   await page.unroute('https://api.github.com/repos/dovocode/dovo-studio/releases?*')
   await page.route('https://api.github.com/repos/dovocode/dovo-studio/releases?*', (route) =>
+    route.fulfill({
+      json: [
+        release('v0.0.9-nightly.1', '2026-10-01T00:00:00Z', {
+          assets: [{ name: 'nightly-mac.yml' }, { name: 'nightly.yml' }],
+        }),
+        release('v0.0.9-nightly.2', '2026-10-02T00:00:00Z', {
+          assets: [{ name: 'nightly-mac.yml' }, { name: 'nightly-linux.yml' }],
+        }),
+      ],
+    }),
+  )
+  await page.reload()
+  await page.getByRole('button', { name: /Nightly Try/ }).click()
+  await page.getByRole('link', { name: /Latest nightly: 0.0.9-nightly.2/ }).waitFor()
+  assert.equal(
+    await page.getByRole('link', { name: /View macOS nightlies/ }).getAttribute('href'),
+    'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9-nightly.2',
+  )
+  assert.equal(
+    await page.getByRole('link', { name: /View Windows nightlies/ }).getAttribute('href'),
+    'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9-nightly.1',
+  )
+  await page.unroute('https://api.github.com/repos/dovocode/dovo-studio/releases?*')
+  await page.route('https://api.github.com/repos/dovocode/dovo-studio/releases?*', (route) =>
     route.fulfill({ status: 403, json: { message: 'API rate limit exceeded' } }),
   )
   await page.reload()

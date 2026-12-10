@@ -1008,3 +1008,56 @@ it('offers restart recovery for live native subagents between parent turns', asy
   expect(f.install).not.toHaveBeenCalled()
   expect(updates.state().status).toBe('downloaded')
 })
+
+it('selects the latest nightly with Windows feed assets when a newer daytime nightly omits Windows', async () => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+  vi.spyOn(process, 'arch', 'get').mockReturnValue('x64')
+  vi.mocked(readLocalSettingsSection).mockReturnValue('nightly')
+  f.publicReleaseFetch.mockImplementation(async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    return Response.json(
+      url.endsWith('/latest')
+        ? {
+            tag_name: 'v0.0.9',
+            html_url: 'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9',
+            draft: false,
+            assets: [{ name: 'latest.yml' }],
+          }
+        : [
+            {
+              tag_name: 'v0.0.9-nightly.1251',
+              html_url: 'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9-nightly.1251',
+              draft: false,
+              prerelease: true,
+              assets: [
+                { name: 'nightly-mac.yml' },
+                { name: 'nightly-linux.yml' },
+                { name: 'nightly-linux-arm64.yml' },
+              ],
+            },
+            {
+              tag_name: 'v0.0.9-nightly.1246',
+              html_url: 'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9-nightly.1246',
+              draft: false,
+              prerelease: true,
+              assets: [
+                { name: 'nightly-mac.yml' },
+                { name: 'nightly-linux.yml' },
+                { name: 'nightly-linux-arm64.yml' },
+                { name: 'nightly.yml' },
+              ],
+            },
+          ],
+    )
+  })
+  const { registerUpdates } = await import('./updates')
+  const updates = registerUpdates('/unused', async (beforeStop) => {
+    await beforeStop()
+    return async () => {}
+  })
+  await updates.refresh()
+  expect(f.feed).toHaveBeenLastCalledWith({
+    provider: 'generic',
+    url: 'https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1246/',
+  })
+})

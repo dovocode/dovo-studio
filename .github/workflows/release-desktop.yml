@@ -4,12 +4,19 @@ on:
   push:
     tags: ['v*']
   schedule:
-    - cron: '17 */3 * * *'
+    # Once-per-night full nightly including Windows build, signing, and verification (02:17 UTC).
+    - cron: '17 2 * * *'
+    # Daytime macOS and Linux nightlies (no Windows build or signing).
+    - cron: '17 5,8,11,14,17,20,23 * * *'
   workflow_dispatch:
     inputs:
       tag:
         description: Leave empty for a nightly, or specify an existing release tag at the selected commit
         required: false
+      include_windows:
+        description: Include Windows build and signing (manual nightlies default to false; stable tags and the 02:17 UTC nightly always include Windows)
+        type: boolean
+        default: false
       verify_only:
         description: Verify existing release assets without rebuilding
         type: boolean
@@ -31,6 +38,7 @@ jobs:
       channel: ${{ steps.prepare.outputs.channel }}
       app_name: ${{ steps.prepare.outputs.app_name }}
       sha: ${{ steps.prepare.outputs.sha }}
+      include_windows: ${{ steps.prepare.outputs.include_windows }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,14 +49,39 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           INPUT_TAG: ${{ inputs.tag }}
+          INPUT_INCLUDE_WINDOWS: ${{ inputs.include_windows }}
+          GITHUB_EVENT_SCHEDULE: ${{ github.event.schedule }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          WINDOWS_SIGNING_PAUSED_MONTHS: ${{ vars.WINDOWS_SIGNING_PAUSED_MONTHS }}
         run: |
           VERSION=$(node -p 'require("./package.json").version')
+          WINDOWS_PAUSED=$(node scripts/packaging/windows-signing-budget.mjs paused)
+          INCLUDE_WINDOWS=true
           if [[ "$GITHUB_EVENT_NAME" == schedule || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$INPUT_TAG" ) ]]; then
             test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" || { echo "Nightlies must run on the default branch"; exit 1; }
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+              if [[ "$GITHUB_EVENT_SCHEDULE" == '17 2 * * *' && "$WINDOWS_PAUSED" != true ]]; then
+                INCLUDE_WINDOWS=true
+              else
+                INCLUDE_WINDOWS=false
+                if [[ "$GITHUB_EVENT_SCHEDULE" == '17 2 * * *' && "$WINDOWS_PAUSED" == true ]]; then
+                  echo "Windows signing is paused for $(date -u +%Y-%m); packaging macOS and Linux only." >> "$GITHUB_STEP_SUMMARY"
+                fi
+              fi
+            elif [[ "${INPUT_INCLUDE_WINDOWS:-false}" == true ]]; then
+              if [[ "$WINDOWS_PAUSED" == true ]]; then
+                echo "::error title=Windows signing paused::Windows signing is paused for $(date -u +%Y-%m). Set WINDOWS_SIGNING_PAUSED_MONTHS=none to re-enable."
+                exit 1
+              fi
+              INCLUDE_WINDOWS=true
+            else
+              INCLUDE_WINDOWS=false
+            fi
+            export DOVO_REQUIRE_WINDOWS="$INCLUDE_WINDOWS"
             CHANGES=$(node scripts/packaging/nightly-changes.mjs "$GITHUB_SHA")
             if test "$CHANGES" != true; then
               echo "build=false" >> "$GITHUB_OUTPUT"
+              echo "include_windows=$INCLUDE_WINDOWS" >> "$GITHUB_OUTPUT"
               echo "No changes since the last published release; skipping nightly." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
@@ -62,21 +95,30 @@ jobs:
             VERSION="${TAG#v}"
             CHANNEL=nightly
             APP_NAME='Dovo Studio (Nightly)'
+            INCLUDE_WINDOWS=true
           else
             TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
             test "$TAG" = "v${VERSION}" || { echo 'Release tag must match package.json version'; exit 1; }
             CHANNEL=stable
             APP_NAME='Dovo Studio'
+            INCLUDE_WINDOWS=true
           fi
           SOURCE_SHA=$(git rev-parse HEAD)
           test "$SOURCE_SHA" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
-          node scripts/packaging/desktop-release-manifest.mjs source "$TAG" "$SOURCE_SHA"
+          MANIFEST_ARGS=()
+          if test "$INCLUDE_WINDOWS" != true; then MANIFEST_ARGS+=(--no-windows); fi
+          node scripts/packaging/desktop-release-manifest.mjs source "$TAG" "$SOURCE_SHA" "${MANIFEST_ARGS[@]}"
+          if [[ "$INCLUDE_WINDOWS" == true && "$WINDOWS_PAUSED" == true ]]; then
+            echo "::error title=Windows signing paused::Windows signing is paused for $(date -u +%Y-%m). Set WINDOWS_SIGNING_PAUSED_MONTHS=none to re-enable."
+            exit 1
+          fi
           {
             echo "sha=$SOURCE_SHA"
             echo "tag=$TAG"
             echo "version=$VERSION"
             echo "channel=$CHANNEL"
             echo "app_name=$APP_NAME"
+            echo "include_windows=$INCLUDE_WINDOWS"
           } >> "$GITHUB_OUTPUT"
           EXISTS=false
           if gh release view "$TAG" --json isDraft --jq .isDraft >"$RUNNER_TEMP/dovo-release-draft" 2>/dev/null; then
@@ -88,7 +130,7 @@ jobs:
             EXISTS=true
           fi
           if test "$CHANNEL" = nightly; then
-            node scripts/packaging/nightly-notes.mjs "$GITHUB_SHA" > "$RUNNER_TEMP/dovo-nightly-notes.md"
+            DOVO_INCLUDE_WINDOWS="$INCLUDE_WINDOWS" node scripts/packaging/nightly-notes.mjs "$GITHUB_SHA" > "$RUNNER_TEMP/dovo-nightly-notes.md"
             if test "$EXISTS" = true; then
               gh release edit "$TAG" --target "$SOURCE_SHA" --notes-file "$RUNNER_TEMP/dovo-nightly-notes.md"
             else
@@ -217,11 +259,6 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04
-            target: win32
-            arch: x64
-            unpacked: win-unpacked
-            artifact: windows-x64
-          - runner: ubuntu-24.04
             target: linux
             arch: x64
             artifact: ubuntu-24.04
@@ -255,7 +292,6 @@ jobs:
       # held this step until the job timeout. Bound every fetch, retry, and fall back to the
       # primary Ubuntu archive before giving up.
       - name: Install Linux packaging tools
-        if: matrix.target == 'linux'
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -273,8 +309,79 @@ jobs:
             echo "::warning::gem install failed (attempt $attempt); retrying"
             sleep 10
           done
+      # After the toolchain install, so the fingerprint sees the compiler CMake will use.
+      - uses: ./.github/actions/cache-dictation
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/save-dependencies
+        with:
+          store: ${{ steps.setup.outputs.store }}
+          key: ${{ steps.setup.outputs.store-key }}
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+      - run: pnpm exec vp run --cache --filter @dovo/api... --filter "@dovo/desktop^..." build
+      - name: Build desktop for the verified source commit
+        run: pnpm --filter @dovo/desktop build
+      - run: pnpm run package:prepare-runtime
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOVO_PREPARED_RUNTIME: ${{ runner.temp }}/dovo-prepared-runtime
+      - name: Build Linux desktop and server packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm run package:platform
+      - uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: desktop-${{ matrix.artifact }}
+          if-no-files-found: error
+          path: |
+            release/*.deb
+            release/*.rpm
+            release/*.AppImage
+            release/*.blockmap
+            release/latest*.yml
+            release/nightly*.yml
+      - uses: actions/upload-artifact@v7
+        with:
+          compression-level: 0
+          name: server-${{ matrix.artifact }}
+          if-no-files-found: error
+          path: release/Dovo-Server-*
+  windows-build:
+    needs: draft
+    if: ${{ needs.draft.outputs.build == 'true' && needs.draft.outputs.include_windows == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: win32
+            arch: x64
+            unpacked: win-unpacked
+            artifact: windows-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      DOVO_RELEASE_VERSION: ${{ needs.draft.outputs.version }}
+      DOVO_RELEASE_CHANNEL: ${{ needs.draft.outputs.channel }}
+      DOVO_TARGET_PLATFORM: ${{ matrix.target }}
+      DOVO_TARGET_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: ./.github/actions/setup-build
+        id: setup
+        with:
+          architecture: ${{ matrix.arch }}
+          packaging: 'true'
+      - name: Verify native architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: node -e "if(process.arch!==process.env.EXPECTED_ARCH) throw Error('Native architecture mismatch')"
       - name: Install Windows cross-packaging tools
-        if: matrix.target == 'win32'
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -287,13 +394,11 @@ jobs:
             timeout --kill-after=10s 300 bash -c "$(declare -f install); apt='$apt'; install"
           fi
       - name: Cache target Windows Node.js
-        if: matrix.target == 'win32'
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/dovo-target-node
           key: target-node-v1-${{ steps.setup.outputs.node }}-win-${{ matrix.arch }}
       - name: Prepare target Windows Node.js
-        if: matrix.target == 'win32'
         env:
           DOVO_TARGET_NODE_CACHE: ${{ runner.temp }}/dovo-target-node
         run: node scripts/packaging/prepare-target-node.mjs
@@ -314,41 +419,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOVO_PREPARED_RUNTIME: ${{ runner.temp }}/dovo-prepared-runtime
-      - name: Build Linux desktop and server packages
-        if: matrix.target == 'linux'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run package:platform
       - name: Build Windows app and server archive on Linux
-        if: matrix.target == 'win32'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm run package:platform -- --dir
       - name: Archive unpacked Windows app for signing
-        if: matrix.target == 'win32'
         run: |
           mkdir -p work
           tar -cf "work/windows-unpacked-${{ matrix.arch }}.tar" -C "release/${{ matrix.unpacked }}" .
       - uses: actions/upload-artifact@v7
-        if: matrix.target == 'win32'
         with:
           compression-level: 0
           name: windows-unpacked-${{ matrix.arch }}
           if-no-files-found: error
           path: work/windows-unpacked-${{ matrix.arch }}.tar
-      - uses: actions/upload-artifact@v7
-        if: matrix.target == 'linux'
-        with:
-          compression-level: 0
-          name: desktop-${{ matrix.artifact }}
-          if-no-files-found: error
-          path: |
-            release/*.deb
-            release/*.rpm
-            release/*.AppImage
-            release/*.blockmap
-            release/latest*.yml
-            release/nightly*.yml
       - uses: actions/upload-artifact@v7
         with:
           compression-level: 0
@@ -356,11 +440,14 @@ jobs:
           if-no-files-found: error
           path: release/Dovo-Server-*
   windows-sign:
-    if: ${{ needs.draft.outputs.build == 'true' }}
+    if: ${{ needs.draft.outputs.build == 'true' && needs.draft.outputs.include_windows == 'true' }}
     # Wait for macOS and Linux builds too so signing quota is only spent on complete releases.
-    needs: [draft, mac, platform]
+    needs: [draft, mac, platform, windows-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    concurrency:
+      group: windows-signing
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read
@@ -373,10 +460,14 @@ jobs:
     env:
       DOVO_RELEASE_VERSION: ${{ needs.draft.outputs.version }}
       DOVO_RELEASE_CHANNEL: ${{ needs.draft.outputs.channel }}
+      DOVO_REQUIRE_SIGNING_BUDGET: 'true'
       AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
       AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
       AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
       AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+      WINDOWS_SIGNING_MONTHLY_LIMIT: ${{ vars.WINDOWS_SIGNING_MONTHLY_LIMIT }}
+      WINDOWS_SIGNING_MONTH_OFFSET: ${{ vars.WINDOWS_SIGNING_MONTH_OFFSET }}
+      WINDOWS_SIGNING_PAUSED_MONTHS: ${{ vars.WINDOWS_SIGNING_PAUSED_MONTHS }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -419,19 +510,6 @@ jobs:
           mkdir -p work/windows-app
           tar -xf "work/windows-unpacked/windows-unpacked-${{ matrix.arch }}.tar" -C work/windows-app
           rm -rf work/windows-unpacked
-      - name: Azure login with GitHub OIDC
-        uses: azure/login@v3
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Acquire Azure Artifact Signing access token
-        run: |
-          set -euo pipefail
-          token="$(az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv)"
-          test -n "$token" || { echo '::error::Failed to acquire Azure Artifact Signing access token'; exit 1; }
-          echo "::add-mask::$token"
-          printf 'AZURE_SIGNING_ACCESS_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
       - name: Select Windows PE binaries for signing
         id: signing-files
         run: node scripts/packaging/windows-signing-files.mjs work/windows-app
@@ -445,13 +523,48 @@ jobs:
           key: ${{ steps.signing-cache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ steps.signing-cache.outputs.prefix }}
+      - name: Check and reserve Windows signing monthly budget
+        id: signing-budget
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DOVO_SIGNED_PE_CACHE: ${{ runner.temp }}/dovo-signed-pe-cache
+        run: |
+          node scripts/packaging/windows-signing-budget.mjs reserve \
+            --arch "${{ matrix.arch }}" \
+            --files work/windows-signing-files.json \
+            --budget-file "${{ runner.temp }}/windows-signing-budget-${{ matrix.arch }}.json" \
+            --tag "${{ needs.draft.outputs.tag }}"
+      - name: Record reserved Windows signing monthly ledger
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.signing-budget.outputs.artifact }}
+          path: ${{ steps.signing-budget.outputs.file }}
+          overwrite: true
+          retention-days: 90
+          if-no-files-found: error
+      - name: Azure login with GitHub OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Acquire Azure Artifact Signing access token
+        run: |
+          set -euo pipefail
+          token="$(az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv)"
+          test -n "$token" || { echo '::error::Failed to acquire Azure Artifact Signing access token'; exit 1; }
+          echo "::add-mask::$token"
+          printf 'AZURE_SIGNING_ACCESS_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
       - name: Sign native app and bundled runtime
         env:
           DOVO_SIGNED_PE_CACHE: ${{ runner.temp }}/dovo-signed-pe-cache
+          DOVO_SIGNING_BUDGET_FILE: ${{ steps.signing-budget.outputs.file }}
         run: node scripts/packaging/windows-jsign.mjs work/windows-signing-files.json
       - name: Build signed installer and uninstaller, then generate update hashes
         env:
           DOVO_SIGNED_PE_CACHE: ${{ runner.temp }}/dovo-signed-pe-cache
+          DOVO_SIGNING_BUDGET_FILE: ${{ steps.signing-budget.outputs.file }}
         run: node scripts/packaging/package-windows-signed.mjs ${{ matrix.arch }} work/windows-app
       - name: Verify app and installer signatures on Linux
         run: |
@@ -470,6 +583,25 @@ jobs:
         with:
           path: ${{ runner.temp }}/dovo-signed-pe-cache
           key: ${{ steps.signing-cache-finalize.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Finalize Windows signing monthly budget
+        if: ${{ always() && steps.signing-budget.outputs.file != '' }}
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          STATUS=completed
+          if test "$JOB_STATUS" != success; then STATUS=failed; fi
+          node scripts/packaging/windows-signing-budget.mjs finalize \
+            --budget-file "${{ steps.signing-budget.outputs.file }}" \
+            --status "$STATUS"
+      - name: Upload Windows signing monthly ledger
+        if: ${{ always() && steps.signing-budget.outputs.file != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.signing-budget.outputs.artifact }}
+          path: ${{ steps.signing-budget.outputs.file }}
+          overwrite: true
+          retention-days: 90
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           compression-level: 0
@@ -481,8 +613,8 @@ jobs:
             release/latest*.yml
             release/nightly*.yml
   windows-verify:
-    if: ${{ needs.draft.outputs.build == 'true' }}
-    needs: [draft, windows-sign]
+    if: ${{ needs.draft.outputs.build == 'true' && needs.draft.outputs.include_windows == 'true' }}
+    needs: [draft, windows-build, windows-sign]
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
@@ -511,7 +643,17 @@ jobs:
       - name: Verify signed installer, signatures, runtime, server and dictation on Windows
         run: node scripts/packaging/verify-windows-release.mjs --installer-dir work/windows-installer --server-dir work/windows-server --arch ${{ matrix.arch }}
   upload:
-    needs: [draft, mac, platform, windows-sign, windows-verify]
+    needs: [draft, mac, platform, windows-build, windows-sign, windows-verify]
+    if: >-
+      ${{ !cancelled() &&
+          needs.draft.result == 'success' &&
+          needs.draft.outputs.build == 'true' &&
+          needs.mac.result == 'success' &&
+          needs.platform.result == 'success' &&
+          (needs.draft.outputs.include_windows != 'true' ||
+            (needs.windows-build.result == 'success' &&
+             needs.windows-sign.result == 'success' &&
+             needs.windows-verify.result == 'success')) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -538,9 +680,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.draft.outputs.tag }}
           SOURCE_SHA: ${{ needs.draft.outputs.sha }}
+          INCLUDE_WINDOWS: ${{ needs.draft.outputs.include_windows }}
         run: |
-          node scripts/packaging/desktop-release-manifest.mjs source "$TAG" "$SOURCE_SHA"
-          node scripts/packaging/desktop-release-manifest.mjs build "$TAG" "$SOURCE_SHA" release
+          MANIFEST_ARGS=()
+          if test "$INCLUDE_WINDOWS" != true; then MANIFEST_ARGS+=(--no-windows); fi
+          node scripts/packaging/desktop-release-manifest.mjs source "$TAG" "$SOURCE_SHA" "${MANIFEST_ARGS[@]}"
+          node scripts/packaging/desktop-release-manifest.mjs build "$TAG" "$SOURCE_SHA" release "${MANIFEST_ARGS[@]}"
           gh release upload "$TAG" release/* --clobber
           node scripts/packaging/desktop-release-manifest.mjs verify "$TAG" "$SOURCE_SHA" release
   verify:

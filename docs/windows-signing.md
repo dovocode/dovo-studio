@@ -47,27 +47,42 @@ manual signing approval; leaving them unset preserves automatic nightly releases
 from another branch needs that branch allowed by the environment. Only the signing job receives
 `id-token: write`; pull-request checks have no signing access.
 
-## Build and verification
+## Build, schedule, monthly signing bucket and verification
 
-Windows builds and server smoke tests run on Windows x64. Windows ARM64 builds are disabled. The
-unpacked desktop app transfers to the Windows x64 signing job. The
-[Azure signing action](https://github.com/Azure/artifact-signing-action) signs app/runtime EXE, DLL
-and native Node modules with Windows PE headers; foreign macOS/Linux prebuilds remain intact and are
-excluded from signing. electron-builder then creates and signs the NSIS installer and uninstaller
-through a custom `signtoolOptions.sign` hook using `Invoke-ArtifactSigning` from the action's
-installed PowerShell module. This avoids the retired `Invoke-TrustedSigning` command in
-electron-builder's built-in Azure adapter. This runs after Azure OIDC login and uses the Azure CLI
-credential on the GitHub runner, not your local Azure CLI. Before NSIS embeds the signed
-uninstaller, a build-time check verifies its embedded Authenticode signature and publisher. An
-unsigned, invalid or unexpected-publisher uninstaller fails the build. During an upgrade,
-`old-uninstaller.exe` is a copy of the previous installation's uninstaller; copying preserves its
-signature, but signing a new release cannot sign an older unsigned installation.
+Windows builds cross-compile and package on Linux x64 (`ubuntu-24.04`) and sign on Linux x64 with
+`jsign` using an Azure Artifact Signing OIDC access token; Windows ARM64 builds remain disabled.
+`windows-verify` then verifies the signed installer, embedded signatures, bundled runtime, server
+and dictation helper on `windows-2025` before release upload.
+
+- **Nightly-only Windows schedule:** Daytime scheduled runs (`17 5,8,11,14,17,20,23 * * *` UTC) and
+  default manual **Release** dispatches (`include_windows: false`) build and publish macOS and Linux
+  only. Windows builds, signs and verifies on the once-per-night `17 2 * * *` UTC schedule (when
+  commits exist since the last published release with Windows assets), on stable `v*` tags, or when
+  `include_windows: true` is explicitly selected on manual dispatch.
+- **Verified signed-PE cache:** Reusable binaries (Electron DLLs, `node.exe`, native `.node` addons,
+  `dovo-dictation.exe`, `elevate.exe`) are cached across runs after verifying their PKCS#7
+  signature, RFC 3161 timestamp, publisher CN and Authenticode PE digest. Per-release binaries
+  (`Dovo Studio*.exe`, NSIS uninstaller and NSIS installer) are always signed fresh.
+- **Monthly 5,000 signing-action bucket & month pause:**
+  `scripts/packaging/windows-signing-budget.mjs` enforces a monthly UTC bucket of **5,000 individual
+  signing actions** (overridable via the `WINDOWS_SIGNING_MONTHLY_LIMIT` environment variable;
+  optional `WINDOWS_SIGNING_MONTH_OFFSET` accepts `YYYY-MM:COUNT` for an already-elapsed month;
+  optional `WINDOWS_SIGNING_PAUSED_MONTHS` defaults to `2026-12` to pause Windows signing for the
+  remainder of December 2026 and resume automatically on `2027-01-01` UTC — set to `none` to
+  re-enable early). Every `jsign` invocation — including individual PE files, installer/uninstaller
+  and transient retries — counts as one action; verified PE cache hits count as zero. `windows-sign`
+  runs under a repository-wide `windows-signing` concurrency group, checks pause status and reserves
+  the planned count from that month's `windows-signing-ledger-<arch>-YYYY-MM` workflow artifacts
+  before Azure OIDC login, refuses any invocation that would exceed the bucket or run in a paused
+  month, and reconciles exact executed actions (`if: always()`) into the 90-day ledger artifact.
 
 Update manifests and blockmaps are generated from the final signed installers. The embedded update
-configuration includes the publisher CN. Windows x64 keeps its existing stable/nightly feed names.
-Signing configuration is mandatory for Release; missing configuration fails the job. Standalone
-server ZIP archives retain their existing packaging; this setup signs desktop artifacts. Local
-`package:platform` builds remain unsigned.
+configuration includes the publisher CN. Windows x64 keeps its existing stable/nightly feed names,
+and Windows desktop update checks filter for published releases that include `nightly.yml` or
+`latest.yml` so daytime macOS/Linux-only nightlies do not break Windows checks. Signing
+configuration is mandatory when Windows is included in Release; missing configuration fails the job.
+Standalone server ZIP archives retain their existing packaging; this setup signs desktop artifacts.
+Local `package:platform` builds remain unsigned.
 
 Once configured, run Release for a matching version/tag. The `windows-sign` x64 job verifies
 Authenticode trust and publisher on the app binaries and installer before upload. Test installation

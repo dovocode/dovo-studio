@@ -99,7 +99,22 @@ export function registerUpdates(
       }
       // Resolve the chosen published channel for every check, with or without a GitHub login.
       // Keep tokens out of updater logs and downloads, and avoid GitHub's prerelease selector.
-      const release = (await fetchRuntimeReleases())[channel]
+      // Match this platform's update feed so daytime macOS/Linux nightlies without Windows assets
+      // never cause Windows clients to fail on a missing nightly.yml.
+      const feedPrefix = channel === 'nightly' ? 'nightly' : 'latest'
+      const requiredAsset =
+        process.platform === 'darwin'
+          ? `${feedPrefix}-mac.yml`
+          : process.platform === 'linux'
+            ? `${feedPrefix}-linux${process.arch === 'arm64' ? '-arm64' : ''}.yml`
+            : process.platform === 'win32'
+              ? `${feedPrefix}${process.arch === 'arm64' ? '-arm64' : ''}.yml`
+              : undefined
+      const release = (
+        await fetchRuntimeReleases(
+          requiredAsset ? { requiredAssets: { [channel]: requiredAsset } } : undefined,
+        )
+      )[channel]
       if (!release)
         throw new Error(
           `No published ${channel} desktop update was found. Try again later or check the releases page.`,

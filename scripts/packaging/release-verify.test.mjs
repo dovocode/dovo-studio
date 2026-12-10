@@ -23,42 +23,77 @@ const { parse } = createRequire(new URL('../../packages/runtime/package.json', i
   'yaml',
 )
 
-void test('Windows release artifacts build and sign on Linux, then verify on Windows before upload', async () => {
-  const release = parse(workflow).jobs
+void test('Windows release artifacts run on the nightly schedule (or stable/opt-in), enforce the 5000/month signing bucket, and verify on Windows before upload', async () => {
+  const parsedWorkflow = parse(workflow)
+  const release = parsedWorkflow.jobs
   const check = parse(
     await readFile(new URL('../../.github/workflows/check.yml', import.meta.url), 'utf8'),
   ).jobs.windows
   assert.equal(check['runs-on'], 'windows-2025')
   assert.equal(check.if, undefined, 'Windows checks run on pushes and pull requests')
   assert.deepEqual(
-    release.platform.strategy.matrix.include.filter((entry) => entry.target === 'win32'),
-    [
-      {
-        runner: 'ubuntu-24.04',
-        target: 'win32',
-        arch: 'x64',
-        unpacked: 'win-unpacked',
-        artifact: 'windows-x64',
-      },
-    ],
+    parsedWorkflow.on.schedule.map((entry) => entry.cron),
+    ['17 2 * * *', '17 5,8,11,14,17,20,23 * * *'],
+    'Once-per-night schedule includes Windows; daytime schedule runs macOS and Linux only',
   )
+  assert.equal(
+    parsedWorkflow.on.workflow_dispatch.inputs.include_windows.default,
+    false,
+    'Manual daytime releases default to macOS and Linux without Windows',
+  )
+  assert.equal(
+    release.platform.strategy.matrix.include.some((entry) => entry.target === 'win32'),
+    false,
+    'Linux platform matrix runs independently of Windows',
+  )
+  assert.deepEqual(release['windows-build'].strategy.matrix.include, [
+    {
+      runner: 'ubuntu-24.04',
+      target: 'win32',
+      arch: 'x64',
+      unpacked: 'win-unpacked',
+      artifact: 'windows-x64',
+    },
+  ])
+  const windowsIf =
+    "${{ needs.draft.outputs.build == 'true' && needs.draft.outputs.include_windows == 'true' }}"
+  assert.equal(release['windows-build'].if, windowsIf)
   assert.equal(release['windows-sign']['runs-on'], 'ubuntu-24.04')
   assert.deepEqual(release['windows-sign'].strategy.matrix.arch, ['x64'])
-  assert.equal(release['windows-sign'].if, release.platform.if)
+  assert.equal(release['windows-sign'].if, windowsIf)
+  assert.equal(release['windows-sign'].concurrency?.group, 'windows-signing')
+  assert.equal(release['windows-sign'].concurrency?.['cancel-in-progress'], false)
+  assert.equal(release['windows-sign'].env?.DOVO_REQUIRE_SIGNING_BUDGET, 'true')
   assert.ok(release['windows-sign'].needs.includes('platform'))
+  assert.ok(release['windows-sign'].needs.includes('windows-build'))
   assert.ok(
     release['windows-sign'].needs.includes('mac'),
     'Windows signing waits for macOS and all platform builds to succeed',
   )
+  const signSteps = release['windows-sign'].steps
+  const reserveIndex = signSteps.findIndex((step) =>
+    step.run?.includes('windows-signing-budget.mjs reserve'),
+  )
+  const loginIndex = signSteps.findIndex((step) => step.uses?.startsWith('azure/login@'))
+  const finalizeBudgetIndex = signSteps.findIndex((step) =>
+    step.run?.includes('windows-signing-budget.mjs finalize'),
+  )
   assert.ok(
-    release['windows-sign'].steps.some((step) =>
-      step.run?.includes('windows-signing-cache.mjs finalize'),
-    ),
+    reserveIndex >= 0 && loginIndex > reserveIndex,
+    'Monthly signing budget must be verified and reserved before Azure OIDC login',
+  )
+  assert.ok(
+    finalizeBudgetIndex > loginIndex && signSteps[finalizeBudgetIndex].if?.includes('always()'),
+    'Monthly signing budget must finalize and upload even on partial signing failures',
+  )
+  assert.ok(
+    signSteps.some((step) => step.run?.includes('windows-signing-cache.mjs finalize')),
     'Windows signing finalizes and prunes its verified signed-PE cache',
   )
   assert.equal(release['windows-verify']['runs-on'], 'windows-2025')
   assert.deepEqual(release['windows-verify'].strategy.matrix.arch, ['x64'])
-  assert.equal(release['windows-verify'].if, release.platform.if)
+  assert.equal(release['windows-verify'].if, windowsIf)
+  assert.ok(release['windows-verify'].needs.includes('windows-build'))
   assert.ok(release['windows-verify'].needs.includes('windows-sign'))
   assert.equal(
     release['windows-verify'].permissions?.['id-token'],
@@ -73,10 +108,16 @@ void test('Windows release artifacts build and sign on Linux, then verify on Win
     !release['windows-verify'].steps.some((step) => /\\\s*$/m.test(step.run ?? '')),
     'Windows PowerShell steps must not use bash backslash line continuations',
   )
+  assert.ok(release.upload.needs.includes('windows-build'))
   assert.ok(release.upload.needs.includes('windows-sign'), 'Signed artifacts must exist at upload')
   assert.ok(
     release.upload.needs.includes('windows-verify'),
     'Windows verification must pass before release upload',
+  )
+  assert.match(
+    release.upload.if,
+    /needs\.draft\.outputs\.include_windows != 'true'/,
+    'Upload runs for macOS+Linux daytime nightlies when Windows jobs are skipped',
   )
 })
 
@@ -108,6 +149,10 @@ await test('manual stable draft rejects an annotated tag from another commit bef
     await mkdir(join(directory, 'scripts/packaging'), { recursive: true })
     await mkdir(join(directory, 'scripts/changelog'), { recursive: true })
     await copyFile(scriptPath, join(directory, 'scripts/packaging/desktop-release-manifest.mjs'))
+    await writeFile(
+      join(directory, 'scripts/packaging/windows-signing-budget.mjs'),
+      'process.stdout.write("false")\n',
+    )
     await writeFile(join(directory, 'scripts/changelog/assemble-fragments.mjs'), '')
     await mkdir(join(directory, 'changelog.d'))
     await writeFile(join(directory, 'package.json'), '{"version":"1.2.3"}')
@@ -157,6 +202,124 @@ await test('manual stable draft rejects an annotated tag from another commit bef
       new RegExp(`release create ${tag} .* --target ${source}`),
     )
     assert.match(await readFile(output, 'utf8'), new RegExp(`sha=${source}`))
+    assert.match(await readFile(output, 'utf8'), /^include_windows=true$/m)
+  })
+})
+
+await test('draft step enables Windows only on the 02:17 UTC nightly schedule, opt-in manual dispatch, or stable tags', async () => {
+  await fixture(async (directory) => {
+    const git = (...args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8' }).trim()
+    await mkdir(join(directory, 'scripts/packaging'), { recursive: true })
+    await copyFile(scriptPath, join(directory, 'scripts/packaging/desktop-release-manifest.mjs'))
+    await writeFile(
+      join(directory, 'scripts/packaging/nightly-changes.mjs'),
+      'process.stdout.write("true")\n',
+    )
+    await writeFile(
+      join(directory, 'scripts/packaging/nightly-notes.mjs'),
+      'process.stdout.write("Notes\\n")\n',
+    )
+    await writeFile(
+      join(directory, 'scripts/packaging/windows-signing-budget.mjs'),
+      'process.stdout.write(process.env.FIXTURE_PAUSED ?? "false")\n',
+    )
+    await writeFile(join(directory, 'package.json'), '{"version":"1.2.3"}')
+    git('init', '-b', 'main', '--quiet')
+    git('config', 'user.email', 'fixture@example.test')
+    git('config', 'user.name', 'Release fixture')
+    git('add', 'package.json')
+    git('commit', '--quiet', '-m', 'Initial')
+    git('remote', 'add', 'origin', directory)
+    const head = git('rev-parse', 'HEAD')
+    await writeFile(join(directory, 'gh'), '#!/bin/sh\n[ "$2" != view ]\n', { mode: 0o755 })
+
+    const runCase = async (envOverrides) => {
+      const output = join(directory, `output-${Math.random().toString(16).slice(2)}`)
+      const result = spawnSync(
+        'bash',
+        ['-euo', 'pipefail', '-c', stepScript('draft', 'Create release draft')],
+        {
+          cwd: directory,
+          env: {
+            ...process.env,
+            PATH: `${directory}:${process.env.PATH}`,
+            DEFAULT_BRANCH: 'main',
+            GITHUB_REF: 'refs/heads/main',
+            GITHUB_REF_NAME: 'main',
+            GITHUB_SHA: head,
+            GITHUB_RUN_NUMBER: '42',
+            INPUT_TAG: '',
+            INPUT_INCLUDE_WINDOWS: 'false',
+            GITHUB_EVENT_SCHEDULE: '',
+            RUNNER_TEMP: directory,
+            GITHUB_OUTPUT: output,
+            GITHUB_STEP_SUMMARY: join(directory, 'summary.md'),
+            ...envOverrides,
+          },
+          encoding: 'utf8',
+        },
+      )
+      assert.equal(result.status, 0, result.stderr)
+      return readFile(output, 'utf8')
+    }
+
+    assert.match(
+      await runCase({ GITHUB_EVENT_NAME: 'schedule', GITHUB_EVENT_SCHEDULE: '17 2 * * *' }),
+      /^include_windows=true$/m,
+    )
+    assert.match(
+      await runCase({
+        GITHUB_EVENT_NAME: 'schedule',
+        GITHUB_EVENT_SCHEDULE: '17 5,8,11,14,17,20,23 * * *',
+      }),
+      /^include_windows=false$/m,
+    )
+    assert.match(
+      await runCase({ GITHUB_EVENT_NAME: 'workflow_dispatch', INPUT_INCLUDE_WINDOWS: 'false' }),
+      /^include_windows=false$/m,
+    )
+    assert.match(
+      await runCase({ GITHUB_EVENT_NAME: 'workflow_dispatch', INPUT_INCLUDE_WINDOWS: 'true' }),
+      /^include_windows=true$/m,
+    )
+    // When Windows signing is paused (e.g. December 2026), scheduled 02:17 UTC nightlies fall back
+    // to macOS + Linux only instead of failing or spending signing quota.
+    assert.match(
+      await runCase({
+        GITHUB_EVENT_NAME: 'schedule',
+        GITHUB_EVENT_SCHEDULE: '17 2 * * *',
+        FIXTURE_PAUSED: 'true',
+      }),
+      /^include_windows=false$/m,
+    )
+    // Explicit manual include_windows=true fails fast when Windows signing is paused.
+    const pausedManual = spawnSync(
+      'bash',
+      ['-euo', 'pipefail', '-c', stepScript('draft', 'Create release draft')],
+      {
+        cwd: directory,
+        env: {
+          ...process.env,
+          PATH: `${directory}:${process.env.PATH}`,
+          DEFAULT_BRANCH: 'main',
+          GITHUB_EVENT_NAME: 'workflow_dispatch',
+          GITHUB_REF: 'refs/heads/main',
+          GITHUB_REF_NAME: 'main',
+          GITHUB_SHA: head,
+          GITHUB_RUN_NUMBER: '42',
+          INPUT_TAG: '',
+          INPUT_INCLUDE_WINDOWS: 'true',
+          GITHUB_EVENT_SCHEDULE: '',
+          FIXTURE_PAUSED: 'true',
+          RUNNER_TEMP: directory,
+          GITHUB_OUTPUT: join(directory, 'paused-output'),
+          GITHUB_STEP_SUMMARY: join(directory, 'summary.md'),
+        },
+        encoding: 'utf8',
+      },
+    )
+    assert.notEqual(pausedManual.status, 0)
+    assert.match(pausedManual.stdout + pausedManual.stderr, /Windows signing is paused/)
   })
 })
 
@@ -293,7 +456,14 @@ esac
 })
 
 await test('all release packages and signing use the verified source and Mac artifacts wait for signature verification', () => {
-  for (const job of ['mac', 'platform', 'windows-sign', 'windows-verify', 'upload']) {
+  for (const job of [
+    'mac',
+    'platform',
+    'windows-build',
+    'windows-sign',
+    'windows-verify',
+    'upload',
+  ]) {
     const checkout = release[job].steps.find(({ uses }) => uses?.startsWith('actions/checkout@'))
     assert.equal(checkout.with.ref, '${{ needs.draft.outputs.sha }}')
   }
@@ -311,7 +481,7 @@ await test('all release packages and signing use the verified source and Mac art
 })
 
 await test('release jobs build the desktop app for the checked-out commit after restoring dependencies', () => {
-  for (const job of ['mac', 'platform']) {
+  for (const job of ['mac', 'platform', 'windows-build']) {
     const steps = release[job].steps
     const dependencies = steps.findIndex(({ run }) => run?.includes('@dovo/desktop^...'))
     const desktop = steps.findIndex(
@@ -323,6 +493,50 @@ await test('release jobs build the desktop app for the checked-out commit after 
       `${job} must build the desktop app outside the dependency cache before preparing packages`,
     )
   }
+})
+
+await test('daytime nightlies can omit Windows explicitly while forbidding partial Windows assets or Windows-less stable releases', async () => {
+  assert.throws(
+    () => releaseFiles(tag, { includeWindows: false }),
+    /Stable releases must include Windows assets/,
+  )
+  await fixture(async (directory) => {
+    const nightlyTag = 'v1.2.3-nightly.99'
+    const { required, feeds } = releaseFiles(nightlyTag, { includeWindows: false })
+    assert.equal(
+      required.some((name) => name.includes('windows') || name === 'nightly.yml'),
+      false,
+    )
+    for (const name of required) await writeFile(join(directory, name), name)
+    for (const [name, [asset]] of Object.entries(feeds)) {
+      const sha512 = createHash('sha512').update(asset).digest('base64')
+      await writeFile(
+        join(directory, name),
+        JSON.stringify({
+          version: nightlyTag.slice(1),
+          files: [{ url: asset, sha512 }],
+          path: asset,
+          sha512,
+        }),
+      )
+    }
+    const manifest = await buildManifest(directory, nightlyTag, sha, { includeWindows: false })
+    assert.equal(manifest.windows, false)
+    const assets = Object.entries(manifest.assets).map(([name, digest]) => ({ name, digest }))
+    assert.equal(validatePublished(manifest, nightlyTag, assets, tagged(nightlyTag)), sha)
+    assert.throws(
+      () => validatePublished({ ...manifest, tag }, tag, assets, tagged(tag)),
+      /Stable releases must include Windows assets/,
+    )
+    await writeFile(
+      join(directory, 'Dovo-Studio-Nightly-1.2.3-nightly.99-windows-x64.exe'),
+      'stray',
+    )
+    await assert.rejects(
+      buildManifest(directory, nightlyTag, sha, { includeWindows: false }),
+      /Unexpected release asset/,
+    )
+  })
 })
 
 await test('legacy Stable tags use their historical Windows ARM64 checks and published feed digests', async () => {

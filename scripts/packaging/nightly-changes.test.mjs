@@ -146,3 +146,70 @@ await test('nightlies skip published and distribution-only commits, but include 
     await rm(cwd, { recursive: true, force: true })
   }
 })
+
+await test('requireWindows skips daytime macOS/Linux-only releases so the nightly Windows build still runs', async () => {
+  const cwd = await mkdtemp(join(tmpdir(), 'dovo-nightly-win-changes-'))
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  const commit = async (path, text) => {
+    await writeFile(join(cwd, path), text)
+    git('add', '.')
+    git('commit', '-m', text)
+  }
+  try {
+    git('init', '-b', 'main')
+    git('config', 'user.name', 'Fixture')
+    git('config', 'user.email', 'fixture@example.com')
+    await commit('source', 'initial')
+    git('tag', 'v1.0.0-nightly.1')
+    await commit('source', 'daytime feature')
+    git('tag', 'v1.0.0-nightly.2')
+
+    const releases = [
+      {
+        tagName: 'v1.0.0-nightly.2',
+        isDraft: false,
+        assets: ['nightly-mac.yml', 'nightly-linux.yml'],
+      },
+      {
+        tagName: 'v1.0.0-nightly.1',
+        isDraft: false,
+        assets: [
+          'nightly-mac.yml',
+          'nightly.yml',
+          'Dovo-Studio-Nightly-1.0.0-nightly.1-windows-x64.exe',
+        ],
+      },
+    ]
+
+    // Daytime Mac+Linux check sees no new commits since nightly.2.
+    assert.deepEqual(nightlyChanges({ target: 'HEAD', releases, cwd }), {
+      build: false,
+      previous: 'v1.0.0-nightly.2',
+    })
+    // Nightly Windows check skips Mac+Linux-only nightly.2 and sees changes since nightly.1.
+    assert.deepEqual(nightlyChanges({ target: 'HEAD', releases, cwd, requireWindows: true }), {
+      build: true,
+      previous: 'v1.0.0-nightly.1',
+    })
+    // Once nightly.3 publishes with Windows at HEAD, subsequent Windows nightlies skip cleanly.
+    git('tag', 'v1.0.0-nightly.3')
+    assert.deepEqual(
+      nightlyChanges({
+        target: 'HEAD',
+        releases: [
+          {
+            tagName: 'v1.0.0-nightly.3',
+            isDraft: false,
+            assets: ['nightly.yml'],
+          },
+          ...releases,
+        ],
+        cwd,
+        requireWindows: true,
+      }),
+      { build: false, previous: 'v1.0.0-nightly.3' },
+    )
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
+})

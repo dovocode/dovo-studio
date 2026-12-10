@@ -156,3 +156,46 @@ it('rejects invalid published metadata and allows a later explicit retry', async
   )
   expect((await fetchRuntimeReleases()).nightly?.version).toBe('0.0.7-nightly.172')
 })
+
+it('filters releases by required platform feed asset so Windows skips macOS/Linux-only daytime nightlies', async () => {
+  const publicFetch = vi.fn<typeof fetch>(async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    return Response.json(
+      url.endsWith('/latest')
+        ? {
+            tag_name: 'v0.0.9',
+            html_url: 'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9',
+            draft: false,
+            assets: [{ name: 'latest-mac.yml' }, { name: 'latest.yml' }],
+          }
+        : [
+            {
+              tag_name: 'v0.0.9-nightly.200',
+              html_url: 'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9-nightly.200',
+              draft: false,
+              prerelease: true,
+              assets: [{ name: 'nightly-mac.yml' }, { name: 'nightly-linux.yml' }],
+            },
+            {
+              tag_name: 'v0.0.9-nightly.199',
+              html_url: 'https://github.com/dovocode/dovo-studio/releases/tag/v0.0.9-nightly.199',
+              draft: false,
+              prerelease: true,
+              assets: [
+                { name: 'nightly-mac.yml' },
+                { name: 'nightly-linux.yml' },
+                { name: 'nightly.yml' },
+              ],
+            },
+          ],
+    )
+  })
+  vi.stubGlobal('fetch', publicFetch)
+  const [macReleases, winReleases] = await Promise.all([
+    fetchRuntimeReleases({ requiredAssets: { nightly: 'nightly-mac.yml' } }),
+    fetchRuntimeReleases({ requiredAssets: { nightly: 'nightly.yml' } }),
+  ])
+  expect(macReleases.nightly?.version).toBe('0.0.9-nightly.200')
+  expect(winReleases.nightly?.version).toBe('0.0.9-nightly.199')
+  expect(publicFetch).toHaveBeenCalledTimes(2)
+})
