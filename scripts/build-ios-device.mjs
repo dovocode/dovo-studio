@@ -24,6 +24,8 @@ run('pnpm', [
   '--filter',
   '@dovo/design',
   '--filter',
+  '@dovo/web-ui',
+  '--filter',
   '@dovo/durable-connections',
   '--filter',
   '@dovo/protocol',

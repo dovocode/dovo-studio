@@ -83,6 +83,10 @@ vi.mock('electron', () => ({
   },
   clipboard: { writeText: fixture.copy, readText: fixture.readClipboard },
   nativeTheme: { shouldUseDarkColors: true },
+  powerMonitor: {
+    on: vi.fn<(...args: unknown[]) => void>(),
+    off: vi.fn<(...args: unknown[]) => void>(),
+  },
   BrowserWindow: class {
     webContents = {
       setWindowOpenHandler: vi.fn<(...args: unknown[]) => void>(),

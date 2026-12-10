@@ -10,7 +10,9 @@ const f = vi.hoisted(() => ({
   subscribe: vi.fn<(id: string, input: unknown, publish: (event: unknown) => void) => void>(),
   unsubscribe: vi.fn<(id: string) => void>(),
   refresh: vi.fn<(id: string, retry: boolean, cursor?: DesktopSyncCursor) => void>(),
+  retryAll: vi.fn<() => void>(),
   dispose: vi.fn<() => void>(),
+  resumeListeners: new Set<() => void>(),
 }))
 vi.mock('electron', () => ({
   ipcMain: {
@@ -24,12 +26,21 @@ vi.mock('electron', () => ({
       ) => unknown,
     ) => f.handlers.set(name, handler),
   },
+  powerMonitor: {
+    on: (name: string, listener: () => void) => {
+      if (name === 'resume') f.resumeListeners.add(listener)
+    },
+    off: (name: string, listener: () => void) => {
+      if (name === 'resume') f.resumeListeners.delete(listener)
+    },
+  },
 }))
 vi.mock('./runtime-connections.js', () => ({
   RuntimeConnections: class {
     subscribe = f.subscribe
     unsubscribe = f.unsubscribe
     refresh = f.refresh
+    retryAll = f.retryAll
     dispose = f.dispose
   },
 }))
@@ -37,6 +48,7 @@ import { registerRuntimeSync } from './runtime-sync.js'
 afterEach(() => {
   vi.clearAllMocks()
   f.handlers.clear()
+  f.resumeListeners.clear()
 })
 function event(id: number, url = 'file:///app/index.html') {
   const frame = { url }
@@ -116,4 +128,12 @@ it('validates subscriptions and scopes refresh/unwatch by window identity', () =
     }),
   ).toThrow(/sequence/)
   expect(f.unsubscribe).toHaveBeenCalledWith('1:subscription')
+})
+it('retries runtime connections on system resume and unregisters on dispose', () => {
+  const manager = registerRuntimeSync('/app/index.html')
+  for (const listener of f.resumeListeners) listener()
+  expect(f.retryAll).toHaveBeenCalledOnce()
+  manager.dispose()
+  for (const listener of f.resumeListeners) listener()
+  expect(f.retryAll).toHaveBeenCalledOnce()
 })
