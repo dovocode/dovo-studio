@@ -1,20 +1,22 @@
-import { createHash, X509Certificate } from 'node:crypto'
+import { createHash, verify as cryptoVerify, X509Certificate } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { readFile, readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// DER-encoded OIDs embedded in Authenticode PKCS#7 signatures.
-const SHA256_OID_DER = Buffer.from([
-  0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
-])
-// Authenticode RFC 3161 counter-signature (1.3.6.1.4.1.311.3.3.1) wrapping TSTInfo (1.2.840.113549.1.9.16.1.4).
-const AUTHENTICODE_RFC3161_OID_DER = Buffer.from([
-  0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x03, 0x03, 0x01,
-])
+const PKCS7_SIGNED_DATA_OID = '1.2.840.113549.1.7.2'
+const SPC_INDIRECT_DATA_OID = '1.3.6.1.4.1.311.2.1.4'
+const CONTENT_TYPE_ATTR_OID = '1.2.840.113549.1.9.3'
+const MESSAGE_DIGEST_ATTR_OID = '1.2.840.113549.1.9.4'
+const AUTHENTICODE_RFC3161_OID = '1.3.6.1.4.1.311.3.3.1'
 const TST_INFO_OID_DER = Buffer.from([
   0x06, 0x0b, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x10, 0x01, 0x04,
 ])
+const DIGEST_ALGORITHM_BY_OID = {
+  '2.16.840.1.101.3.4.2.1': 'sha256',
+  '2.16.840.1.101.3.4.2.2': 'sha384',
+  '2.16.840.1.101.3.4.2.3': 'sha512',
+}
 const CODE_SIGNING_EKU = '1.3.6.1.5.5.7.3.3'
 
 /**
@@ -118,6 +120,63 @@ export function inspectPeAuthenticode(buffer) {
   }
 }
 
+function readDerNode(buffer, offset = 0, limit = buffer.length) {
+  if (offset >= limit) throw new Error('Unexpected end of DER input')
+  const tag = buffer[offset]
+  let pos = offset + 1
+  if (pos >= limit) throw new Error('Truncated DER length')
+  let length = buffer[pos++]
+  if (length === 0x80) throw new Error('Indefinite-length BER encoding is not supported')
+  if (length & 0x80) {
+    const count = length & 0x7f
+    if (count === 0 || count > 4 || pos + count > limit) throw new Error('Invalid DER length')
+    length = 0
+    for (let i = 0; i < count; i++) length = length * 256 + buffer[pos++]
+  }
+  const end = pos + length
+  if (end > limit) throw new Error('DER element extends past container boundary')
+  return {
+    tag,
+    start: offset,
+    valueStart: pos,
+    end,
+    raw: buffer.subarray(offset, end),
+    value: buffer.subarray(pos, end),
+  }
+}
+
+function readDerChildren(buffer, node) {
+  const children = []
+  let offset = node.valueStart
+  while (offset < node.end) {
+    const child = readDerNode(buffer, offset, node.end)
+    children.push(child)
+    offset = child.end
+  }
+  return children
+}
+
+function decodeDerOid(node) {
+  if (!node || node.tag !== 0x06 || node.value.length === 0)
+    throw new Error('Expected ASN.1 OBJECT IDENTIFIER')
+  const arcs = [Math.floor(node.value[0] / 40), node.value[0] % 40]
+  let current = 0
+  for (let i = 1; i < node.value.length; i++) {
+    const byte = node.value[i]
+    current = current * 128 + (byte & 0x7f)
+    if ((byte & 0x80) === 0) {
+      arcs.push(current)
+      current = 0
+    }
+  }
+  return arcs.join('.')
+}
+
+function normalizeSerialHex(input) {
+  const hex = typeof input === 'string' ? input : Buffer.from(input).toString('hex')
+  return hex.replace(/^0+/, '').toUpperCase() || '0'
+}
+
 function commonNameFromSubject(subject) {
   for (const line of subject.split(/\r?\n/)) {
     const trimmed = line.trim()
@@ -126,78 +185,165 @@ function commonNameFromSubject(subject) {
   return null
 }
 
-function extractCertificates(pkcs7Der, run = execFileSync) {
-  const pemBundle = run('openssl', ['pkcs7', '-inform', 'DER', '-print_certs'], {
-    input: pkcs7Der,
-    encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'],
-    timeout: 30_000,
-  })
-  const matches = pemBundle.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g)
-  if (!matches?.length) throw new Error('Authenticode PKCS#7 signature contains no certificates')
-  return matches.map((pem) => new X509Certificate(pem))
-}
+/**
+ * Cryptographically verify an Authenticode PKCS#7 SignedData blob in pure Node.js crypto.
+ * Unlike OpenSSL 3.0's `smime -verify`, this follows Microsoft Authenticode's rule of hashing
+ * the inner content bytes of SpcIndirectDataContent (excluding the outer SEQUENCE tag+length).
+ */
+export function verifyAuthenticodePkcs7(
+  pkcs7Der,
+  { expectedDigest, expectedPublisher, requireTimestamp = true } = {},
+) {
+  if (!expectedPublisher?.trim()) throw new Error('Missing AZURE_SIGNING_PUBLISHER')
+  const root = readDerNode(pkcs7Der, 0)
+  if (root.tag !== 0x30) throw new Error('Authenticode PKCS#7 blob must start with SEQUENCE')
+  const [contentTypeNode, signedDataWrapper] = readDerChildren(pkcs7Der, root)
+  if (decodeDerOid(contentTypeNode) !== PKCS7_SIGNED_DATA_OID || signedDataWrapper?.tag !== 0xa0)
+    throw new Error('Authenticode blob is not a PKCS#7 SignedData container')
 
-function verifyCmsSignature(pkcs7Der, run = execFileSync) {
-  // Authenticode embeds SpcIndirectDataContent as PKCS#7 v1.5 (SEQUENCE, not CMS OCTET STRING).
-  // `openssl smime -verify` verifies the cryptographic signature and outputs the verified payload.
-  return run('openssl', ['smime', '-verify', '-inform', 'DER', '-noverify', '-binary'], {
-    input: pkcs7Der,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    timeout: 30_000,
-    maxBuffer: 16 * 1024 * 1024,
-  })
+  const signedData = readDerNode(pkcs7Der, signedDataWrapper.valueStart, signedDataWrapper.end)
+  if (signedData.tag !== 0x30) throw new Error('Malformed PKCS#7 SignedData body')
+  const signedDataFields = readDerChildren(pkcs7Der, signedData)
+  const encapContentInfo = signedDataFields[2]
+  if (encapContentInfo?.tag !== 0x30) throw new Error('Missing SignedData contentInfo')
+
+  const [encapTypeNode, encapContentWrapper] = readDerChildren(pkcs7Der, encapContentInfo)
+  if (decodeDerOid(encapTypeNode) !== SPC_INDIRECT_DATA_OID || encapContentWrapper?.tag !== 0xa0)
+    throw new Error('SignedData payload is not Authenticode SpcIndirectDataContent')
+
+  const spcIndirectData = readDerNode(
+    pkcs7Der,
+    encapContentWrapper.valueStart,
+    encapContentWrapper.end,
+  )
+  if (spcIndirectData.tag !== 0x30) throw new Error('Malformed SpcIndirectDataContent')
+  const [, digestInfo] = readDerChildren(pkcs7Der, spcIndirectData)
+  if (digestInfo?.tag !== 0x30) throw new Error('Missing DigestInfo in SpcIndirectDataContent')
+  const [digestAlgSeq, digestOctet] = readDerChildren(pkcs7Der, digestInfo)
+  const peDigestAlg =
+    DIGEST_ALGORITHM_BY_OID[decodeDerOid(readDerChildren(pkcs7Der, digestAlgSeq)[0])]
+  if (peDigestAlg !== 'sha256' || digestOctet?.tag !== 0x04)
+    throw new Error('Authenticode DigestInfo must contain a SHA-256 PE digest')
+  if (expectedDigest && !digestOctet.value.equals(expectedDigest))
+    throw new Error(
+      `Authenticode SHA-256 digest mismatch (embedded ${digestOctet.value.toString('hex')}, expected ${expectedDigest.toString('hex')})`,
+    )
+
+  const certsNode = signedDataFields.find((field) => field.tag === 0xa0)
+  if (!certsNode) throw new Error('Authenticode PKCS#7 signature contains no certificates')
+  const certificates = readDerChildren(pkcs7Der, certsNode)
+    .filter((child) => child.tag === 0x30)
+    .map((child) => new X509Certificate(child.raw))
+  if (!certificates.length)
+    throw new Error('Authenticode PKCS#7 signature contains no certificates')
+
+  const signerInfosSet = signedDataFields.at(-1)
+  if (signerInfosSet?.tag !== 0x31) throw new Error('Missing SignerInfos in PKCS#7 SignedData')
+  const signerInfos = readDerChildren(pkcs7Der, signerInfosSet)
+  if (!signerInfos.length) throw new Error('PKCS#7 SignedData has no SignerInfo entries')
+
+  const signerInfo = signerInfos[0]
+  const siFields = readDerChildren(pkcs7Der, signerInfo)
+  const issuerAndSerial = siFields[1]
+  if (issuerAndSerial?.tag !== 0x30) throw new Error('Missing IssuerAndSerialNumber in SignerInfo')
+  const [, serialNode] = readDerChildren(pkcs7Der, issuerAndSerial)
+  const signerSerial = normalizeSerialHex(serialNode.value)
+
+  const digestAlgNode = siFields[2]
+  const signerDigestAlg =
+    DIGEST_ALGORITHM_BY_OID[decodeDerOid(readDerChildren(pkcs7Der, digestAlgNode)[0])]
+  if (!signerDigestAlg) throw new Error('Unsupported or weak SignerInfo digest algorithm')
+
+  let idx = 3
+  const authAttrsNode = siFields[idx]?.tag === 0xa0 ? siFields[idx++] : null
+  if (!authAttrsNode) throw new Error('Authenticode SignerInfo is missing authenticatedAttributes')
+  const digestEncAlgNode = siFields[idx++]
+  const encryptedDigestNode = siFields[idx++]
+  const unauthAttrsNode = siFields[idx]?.tag === 0xa1 ? siFields[idx] : null
+  if (!digestEncAlgNode || encryptedDigestNode?.tag !== 0x04)
+    throw new Error('Malformed SignerInfo signature fields')
+
+  let attrContentType = null
+  let attrMessageDigest = null
+  for (const attr of readDerChildren(pkcs7Der, authAttrsNode)) {
+    const [oidNode, setNode] = readDerChildren(pkcs7Der, attr)
+    const oid = decodeDerOid(oidNode)
+    const firstVal = readDerChildren(pkcs7Der, setNode)[0]
+    if (oid === CONTENT_TYPE_ATTR_OID && firstVal) attrContentType = decodeDerOid(firstVal)
+    if (oid === MESSAGE_DIGEST_ATTR_OID && firstVal?.tag === 0x04)
+      attrMessageDigest = firstVal.value
+  }
+  if (attrContentType !== SPC_INDIRECT_DATA_OID)
+    throw new Error(`Unexpected authenticated contentType OID: ${attrContentType ?? 'missing'}`)
+
+  const expectedContentDigest = createHash(signerDigestAlg).update(spcIndirectData.value).digest()
+  if (!attrMessageDigest || !attrMessageDigest.equals(expectedContentDigest))
+    throw new Error('Authenticode SpcIndirectDataContent messageDigest mismatch')
+
+  // RFC 2315 §9.3: signature is computed over authenticatedAttributes encoded as a DER SET (0x31).
+  const signedAttrsDer = Buffer.concat([Buffer.from([0x31]), authAttrsNode.raw.subarray(1)])
+  const matchingCerts = certificates.filter(
+    (cert) => normalizeSerialHex(cert.serialNumber) === signerSerial,
+  )
+  const signerCert = matchingCerts.find((cert) =>
+    cryptoVerify(signerDigestAlg, signedAttrsDer, cert.publicKey, encryptedDigestNode.value),
+  )
+  if (!signerCert)
+    throw new Error('Cryptographic verification of Authenticode SignerInfo signature failed')
+
+  if (signerCert.ca) throw new Error('Authenticode signer certificate must not be a CA')
+  if (signerCert.keyUsage && !signerCert.keyUsage.includes(CODE_SIGNING_EKU))
+    throw new Error('Authenticode signer certificate lacks Code Signing EKU')
+
+  const publisher = commonNameFromSubject(signerCert.subject)
+  if (publisher !== expectedPublisher)
+    throw new Error(
+      `Unexpected publisher: found ${publisher ?? 'none'}, expected ${expectedPublisher}`,
+    )
+
+  if (requireTimestamp) {
+    const rfc3161Attr = unauthAttrsNode
+      ? readDerChildren(pkcs7Der, unauthAttrsNode).find(
+          (attr) => decodeDerOid(readDerChildren(pkcs7Der, attr)[0]) === AUTHENTICODE_RFC3161_OID,
+        )
+      : null
+    if (!rfc3161Attr || !rfc3161Attr.raw.includes(TST_INFO_OID_DER))
+      throw new Error('Missing RFC3161 timestamp counter-signature')
+  }
+
+  return {
+    digest: digestOctet.value.toString('hex'),
+    publisher,
+    signerDigestAlg,
+  }
 }
 
 /**
- * Verify a Windows PE embedded Authenticode signature on Linux (or any host with OpenSSL):
- * 1. Cryptographically verifies the PKCS#7/CMS signature over SpcIndirectDataContent.
- * 2. Computes the PE Authenticode SHA-256 hash and requires it inside the verified payload.
- * 3. Requires the leaf code-signing certificate's Common Name to equal expectedPublisher.
- * 4. Optionally requires an embedded RFC3161 timestamp counter-signature (default true).
+ * Verify a Windows PE embedded Authenticode signature on Linux (or any POSIX host):
+ * 1. Computes the PE Authenticode SHA-256 hash and extracts the WIN_CERTIFICATE PKCS#7 blob.
+ * 2. Cryptographically verifies the PKCS#7 SignerInfo signature over SpcIndirectDataContent.
+ * 3. Requires the embedded SHA-256 digest to equal the computed PE digest.
+ * 4. Requires the signing leaf certificate's Common Name to equal expectedPublisher.
+ * 5. Optionally requires an embedded RFC3161 timestamp counter-signature (default true).
  */
 export async function verifyWindowsSignatureLinux(
   filePath,
-  { expectedPublisher, requireTimestamp = true, run = execFileSync } = {},
+  { expectedPublisher, requireTimestamp = true } = {},
 ) {
   if (!expectedPublisher?.trim()) throw new Error('Missing AZURE_SIGNING_PUBLISHER')
   const buffer = await readFile(filePath)
   const { digest, pkcs7Der } = inspectPeAuthenticode(buffer)
-
-  let verifiedContent
   try {
-    verifiedContent = verifyCmsSignature(pkcs7Der, run)
+    return verifyAuthenticodePkcs7(pkcs7Der, {
+      expectedDigest: digest,
+      expectedPublisher,
+      requireTimestamp,
+    })
   } catch (error) {
-    throw new Error(
-      `Invalid embedded Authenticode PKCS#7 signature on ${filePath}: ${error.stderr?.toString('utf8').trim() || error.message}`,
-    )
+    throw new Error(`Invalid embedded Authenticode signature on ${filePath}: ${error.message}`, {
+      cause: error,
+    })
   }
-
-  // Require the SHA-256 OID and the exact 32-byte PE Authenticode digest inside the verified
-  // SpcIndirectDataContent payload.
-  const digestOctetString = Buffer.concat([Buffer.from([0x04, 0x20]), digest])
-  if (!verifiedContent.includes(SHA256_OID_DER) || !verifiedContent.includes(digestOctetString))
-    throw new Error(
-      `Authenticode SHA-256 digest mismatch for ${filePath} (expected ${digest.toString('hex')})`,
-    )
-
-  if (
-    requireTimestamp &&
-    (!pkcs7Der.includes(AUTHENTICODE_RFC3161_OID_DER) || !pkcs7Der.includes(TST_INFO_OID_DER))
-  )
-    throw new Error(`Missing RFC3161 timestamp counter-signature on ${filePath}`)
-
-  const certificates = extractCertificates(pkcs7Der, run)
-  const signers = certificates.filter(
-    (cert) => !cert.ca && cert.keyUsage?.includes(CODE_SIGNING_EKU),
-  )
-  const candidates = signers.length ? signers : certificates.filter((cert) => !cert.ca)
-  const publishers = candidates.map((cert) => commonNameFromSubject(cert.subject)).filter(Boolean)
-  if (!publishers.includes(expectedPublisher))
-    throw new Error(
-      `Unexpected publisher for ${filePath}: found [${publishers.join(', ') || 'none'}], expected ${expectedPublisher}`,
-    )
-  return { digest: digest.toString('hex'), publisher: expectedPublisher }
 }
 
 /** Verify a Windows PE signature with Windows SDK signtool.exe when invoked natively on Windows. */

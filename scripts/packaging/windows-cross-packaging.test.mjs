@@ -8,7 +8,11 @@ import { targetPlatform } from './target-platform.mjs'
 import { expectedNodeArchiveSha256 } from './prepare-target-node.mjs'
 import { isWindowsIllegalName, pruneWindowsIllegalPaths } from './prepared-runtime.mjs'
 import { verifyDictationHelper } from './verify-windows-release.mjs'
-import { inspectPeAuthenticode, verifyWindowsSignatureLinux } from './verify-windows-signature.mjs'
+import {
+  inspectPeAuthenticode,
+  verifyAuthenticodePkcs7,
+  verifyWindowsSignatureLinux,
+} from './verify-windows-signature.mjs'
 
 await test('targetPlatform allows native builds and Linux-to-Windows cross builds only', () => {
   assert.deepEqual(targetPlatform({}, { platform: 'linux', arch: 'x64' }), {
@@ -88,6 +92,17 @@ await test('Linux PE Authenticode verifier rejects unsigned Windows binaries and
   await assert.rejects(
     verifyWindowsSignatureLinux(sqliteWinPe, { expectedPublisher: 'Dovocode' }),
     /no embedded Authenticode signature/,
+  )
+  assert.throws(
+    () => verifyAuthenticodePkcs7(Buffer.from([0x30, 0x00]), { expectedPublisher: 'Dovocode' }),
+    /Unexpected end of DER|Expected ASN\.1|not a PKCS#7/,
+  )
+  assert.throws(
+    () =>
+      verifyAuthenticodePkcs7(Buffer.from([0x30, 0x06, 0x06, 0x02, 0x2a, 0x03, 0x05, 0x00]), {
+        expectedPublisher: 'Dovocode',
+      }),
+    /not a PKCS#7 SignedData container/,
   )
 })
 
