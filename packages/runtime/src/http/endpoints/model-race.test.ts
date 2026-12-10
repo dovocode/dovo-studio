@@ -84,6 +84,7 @@ it('starts a parallel Best-of-N worktree race idempotently, persists race metada
     expect(s.store.taskSummary(loser!.id).archived).toBe(true)
     expect(existsSync(loserDir)).toBe(false)
   } finally {
+    await f.runtime.close()
     await rm(root, { recursive: true, force: true })
   }
 })

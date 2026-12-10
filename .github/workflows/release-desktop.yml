@@ -712,7 +712,7 @@ jobs:
         run: node scripts/packaging/desktop-release-manifest.mjs verify "$TAG" "$SOURCE_SHA"
   publication-ready:
     needs: [draft, verify]
-    if: ${{ needs.draft.outputs.channel == 'nightly' && needs.verify.result == 'success' }}
+    if: ${{ !cancelled() && needs.draft.result == 'success' && needs.draft.outputs.channel == 'nightly' && needs.verify.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Record verified nightly provenance

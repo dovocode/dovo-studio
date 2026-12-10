@@ -119,6 +119,11 @@ void test('Windows release artifacts run on the nightly schedule (or stable/opt-
     /needs\.draft\.outputs\.include_windows != 'true'/,
     'Upload runs for macOS+Linux daytime nightlies when Windows jobs are skipped',
   )
+  assert.match(
+    release['publication-ready'].if,
+    /\b(?:!cancelled\(\)|always\(\))\b/,
+    'publication-ready must use a status function so skipped Windows ancestors do not cause implicit success() to skip it',
+  )
 })
 
 const release = parse(workflow).jobs
