@@ -119,12 +119,12 @@ export function TurnCheckpoint({
           (!!count || checkpoint.error) && (
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
-              className="h-7 text-xs"
+              className="h-7 gap-1 rounded-full border-border-hairline bg-surface-l3/80 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
               onClick={() => setOpen(true)}
             >
-              Open diff <ChevronRight className="size-3" />
+              Open diff <ChevronRight className="size-3 text-ink-tertiary" />
             </Button>
           )
         }

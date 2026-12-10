@@ -180,9 +180,16 @@ export function WorkTaskAction({
           }}
         >
           {linked[0] ? (
-            <Action label={uiText('Open linked task')} onPress={() => openTask(linked[0]!.id)} />
+            <Action
+              wide
+              compact
+              label={uiText('Open linked task')}
+              onPress={() => openTask(linked[0]!.id)}
+            />
           ) : (
             <Action
+              wide
+              compact
               label={
                 busy
                   ? uiText('Opening task…')

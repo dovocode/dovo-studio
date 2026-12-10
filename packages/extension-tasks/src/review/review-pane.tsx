@@ -513,13 +513,13 @@ function PrimaryReviewPane({
         }
       }}
     >
-      <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border-hairline px-3 py-1.5">
+      <header className="flex min-h-10 shrink-0 flex-wrap items-center gap-1.5 border-b border-border-hairline bg-surface-l2/20 px-3 py-1.5">
         <DropdownMenu.Root>
           <DropdownMenu.Trigger asChild>
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 gap-1.5 rounded-[var(--radius-control)] border border-border-default bg-surface-l2 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
+              className="h-7 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
               disabled={editing}
               aria-label={`Diff source: ${sourceLabel}${baseLabel ? ` since ${baseLabel}` : ''}`}
             >

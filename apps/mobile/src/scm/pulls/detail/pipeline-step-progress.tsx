@@ -19,14 +19,14 @@ export function PipelineStepProgress({ job }: { job: ForgePipelineJob }) {
   return (
     <View
       accessibilityLabel={uiText('{value0} step progress', { value0: job.name })}
-      style={{ gap: 6 }}
+      style={{ gap: 5 }}
     >
-      <Text style={[styles.muted, { fontSize: 11 }]}>
+      <Text style={[styles.muted, { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] }]}>
         <InterfaceText values={{ value0: completed, value1: steps.length }}>
           {'{value0}/{value1} steps complete'}
         </InterfaceText>
       </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
         {steps.map((step) => {
           const signal = pipelineSignal(step.status)
           const color = {
@@ -43,10 +43,10 @@ export function PipelineStepProgress({ job }: { job: ForgePipelineJob }) {
               accessibilityRole="image"
               accessibilityLabel={`${step.name}: ${signal.label}`}
               style={{
-                height: 6,
+                height: 4,
                 minWidth: 8,
                 flexGrow: 1,
-                borderRadius: 2,
+                borderRadius: 999,
                 backgroundColor: color,
                 opacity: signal.tone === 'neutral' ? 0.25 : 1,
               }}

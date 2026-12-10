@@ -1,7 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState, type ComponentRef, type Ref } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
-import { Surface } from '../ui/layout/surface'
+import { BrowserBarSurface } from './browser-bar-surface'
 import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
@@ -53,16 +53,16 @@ export function BrowserNavigation({
   return (
     <View
       accessibilityLabel={uiText('Browser navigation')}
-      style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+      style={{ paddingHorizontal: 10, paddingVertical: 4 }}
     >
-      <Surface
+      <BrowserBarSurface
         testID="Browser navigation surface"
         style={{
-          borderRadius: 28,
-          paddingHorizontal: 4,
+          borderRadius: 999,
+          paddingHorizontal: 2,
           flexDirection: 'row',
           alignItems: 'center',
-          minHeight: 52,
+          minHeight: 48,
         }}
       >
         <IconButton label={uiText('Browser options')} icon="more" onPress={onOptions} />
@@ -112,7 +112,7 @@ export function BrowserNavigation({
             style={{
               height: 44,
               minWidth: 0,
-              fontSize: 16,
+              fontSize: 15,
               textAlign: 'center',
               color: focused ? colors.text : 'transparent',
               paddingHorizontal: 0,
@@ -124,7 +124,13 @@ export function BrowserNavigation({
             <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0 }}>
               <Text
                 numberOfLines={1}
-                style={{ color: colors.text, fontSize: 16, textAlign: 'center' }}
+                style={{
+                  color: domain ? colors.text : colors.muted,
+                  fontSize: 15,
+                  fontWeight: '500',
+                  letterSpacing: -0.2,
+                  textAlign: 'center',
+                }}
               >
                 {domain || uiText('Search or enter address')}
               </Text>
@@ -141,23 +147,39 @@ export function BrowserNavigation({
           accessibilityRole="button"
           accessibilityLabel={uiText('Tabs ({value0})', { value0: tabs })}
           onPress={onTabs}
-          style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+          style={({ pressed }) => ({
+            width: 44,
+            height: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.6 : 1,
+          })}
         >
           <View
             style={{
               borderWidth: 1.5,
               borderColor: colors.text,
               borderRadius: 6,
-              minWidth: 23,
-              height: 25,
+              minWidth: 21,
+              height: 21,
+              paddingHorizontal: 4,
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>{tabs}</Text>
+            <Text
+              style={{
+                color: colors.text,
+                fontSize: 11,
+                fontWeight: '700',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {tabs}
+            </Text>
           </View>
         </Pressable>
-      </Surface>
+      </BrowserBarSurface>
     </View>
   )
 }

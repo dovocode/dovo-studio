@@ -72,17 +72,17 @@ export function PipelineGraph({
       <p className="text-xs text-muted-foreground">{detail.graphNotice}</p>
     ) : null
   return (
-    <section aria-label="Pipeline graph" className="space-y-3">
-      <h3 className="text-sm font-medium">Workflow</h3>
-      {detail.graphNotice && <p className="text-xs text-muted-foreground">{detail.graphNotice}</p>}
+    <section aria-label="Pipeline graph" className="space-y-2.5">
+      <h3 className="text-xs font-semibold text-ink-secondary">Workflow</h3>
+      {detail.graphNotice && <p className="text-xs text-ink-secondary">{detail.graphNotice}</p>}
       {!detail.graph && (
-        <p className="text-xs text-muted-foreground">Jobs · dependencies not provided</p>
+        <p className="text-xs text-ink-tertiary">Jobs · dependencies not provided</p>
       )}
-      <div className="overflow-x-auto rounded-xl border bg-muted/20">
-        <div ref={surface} className="relative flex w-max min-w-full items-start gap-10 p-5">
+      <div className="overflow-x-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset/50">
+        <div ref={surface} className="relative flex w-max min-w-full items-start gap-8 p-4">
           <svg
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full overflow-visible text-muted-foreground/40"
+            className="pointer-events-none absolute inset-0 h-full w-full overflow-visible text-ink-tertiary/45"
           >
             <defs>
               <marker id={marker} markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto">
@@ -101,66 +101,145 @@ export function PipelineGraph({
             ))}
           </svg>
           {columns.map((column, index) => (
-            <div key={index} className="w-56 shrink-0 space-y-3">
+            <div key={index} className="w-56 shrink-0 space-y-2.5">
               {columns.length > 1 && (
-                <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
                   Stage {index + 1}
                 </p>
               )}
-              {column.map((node) => (
-                <div
-                  key={node.id}
-                  data-graph-node={node.id}
-                  className={`relative space-y-3 rounded-xl border p-3 ${impact.failed.has(node.id) ? 'border-status-error/40 bg-status-error/5' : impact.affected.has(node.id) ? 'border-status-warning/40 bg-card' : 'border-border/50 bg-card'}`}
-                >
-                  <p className="text-sm font-medium break-words">{node.name}</p>
-                  {impact.failed.has(node.id) ? (
-                    <p className="text-xs text-status-error">Failed stage</p>
-                  ) : impact.affected.has(node.id) ? (
-                    <p className="text-xs text-status-warning">Depends on failed stage</p>
-                  ) : null}
-                  {!!node.needs.length && (
-                    <p className="text-xs text-muted-foreground">After {node.needs.join(', ')}</p>
-                  )}
-                  {node.jobIds.map((id) => {
-                    const job = detail.jobs.find((job) => job.id === id)
-                    return (
-                      job && (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => onSelect(id)}
-                          aria-label={`View job ${job.name}`}
-                          aria-pressed={selectedJob === id}
-                          className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-left transition-colors hover:bg-muted ${selectedJob === id ? 'border-primary/50 bg-primary/5' : pipelineSignal(job.status).tone === 'danger' ? 'border-transparent bg-status-error/10' : pipelineSignal(job.status).tone === 'success' ? 'border-transparent bg-transparent' : 'border-transparent bg-muted/30'}`}
-                        >
-                          <span className="min-w-0 space-y-2 text-xs">
-                            {job.name !== node.name && (
-                              <span className="block break-words">{job.name}</span>
-                            )}
-                            <PipelineState status={job.status} />
+              {column.map((node) => {
+                const nodeJobs = node.jobIds
+                  .map((id) => detail.jobs.find((job) => job.id === id))
+                  .filter((job): job is NonNullable<typeof job> => !!job)
+                const singleJob =
+                  nodeJobs.length === 1 && nodeJobs[0]!.name === node.name ? nodeJobs[0] : undefined
+                const isFailed = impact.failed.has(node.id)
+                const isAffected = impact.affected.has(node.id)
+                if (singleJob) {
+                  const isSelected = selectedJob === singleJob.id
+                  const duration = pipelineDuration(singleJob, now)
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      data-graph-node={node.id}
+                      onClick={() => onSelect(singleJob.id)}
+                      aria-label={`View job ${singleJob.name}`}
+                      aria-pressed={isSelected}
+                      className={`relative flex w-full flex-col gap-2 rounded-[var(--radius-control)] border p-3 text-left transition-colors hover:bg-control-hover/60 ${
+                        isSelected
+                          ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/30'
+                          : isFailed
+                            ? 'border-status-danger/40 bg-status-danger-soft/40'
+                            : isAffected
+                              ? 'border-status-warning/40 bg-surface-l2/90'
+                              : 'border-border-hairline bg-surface-l2/90'
+                      }`}
+                    >
+                      <span className="flex w-full min-w-0 items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-[13px] font-medium text-ink-primary">
+                          {node.name}
+                        </span>
+                        {duration && (
+                          <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">
+                            {duration}
                           </span>
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            {pipelineDuration(job, now)}
+                        )}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                        <PipelineState status={singleJob.status} plain />
+                        {isFailed ? (
+                          <span className="text-[11px] text-status-danger">Failed stage</span>
+                        ) : isAffected ? (
+                          <span className="text-[11px] text-status-warning">
+                            Depends on failed stage
                           </span>
-                          <PipelineStepProgress job={job} />
-                        </button>
-                      )
-                    )
-                  })}
-                  {!node.jobIds.length && (
-                    <p className="text-xs text-muted-foreground">Not reported</p>
-                  )}
-                </div>
-              ))}
+                        ) : null}
+                      </span>
+                      {!!node.needs.length && (
+                        <span className="block text-[11px] text-ink-tertiary">
+                          After {node.needs.join(', ')}
+                        </span>
+                      )}
+                      <PipelineStepProgress job={singleJob} />
+                    </button>
+                  )
+                }
+                return (
+                  <div
+                    key={node.id}
+                    data-graph-node={node.id}
+                    className={`relative overflow-hidden rounded-[var(--radius-control)] border ${
+                      isFailed
+                        ? 'border-status-danger/40 bg-status-danger-soft/40'
+                        : isAffected
+                          ? 'border-status-warning/40 bg-surface-l2/90'
+                          : 'border-border-hairline bg-surface-l2/90'
+                    }`}
+                  >
+                    <div className="space-y-1 px-3 py-2.5">
+                      <p className="break-words text-[13px] font-medium text-ink-primary">
+                        {node.name}
+                      </p>
+                      {isFailed ? (
+                        <p className="text-[11px] text-status-danger">Failed stage</p>
+                      ) : isAffected ? (
+                        <p className="text-[11px] text-status-warning">Depends on failed stage</p>
+                      ) : null}
+                      {!!node.needs.length && (
+                        <p className="text-[11px] text-ink-tertiary">
+                          After {node.needs.join(', ')}
+                        </p>
+                      )}
+                    </div>
+                    {nodeJobs.length > 0 ? (
+                      <div className="divide-y divide-border-hairline border-t border-border-hairline">
+                        {nodeJobs.map((job) => (
+                          <button
+                            key={job.id}
+                            type="button"
+                            onClick={() => onSelect(job.id)}
+                            aria-label={`View job ${job.name}`}
+                            aria-pressed={selectedJob === job.id}
+                            className={`flex w-full flex-col gap-1.5 px-3 py-2 text-left transition-colors hover:bg-control-hover/60 ${
+                              selectedJob === job.id
+                                ? 'bg-primary/5'
+                                : pipelineSignal(job.status).tone === 'danger'
+                                  ? 'bg-status-danger-soft/30'
+                                  : ''
+                            }`}
+                          >
+                            <span className="flex w-full min-w-0 items-center justify-between gap-2 text-xs">
+                              <span className="min-w-0 space-y-1">
+                                {job.name !== node.name && (
+                                  <span className="block break-words font-medium text-ink-primary">
+                                    {job.name}
+                                  </span>
+                                )}
+                                <PipelineState status={job.status} plain />
+                              </span>
+                              <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">
+                                {pipelineDuration(job, now)}
+                              </span>
+                            </span>
+                            <PipelineStepProgress job={job} />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="border-t border-border-hairline px-3 py-2 text-[11px] text-ink-tertiary">
+                        Not reported
+                      </p>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           ))}
         </div>
       </div>
       {detail.next && (
-        <p className="text-xs text-muted-foreground">
-          Load more jobs to complete the live statuses.
-        </p>
+        <p className="text-xs text-ink-tertiary">Load more jobs to complete the live statuses.</p>
       )}
     </section>
   )

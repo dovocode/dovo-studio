@@ -188,7 +188,12 @@ try {
   assert.equal(await summary.locator('[data-file-tree-row]').count(), 0)
   await page.screenshot({ path: '/tmp/dovo-turn-summary-collapsed.png' })
   await disclosure.click()
-  await summary.getByRole('button', { name: 'Code 4', exact: true }).waitFor()
+  await summary.getByText('· Code', { exact: true }).waitFor()
+  assert.equal(
+    await summary.getByRole('button', { name: 'Code 4', exact: true }).count(),
+    0,
+    'Single-category turn checkpoints hide redundant category filter pills',
+  )
   await page.screenshot({ path: '/tmp/dovo-turn-summary-expanded.png' })
   await page.getByRole('button', { name: 'Open diff', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Turn checkpoint · 4 files' })
@@ -289,14 +294,14 @@ try {
   assert.ok(testWidth > codeWidth, 'The large test diff dominates the changed-line bar')
   assert.equal(await segments.count(), 4, 'Unknown generated line totals do not invent line weight')
   // A file with no line evidence remains selectable through its category chip.
-  await breakdown.getByRole('button', { name: 'Generated 1', exact: true }).click()
+  await breakdown.getByRole('button', { name: 'Filter Generated: 1 files', exact: true }).click()
   assert.equal(
     await breakdown
-      .getByRole('button', { name: 'Generated 1', exact: true })
+      .getByRole('button', { name: 'Filter Generated: 1 files', exact: true })
       .getAttribute('aria-pressed'),
     'true',
   )
-  await breakdown.getByRole('button', { name: 'Tests 1', exact: true }).click()
+  await breakdown.getByRole('button', { name: 'Filter Tests: 1 files', exact: true }).click()
   assert.equal(
     await page
       .locator(

@@ -22,6 +22,8 @@ export type ChoiceProps = {
   hideLabel?: boolean
   disabled?: boolean
   compact?: boolean
+  /** Compact hairline pill trigger for inline toolbars. */
+  pill?: boolean
   /** A flat, smaller value that can still wrap in settings. */
   quiet?: boolean
   /** Align a settings value against the trailing edge of a horizontal row. */
@@ -37,13 +39,15 @@ export function Choice({
   disabled = false,
   hideLabel = false,
   compact = false,
+  pill = false,
   quiet = false,
   alignValue = 'leading',
   row = false,
 }: ChoiceProps) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
 
   const [open, setOpen] = useApplicationState(false),
     [search, setSearch] = useApplicationState('')
@@ -177,14 +181,21 @@ export function Choice({
                 disabled,
               }}
               compact={compactControl}
+              pill={pill}
               quiet={quiet}
               alignValue={alignValue}
             />
           ) : (
             <View
               style={{
-                borderRadius: designTokens.radius.control,
-                backgroundColor: compactControl || quiet ? undefined : colors.surface,
+                borderRadius: pill ? 9 : designTokens.radius.control,
+                borderWidth: pill ? hairline : 0,
+                borderColor: colors.border,
+                backgroundColor: pill
+                  ? colors.surface
+                  : compactControl || quiet
+                    ? undefined
+                    : colors.surface,
                 opacity: disabled ? 0.45 : 1,
               }}
             >
@@ -207,11 +218,11 @@ export function Choice({
                 style={({ pressed }) => [
                   styles.row,
                   {
-                    paddingHorizontal: compactControl || quiet ? 4 : 12,
-                    paddingVertical: compactControl || quiet ? 8 : 12,
-                    minHeight: 44,
+                    paddingHorizontal: pill ? 10 : compactControl || quiet ? 4 : 12,
+                    paddingVertical: pill ? 6 : compactControl || quiet ? 8 : 12,
+                    minHeight: pill ? 34 : 44,
                     flexWrap: 'nowrap',
-                    borderRadius: designTokens.radius.control,
+                    borderRadius: pill ? 9 : designTokens.radius.control,
                     backgroundColor: pressed ? colors.selection : 'transparent',
                   },
                 ]}
@@ -219,19 +230,27 @@ export function Choice({
                 {selected?.icon && (
                   <Icon
                     name={selected.icon}
-                    size={18}
-                    color={compactControl || quiet ? colors.accent : colors.text}
+                    size={pill ? 14 : 18}
+                    color={
+                      pill ? colors.text : compactControl || quiet ? colors.accent : colors.text
+                    }
                   />
                 )}
                 <Text
-                  numberOfLines={compactControl && !quiet ? 1 : undefined}
+                  numberOfLines={pill || (compactControl && !quiet) ? 1 : undefined}
                   style={[
                     styles.text,
                     {
                       flex: 1,
                       minWidth: 0,
-                      fontSize: compactControl || quiet ? 15 : 17,
-                      color: compactControl || quiet ? colors.accent : colors.text,
+                      fontSize: pill ? 12.5 : compactControl || quiet ? 15 : 17,
+                      lineHeight: pill ? 17 : undefined,
+                      fontWeight: pill ? '500' : undefined,
+                      color: pill
+                        ? colors.text
+                        : compactControl || quiet
+                          ? colors.accent
+                          : colors.text,
                       textAlign: alignValue === 'trailing' ? 'right' : 'left',
                     },
                   ]}
@@ -240,7 +259,7 @@ export function Choice({
                     selectedLabel ??
                     (value || uiText('Choose…'))}
                 </Text>
-                <Icon name="down" size={13} color={colors.muted} />
+                <Icon name="down" size={pill ? 11 : 13} color={colors.muted} />
               </Pressable>
             </View>
           )}

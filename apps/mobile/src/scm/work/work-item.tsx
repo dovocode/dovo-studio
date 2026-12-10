@@ -789,9 +789,9 @@ function WorkItemContent({
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: 0,
-            paddingBottom: 40,
-            gap: 12,
+            paddingTop: preview ? 12 : 4,
+            paddingBottom: preview ? 24 : 40,
+            gap: 10,
             flexGrow: 1,
           },
         ]}

@@ -19,7 +19,7 @@ import { Icon } from '../controls/icon'
 import { Surface } from '../layout/surface'
 import { designTokens } from '@dovo/design'
 import { useTheme } from '../theme'
-import { changeCategories, ChangeTypeFilters } from './change-types'
+import { changeCategories } from './change-types'
 import { Text } from './text'
 
 const icons: Record<FileKind, LucideIcon> = {
@@ -38,6 +38,7 @@ export function ChangeSummary({
   onExpandedChange,
   value,
   onChange,
+  actions,
   children,
   testID,
   accessibilityLabel,
@@ -48,15 +49,20 @@ export function ChangeSummary({
   onExpandedChange: (expanded: boolean) => void
   value?: FileKind
   onChange: (kind: FileKind | undefined) => void
+  actions?: ReactNode
   children?: ReactNode
   testID?: string
   accessibilityLabel?: string
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, mode, styles } = useTheme()
+  const { colors, mode, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const distribution = changeTypeDistribution(files, 'lines')
-  const categories = changeCategories.filter(({ kind }) => distribution.counts.has(kind))
+  const categories = changeCategories.filter(
+    ({ kind }) => distribution.counts.has(kind) || value === kind,
+  )
+  const multiCategory = categories.length > 1 || !!value
   const stats = (items: readonly ChangeTypeFile[]) => {
     const additions = items.flatMap((file) => (file.additions == null ? [] : [file.additions]))
     const deletions = items.flatMap((file) => (file.deletions == null ? [] : [file.deletions]))
@@ -76,6 +82,7 @@ export function ChangeSummary({
   }
   const partialStats = files.some((file) => file.additions == null || file.deletions == null)
   const count = total ?? files.length
+  const singleCategory = !multiCategory && categories.length === 1 ? categories[0] : undefined
   const bar = (
     <View
       accessible
@@ -92,7 +99,14 @@ export function ChangeSummary({
           )
           .join(', '),
       })}
-      style={{ flexDirection: 'row', height: 6, gap: 1, overflow: 'hidden', borderRadius: 3 }}
+      style={{
+        flexDirection: 'row',
+        height: 3,
+        gap: 1.5,
+        overflow: 'hidden',
+        borderRadius: 999,
+        marginHorizontal: 12,
+      }}
     >
       {categories
         .filter(({ kind }) => (distribution.weights.get(kind) ?? 0) > 0)
@@ -102,6 +116,7 @@ export function ChangeSummary({
             style={{
               flex: distribution.weights.get(category.kind),
               backgroundColor: category[mode],
+              borderRadius: 999,
             }}
           />
         ))}
@@ -110,66 +125,160 @@ export function ChangeSummary({
   return (
     <Surface
       style={{
-        borderRadius: designTokens.radius.overlay,
-        padding: 10,
-        gap: 8,
+        borderRadius: designTokens.radius.card,
+        borderWidth: hairline,
+        borderColor: colors.border,
+        overflow: 'hidden',
       }}
     >
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={
-          accessibilityLabel ??
-          uiText('{value0} {value1} changed', {
-            value0: count,
-            value1: count === 1 ? 'file' : 'files',
-          })
-        }
-        accessibilityHint={statsHint(
-          totals,
-          partialStats || (total != null && total > files.length),
-        )}
-        accessibilityState={{ expanded }}
-        onPress={() => onExpandedChange(!expanded)}
-        style={({ pressed }) => ({
-          minHeight: 44,
+      <View
+        style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
-          opacity: pressed ? 0.6 : 1,
-        })}
+          gap: 8,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+        }}
       >
-        <Icon name="fileText" size={20} color={colors.text} />
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>
-            <InterfaceText
-              values={{ value0: count, value1: count === 1 ? uiText('file') : uiText('files') }}
-            >
-              {'{value0} {value1} changed'}
-            </InterfaceText>
-          </Text>
-          {(totals.additions !== null || totals.deletions !== null) && (
-            <Text style={{ fontSize: 12 }}>
-              {totals.additions !== null && (
-                <Text style={{ color: colors.success }}>+{totals.additions}</Text>
-              )}
-              {totals.additions !== null && totals.deletions !== null ? '  ' : null}
-              {totals.deletions !== null && (
-                <Text style={{ color: colors.error }}>−{totals.deletions}</Text>
-              )}
-              {partialStats || (total != null && total > files.length) ? (
-                <Text style={{ color: colors.muted }}>
-                  <InterfaceText>{' · available stats'}</InterfaceText>
-                </Text>
-              ) : null}
-            </Text>
+        <Pressable
+          testID={testID}
+          accessibilityRole="button"
+          accessibilityLabel={
+            accessibilityLabel ??
+            uiText('{value0} {value1} changed', {
+              value0: count,
+              value1: count === 1 ? 'file' : 'files',
+            })
+          }
+          accessibilityHint={statsHint(
+            totals,
+            partialStats || (total != null && total > files.length),
           )}
-        </View>
-        <Icon name={expanded ? 'down' : 'next'} size={16} color={colors.muted} />
-      </Pressable>
-      {!!files.length && bar}
-      {!!categories.length && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          accessibilityState={{ expanded }}
+          onPress={() => onExpandedChange(!expanded)}
+          style={({ pressed }) => ({
+            flex: 1,
+            minWidth: 0,
+            minHeight: 38,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 9,
+            opacity: pressed ? 0.65 : 1,
+          })}
+        >
+          <View
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 8,
+              backgroundColor: colors.elevated ?? colors.surface,
+              borderWidth: hairline,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Icon name="fileText" size={14} color={colors.text} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: colors.text,
+                  fontSize: 13.5,
+                  fontWeight: '600',
+                  flexShrink: 1,
+                }}
+              >
+                <InterfaceText
+                  values={{ value0: count, value1: count === 1 ? uiText('file') : uiText('files') }}
+                >
+                  {'{value0} {value1} changed'}
+                </InterfaceText>
+              </Text>
+              {singleCategory && (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: colors.muted,
+                    fontSize: 11.5,
+                    fontWeight: '500',
+                  }}
+                >
+                  · {singleCategory.label}
+                </Text>
+              )}
+            </View>
+            {(totals.additions !== null || totals.deletions !== null) && (
+              <Text numberOfLines={1} style={{ fontSize: 12, fontVariant: ['tabular-nums'] }}>
+                {totals.additions !== null && (
+                  <Text style={{ color: colors.success, fontWeight: '500' }}>
+                    +{totals.additions}
+                  </Text>
+                )}
+                {totals.additions !== null && totals.deletions !== null ? '  ' : null}
+                {totals.deletions !== null && (
+                  <Text style={{ color: colors.error, fontWeight: '500' }}>
+                    −{totals.deletions}
+                  </Text>
+                )}
+                {partialStats || (total != null && total > files.length) ? (
+                  <Text style={{ color: colors.muted }}>
+                    <InterfaceText>{' · available stats'}</InterfaceText>
+                  </Text>
+                ) : null}
+              </Text>
+            )}
+          </View>
+          <Icon name={expanded ? 'down' : 'next'} size={14} color={colors.muted} />
+        </Pressable>
+        {actions}
+      </View>
+      {!!files.length && multiCategory && <View style={{ paddingBottom: 8 }}>{bar}</View>}
+      {multiCategory && (
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 6,
+            paddingHorizontal: 12,
+            paddingBottom: 10,
+          }}
+        >
+          {expanded && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${uiText('All')} ${files.length}`}
+              accessibilityState={{ selected: !value }}
+              onPress={() => onChange(undefined)}
+              style={({ pressed }) => ({
+                minHeight: 44,
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 10,
+                borderWidth: hairline,
+                borderColor: !value ? colors.accent : colors.border,
+                backgroundColor: !value || pressed ? colors.selection : colors.surface,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  color: colors.text,
+                  fontSize: 12,
+                  fontWeight: !value ? '600' : '500',
+                  fontVariant: ['tabular-nums'],
+                }}
+              >
+                {uiText('All')} {files.length}
+              </Text>
+            </Pressable>
+          )}
           {categories.map((category) => {
             const CategoryIcon = icons[category.kind]
             const categoryFiles = files.filter(
@@ -179,80 +288,67 @@ export function ChangeSummary({
             const categoryPartial =
               categoryFiles.some((file) => file.additions == null || file.deletions == null) ||
               (total != null && total > files.length)
+            const selected = value === category.kind
+            const hasAmounts = categoryStats.additions !== null || categoryStats.deletions !== null
             const content = (
-              <>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <CategoryIcon size={16} color={category[mode]} />
-                  <Text style={{ color: colors.text, fontSize: 12 }}>
-                    {expanded ? `${category.label} ` : ''}
-                    {distribution.counts.get(category.kind)}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <CategoryIcon size={expanded ? 13 : 12} color={category[mode]} />
+                <Text
+                  style={{
+                    color: colors.text,
+                    fontSize: 12,
+                    fontWeight: selected ? '600' : '500',
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {expanded ? `${category.label} ` : ''}
+                  {distribution.counts.get(category.kind) ?? 0}
+                </Text>
+                {expanded && hasAmounts && (
+                  <Text style={{ fontSize: 11, fontVariant: ['tabular-nums'] }}>
+                    {categoryStats.additions !== null && (
+                      <Text style={{ color: colors.success }}>+{categoryStats.additions}</Text>
+                    )}
+                    {categoryStats.additions !== null && categoryStats.deletions !== null
+                      ? ' '
+                      : null}
+                    {categoryStats.deletions !== null && (
+                      <Text style={{ color: colors.error }}>−{categoryStats.deletions}</Text>
+                    )}
+                    {categoryPartial && (
+                      <Text style={{ color: colors.muted }}>
+                        <InterfaceText>{' · available'}</InterfaceText>
+                      </Text>
+                    )}
                   </Text>
-                </View>
-                {expanded &&
-                  (categoryStats.additions !== null || categoryStats.deletions !== null) && (
-                    <Text style={{ fontSize: 11 }}>
-                      {categoryStats.additions !== null && (
-                        <Text style={{ color: colors.success }}>+{categoryStats.additions}</Text>
-                      )}
-                      {categoryStats.additions !== null && categoryStats.deletions !== null
-                        ? '  '
-                        : null}
-                      {categoryStats.deletions !== null && (
-                        <Text style={{ color: colors.error }}>−{categoryStats.deletions}</Text>
-                      )}
-                      {categoryPartial && (
-                        <Text style={{ color: colors.muted }}>
-                          <InterfaceText>{' · available'}</InterfaceText>
-                        </Text>
-                      )}
-                    </Text>
-                  )}
-              </>
+                )}
+              </View>
             )
-            const tileStyle = {
-              minWidth: expanded ? 90 : undefined,
-              flexGrow: expanded ? 1 : 0,
-              borderRadius: 10,
-              paddingHorizontal: 9,
-              paddingVertical: 7,
-              backgroundColor: colors.surface,
-              gap: 4,
-            } as const
             return expanded ? (
               <Pressable
                 key={category.kind}
                 accessibilityRole="button"
                 accessibilityLabel={uiText('Filter {value0}: {value1} files', {
                   value0: category.label,
-                  value1: distribution.counts.get(category.kind),
+                  value1: distribution.counts.get(category.kind) ?? 0,
                 })}
                 accessibilityHint={statsHint(categoryStats, categoryPartial)}
-                accessibilityState={{ selected: value === category.kind }}
-                onPress={() => onChange(value === category.kind ? undefined : category.kind)}
-                style={{
-                  ...tileStyle,
+                accessibilityState={{ selected }}
+                onPress={() => onChange(selected ? undefined : category.kind)}
+                style={({ pressed }) => ({
                   minHeight: 44,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                  borderWidth: hairline,
+                  borderColor: selected ? colors.accent : colors.border,
+                  backgroundColor: selected || pressed ? colors.selection : colors.surface,
+                  flexDirection: 'row',
+                  alignItems: 'center',
                   justifyContent: 'center',
-                  overflow: 'hidden',
-                }}
+                  opacity: pressed ? 0.8 : 1,
+                })}
               >
-                {value === category.kind && (
-                  <Surface
-                    pointerEvents="none"
-                    tinted
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      borderRadius: 10,
-                      shadowOpacity: 0,
-                    }}
-                  >
-                    {null}
-                  </Surface>
-                )}
                 {content}
               </Pressable>
             ) : (
@@ -264,7 +360,14 @@ export function ChangeSummary({
                   value1: distribution.counts.get(category.kind),
                 })}
                 accessibilityHint={statsHint(categoryStats, categoryPartial)}
-                style={tileStyle}
+                style={{
+                  borderRadius: 999,
+                  borderWidth: hairline,
+                  borderColor: colors.border,
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  backgroundColor: colors.elevated ?? colors.surface,
+                }}
               >
                 {content}
               </View>
@@ -273,24 +376,16 @@ export function ChangeSummary({
         </View>
       )}
       {total != null && total > files.length && (
-        <Text style={[styles.muted, { fontSize: 11 }]}>
+        <Text style={[styles.muted, { fontSize: 11, paddingHorizontal: 12, paddingBottom: 8 }]}>
           <InterfaceText values={{ value0: files.length, value1: total }}>
             {'{value0} of {value1} files loaded'}
           </InterfaceText>
         </Text>
       )}
       {expanded && (
-        <View style={{ gap: 4 }}>
-          {!!files.length && (
-            <ChangeTypeFilters
-              files={files}
-              value={value}
-              onChange={onChange}
-              showDistribution={false}
-              subtleSelection
-            />
-          )}
-          {children}
+        <View>
+          <View style={{ height: hairline, backgroundColor: colors.border }} />
+          <View style={{ paddingHorizontal: 6, paddingVertical: 4, gap: 4 }}>{children}</View>
         </View>
       )}
     </Surface>

@@ -47,7 +47,8 @@ export function MobileFileReview({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(''),
     [unviewed, setUnviewed] = useState(false)
@@ -72,46 +73,139 @@ export function MobileFileReview({
       setOpen(false)
     }
   }
+  const navIconButton = (
+    label: string,
+    icon: 'back' | 'next' | 'moveDown' | 'more',
+    isDisabled: boolean,
+    onPress: () => void,
+  ) => (
+    <Pressable
+      testID={label}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: isDisabled }}
+      disabled={isDisabled}
+      hitSlop={5}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: 32,
+        height: 32,
+        borderRadius: 8,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? colors.selection : 'transparent',
+        opacity: isDisabled ? 0.35 : pressed ? 0.75 : 1,
+      })}
+    >
+      <Icon name={icon} size={15} color={colors.text} />
+    </Pressable>
+  )
   return (
-    <View>
+    <View
+      style={{
+        backgroundColor: colors.surface,
+        borderRadius: 12,
+        borderWidth: hairline,
+        borderColor: colors.border,
+        overflow: 'hidden',
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={uiText('Browse changed files')}
         accessibilityValue={{ text: `${file?.path ?? ''}. ${index + 1} of ${files.length}` }}
         disabled={navigationDisabled}
         onPress={() => setOpen(true)}
-        style={{
-          minHeight: 44,
+        style={({ pressed }) => ({
+          minHeight: 38,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 8,
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 6,
+          backgroundColor: pressed ? colors.selection : 'transparent',
           opacity: navigationDisabled ? 0.5 : 1,
-        }}
+        })}
       >
         {file && <MobileFileTypeIcon path={file.path} />}
         <Text
           numberOfLines={1}
           ellipsizeMode="head"
-          style={{ color: colors.text, fontSize: 13, fontWeight: '600', flex: 1, minWidth: 0 }}
+          style={{
+            color: colors.text,
+            fontSize: 12.5,
+            lineHeight: 17,
+            fontWeight: '600',
+            flex: 1,
+            minWidth: 0,
+          }}
         >
           {file?.path ?? uiText('Browse changed files')}
         </Text>
         {file?.additions !== undefined && (
-          <Text numberOfLines={1} style={{ color: colors.success, fontSize: 12, flexShrink: 1 }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              color: colors.success,
+              fontSize: 11.5,
+              fontWeight: '500',
+              fontVariant: ['tabular-nums'],
+              flexShrink: 0,
+            }}
+          >
             +{file.additions}
           </Text>
         )}
         {file?.deletions !== undefined && (
-          <Text numberOfLines={1} style={{ color: colors.error, fontSize: 12, flexShrink: 1 }}>
+          <Text
+            numberOfLines={1}
+            style={{
+              color: colors.error,
+              fontSize: 11.5,
+              fontWeight: '500',
+              fontVariant: ['tabular-nums'],
+              flexShrink: 0,
+            }}
+          >
             −{file.deletions}
           </Text>
         )}
-        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, flexShrink: 1 }}>
-          {index >= 0 ? `${index + 1}/${files.length}` : files.length}
-        </Text>
-        <Icon name="down" size={12} color={colors.muted} />
+        <View
+          style={{
+            borderRadius: 999,
+            backgroundColor: colors.elevated ?? colors.background,
+            paddingHorizontal: 6,
+            paddingVertical: 2,
+            flexShrink: 0,
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            style={{
+              color: colors.muted,
+              fontSize: 11,
+              lineHeight: 14,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {index >= 0 ? `${index + 1}/${files.length}` : files.length}
+          </Text>
+        </View>
+        <Icon name="down" size={11} color={colors.muted} />
       </Pressable>
-      <View style={[styles.row, { justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }]}>
+      <View style={{ height: hairline, backgroundColor: colors.border }} />
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 4,
+          minHeight: 36,
+        }}
+      >
         <Pressable
           accessibilityRole="checkbox"
           accessibilityLabel={uiText('File viewed')}
@@ -122,18 +216,19 @@ export function MobileFileReview({
             busy,
           }}
           disabled={disabled || busy || !file}
+          hitSlop={6}
           onPress={() => onViewed(!file?.viewed)}
           style={({ pressed }) => ({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 6,
-            minHeight: 44,
+            minHeight: 32,
             opacity: disabled || busy || !file ? 0.45 : pressed ? 0.6 : 1,
           })}
         >
           <Icon
             name={file?.viewed ? 'checkCircle' : 'circle'}
-            size={18}
+            size={16}
             color={file?.viewed ? colors.accent : colors.muted}
           />
           <View style={{ position: 'relative' }}>
@@ -152,6 +247,7 @@ export function MobileFileReview({
                 top: 0,
                 color: file?.viewed ? colors.accent : colors.muted,
                 fontSize: 12,
+                fontWeight: file?.viewed ? '600' : '500',
               }}
             >
               {busy ? uiText('Saving…') : uiText('Viewed')}
@@ -163,57 +259,58 @@ export function MobileFileReview({
             flexDirection: 'row',
             flexWrap: 'wrap',
             maxWidth: '100%',
-            gap: 0,
+            gap: 2,
             alignItems: 'center',
           }}
         >
-          <Action
-            secondary
-            label={uiText('Previous file')}
-            icon="back"
-            disabled={navigationDisabled || index <= 0}
-            onPress={() => {
-              const file = files[index - 1]
-              if (file) select(file.path)
-            }}
-          />
-          <Action
-            secondary
-            label={uiText('Next file')}
-            icon="next"
-            disabled={navigationDisabled || index < 0 || index >= files.length - 1}
-            onPress={() => {
+          {navIconButton(uiText('Previous file'), 'back', navigationDisabled || index <= 0, () => {
+            const file = files[index - 1]
+            if (file) select(file.path)
+          })}
+          {navIconButton(
+            uiText('Next file'),
+            'next',
+            navigationDisabled || index < 0 || index >= files.length - 1,
+            () => {
               const file = files[index + 1]
               if (file) select(file.path)
-            }}
-          />
-          <Action
-            secondary
-            label={uiText('Next unviewed')}
-            icon="moveDown"
-            disabled={navigationDisabled || !nextUnviewed}
-            onPress={() => {
+            },
+          )}
+          {navIconButton(
+            uiText('Next unviewed'),
+            'moveDown',
+            navigationDisabled || !nextUnviewed,
+            () => {
               if (nextUnviewed) select(nextUnviewed.path)
-            }}
-          />
+            },
+          )}
           {wrapLines !== undefined && onWrapLinesChange && (
             <Pressable
               accessibilityRole="switch"
               accessibilityLabel={uiText('Wrap diff lines')}
               accessibilityState={{ checked: wrapLines }}
+              hitSlop={6}
               onPress={() => onWrapLinesChange(!wrapLines)}
               style={({ pressed }) => ({
-                minWidth: 44,
-                minHeight: 44,
-                paddingHorizontal: 6,
+                minHeight: 28,
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                marginLeft: 2,
+                borderRadius: 999,
+                borderWidth: hairline,
+                borderColor: wrapLines ? colors.accent : colors.border,
+                backgroundColor: wrapLines
+                  ? colors.selection
+                  : (colors.elevated ?? colors.background),
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: pressed ? 0.6 : 1,
+                opacity: pressed ? 0.7 : 1,
               })}
             >
               <Text
                 style={{
-                  fontSize: 12,
+                  fontSize: 11.5,
+                  lineHeight: 15,
                   fontWeight: '600',
                   color: wrapLines ? colors.accent : colors.muted,
                 }}
@@ -222,18 +319,18 @@ export function MobileFileReview({
               </Text>
             </Pressable>
           )}
-          {onOptions && (
-            <Action secondary label={uiText('File actions')} icon="more" onPress={onOptions} />
-          )}
+          {onOptions && navIconButton(uiText('File actions'), 'more', false, onOptions)}
         </View>
       </View>
       {changed && (
-        <Text accessibilityLiveRegion="polite" style={{ color: colors.warning, fontSize: 12 }}>
-          {changedLabel}
-        </Text>
+        <View style={{ paddingHorizontal: 10, paddingBottom: 6 }}>
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.warning, fontSize: 11.5 }}>
+            {changedLabel}
+          </Text>
+        </View>
       )}
       {!!error && (
-        <View>
+        <View style={{ paddingHorizontal: 10, paddingBottom: 6 }}>
           <Text style={styles.error}>{error}</Text>
           <Action secondary label={uiText('Retry viewed progress')} onPress={onRetry} />
         </View>

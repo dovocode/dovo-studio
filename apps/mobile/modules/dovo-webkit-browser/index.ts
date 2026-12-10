@@ -130,6 +130,10 @@ export type DovoWebKitBrowserModule = {
 export type DovoWebKitBrowserViewProps = ViewProps & {
   /** Hosts the native WKWebView of an open tab. One mounted view per tab. */
   tabId: BrowserId
+  /** Extra bottom scroll inset so page content clears floating browser controls. */
+  bottomInset?: number
+  /** Matches the top status-bar blur material to the active app theme. */
+  darkChrome?: boolean
 }
 
 export const DovoWebKitBrowser =

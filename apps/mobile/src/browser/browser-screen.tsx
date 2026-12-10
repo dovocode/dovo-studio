@@ -3,7 +3,11 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useBrowserWorkspace } from './browser-workspace'
 import { BrowserCertificateSheet } from './browser-certificate-sheet'
+import { BrowserBarSurface } from './browser-bar-surface'
 import { BrowserNavigation } from './browser-navigation'
+import { useSoftwareKeyboard } from '../shell/use-software-keyboard'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { SafeAreaView as NativeSafeAreaView } from 'react-native-screens/experimental'
 import { WorkspaceRowLayoutSheet } from '../workspace/row-layout-settings'
 import { WorkspaceRowContent } from '../workspace/row-content'
 import { websiteRowValues } from '../workspace/website-row-values'
@@ -100,7 +104,9 @@ import {
 export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors } = useTheme()
+  const { styles, colors, mode } = useTheme()
+  const insets = useSafeAreaInsets()
+  const keyboard = useSoftwareKeyboard()
   const { width } = useWindowDimensions()
   const compactLocalNavigation = width < 420
   const runtime = useRuntime()
@@ -1088,14 +1094,140 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         ) : null}
       </View>
     ))
+  const iosTabCanvas = Platform.OS === 'ios' && !unified
   if (!loaded)
     return (
-      <View style={styles.content}>
+      <View
+        style={[
+          styles.content,
+          iosTabCanvas ? { paddingTop: Math.max(16, insets.top + 8) } : undefined,
+        ]}
+      >
         <Text style={styles.muted}>
           <InterfaceText>{'Restoring browser…'}</InterfaceText>
         </Text>
       </View>
     )
+  const fullBleed = iosTabCanvas && !active.previewOf
+  const hasStatusBanner = !!(
+    native.error ||
+    (active.kind === 'local' && localPageError) ||
+    error ||
+    notice ||
+    (active.kind === 'remote' && profileApplyError) ||
+    !writable
+  )
+  const localWebSurface =
+    active.kind === 'local' &&
+    !waitingForPreviewClose.has(active.id) &&
+    (nativeAvailable && DovoWebKitBrowserView
+      ? nativeReady === `${active.id}:${active.profileId}`
+      : active.profileId === 'device' && !!active.url)
+  const floatingLocalBar = fullBleed && active.kind === 'local'
+  const floatingBarInset = keyboard ? 58 : 72
+  const localNavigationBar = (
+    <BrowserNavigation
+      addressRef={addressField}
+      address={address}
+      onAddress={setAddress}
+      onEditing={onAddressEditing}
+      onNavigate={navigateLocal}
+      changed={address !== active.url || !active.url}
+      back={navigation.back}
+      forward={navigation.forward}
+      disabled={busy || nativeOpening}
+      compact={compactLocalNavigation}
+      onBack={() => moveHistory('back')}
+      onForward={() => moveHistory('forward')}
+      tabs={recentTabs(state.tabs).length}
+      onTabs={() => {
+        setQuery('')
+        setLibrary('tabs')
+      }}
+      onOptions={() => setOptionsOpen(true)}
+    />
+  )
+  const remoteNavigationBar = (
+    <View
+      style={{
+        paddingHorizontal: width >= 380 ? 16 : 10,
+        paddingTop: 6,
+        paddingBottom: fullBleed ? (keyboard ? 4 : 10) : 6,
+      }}
+    >
+      <BrowserBarSurface
+        style={{
+          borderRadius: 999,
+          paddingHorizontal: 6,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          minHeight: 48,
+        }}
+      >
+        <IconButton
+          label={uiText('Browser options')}
+          icon="more"
+          onPress={() => setOptionsOpen(true)}
+        />
+        <IconButton
+          label={uiText('Page actions')}
+          icon="share"
+          disabled={!active.url || nativeOpening}
+          onPress={() => setPageActionsOpen(true)}
+        />
+        <IconButton
+          label={uiText('Bookmarks')}
+          icon="history"
+          onPress={() => {
+            setQuery('')
+            setLibrary('bookmarks')
+          }}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={uiText('Tabs ({value0})', {
+            value0: recentTabs(state.tabs).length,
+          })}
+          onPress={() => {
+            setQuery('')
+            setLibrary('tabs')
+          }}
+          style={({ pressed }) => ({
+            width: 44,
+            height: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <View
+            style={{
+              borderWidth: 1.5,
+              borderColor: colors.text,
+              borderRadius: 6,
+              minWidth: 21,
+              height: 21,
+              paddingHorizontal: 4,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text
+              style={{
+                color: colors.text,
+                fontSize: 11,
+                fontWeight: '700',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {recentTabs(state.tabs).length}
+            </Text>
+          </View>
+        </Pressable>
+      </BrowserBarSurface>
+    </View>
+  )
   return (
     <KeyboardAvoidingView
       style={[
@@ -1103,6 +1235,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         active.previewOf
           ? {
               margin: 10,
+              marginTop: iosTabCanvas ? Math.max(10, insets.top + 4) : 10,
               borderRadius: 18,
               borderWidth: 1,
               borderColor: colors.border,
@@ -1130,6 +1263,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             alignItems: 'center',
             justifyContent: 'space-between',
             paddingHorizontal: 12,
+            paddingTop: 6,
             paddingBottom: 8,
           }}
         >
@@ -1145,70 +1279,83 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           />
         </View>
       )}
-      <View style={{ paddingHorizontal: 12 }}>
-        {native.error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {native.error}
-          </Text>
-        ) : null}
-        {active.kind === 'local' && !!localPageError && (
-          <View style={{ backgroundColor: colors.surface, paddingVertical: 8, gap: 4 }}>
+      {hasStatusBanner && (
+        <View
+          style={{
+            paddingHorizontal: 12,
+            paddingTop: fullBleed ? insets.top + 6 : 4,
+            paddingBottom: 4,
+          }}
+        >
+          {native.error ? (
             <Text accessibilityRole="alert" style={styles.error}>
-              {localPageError}
+              {native.error}
             </Text>
-            <Action
-              secondary
-              label={uiText('Reload page')}
-              disabled={busy || nativeOpening}
-              onPress={reloadLocal}
-            />
-          </View>
-        )}
-        {error ? (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        ) : null}
-        {notice ? <Text style={styles.muted}>{notice}</Text> : null}
-        {active.kind === 'remote' && !!profileApplyError && (
-          <View>
-            <Text accessibilityRole="alert" style={styles.muted}>
-              <InterfaceText values={{ value0: profileApplyError }}>
-                {'Profiles are saved. Some open browser settings could not apply: {value0}'}
-              </InterfaceText>
+          ) : null}
+          {active.kind === 'local' && !!localPageError && (
+            <View style={{ backgroundColor: colors.surface, paddingVertical: 8, gap: 4 }}>
+              <Text accessibilityRole="alert" style={styles.error}>
+                {localPageError}
+              </Text>
+              <Action
+                secondary
+                label={uiText('Reload page')}
+                disabled={busy || nativeOpening}
+                onPress={reloadLocal}
+              />
+            </View>
+          )}
+          {error ? (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
             </Text>
+          ) : null}
+          {notice ? <Text style={styles.muted}>{notice}</Text> : null}
+          {active.kind === 'remote' && !!profileApplyError && (
+            <View>
+              <Text accessibilityRole="alert" style={styles.muted}>
+                <InterfaceText values={{ value0: profileApplyError }}>
+                  {'Profiles are saved. Some open browser settings could not apply: {value0}'}
+                </InterfaceText>
+              </Text>
+              <Action
+                secondary
+                label={uiText('Retry browser settings')}
+                disabled={busy || !owner?.connected}
+                onPress={() =>
+                  void act(async () => {
+                    if (!owner?.connected) throw new Error('This computer is offline.')
+                    acceptRemoteProfiles(
+                      await runtime.readRuntime(
+                        owner.profile,
+                        '/api/previews/browser/profiles/apply',
+                        {},
+                        browserProfilesResultSchema,
+                      ),
+                    )
+                  })
+                }
+              />
+            </View>
+          )}
+          {!writable && (
             <Action
-              secondary
-              label={uiText('Retry browser settings')}
-              disabled={busy || !owner?.connected}
+              label={uiText('Reset saved browser data')}
               onPress={() =>
                 void act(async () => {
-                  if (!owner?.connected) throw new Error('This computer is offline.')
-                  acceptRemoteProfiles(
-                    await runtime.readRuntime(
-                      owner.profile,
-                      '/api/previews/browser/profiles/apply',
-                      {},
-                      browserProfilesResultSchema,
-                    ),
-                  )
+                  await resetStorage()
                 })
               }
             />
-          </View>
-        )}
-        {!writable && (
-          <Action
-            label={uiText('Reset saved browser data')}
-            onPress={() =>
-              void act(async () => {
-                await resetStorage()
-              })
-            }
-          />
-        )}
-      </View>
-      <View style={{ flex: 1 }}>
+          )}
+        </View>
+      )}
+      <View
+        style={{
+          flex: 1,
+          paddingTop: fullBleed && !hasStatusBanner && !localWebSurface ? insets.top : 0,
+        }}
+      >
         {waitingForPreviewClose.has(active.id) ? (
           <View style={styles.content}>
             <Text accessibilityRole="progressbar" style={styles.muted}>
@@ -1304,7 +1451,13 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           )
         ) : nativeAvailable && DovoWebKitBrowserView ? (
           nativeReady === `${active.id}:${active.profileId}` ? (
-            <DovoWebKitBrowserView key={nativeReady} tabId={active.id} style={{ flex: 1 }} />
+            <DovoWebKitBrowserView
+              key={nativeReady}
+              tabId={active.id}
+              bottomInset={floatingLocalBar ? floatingBarInset : 0}
+              darkChrome={mode === 'dark'}
+              style={{ flex: 1 }}
+            />
           ) : (
             <View style={styles.content}>
               <Text style={styles.muted}>
@@ -1338,6 +1491,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             ref={web}
             injectedJavaScript={websiteScripts.join(';\n') + ';true;'}
             style={{ flex: 1 }}
+            contentInsetAdjustmentBehavior={floatingLocalBar ? 'automatic' : undefined}
+            contentInset={floatingLocalBar ? { bottom: floatingBarInset } : undefined}
             source={{ uri: active.url }}
             originWhitelist={['http://*', 'https://*']}
             mixedContentMode="always"
@@ -1416,90 +1571,37 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           </View>
         )}
       </View>
-      {active.kind === 'local' ? (
-        <BrowserNavigation
-          addressRef={addressField}
-          address={address}
-          onAddress={setAddress}
-          onEditing={onAddressEditing}
-          onNavigate={navigateLocal}
-          changed={address !== active.url || !active.url}
-          back={navigation.back}
-          forward={navigation.forward}
-          disabled={busy || nativeOpening}
-          compact={compactLocalNavigation}
-          onBack={() => moveHistory('back')}
-          onForward={() => moveHistory('forward')}
-          tabs={recentTabs(state.tabs).length}
-          onTabs={() => {
-            setQuery('')
-            setLibrary('tabs')
-          }}
-          onOptions={() => setOptionsOpen(true)}
-        />
-      ) : (
-        <View
+      {floatingLocalBar ? (
+        <NativeSafeAreaView
+          pointerEvents="box-none"
+          edges={{ bottom: !keyboard }}
           style={{
-            backgroundColor: colors.surface,
-            borderTopWidth: 1,
-            borderColor: colors.border,
-            paddingHorizontal: 12,
-            paddingTop: 10,
-            paddingBottom: 4,
-            gap: 4,
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            justifyContent: 'flex-end',
           }}
         >
           <View
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+            pointerEvents="box-none"
+            style={{
+              paddingHorizontal: width >= 380 ? 6 : 0,
+              paddingBottom: keyboard ? 4 : 10,
+            }}
           >
-            <IconButton
-              label={uiText('Browser options')}
-              icon="more"
-              onPress={() => setOptionsOpen(true)}
-            />
-            <IconButton
-              label={uiText('Page actions')}
-              icon="share"
-              disabled={!active.url || nativeOpening}
-              onPress={() => setPageActionsOpen(true)}
-            />
-            <IconButton
-              label={uiText('Bookmarks')}
-              icon="history"
-              onPress={() => {
-                setQuery('')
-                setLibrary('bookmarks')
-              }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Tabs ({value0})', {
-                value0: recentTabs(state.tabs).length,
-              })}
-              onPress={() => {
-                setQuery('')
-                setLibrary('tabs')
-              }}
-              style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <View
-                style={{
-                  borderWidth: 1.5,
-                  borderColor: colors.text,
-                  borderRadius: 6,
-                  minWidth: 23,
-                  height: 25,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>
-                  {recentTabs(state.tabs).length}
-                </Text>
-              </View>
-            </Pressable>
+            {localNavigationBar}
           </View>
-        </View>
+        </NativeSafeAreaView>
+      ) : iosTabCanvas ? (
+        <NativeSafeAreaView edges={{ bottom: !keyboard }} style={{ flex: 0 }}>
+          {active.kind === 'local' ? localNavigationBar : remoteNavigationBar}
+        </NativeSafeAreaView>
+      ) : active.kind === 'local' ? (
+        localNavigationBar
+      ) : (
+        remoteNavigationBar
       )}
       {customization && (
         <WebsiteCustomizationEditor

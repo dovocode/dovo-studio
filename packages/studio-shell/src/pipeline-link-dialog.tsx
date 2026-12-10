@@ -35,12 +35,23 @@ export function PipelineLinkDialog({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex h-[85dvh] max-h-[900px] w-[calc(100vw-24px)] max-w-5xl flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
-        <DialogHeader className="shrink-0 border-b px-5 py-4 pr-12">
-          <DialogTitle>Pipeline preview</DialogTitle>
-          <DialogDescription className="truncate">{target.label}</DialogDescription>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <Button size="sm" variant="outline" onClick={onDetails}>
+      <DialogContent className="flex h-[85dvh] max-h-[900px] w-[calc(100vw-24px)] max-w-5xl flex-col gap-0 overflow-hidden border-border-hairline bg-surface-l1 p-0 sm:max-w-5xl">
+        <DialogHeader className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-3 space-y-0 border-b border-border-hairline bg-surface-l2/60 px-5 py-3 pr-14 text-left">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <DialogTitle className="text-sm font-semibold text-ink-primary">
+              Pipeline preview
+            </DialogTitle>
+            <DialogDescription className="truncate text-xs text-ink-secondary">
+              {target.label}
+            </DialogDescription>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={onDetails}
+            >
               <ArrowUpRight className="size-3.5" />
               Open details
             </Button>
@@ -49,7 +60,7 @@ export function PipelineLinkDialog({
               href={target.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs underline underline-offset-4"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
               onClick={
                 onExternal
                   ? (event) => {
@@ -64,7 +75,7 @@ export function PipelineLinkDialog({
             </a>
           </div>
           {error && (
-            <p role="alert" className="text-xs text-destructive">
+            <p role="alert" className="w-full text-xs text-destructive">
               {error}
             </p>
           )}

@@ -28,20 +28,31 @@ export function SavedFilterViews({
   sources,
   value,
   onApply,
+  open: controlledOpen,
+  onOpenChange,
+  hideToggle = false,
 }: {
   kind: SavedFilterView['kind']
   scope: string
   sources: readonly SavedFilterSource[]
   value: SavedFilterValues
   onApply: (filters: SavedFilterValues) => void
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  hideToggle?: boolean
 }) {
   const uiText = useInterfaceText()
-  const { styles } = useTheme()
+  const { colors, highContrast, styles } = useTheme()
   const { savedFilterViews } = useMobilePreferences()
   const views = savedFilterViews.filter(
     (view) => view.kind === kind && availableSavedFilterView(view, scope, sources),
   )
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next)
+    onOpenChange?.(next)
+  }
   const [id, setId] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
@@ -70,15 +81,31 @@ export function SavedFilterViews({
       setBusy(false)
     }
   }
+  if (hideToggle && !open) return null
   return (
     <View style={{ gap: 6 }}>
-      <Action
-        secondary
-        label={uiText(open ? 'Hide saved views' : 'Saved views')}
-        onPress={() => setOpen(!open)}
-      />
+      {!hideToggle && (
+        <Action
+          secondary
+          label={uiText(open ? 'Hide saved views' : 'Saved views')}
+          onPress={() => setOpen(!open)}
+        />
+      )}
       {open && (
-        <>
+        <View
+          style={{
+            gap: 8,
+            ...(colors
+              ? {
+                  backgroundColor: colors.surface,
+                  borderRadius: 14,
+                  borderWidth: highContrast ? 1 : 0.5,
+                  borderColor: colors.border,
+                  padding: 12,
+                }
+              : undefined),
+          }}
+        >
           <Choice
             disabled={busy}
             label={uiText('Saved view')}
@@ -148,7 +175,7 @@ export function SavedFilterViews({
               {error}
             </Text>
           )}
-        </>
+        </View>
       )}
     </View>
   )

@@ -169,7 +169,7 @@ function CheckpointRow({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
 
   const { collapseChangedFiles } = useMobilePreferences()
   const [expanded, setExpanded] = useApplicationState<boolean | null>(null)
@@ -202,17 +202,33 @@ function CheckpointRow({
           value0: checkpoint.files,
           value1: checkpoint.files === 1 ? 'file' : 'files',
         })}
+        actions={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Open turn diff')}
+            hitSlop={6}
+            onPress={() => openCheckpoint(checkpoint.turnId)}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              minHeight: 30,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 999,
+              borderWidth: highContrast ? 1 : 0.5,
+              borderColor: colors.border,
+              backgroundColor: pressed ? colors.selection : colors.elevated,
+              opacity: pressed ? 0.8 : 1,
+            })}
+          >
+            <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '600', color: colors.text }}>
+              <InterfaceText>{'Open diff'}</InterfaceText>
+            </Text>
+            <Icon name="next" size={11} color={colors.muted} />
+          </Pressable>
+        }
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Open turn diff')}
-          onPress={() => openCheckpoint(checkpoint.turnId)}
-          style={{ minHeight: 44, justifyContent: 'center' }}
-        >
-          <Text style={styles.muted}>
-            <InterfaceText>{'Open diff'}</InterfaceText>
-          </Text>
-        </Pressable>
         <CheckpointFiles
           kind={kind}
           files={turn?.checkpoint?.files ?? []}

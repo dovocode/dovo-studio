@@ -161,10 +161,18 @@ try {
   assert.equal(await summary.getAttribute('aria-expanded'), 'false')
   assert.match(await summary.innerText(), /available stats/)
   assert.match(await summary.innerText(), /\+4/)
-  assert.equal(await page.getByRole('button', { name: 'Code 3', exact: true }).count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: 'Filter Code: 3 files', exact: true }).count(),
+    0,
+  )
   await summary.click()
   assert.equal(await summary.getAttribute('aria-expanded'), 'true')
-  await page.getByRole('button', { name: 'Code 3', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Filter Code: 3 files', exact: true }).waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: 'Code 3', exact: true }).count(),
+    0,
+    'Summary does not duplicate category filter pills in a second row',
+  )
   assert.match(
     await page
       .getByRole('img', { name: /Available changed line distribution/ })
@@ -188,23 +196,21 @@ try {
   await docsTile.click()
   assert.equal(await docsTile.getAttribute('aria-pressed'), 'true')
   assert.deepEqual(await page.locator('select option').allTextContents(), ['docs/setup.md'])
+  assert.equal(
+    await page
+      .getByRole('img', { name: 'Docs', exact: true })
+      .first()
+      .evaluate((node) => getComputedStyle(node).backgroundColor),
+    expectedLightSuccessRgb,
+  )
   await docsTile.click()
   assert.equal(await docsTile.getAttribute('aria-pressed'), 'false')
   assert.equal(await page.locator('select option').count(), 5)
-  const docs = page.getByRole('button', { name: 'Docs 1', exact: true })
-  await docs.click()
-  assert.equal(await docs.getAttribute('aria-pressed'), 'true')
-  assert.deepEqual(await page.locator('select option').allTextContents(), ['docs/setup.md'])
-  assert.equal(
-    await docs.locator('[role=img]').evaluate((node) => getComputedStyle(node).backgroundColor),
-    expectedLightSuccessRgb,
-  )
-  await docs.click()
-  assert.equal(await docs.getAttribute('aria-pressed'), 'false')
-  assert.equal(await page.locator('select option').count(), 5)
-  await page.getByRole('button', { name: 'Generated 1', exact: true }).click()
+  const generatedTile = page.getByRole('button', { name: 'Filter Generated: 1 files', exact: true })
+  await generatedTile.click()
   assert.deepEqual(await page.locator('select option').allTextContents(), ['generated.ts'])
   await page.getByRole('button', { name: 'All 5', exact: true }).click()
+  assert.equal(await page.locator('select option').count(), 5)
   const initialMounts = await page.evaluate(() => window.diffMounts)
   const files = page.getByRole('combobox', { name: 'Changed file' })
   for (const path of ['generated.ts', 'vendor.ts']) {
@@ -232,7 +238,7 @@ try {
   await page.getByText('Inline feedback', { exact: true }).waitFor()
   await feedback.click()
   assert.equal(await page.getByText('Inline feedback', { exact: true }).count(), 0)
-  await docs.click()
+  await docsTile.click()
   await page.evaluate(() => window.openLinkedComment())
   await page.getByText('Inline feedback', { exact: true }).waitFor()
   assert.equal(
@@ -247,10 +253,10 @@ try {
   await page.locator('[data-diff]').waitFor()
   await page.getByRole('button', { name: 'Hide changes', exact: true }).click()
   assert.equal(await page.locator('[data-diff]').count(), 0)
-  await page.getByRole('button', { name: 'Generated 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Filter Generated: 1 files', exact: true }).click()
   await page.evaluate(() => window.clearGenerated())
   await page.getByText('No matching files.', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Generated 0', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Filter Generated: 0 files', exact: true }).waitFor()
   await page.getByRole('button', { name: 'All 5', exact: true }).click()
   await page.locator('[data-diff]').waitFor()
   assert.deepEqual(errors, [])

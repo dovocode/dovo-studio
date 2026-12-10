@@ -51,7 +51,7 @@ import {
 } from 'react-native'
 import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SafeAreaView as NativeSafeAreaView } from 'react-native-screens/experimental'
 import { useRuntime } from '../runtime/connection/provider'
 import { createMobileExtensions } from './extensions'
@@ -163,20 +163,23 @@ export function WorkbenchTabs() {
     </NativeTabs>
   )
 }
-function WorkbenchNotices() {
+function WorkbenchNotices({ insetTop = false }: { insetTop?: boolean }) {
   const { styles } = useTheme()
+  const insets = useSafeAreaInsets()
 
   const context = useContext(SceneContext)
+  const extraTop = insetTop ? insets.top : 0
   return (
     <>
-      <PreferenceStorageNotice />
+      <PreferenceStorageNotice topInset={extraTop} />
       {context?.shortcutSaved && (
         <Text
           style={[
             styles.muted,
             {
               paddingHorizontal: 16,
-              paddingVertical: 8,
+              paddingTop: 8 + extraTop,
+              paddingBottom: 8,
             },
           ]}
         >
@@ -192,7 +195,8 @@ function WorkbenchNotices() {
             styles.error,
             {
               paddingHorizontal: 16,
-              paddingVertical: 8,
+              paddingTop: 8 + extraTop,
+              paddingBottom: 8,
             },
           ]}
         >
@@ -249,8 +253,8 @@ export function WorkbenchScene({ tab, sidebar = false }: { tab: Tab | 'scm'; sid
         },
       }}
     >
-      <WorkbenchSafeArea top={!sidebar}>
-        <WorkbenchNotices />
+      <WorkbenchSafeArea top={!sidebar && tab !== 'browser'}>
+        <WorkbenchNotices insetTop={Platform.OS === 'ios' && !sidebar && tab === 'browser'} />
         {context.scenes[tab] ?? null}
       </WorkbenchSafeArea>
     </NavigationContext.Provider>
@@ -630,7 +634,7 @@ export function Workbench() {
           // instead of relying on ScrollView discovery. WorkbenchScene owns top/sides.
           <NativeSafeAreaView
             edges={{
-              bottom: Platform.OS === 'ios' && !keyboard,
+              bottom: Platform.OS === 'ios' && !keyboard && tab !== 'browser',
             }}
           >
             <View key={tab} />

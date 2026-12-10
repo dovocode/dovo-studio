@@ -228,6 +228,46 @@ try {
   await source.waitFor()
   assert.equal(new URL(await source.getAttribute('data-video-preview')).hash, '#L5')
   await mobile.getByRole('button', { name: 'Close preview', exact: true }).click()
+  const sampleSource = Array.from(
+    { length: 14 },
+    (_, index) => `export const line${index + 1} = ${index + 1}`,
+  ).join('\n')
+  const nativeTextHandler = (route) =>
+    route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      contentType: 'text/plain; charset=utf-8',
+      body: sampleSource,
+    })
+  await page.route(
+    'http://remote-runtime.test:7777/api/tasks/files/shared/scoped-ticket?content=1',
+    nativeTextHandler,
+  )
+  await desktop.getByRole('button', { name: 'Source', exact: true }).click()
+  const desktopCode = page.getByRole('dialog').locator('[data-code-preview]')
+  await desktopCode.waitFor()
+  assert.equal(await page.getByRole('dialog').locator('iframe').count(), 0)
+  assert.equal(
+    await desktopCode.locator('[data-preview-line="12"]').innerText(),
+    '12export const line12 = 12',
+  )
+  await page
+    .getByRole('dialog')
+    .getByRole('link', { name: 'Download original', exact: true })
+    .waitFor()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await mobile.getByRole('link', { name: 'Source', exact: true }).click()
+  const mobileCode = mobile.getByRole('dialog').locator('pre')
+  await mobileCode.waitFor()
+  assert.equal(await mobileCode.textContent(), sampleSource)
+  assert.equal(await mobile.getByRole('dialog').locator('[data-file-webview]').count(), 0)
+  await mobile.getByRole('button', { name: 'Refresh preview', exact: true }).waitFor()
+  await mobile.getByRole('button', { name: 'Open preview in browser', exact: true }).waitFor()
+  await mobile.getByRole('button', { name: 'Download original', exact: true }).waitFor()
+  await mobile.getByRole('button', { name: 'Close preview', exact: true }).click()
+  await page.unroute(
+    'http://remote-runtime.test:7777/api/tasks/files/shared/scoped-ticket?content=1',
+    nativeTextHandler,
+  )
   await page.evaluate(() => {
     window.fail = true
   })
@@ -568,11 +608,11 @@ try {
       assert.equal(await preview.locator('pre').textContent(), markdown)
       assert.equal(
         await preview.locator('pre').evaluate((element) => getComputedStyle(element).color),
-        'rgb(0, 0, 0)',
+        colorScheme === 'dark' ? 'rgb(230, 237, 243)' : 'rgb(31, 35, 40)',
       )
       assert.equal(
         await preview.evaluate((element) => getComputedStyle(element).backgroundColor),
-        'rgb(255, 255, 255)',
+        colorScheme === 'dark' ? 'rgb(13, 17, 23)' : 'rgb(255, 255, 255)',
       )
       assert.equal(await preview.locator('script').count(), 0)
     }

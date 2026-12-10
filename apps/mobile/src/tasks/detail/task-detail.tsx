@@ -1657,7 +1657,7 @@ function TaskDetailContent({
                   showFailure={!preparation?.failed}
                 >
                   {!!task.watchCounts?.pipelines && (
-                    <View style={{ paddingHorizontal: 20 }}>
+                    <View style={{ paddingHorizontal: 16 }}>
                       <TaskPipelineProgress
                         key={task.id}
                         taskId={task.id}

@@ -474,6 +474,65 @@ function TaskVideo({
   )
 }
 
+const NON_TEXT_PREVIEW_FILE =
+  /\.(?:pdf|html?|svg|png|jpe?g|webp|gif|heic|heif|ico|mp4|mov|webm|m4v|mp3|wav|m4a|ogg|zip|tar|gz|tgz|7z|rar|woff2?|ttf|otf|bin|exe|dmg|apk|ipa)(?:$|[?#])/i
+const MAX_INLINE_TEXT_PREVIEW_BYTES = 256 * 1024
+
+function displayDialogFilePath(path: string) {
+  const local = localMarkdownPath(path)
+  if (!local) return ''
+  const withoutScheme = local.replace(/^file:\/\//i, '')
+  try {
+    return decodeURIComponent(withoutScheme)
+  } catch {
+    return withoutScheme
+  }
+}
+
+function TaskFileCodePreview({ text, line }: { text: string; line?: number }) {
+  const container = useRef<HTMLDivElement>(null)
+  const lines = useMemo(() => text.split(/\r\n|\r|\n/), [text])
+  const targetLine = line !== undefined && line >= 1 && line <= lines.length ? line : undefined
+  useEffect(() => {
+    if (!targetLine || !container.current) return
+    const target = container.current.querySelector(`[data-preview-line="${targetLine}"]`)
+    if (target instanceof HTMLElement) target.scrollIntoView({ block: 'center' })
+  }, [targetLine, text])
+  return (
+    <div
+      ref={container}
+      data-code-preview
+      className="min-h-0 flex-1 overflow-auto rounded-md border bg-background font-mono text-[13px] leading-5"
+    >
+      <div className="min-w-max py-3">
+        {lines.map((entry, index) => {
+          const number = index + 1
+          const active = number === targetLine
+          return (
+            <div
+              key={number}
+              data-preview-line={number}
+              className={active ? 'flex bg-accent/15 pr-4' : 'flex pr-4 hover:bg-muted/30'}
+            >
+              <span
+                aria-hidden="true"
+                className={
+                  active
+                    ? 'w-12 shrink-0 select-none border-r border-border/60 pr-3 text-right text-[11.5px] font-semibold tabular-nums text-primary'
+                    : 'w-12 shrink-0 select-none border-r border-border/60 pr-3 text-right text-[11.5px] tabular-nums text-muted-foreground/75'
+                }
+              >
+                {number}
+              </span>
+              <span className="whitespace-pre pl-3 text-foreground">{entry || ' '}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function TaskFileDialog({
   taskId,
   path,
@@ -494,15 +553,18 @@ function TaskFileDialog({
     sameWorkspaceFields,
   )
   const line = localMarkdownLine(path)
+  const localPath = localMarkdownPath(path)
   const isMarkdown = /\.(?:md|markdown)(?:$|[?#])/i.test(path)
   const [showSource, setShowSource] = useState(() => !isMarkdown || Boolean(line))
   useEffect(() => {
     setShowSource(!isMarkdown || Boolean(line))
   }, [isMarkdown, line, path])
   const [revision, setRevision] = useState(0)
+  const [copied, setCopied] = useState(false)
   const [result, setResult] = useState<{
     key: string
     url?: string
+    text?: string
     markdown?: string
     bridgeId?: string
     error?: string
@@ -522,23 +584,42 @@ function TaskFileDialog({
   if (saved.current.identity !== identity) saved.current = { identity, state: null }
   const frame = useRef<HTMLIFrameElement>(null)
   useEffect(() => {
+    setCopied(false)
+  }, [key])
+  useEffect(() => {
     if (!connected || !connection) return
     let active = true
+    const controller = new AbortController()
     void request('/api/tasks/files/share', { taskId, path }, taskFileShareSchema)
       .then(async ({ url }) => {
         if (!active) return
         const resolvedUrl = createRuntimeClient(connection).url(url)
         const bridgeId = randomUUID()
+        let text: string | undefined
         let markdown: string | undefined
-        if (isMarkdown) {
+        if (isMarkdown || !NON_TEXT_PREVIEW_FILE.test(localPath ?? path)) {
           try {
-            const response = await fetch(`${resolvedUrl}?content=1`)
-            if (response.ok) markdown = await response.text()
+            const response = await fetch(`${resolvedUrl}?content=1`, { signal: controller.signal })
+            const contentType = response.headers.get('content-type') ?? ''
+            const contentLength = Number(response.headers.get('content-length') ?? '0')
+            if (
+              response.ok &&
+              (isMarkdown || /^text\/plain\b/i.test(contentType)) &&
+              (!contentLength || contentLength <= MAX_INLINE_TEXT_PREVIEW_BYTES)
+            ) {
+              const body = await response.text()
+              if (body.length <= MAX_INLINE_TEXT_PREVIEW_BYTES) {
+                text = body
+                if (isMarkdown) markdown = body
+              }
+            } else {
+              void response.body?.cancel?.()
+            }
           } catch {
             // Fall back to the iframe preview if raw content fetch fails.
           }
         }
-        if (active) setResult({ key, url: resolvedUrl, markdown, bridgeId })
+        if (active) setResult({ key, url: resolvedUrl, text, markdown, bridgeId })
       })
       .catch((cause: unknown) => {
         if (active)
@@ -546,8 +627,9 @@ function TaskFileDialog({
       })
     return () => {
       active = false
+      controller.abort()
     }
-  }, [request, connected, connection, taskId, path, key, isMarkdown])
+  }, [request, connected, connection, taskId, path, localPath, key, isMarkdown])
   const current = result?.key === key ? result : undefined
   const sendRestore = useCallback(() => {
     if (!current?.url || !current.bridgeId || currentKey.current !== key) return
@@ -575,6 +657,9 @@ function TaskFileDialog({
   }, [current, key, sendRestore])
   const error = !connected ? 'Reconnect to the file’s computer to preview it.' : current?.error
   const hasRenderedMarkdown = isMarkdown && current?.markdown !== undefined
+  const hasNativeText = current?.text !== undefined
+  const fileName = markdownFileName(path)
+  const fileLocation = displayDialogFilePath(path)
   return (
     <Dialog
       open
@@ -584,14 +669,52 @@ function TaskFileDialog({
     >
       <DialogContent className="flex h-[85dvh] max-w-5xl flex-col" aria-describedby={undefined}>
         <div className="flex items-center justify-between gap-3 pr-6">
-          <DialogTitle>{markdownFileName(path)}</DialogTitle>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <FileTypeIcon path={path} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <DialogTitle className="truncate">{fileName}</DialogTitle>
+                {line !== undefined && (
+                  <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+                    L{line}
+                  </span>
+                )}
+              </div>
+              {fileLocation && fileLocation !== fileName && (
+                <p
+                  title={fileLocation}
+                  className="truncate font-mono text-[11px] text-muted-foreground"
+                >
+                  {fileLocation}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
             {/\.(png|jpe?g|webp|gif|heic|heif)$/i.test(path) && (
-              <EditChatImage
-                source={{ taskId, path }}
-                label={markdownFileName(path)}
-                onEdit={onClose}
-              />
+              <EditChatImage source={{ taskId, path }} label={fileName} onEdit={onClose} />
+            )}
+            {hasNativeText && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (current?.text === undefined) return
+                  void copyTextToClipboard(current.text).then(
+                    () => setCopied(true),
+                    () => {},
+                  )
+                }}
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            )}
+            {hasNativeText && current?.url && (
+              <Button variant="outline" size="sm" asChild>
+                <a href={`${current.url}?download=1`} download={fileName}>
+                  Download original
+                </a>
+              </Button>
             )}
             {hasRenderedMarkdown && (
               <Button variant="outline" size="sm" onClick={() => setShowSource((value) => !value)}>
@@ -609,7 +732,7 @@ function TaskFileDialog({
           </div>
         </div>
         {error ? (
-          <div role="alert">
+          <div role="alert" className="space-y-3 rounded-md border bg-muted/30 p-4 text-sm">
             <p>{error}</p>
             <Button variant="outline" onClick={() => setRevision((value) => value + 1)}>
               Retry preview
@@ -622,6 +745,8 @@ function TaskFileDialog({
           >
             <MessageResponse localFiles={localFiles}>{current.markdown!}</MessageResponse>
           </div>
+        ) : hasNativeText ? (
+          <TaskFileCodePreview text={current.text!} line={line} />
         ) : current?.url ? (
           <iframe
             ref={frame}
@@ -638,7 +763,9 @@ function TaskFileDialog({
             className="min-h-0 w-full flex-1 rounded-md border"
           />
         ) : (
-          <p role="status">Loading preview…</p>
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading preview…
+          </p>
         )}
       </DialogContent>
     </Dialog>

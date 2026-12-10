@@ -51,6 +51,7 @@ const mocks = {
   '../theme': 'export const useTheme=()=>({colors:{surface:"white"},styles:{muted:{}}});',
   '../controls/action':
     'export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;',
+  './code-block': 'export const CodeBlock=({content})=><pre>{content}</pre>;',
   './text': 'export const Text=({children})=><span>{children}</span>;',
   './file-tree': 'export const MobileFileTypeIcon=()=>null;',
   '../layout/sheet': 'export const Sheet=({children})=><div>{children}</div>;',

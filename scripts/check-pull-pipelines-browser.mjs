@@ -100,11 +100,11 @@ const app=createRoot(document.getElementById('app'));window.active=true;window.m
       importer: mobile + '/scm/',
       contents: `export {Text} from 'react-native';`,
     })),
-    ...['../../ui/controls/action', '../../../ui/controls/action'].map((path) => ({
-      path,
+    {
+      path: '../../../ui/controls/action',
       importer: mobile + '/scm/',
       contents: `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
-    })),
+    },
     {
       path: '../../../ui/controls/icon',
       importer: mobile + '/scm/pulls/',

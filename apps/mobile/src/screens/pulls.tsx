@@ -13,8 +13,9 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { uniquePulls, pullRepositoryKey } from '@dovo/protocol'
 import { AddPullsToThread } from '../scm/pulls/list/add-to-thread'
-import type { PullSummary } from '@dovo/protocol'
+import type { PullSignal, PullSummary } from '@dovo/protocol'
 import { pullStackLabel } from '@dovo/protocol'
+import { formatPullBranches } from '../scm/pulls/list/format-branches'
 import { openAppLink } from '../ui/content/open-link'
 import { nativeEffect } from '../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -133,7 +134,19 @@ export default function PullsScreen() {
     setAttention(false)
   }
   const [filters, setFilters] = useApplicationState(false)
+  const [savedViewsOpen, setSavedViewsOpen] = useApplicationState(false)
   const [sourceStatus, setSourceStatus] = useApplicationState(false)
+  const hairline = highContrast ? 1 : 0.5
+  const signalDotColor = (signal: PullSignal) =>
+    signal.tone === 'danger'
+      ? colors.error
+      : signal.tone === 'positive'
+        ? colors.success
+        : signal.tone === 'warning'
+          ? colors.warning
+          : signal.tone === 'accent'
+            ? colors.done
+            : colors.muted
   const { pages, sources, busy, connected, more, refresh, chooseSource } = usePulls(
     repositoryId,
     state,
@@ -293,31 +306,10 @@ export default function PullsScreen() {
         ListHeaderComponent={
           <View
             style={{
-              gap: 4,
-              paddingBottom: 4,
+              gap: 8,
+              paddingBottom: 10,
             }}
           >
-            <SavedFilterViews
-              kind="pulls"
-              scope={savedFilterScope(
-                overviews.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
-              )}
-              sources={collectionSources(overviews).map((source) => ({
-                key: source.key,
-                identity: projectContentIdentity(source),
-              }))}
-              value={{ source: repositoryId, state, search, draft, attention, sort, pullLabels }}
-              onApply={(value) => {
-                setRepository(value.source)
-                setState(value.state)
-                setSearch(value.search)
-                setDraft(value.draft ?? 'all')
-                setField('pullLabels', savedPullLabels(value))
-                setField('attention', value.attention ?? false)
-                setField('sort', value.sort)
-                setMarked([])
-              }}
-            />
             <SearchField
               label={uiText('Search PRs')}
               clearButtonMode="while-editing"
@@ -329,91 +321,6 @@ export default function PullsScreen() {
                 setSearch(value)
               }}
             />
-            <View
-              style={[
-                styles.row,
-                {
-                  columnGap: 12,
-                  rowGap: 0,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.muted,
-                  {
-                    flex: 1,
-                    minWidth: 0,
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {repositoryId
-                  ? (sources.find((source) => source.key === repositoryId)?.repository.name ??
-                    uiText('Selected repository'))
-                  : uiText('All repositories')}
-              </Text>
-              {(attentionCount > 0 || attention) && state === 'open' && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    attention ? uiText('Show all PRs') : uiText('Show PRs needing attention')
-                  }
-                  accessibilityState={{
-                    selected: attention,
-                  }}
-                  onPress={() => {
-                    setMarked([])
-                    setAttention(!attention)
-                  }}
-                  style={({ pressed }) => [
-                    styles.row,
-                    {
-                      flexWrap: 'nowrap',
-                      flexShrink: 0,
-                      maxWidth: '100%',
-                      minHeight: 44,
-                      paddingHorizontal: 4,
-                      opacity: pressed ? 0.55 : 1,
-                    },
-                  ]}
-                >
-                  <Icon name="tasks" size={17} color={colors.accent} />
-                  <Text
-                    style={[
-                      styles.text,
-                      {
-                        flexShrink: 1,
-                        fontSize: 15,
-                        color: colors.accent,
-                      },
-                    ]}
-                  >
-                    <InterfaceText
-                      values={{ value0: attentionCount, value1: attentionCount === 1 ? 's' : '' }}
-                    >
-                      {'{value0} need{value1} attention'}
-                    </InterfaceText>
-                  </Text>
-                  {attention && <Icon name="check" size={14} color={colors.accent} />}
-                </Pressable>
-              )}
-            </View>
-            {filtersActive && (
-              <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                <Text style={[styles.muted, { flex: 1, minWidth: 0 }]}>
-                  {[
-                    draft === 'draft' ? 'Drafts' : draft === 'ready' ? 'Ready for review' : '',
-                    attention ? 'Needs attention' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || uiText('Filtered results')}
-                </Text>
-                {pulls.length > 0 && (
-                  <Action secondary label={uiText('Clear filters')} onPress={clearFilters} />
-                )}
-              </View>
-            )}
             <View
               style={{
                 marginHorizontal: -16,
@@ -445,303 +352,683 @@ export default function PullsScreen() {
                 ]}
               />
             </View>
-            {!!failedPages.length && (
-              <Action
-                secondary
-                label={uiText('Sources · {value0} pending', { value0: failedPages.length })}
-                onPress={() => setSourceStatus(!sourceStatus)}
-              />
-            )}
-            {sourceStatus &&
-              failedPages.map((page) => (
-                <View key={page.sourceKey} style={{ paddingVertical: 8, gap: 4 }}>
-                  <Text accessibilityRole="alert" style={styles.error}>
-                    {page.name} · {page.runtimeName}: {page.error}
-                  </Text>
-                  {!sources.some((source) => source.key === page.sourceKey && source.connected) && (
-                    <Text style={styles.muted}>
-                      <InterfaceText>{'Reconnect this source to retry.'}</InterfaceText>
-                    </Text>
-                  )}
-                  <Action
-                    secondary
-                    label={uiText('Retry · {value0} · {value1}', {
-                      value0: page.name,
-                      value1: page.runtimeName,
-                    })}
-                    disabled={
-                      busy ||
-                      !sources.some((source) => source.key === page.sourceKey && source.connected)
-                    }
-                    onPress={refresh}
+            <View
+              style={[
+                styles.row,
+                {
+                  flexWrap: 'wrap',
+                  gap: 6,
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  repositoryId
+                    ? (sources.find((source) => source.key === repositoryId)?.repository.name ??
+                      uiText('Selected repository'))
+                    : uiText('All repositories')
+                }
+                accessibilityState={{ selected: !!repositoryId }}
+                onPress={() => setFilters(true)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  minHeight: 32,
+                  maxWidth: '100%',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  backgroundColor: repositoryId ? colors.selection : colors.surface,
+                  borderWidth: hairline,
+                  borderColor: repositoryId ? colors.accent : colors.border,
+                  opacity: pressed ? 0.65 : 1,
+                })}
+              >
+                <Icon
+                  name="projects"
+                  size={13}
+                  color={repositoryId ? colors.accent : colors.muted}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flexShrink: 1,
+                    fontSize: 12.5,
+                    fontWeight: '500',
+                    color: repositoryId ? colors.accent : colors.text,
+                  }}
+                >
+                  {repositoryId
+                    ? (sources.find((source) => source.key === repositoryId)?.repository.name ??
+                      uiText('Selected repository'))
+                    : uiText('All repositories')}
+                </Text>
+                <Icon name="down" size={11} color={repositoryId ? colors.accent : colors.muted} />
+              </Pressable>
+              {(attentionCount > 0 || attention) && state === 'open' && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    attention ? uiText('Show all PRs') : uiText('Show PRs needing attention')
+                  }
+                  accessibilityState={{
+                    selected: attention,
+                  }}
+                  onPress={() => {
+                    setMarked([])
+                    setAttention(!attention)
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexShrink: 1,
+                    maxWidth: '100%',
+                    minHeight: 32,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 999,
+                    backgroundColor: attention ? colors.selection : colors.surface,
+                    borderWidth: hairline,
+                    borderColor: attention ? colors.accent : colors.border,
+                    opacity: pressed ? 0.65 : 1,
+                  })}
+                >
+                  <View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: colors.accent,
+                      flexShrink: 0,
+                    }}
                   />
-                </View>
-              ))}
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flexShrink: 1,
+                      fontSize: 12.5,
+                      fontWeight: '600',
+                      color: colors.accent,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    <InterfaceText
+                      values={{ value0: attentionCount, value1: attentionCount === 1 ? 's' : '' }}
+                    >
+                      {'{value0} need{value1} attention'}
+                    </InterfaceText>
+                  </Text>
+                  {attention && <Icon name="check" size={12} color={colors.accent} />}
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
+                accessibilityState={{ expanded: savedViewsOpen, selected: savedViewsOpen }}
+                onPress={() => setSavedViewsOpen(!savedViewsOpen)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  minHeight: 32,
+                  maxWidth: '100%',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  backgroundColor: savedViewsOpen ? colors.selection : colors.surface,
+                  borderWidth: hairline,
+                  borderColor: savedViewsOpen ? colors.accent : colors.border,
+                  opacity: pressed ? 0.65 : 1,
+                })}
+              >
+                <Icon name="star" size={12} color={savedViewsOpen ? colors.accent : colors.muted} />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flexShrink: 1,
+                    fontSize: 12.5,
+                    fontWeight: '500',
+                    color: savedViewsOpen ? colors.accent : colors.text,
+                  }}
+                >
+                  {uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
+                </Text>
+              </Pressable>
+              {!!failedPages.length && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Sources · {value0} pending', {
+                    value0: failedPages.length,
+                  })}
+                  accessibilityState={{ expanded: sourceStatus, selected: sourceStatus }}
+                  onPress={() => setSourceStatus(!sourceStatus)}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    minHeight: 32,
+                    maxWidth: '100%',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 999,
+                    backgroundColor: sourceStatus ? colors.selection : colors.surface,
+                    borderWidth: hairline,
+                    borderColor: sourceStatus ? colors.warning : colors.border,
+                    opacity: pressed ? 0.65 : 1,
+                  })}
+                >
+                  <Icon name="error" size={12} color={colors.warning} />
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flexShrink: 1,
+                      fontSize: 12.5,
+                      fontWeight: '600',
+                      color: colors.warning,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {uiText('Sources · {value0} pending', { value0: failedPages.length })}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+            {filtersActive && (
+              <View style={[styles.row, { justifyContent: 'space-between', gap: 8 }]}>
+                <Text style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}>
+                  {[
+                    draft === 'draft' ? 'Drafts' : draft === 'ready' ? 'Ready for review' : '',
+                    attention ? 'Needs attention' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || uiText('Filtered results')}
+                </Text>
+                {pulls.length > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Clear filters')}
+                    onPress={clearFilters}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      minHeight: 28,
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      backgroundColor: colors.surface,
+                      borderWidth: hairline,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.65 : 1,
+                    })}
+                  >
+                    <Icon name="close" size={11} color={colors.muted} />
+                    <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
+                      {uiText('Clear filters')}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+            <SavedFilterViews
+              hideToggle
+              open={savedViewsOpen}
+              onOpenChange={setSavedViewsOpen}
+              kind="pulls"
+              scope={savedFilterScope(
+                overviews.map(({ profile }) => JSON.stringify([profile.id, profile.connection])),
+              )}
+              sources={collectionSources(overviews).map((source) => ({
+                key: source.key,
+                identity: projectContentIdentity(source),
+              }))}
+              value={{ source: repositoryId, state, search, draft, attention, sort, pullLabels }}
+              onApply={(value) => {
+                setRepository(value.source)
+                setState(value.state)
+                setSearch(value.search)
+                setDraft(value.draft ?? 'all')
+                setField('pullLabels', savedPullLabels(value))
+                setField('attention', value.attention ?? false)
+                setField('sort', value.sort)
+                setMarked([])
+              }}
+            />
+            {sourceStatus && !!failedPages.length && (
+              <View
+                style={{
+                  backgroundColor: colors.surface,
+                  borderRadius: 14,
+                  borderWidth: hairline,
+                  borderColor: colors.border,
+                  padding: 12,
+                  gap: 10,
+                }}
+              >
+                {failedPages.map((page, index) => (
+                  <View
+                    key={page.sourceKey}
+                    style={{
+                      gap: 6,
+                      paddingTop: index > 0 ? 10 : 0,
+                      borderTopWidth: index > 0 ? hairline : 0,
+                      borderTopColor: colors.border,
+                    }}
+                  >
+                    <Text accessibilityRole="alert" style={styles.error}>
+                      {page.name} · {page.runtimeName}: {page.error}
+                    </Text>
+                    {!sources.some(
+                      (source) => source.key === page.sourceKey && source.connected,
+                    ) && (
+                      <Text style={styles.muted}>
+                        <InterfaceText>{'Reconnect this source to retry.'}</InterfaceText>
+                      </Text>
+                    )}
+                    <Action
+                      secondary
+                      label={uiText('Retry · {value0} · {value1}', {
+                        value0: page.name,
+                        value1: page.runtimeName,
+                      })}
+                      disabled={
+                        busy ||
+                        !sources.some((source) => source.key === page.sourceKey && source.connected)
+                      }
+                      onPress={refresh}
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         }
         data={pulls}
         keyExtractor={(p) => `${p.sourceKey}-${p.number}`}
-        renderItem={({ item: p }) => (
-          <View
-            style={{
-              borderBottomWidth: 0.5,
-              borderColor: colors.border,
-              paddingBottom: 2,
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: marked.includes(`${p.sourceKey}-${p.number}`) }}
-              accessibilityLabel={uiText(
-                '{value0}{value1}, {value2}, PR {value3}. {value4}. {value5}. {value6}{value7} {value8} into {value9}. {value10}. {value11}{value12}{value13}',
-                {
-                  value0: p.runtimeName,
-                  value1: p.online ? '' : ', offline',
-                  value2: p.repositoryName,
-                  value3: p.number,
-                  value4: p.title,
-                  value5: pullState(p).label,
-                  value6:
-                    p.checksState !== undefined || p.statusError ? pullChecks(p).label + '. ' : '',
-                  value7:
-                    p.reviewDecision !== undefined || p.statusError
-                      ? pullReview(p).label + '. '
-                      : '',
-                  value8: p.head,
-                  value9: p.base,
-                  value10: p.state === 'open' ? pullNextStep(p).label : '',
-                  value11: p.additions != null ? `${p.additions} lines added. ` : '',
-                  value12: p.deletions != null ? `${p.deletions} lines deleted. ` : '',
-                  value13: p.commentCount != null ? `${p.commentCount} comments.` : '',
-                },
-              )}
-              onPress={() => {
-                const key = `${p.sourceKey}-${p.number}`
-                if (marked.length)
-                  setMarked((current) =>
-                    current.includes(key)
-                      ? current.filter((item) => item !== key)
-                      : [...current, key],
-                  )
-                else openPull(p.runtimeId, p.repositoryId, p.number)
+        renderItem={({ item: p }) => {
+          const itemKey = `${p.sourceKey}-${p.number}`
+          const isMarked = marked.includes(itemKey)
+          const branches = formatPullBranches(p.head, p.base, p.repositoryName)
+          const showRuntime = overviews.length > 1 || !p.online
+          const hasStats = p.additions != null || p.deletions != null || p.commentCount != null
+          const checksSignal =
+            p.checksState !== undefined || p.statusError ? pullChecks(p) : undefined
+          const reviewSignal =
+            p.reviewDecision !== undefined || p.statusError ? pullReview(p) : undefined
+          const nextSignal = p.state === 'open' && !p.draft ? pullNextStep(p) : undefined
+          const statusSignals = [checksSignal, reviewSignal, nextSignal].filter(
+            (signal): signal is PullSignal => !!signal,
+          )
+          const failedChecks = pullChecks(p).tone === 'danger'
+          const reviewRequested = p.state === 'open' && !p.draft && p.viewerReviewRequested
+          const showQuickActions = !marked.length && (failedChecks || reviewRequested)
+          return (
+            <View
+              style={{
+                backgroundColor: isMarked ? colors.selection : colors.surface,
+                borderRadius: 14,
+                borderWidth: isMarked ? 1 : hairline,
+                borderColor: isMarked ? colors.accent : colors.border,
+                marginBottom: 8,
+                overflow: 'hidden',
               }}
-              onLongPress={() => setRowActions(p)}
-              style={({ pressed }) => ({
-                gap: 5,
-                backgroundColor: marked.includes(`${p.sourceKey}-${p.number}`)
-                  ? colors.selection
-                  : pressed
-                    ? colors.surface
-                    : undefined,
-                paddingVertical: 11,
-                paddingHorizontal: 10,
-                borderRadius: 12,
-                borderWidth: highContrast && marked.includes(`${p.sourceKey}-${p.number}`) ? 1 : 0,
-                borderColor: colors.accent,
-                opacity: pressed ? 0.85 : 1,
-              })}
             >
-              <View
-                style={[
-                  styles.row,
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: isMarked }}
+                accessibilityLabel={uiText(
+                  '{value0}{value1}, {value2}, PR {value3}. {value4}. {value5}. {value6}{value7} {value8} into {value9}. {value10}. {value11}{value12}{value13}',
                   {
-                    flexWrap: 'nowrap',
-                    gap: 6,
+                    value0: p.runtimeName,
+                    value1: p.online ? '' : ', offline',
+                    value2: p.repositoryName,
+                    value3: p.number,
+                    value4: p.title,
+                    value5: pullState(p).label,
+                    value6: checksSignal ? checksSignal.label + '. ' : '',
+                    value7: reviewSignal ? reviewSignal.label + '. ' : '',
+                    value8: p.head,
+                    value9: p.base,
+                    value10: p.state === 'open' ? pullNextStep(p).label : '',
+                    value11: p.additions != null ? `${p.additions} lines added. ` : '',
+                    value12: p.deletions != null ? `${p.deletions} lines deleted. ` : '',
+                    value13: p.commentCount != null ? `${p.commentCount} comments.` : '',
                   },
-                ]}
+                )}
+                onPress={() => {
+                  if (marked.length)
+                    setMarked((current) =>
+                      current.includes(itemKey)
+                        ? current.filter((item) => item !== itemKey)
+                        : [...current, itemKey],
+                    )
+                  else openPull(p.runtimeId, p.repositoryId, p.number)
+                }}
+                onLongPress={() => setRowActions(p)}
+                style={({ pressed }) => ({
+                  gap: 6,
+                  paddingVertical: 11,
+                  paddingHorizontal: 12,
+                  opacity: pressed ? 0.72 : 1,
+                })}
               >
-                <View style={[styles.row, { flexWrap: 'nowrap', gap: 4 }]}>
-                  <PullRequestIcon state={p.state} draft={p.draft} size={13} />
-                  <Signal signal={pullState(p)} emphasis />
-                </View>
-                <Text style={[styles.muted, { flexShrink: 0, fontSize: 12 }]}>#{p.number}</Text>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}
-                >
-                  {p.repositoryName}
-                </Text>
-                <Text style={[styles.muted, { fontSize: 11, flexShrink: 0 }]}>
-                  {formatShortDate(p.updatedAt)}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.row,
-                  {
-                    flexWrap: 'nowrap',
-                  },
-                ]}
-              >
-                <Text
-                  numberOfLines={2}
+                <View
                   style={[
-                    styles.text,
+                    styles.row,
                     {
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 15,
-                      lineHeight: 20,
-                      fontWeight: '600',
-                      letterSpacing: -0.2,
+                      flexWrap: 'nowrap',
+                      gap: 6,
                     },
                   ]}
                 >
-                  {p.title}
-                </Text>
-                <Icon name="next" size={12} color={colors.muted} />
-              </View>
-              <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
-                <AuthorAvatar author={p.author} url={p.authorAvatarUrl} />
-                <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12 }]}>
-                  {p.author} · {p.head} → {p.base}
-                </Text>
-              </View>
-              <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 11 }]}
+                  <View style={[styles.row, { flexWrap: 'nowrap', gap: 4, flexShrink: 0 }]}>
+                    <PullRequestIcon state={p.state} draft={p.draft} size={13} />
+                    <Signal signal={pullState(p)} emphasis />
+                  </View>
+                  <Text
+                    style={[
+                      styles.muted,
+                      {
+                        flexShrink: 0,
+                        fontSize: 12,
+                        fontWeight: '500',
+                        fontVariant: ['tabular-nums'],
+                      },
+                    ]}
+                  >
+                    #{p.number}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}
+                  >
+                    {p.repositoryName}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.muted,
+                      { fontSize: 11.5, flexShrink: 0, fontVariant: ['tabular-nums'] },
+                    ]}
+                  >
+                    {formatShortDate(p.updatedAt)}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.row,
+                    {
+                      flexWrap: 'nowrap',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                    },
+                  ]}
                 >
-                  {p.runtimeName}
-                  {!p.online ? uiText(' · Offline') : ''}
-                </Text>
-                {(p.additions != null || p.deletions != null || p.commentCount != null) && (
-                  <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
-                    {p.additions != null && (
-                      <Text
-                        accessibilityLabel={uiText('{value0} lines added', { value0: p.additions })}
-                        style={[
-                          styles.muted,
-                          { color: colors.success, fontSize: 11, fontVariant: ['tabular-nums'] },
-                        ]}
-                      >
-                        +{p.additions.toLocaleString()}
-                      </Text>
-                    )}
-                    {p.deletions != null && (
-                      <Text
-                        accessibilityLabel={uiText('{value0} lines deleted', {
-                          value0: p.deletions,
-                        })}
-                        style={[
-                          styles.muted,
-                          { color: colors.error, fontSize: 11, fontVariant: ['tabular-nums'] },
-                        ]}
-                      >
-                        −{p.deletions.toLocaleString()}
-                      </Text>
-                    )}
-                    {p.commentCount != null && (
-                      <View style={[styles.row, { gap: 3 }]}>
-                        <Icon name="chat" size={11} color={colors.muted} />
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.text,
+                      {
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 15,
+                        fontWeight: '600',
+                        letterSpacing: -0.2,
+                      },
+                    ]}
+                  >
+                    {p.title}
+                  </Text>
+                  <View style={{ paddingTop: 3, flexShrink: 0 }}>
+                    <Icon name="next" size={13} color={colors.muted} />
+                  </View>
+                </View>
+                <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
+                  <AuthorAvatar author={p.author} url={p.authorAvatarUrl} />
+                  <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12 }]}>
+                    {p.author} · {branches.head} → {branches.base}
+                  </Text>
+                </View>
+                {(showRuntime || hasStats || !!p.stack) && (
+                  <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
+                    {showRuntime && (
+                      <View style={[styles.row, { flexWrap: 'nowrap', gap: 4, flexShrink: 1 }]}>
+                        <Icon name="device" size={11} color={colors.muted} />
                         <Text
-                          accessibilityLabel={uiText('{value0} comments', {
-                            value0: p.commentCount,
-                          })}
-                          style={[styles.muted, { fontSize: 11 }]}
+                          numberOfLines={1}
+                          style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 11.5 }]}
                         >
-                          {p.commentCount.toLocaleString()}
+                          {p.runtimeName}
+                          {!p.online ? uiText(' · Offline') : ''}
+                        </Text>
+                      </View>
+                    )}
+                    {hasStats && (
+                      <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
+                        {p.additions != null && (
+                          <Text
+                            accessibilityLabel={uiText('{value0} lines added', {
+                              value0: p.additions,
+                            })}
+                            style={[
+                              styles.muted,
+                              {
+                                color: colors.success,
+                                fontSize: 11.5,
+                                fontWeight: '500',
+                                fontVariant: ['tabular-nums'],
+                              },
+                            ]}
+                          >
+                            +{p.additions.toLocaleString()}
+                          </Text>
+                        )}
+                        {p.deletions != null && (
+                          <Text
+                            accessibilityLabel={uiText('{value0} lines deleted', {
+                              value0: p.deletions,
+                            })}
+                            style={[
+                              styles.muted,
+                              {
+                                color: colors.error,
+                                fontSize: 11.5,
+                                fontWeight: '500',
+                                fontVariant: ['tabular-nums'],
+                              },
+                            ]}
+                          >
+                            −{p.deletions.toLocaleString()}
+                          </Text>
+                        )}
+                        {p.commentCount != null && (
+                          <View style={[styles.row, { gap: 3 }]}>
+                            <Icon name="chat" size={11} color={colors.muted} />
+                            <Text
+                              accessibilityLabel={uiText('{value0} comments', {
+                                value0: p.commentCount,
+                              })}
+                              style={[
+                                styles.muted,
+                                { fontSize: 11.5, fontVariant: ['tabular-nums'] },
+                              ]}
+                            >
+                              {p.commentCount.toLocaleString()}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
+                    {p.stack && (
+                      <View style={[styles.row, { flexWrap: 'nowrap', gap: 4 }]}>
+                        <Icon name="stack" size={12} color={colors.accent} />
+                        <Text
+                          style={[
+                            styles.muted,
+                            { color: colors.accent, fontSize: 11.5, fontWeight: '500' },
+                          ]}
+                        >
+                          {pullStackLabel(p.stack)}
+                          {p.stack.nativeNumber
+                            ? uiText(' · Stack #{value0}', { value0: p.stack.nativeNumber })
+                            : p.stack.rootNumber
+                              ? ` · #${p.stack.rootNumber}`
+                              : ''}
+                        </Text>
+                        <Text style={[styles.muted, { fontSize: 11.5 }]}>
+                          {p.stack.parentNumber
+                            ? `#${p.stack.parentNumber} → #${p.number}`
+                            : p.stack.position === 1
+                              ? uiText('Base PR')
+                              : p.stack.baseRef
+                                ? uiText('onto {value0}', { value0: p.stack.baseRef })
+                                : ''}
                         </Text>
                       </View>
                     )}
                   </View>
                 )}
-              </View>
-              {p.stack && (
-                <View style={[styles.row, { gap: 5 }]}>
-                  <Icon name="stack" size={13} color={colors.accent} />
-                  <Text style={[styles.muted, { color: colors.accent, fontSize: 12 }]}>
-                    {pullStackLabel(p.stack)}
-                    {p.stack.nativeNumber
-                      ? uiText(' · Stack #{value0}', { value0: p.stack.nativeNumber })
-                      : p.stack.rootNumber
-                        ? ` · #${p.stack.rootNumber}`
-                        : ''}
-                  </Text>
-                  <Text style={[styles.muted, { fontSize: 12 }]}>
-                    {p.stack.parentNumber
-                      ? `#${p.stack.parentNumber} → #${p.number}`
-                      : p.stack.position === 1
-                        ? uiText('Base PR')
-                        : p.stack.baseRef
-                          ? uiText('onto {value0}', { value0: p.stack.baseRef })
-                          : ''}
-                  </Text>
-                </View>
-              )}
-              {(p.checksState !== undefined ||
-                p.reviewDecision !== undefined ||
-                p.statusError ||
-                (p.state === 'open' && !p.draft)) && (
-                <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
-                  {(p.checksState !== undefined || p.statusError) && (
-                    <Signal signal={pullChecks(p)} />
-                  )}
-                  {(p.reviewDecision !== undefined || p.statusError) && (
-                    <Signal signal={pullReview(p)} />
-                  )}
-                  {p.state === 'open' && !p.draft && <Signal signal={pullNextStep(p)} />}
-                </View>
-              )}
-              {!!p.labels.length && (
-                <View
-                  accessibilityLabel={uiText('Labels')}
-                  style={[styles.row, { flexWrap: 'wrap', gap: 5 }]}
-                >
-                  {p.labels.slice(0, 2).map((label) => (
-                    <View
-                      key={label}
-                      style={{
-                        maxWidth: 160,
-                        borderRadius: 999,
-                        backgroundColor: colors.surface,
-                        borderWidth: 0.5,
-                        borderColor: colors.border,
-                        paddingHorizontal: 8,
-                        paddingVertical: 2,
-                      }}
-                    >
-                      <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
-                        {label}
-                      </Text>
-                    </View>
-                  ))}
-                  {p.labels.length > 2 && (
-                    <Text style={[styles.muted, { fontSize: 11 }]}>+{p.labels.length - 2}</Text>
-                  )}
-                </View>
-              )}
-            </Pressable>
-            {!marked.length &&
-              (pullChecks(p).tone === 'danger' ||
-                (p.state === 'open' && !p.draft && p.viewerReviewRequested)) && (
+                {(statusSignals.length > 0 || p.labels.length > 0) && (
+                  <View style={[styles.row, { flexWrap: 'wrap', gap: 5, paddingTop: 1 }]}>
+                    {statusSignals.map((signal, index) => (
+                      <View
+                        key={`${signal.label}-${index}`}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          maxWidth: '100%',
+                          borderRadius: 999,
+                          backgroundColor: colors.background,
+                          borderWidth: hairline,
+                          borderColor: colors.border,
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 5,
+                            height: 5,
+                            borderRadius: 2.5,
+                            backgroundColor: signalDotColor(signal),
+                            flexShrink: 0,
+                          }}
+                        />
+                        <Signal signal={signal} />
+                      </View>
+                    ))}
+                    {!!p.labels.length && (
+                      <View
+                        accessibilityLabel={uiText('Labels')}
+                        style={[styles.row, { flexWrap: 'wrap', gap: 5 }]}
+                      >
+                        {p.labels.slice(0, 2).map((label) => (
+                          <View
+                            key={label}
+                            style={{
+                              maxWidth: 160,
+                              borderRadius: 999,
+                              backgroundColor: colors.background,
+                              borderWidth: hairline,
+                              borderColor: colors.border,
+                              paddingHorizontal: 8,
+                              paddingVertical: 2,
+                            }}
+                          >
+                            <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5 }]}>
+                              {label}
+                            </Text>
+                          </View>
+                        ))}
+                        {p.labels.length > 2 && (
+                          <Text style={[styles.muted, { fontSize: 11.5 }]}>
+                            +{p.labels.length - 2}
+                          </Text>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                )}
+              </Pressable>
+              {showQuickActions && (
                 <View
                   style={{
                     flexDirection: 'row',
                     flexWrap: 'wrap',
+                    alignItems: 'center',
                     gap: 8,
-                    paddingHorizontal: 10,
-                    paddingBottom: 8,
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderTopWidth: hairline,
+                    borderTopColor: colors.border,
                   }}
                 >
-                  {pullChecks(p).tone === 'danger' && (
-                    <Action
-                      secondary
-                      label={uiText('View failed checks')}
+                  {failedChecks && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={uiText('View failed checks')}
                       onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'checks')}
-                    />
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 5,
+                        minHeight: 32,
+                        maxWidth: '100%',
+                        paddingHorizontal: 11,
+                        paddingVertical: 5,
+                        borderRadius: 999,
+                        backgroundColor: colors.background,
+                        borderWidth: hairline,
+                        borderColor: colors.error,
+                        opacity: pressed ? 0.65 : 1,
+                      })}
+                    >
+                      <Icon name="error" size={13} color={colors.error} />
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 12.5, fontWeight: '600', color: colors.error }}
+                      >
+                        {uiText('View failed checks')}
+                      </Text>
+                    </Pressable>
                   )}
-                  {p.state === 'open' && !p.draft && p.viewerReviewRequested && (
-                    <Action
-                      secondary
-                      label={uiText('Review changes')}
+                  {reviewRequested && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={uiText('Review changes')}
                       onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'changes')}
-                    />
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 5,
+                        minHeight: 32,
+                        maxWidth: '100%',
+                        paddingHorizontal: 11,
+                        paddingVertical: 5,
+                        borderRadius: 999,
+                        backgroundColor: colors.selection,
+                        borderWidth: hairline,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.65 : 1,
+                      })}
+                    >
+                      <Icon name="changes" size={13} color={colors.accent} />
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent }}
+                      >
+                        {uiText('Review changes')}
+                      </Text>
+                    </Pressable>
                   )}
                 </View>
               )}
-          </View>
-        )}
+            </View>
+          )
+        }}
         ListEmptyComponent={
           busy ? (
             <Text

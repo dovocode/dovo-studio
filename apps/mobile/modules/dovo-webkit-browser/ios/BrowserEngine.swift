@@ -312,35 +312,105 @@ final class BrowserEngine {
 /// Plain UIKit host that shows the web view of one tab. The Expo view embeds this.
 @MainActor
 final class BrowserHostView: UIView {
+  private let topBlurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+  private let topMaskLayer = CAGradientLayer()
+
   var tabId: String? {
     didSet { if tabId != oldValue { refresh() } }
+  }
+
+  var bottomInset: CGFloat = 0 {
+    didSet { if bottomInset != oldValue { applyInsets() } }
+  }
+
+  var darkChrome: Bool = true {
+    didSet { if darkChrome != oldValue { updateTopChrome() } }
   }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     clipsToBounds = true
+    topBlurView.isUserInteractionEnabled = false
+    topMaskLayer.colors = [
+      UIColor.black.cgColor,
+      UIColor.black.cgColor,
+      UIColor.clear.cgColor,
+    ]
+    topMaskLayer.locations = [0, 0.72, 1]
+    topBlurView.layer.mask = topMaskLayer
+    addSubview(topBlurView)
+    updateTopChrome()
     if #available(iOS 17.0, *) { BrowserEngine.shared.attach(self) }
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  private func updateTopChrome() {
+    topBlurView.effect = UIBlurEffect(
+      style: darkChrome ? .systemThinMaterialDark : .systemThinMaterialLight
+    )
+    layoutTopChrome()
+  }
+
+  private func layoutTopChrome() {
+    let topInset = safeAreaInsets.top
+    if topInset > 0 {
+      topBlurView.isHidden = false
+      let frame = CGRect(x: 0, y: 0, width: bounds.width, height: topInset + 12)
+      if topBlurView.frame != frame {
+        topBlurView.frame = frame
+      }
+      if topMaskLayer.frame != topBlurView.bounds {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        topMaskLayer.frame = topBlurView.bounds
+        CATransaction.commit()
+      }
+      bringSubviewToFront(topBlurView)
+    } else {
+      topBlurView.isHidden = true
+    }
+  }
+
+  private func applyInsets() {
+    for subview in subviews {
+      guard let webView = subview as? WKWebView else { continue }
+      if webView.scrollView.contentInset.bottom != bottomInset {
+        webView.scrollView.contentInset.bottom = bottomInset
+      }
+      if webView.scrollView.verticalScrollIndicatorInsets.bottom != bottomInset {
+        webView.scrollView.verticalScrollIndicatorInsets.bottom = bottomInset
+      }
+    }
+  }
 
   func refresh() {
     guard #available(iOS 17.0, *) else { return }
     let tab = BrowserEngine.shared.hostedTab(tabId)
     let webView = tab?.webView
     for subview in subviews where subview !== webView && subview is WKWebView { subview.removeFromSuperview() }
-    guard let tab, let webView else { return }
+    guard let tab, let webView else {
+      layoutTopChrome()
+      return
+    }
     if webView.superview !== self {
       webView.removeFromSuperview()
-      addSubview(webView)
+      insertSubview(webView, belowSubview: topBlurView)
     }
     webView.frame = bounds
+    applyInsets()
+    layoutTopChrome()
     tab.didMoveToHost()
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
     refresh()
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    layoutTopChrome()
   }
 
   override var isHidden: Bool {
@@ -350,6 +420,8 @@ final class BrowserHostView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     for subview in subviews where subview is WKWebView { subview.frame = bounds }
+    applyInsets()
+    layoutTopChrome()
     if #available(iOS 17.0, *) { BrowserEngine.shared.hostedTab(tabId)?.didMoveToHost() }
   }
 }

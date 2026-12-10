@@ -710,121 +710,133 @@ export function WorkContent({
       }
     }
   }
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {selected && (
-        <PageHeader
-          embedded={preview}
-          title={
-            <>
-              <span className="studio-titlebar-project">{repositoryName}</span>
-              <span className="studio-titlebar-divider"> / </span>
-              <span className="studio-titlebar-task">
-                {issue?.issue.title ?? pipeline?.run.title ?? selected}
-              </span>
-            </>
-          }
-          leading={
+  const detailActions = (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 gap-1.5 text-xs"
+        disabled={!readConnected || busy}
+        onClick={() => reload((v) => v + 1)}
+      >
+        <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} /> {uiText('Refresh')}
+      </Button>
+      {(issue || pipeline) && (
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
             <Button
               size="icon"
+              className="size-7"
               variant="ghost"
-              className="size-8"
-              aria-label={preview && mode === 'pipelines' ? 'Back to runs' : `Back to ${mode}`}
-              onClick={() => (onBack ? onBack() : setSelected(''))}
+              aria-label={issue ? 'Issue actions' : 'Pipeline actions'}
+              disabled={!connected || busy || stale || !options || !!workOptionsError}
             >
-              <ArrowLeft className="size-4" />
+              <MoreHorizontal className="size-4" />
             </Button>
-          }
-        >
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-8 gap-1.5 text-xs"
-            disabled={!readConnected || busy}
-            onClick={() => reload((v) => v + 1)}
-          >
-            <RefreshCw className={`size-3.5 ${busy ? 'animate-spin' : ''}`} /> {uiText('Refresh')}
-          </Button>
-          {(issue || pipeline) && (
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <Button
-                  size="icon"
-                  className="size-8"
-                  variant="ghost"
-                  aria-label={issue ? 'Issue actions' : 'Pipeline actions'}
-                  disabled={!connected || busy || stale || !options || !!workOptionsError}
-                >
-                  <MoreHorizontal className="size-4" />
-                </Button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  align="end"
-                  sideOffset={6}
-                  className="z-50 min-w-44 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-xl"
-                >
-                  {issue && (
-                    <>
-                      <DropdownMenu.Item
-                        className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                        onSelect={() => setForm('edit')}
-                      >
-                        Edit issue
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                        onSelect={() => setForm('comment')}
-                      >
-                        Comment
-                      </DropdownMenu.Item>
-                      {options?.provider === 'jira' && (
-                        <DropdownMenu.Item
-                          className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                          onSelect={() => setForm('transition')}
-                        >
-                          Change status
-                        </DropdownMenu.Item>
-                      )}
-                    </>
-                  )}
-                  {pipeline && options?.pipelineActions.includes('run') && (
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              align="end"
+              sideOffset={6}
+              className="z-50 min-w-44 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-xl"
+            >
+              {issue && (
+                <>
+                  <DropdownMenu.Item
+                    className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                    onSelect={() => setForm('edit')}
+                  >
+                    Edit issue
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
+                    className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                    onSelect={() => setForm('comment')}
+                  >
+                    Comment
+                  </DropdownMenu.Item>
+                  {options?.provider === 'jira' && (
                     <DropdownMenu.Item
                       className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                      onSelect={() => setForm('run')}
+                      onSelect={() => setForm('transition')}
                     >
-                      Run pipeline
+                      Change status
                     </DropdownMenu.Item>
                   )}
-                  {pipeline &&
-                    options?.pipelineActions
-                      .filter((action) => action !== 'run')
-                      .filter((action) => pipelineActionAllowed(action, pipeline.run.status))
-                      .map((action) => (
-                        <DropdownMenu.Item
-                          key={action}
-                          className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover data-[disabled]:opacity-40"
-                          disabled={
-                            (action === 'enable' || action === 'disable') &&
-                            !pipeline.run.definition
-                          }
-                          onSelect={() => {
-                            setError('')
-                            setConfirm(action)
-                          }}
-                        >
-                          {action[0]!.toUpperCase() + action.slice(1)}
-                        </DropdownMenu.Item>
-                      ))}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          )}
-        </PageHeader>
+                </>
+              )}
+              {pipeline && options?.pipelineActions.includes('run') && (
+                <DropdownMenu.Item
+                  className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                  onSelect={() => setForm('run')}
+                >
+                  Run pipeline
+                </DropdownMenu.Item>
+              )}
+              {pipeline &&
+                options?.pipelineActions
+                  .filter((action) => action !== 'run')
+                  .filter((action) => pipelineActionAllowed(action, pipeline.run.status))
+                  .map((action) => (
+                    <DropdownMenu.Item
+                      key={action}
+                      className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover data-[disabled]:opacity-40"
+                      disabled={
+                        (action === 'enable' || action === 'disable') && !pipeline.run.definition
+                      }
+                      onSelect={() => {
+                        setError('')
+                        setConfirm(action)
+                      }}
+                    >
+                      {action[0]!.toUpperCase() + action.slice(1)}
+                    </DropdownMenu.Item>
+                  ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       )}
+    </>
+  )
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {selected &&
+        (preview && !onBack ? (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/35 px-5 py-1.5">
+            <span className="min-w-0 truncate text-xs font-medium text-ink-secondary">
+              {repositoryName}
+            </span>
+            <div className="flex shrink-0 items-center gap-1">{detailActions}</div>
+          </div>
+        ) : (
+          <PageHeader
+            embedded={preview}
+            title={
+              <>
+                <span className="studio-titlebar-project">{repositoryName}</span>
+                <span className="studio-titlebar-divider"> / </span>
+                <span className="studio-titlebar-task">
+                  {issue?.issue.title ?? pipeline?.run.title ?? selected}
+                </span>
+              </>
+            }
+            leading={
+              <Button
+                size="icon"
+                variant="ghost"
+                className="size-8"
+                aria-label={preview && mode === 'pipelines' ? 'Back to runs' : `Back to ${mode}`}
+                onClick={() => (onBack ? onBack() : setSelected(''))}
+              >
+                <ArrowLeft className="size-4" />
+              </Button>
+            }
+          >
+            {detailActions}
+          </PageHeader>
+        ))}
       <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto ${pane ? 'studio-page-pane' : ''}`}>
         {!selected && collectionHeader}
-        <div className={selected ? 'px-5 py-5' : 'mx-auto max-w-5xl px-5 py-4'}>
+        <div className={selected ? 'px-5 py-4' : 'mx-auto max-w-5xl px-5 py-4'}>
           {!selected && (
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <div className="relative min-w-48 flex-1">

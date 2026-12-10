@@ -7,7 +7,7 @@ import {
 import { ChevronDown, FileText } from 'lucide-react'
 import { useId, useMemo, type ReactNode } from 'react'
 import { cn } from '../lib/utils'
-import { ChangeCategoryIcon, changeCategories, ChangeTypeFilters } from './change-types'
+import { ChangeCategoryIcon, changeCategories } from './change-types'
 
 const lineCount = (value: number | null | undefined) =>
   value != null && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
@@ -61,7 +61,9 @@ export function ChangeSummary({
     }),
     { additions: null, deletions: null },
   )
-  const categories = changeCategories.filter(({ kind }) => counts.has(kind))
+  const categories = changeCategories.filter(({ kind }) => counts.has(kind) || value === kind)
+  const multiCategory = categories.length > 1 || !!value
+  const singleCategory = !multiCategory && categories.length === 1 ? categories[0] : undefined
   const knownLines = files.some((file) => file.additions != null || file.deletions != null)
   const partialStats =
     files.some((file) => file.additions == null || file.deletions == null) ||
@@ -69,7 +71,7 @@ export function ChangeSummary({
   const count = total ?? files.length
   const label = title ?? `${count} ${count === 1 ? 'file' : 'files'} changed`
   const amounts = (additions: number | null, deletions: number | null) => (
-    <span className="inline-flex items-center gap-2 text-xs tabular-nums">
+    <span className="inline-flex items-center gap-1.5 text-xs tabular-nums">
       {additions !== null && (
         <span className="text-status-success">+{additions.toLocaleString()}</span>
       )}
@@ -82,14 +84,14 @@ export function ChangeSummary({
     <span
       role="img"
       aria-label={`${unit === 'lines' ? `${partialStats ? 'Available changed' : 'Changed'} line` : 'File type'} distribution: ${categories.map(({ kind, label }) => `${label} ${weights.get(kind) ?? 0} ${unit}`).join(', ')}`}
-      className="flex h-2 w-full gap-px overflow-hidden rounded-full bg-muted"
+      className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full bg-surface-inset"
     >
       {categories
         .filter(({ kind }) => (weights.get(kind) ?? 0) > 0)
         .map(({ kind, color }) => (
           <span
             key={kind}
-            className={cn('min-w-1 bg-current', color)}
+            className={cn('min-w-1 rounded-full bg-current', color)}
             style={{ flexGrow: weights.get(kind), flexBasis: 0 }}
           />
         ))}
@@ -101,74 +103,98 @@ export function ChangeSummary({
       className="studio-change-summary"
       data-expanded={expanded}
     >
-      <button
-        type="button"
-        aria-label={label}
-        aria-description={
-          knownLines
-            ? `${totals.additions ?? 'Unknown'} additions, ${totals.deletions ?? 'unknown'} deletions${partialStats ? ', available line counts' : ''}`
-            : undefined
-        }
-        aria-expanded={expanded}
-        aria-controls={bodyId}
-        onClick={() => onExpandedChange(!expanded)}
-        className="studio-change-summary-toggle"
-      >
-        <span aria-hidden className="studio-change-summary-icon">
-          <FileText className="size-5" />
-        </span>
-        <span className="min-w-0 text-left">
-          <span className="block text-sm font-medium break-words text-foreground">{label}</span>
-          {knownLines && amounts(totals.additions, totals.deletions)}
-          {knownLines && partialStats && (
-            <span className="ml-2 text-[0.625rem] text-muted-foreground">available stats</span>
-          )}
-          {total != null && total > files.length && (
-            <span className="block text-[0.625rem] text-muted-foreground">
-              {files.length} of {total} files loaded
-            </span>
-          )}
-        </span>
-        {!expanded && !!files.length && (
-          <span className="studio-change-summary-compact">
-            {distribution}
-            <span className="flex flex-wrap gap-1.5">
-              {categories.map(({ kind, label, color }) => (
-                <span
-                  key={kind}
-                  title={label}
-                  data-selected={value === kind}
-                  aria-label={`${label} ${counts.get(kind)}`}
-                  className={cn('studio-change-category-chip', color)}
-                >
-                  <ChangeCategoryIcon kind={kind} />
-                  <span className="text-foreground">{counts.get(kind)}</span>
-                </span>
-              ))}
-            </span>
+      <div className="studio-change-summary-header flex items-center gap-1">
+        <button
+          type="button"
+          aria-label={label}
+          aria-description={
+            knownLines
+              ? `${totals.additions ?? 'Unknown'} additions, ${totals.deletions ?? 'unknown'} deletions${partialStats ? ', available line counts' : ''}`
+              : undefined
+          }
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          onClick={() => onExpandedChange(!expanded)}
+          className="studio-change-summary-toggle flex-1"
+        >
+          <span aria-hidden className="studio-change-summary-icon">
+            <FileText className="size-4" />
           </span>
-        )}
-        <ChevronDown
-          aria-hidden
-          className={cn(
-            'size-4 shrink-0 self-center text-muted-foreground transition-transform',
-            expanded && 'rotate-180',
+          <span className="min-w-0 text-left">
+            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="text-[13px] font-semibold break-words text-foreground">{label}</span>
+              {singleCategory && (
+                <span className="text-[11px] font-medium text-ink-tertiary">
+                  · {singleCategory.label}
+                </span>
+              )}
+              {knownLines && amounts(totals.additions, totals.deletions)}
+              {knownLines && partialStats && (
+                <span className="text-[10px] text-ink-tertiary">available stats</span>
+              )}
+            </span>
+            {total != null && total > files.length && (
+              <span className="block text-[10px] text-ink-tertiary">
+                {files.length} of {total} files loaded
+              </span>
+            )}
+          </span>
+          {!expanded && !!files.length && multiCategory && (
+            <span className="studio-change-summary-compact">
+              {distribution}
+              <span className="flex flex-wrap gap-1">
+                {categories.map(({ kind, label, color }) => (
+                  <span
+                    key={kind}
+                    title={label}
+                    data-selected={value === kind}
+                    aria-label={`${label} ${counts.get(kind)}`}
+                    className={cn('studio-change-category-chip', color)}
+                  >
+                    <ChangeCategoryIcon kind={kind} />
+                    <span className="text-foreground">{counts.get(kind)}</span>
+                  </span>
+                ))}
+              </span>
+            </span>
           )}
-        />
-      </button>
+          <ChevronDown
+            aria-hidden
+            className={cn(
+              'size-4 shrink-0 self-center text-ink-tertiary transition-transform',
+              expanded && 'rotate-180',
+            )}
+          />
+        </button>
+        {actions && <div className="shrink-0 pr-2.5">{actions}</div>}
+      </div>
       {expanded && (
         <div id={bodyId}>
-          {!!files.length && (
-            <div className="space-y-3 px-3 pb-3" aria-label="Changed file breakdown">
+          {!!files.length && multiCategory && (
+            <div className="space-y-2 px-3 pb-2.5" aria-label="Changed file breakdown">
               {distribution}
-              <div className="studio-change-category-grid">
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Change types">
+                <button
+                  type="button"
+                  aria-pressed={!value}
+                  onClick={() => onChange(undefined)}
+                  className={cn(
+                    'inline-flex h-7 items-center rounded-full border px-2.5 text-xs font-medium tabular-nums transition-colors',
+                    !value
+                      ? 'border-primary/50 bg-primary/10 text-ink-primary'
+                      : 'border-border-hairline bg-surface-l2 text-ink-secondary hover:border-border-default hover:bg-control-hover hover:text-ink-primary',
+                  )}
+                >
+                  All {files.length}
+                </button>
                 {categories.map(({ kind, label, color }) => {
-                  const stat = stats.get(kind)!
+                  const stat = stats.get(kind) ?? { additions: null, deletions: null }
+                  const kindCount = counts.get(kind) ?? 0
                   return (
                     <button
                       key={kind}
                       type="button"
-                      aria-label={`Filter ${label}: ${counts.get(kind)} files`}
+                      aria-label={`Filter ${label}: ${kindCount} files`}
                       aria-description={
                         stat.additions !== null || stat.deletions !== null
                           ? `${stat.additions ?? 'Unknown'} additions, ${stat.deletions ?? 'unknown'} deletions${partialStats ? ', available line counts' : ''}`
@@ -178,36 +204,22 @@ export function ChangeSummary({
                       onClick={() => onChange(value === kind ? undefined : kind)}
                       className={cn('studio-change-category-card', color)}
                     >
-                      <span className="studio-change-category-symbol">
-                        <ChangeCategoryIcon kind={kind} />
-                      </span>
-                      <span className="min-w-0 text-left text-xs text-foreground">
-                        <span className="block truncate">{label}</span>
-                        <span className="text-muted-foreground tabular-nums">
-                          {counts.get(kind)}
-                        </span>
-                      </span>
+                      <ChangeCategoryIcon kind={kind} />
+                      <span className="text-foreground">{label}</span>{' '}
+                      <span className="text-ink-tertiary tabular-nums">{kindCount}</span>
                       {(stat.additions !== null || stat.deletions !== null) && (
-                        <span className="col-span-2 justify-self-end">
-                          {amounts(stat.additions, stat.deletions)}
-                        </span>
+                        <span className="ml-0.5">{amounts(stat.additions, stat.deletions)}</span>
                       )}
                     </button>
                   )
                 })}
               </div>
-              <ChangeTypeFilters
-                files={files}
-                value={value}
-                onChange={onChange}
-                showDistribution={false}
-              />
             </div>
           )}
-          {children}
-          {actions && (
-            <div className="flex justify-end border-t border-border/50 px-2 py-1">{actions}</div>
+          {!!files.length && !multiCategory && !knownLines && (
+            <div className="px-3 pb-2">{distribution}</div>
           )}
+          {children}
         </div>
       )}
     </section>

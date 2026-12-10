@@ -14,12 +14,7 @@ export default function PipelineView(props: StudioViewProps) {
     return <p role="status">This pipeline source is unavailable.</p>
   return (
     <WorkspaceRuntimeScope runtimeId={target.runtimeId}>
-      <PipelinePreview
-        repositoryId={target.repositoryId}
-        id={target.id}
-        url={target.url}
-        onClose={props.onClose}
-      />
+      <PipelinePreview repositoryId={target.repositoryId} id={target.id} url={target.url} />
     </WorkspaceRuntimeScope>
   )
 }
@@ -28,12 +23,10 @@ function PipelinePreview({
   repositoryId,
   id,
   url,
-  onClose,
 }: {
   repositoryId: string
   id: string
   url?: string
-  onClose?: () => void
 }) {
   const { workspace, request, connected } = useWorkspace()
   const repository = workspace.repositories.find((item) => item.id === repositoryId)
@@ -50,7 +43,6 @@ function PipelinePreview({
       initialSourceURL={url}
       connected={connected}
       request={request}
-      onBack={onClose}
     />
   )
 }

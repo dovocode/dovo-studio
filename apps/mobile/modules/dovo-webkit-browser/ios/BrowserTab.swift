@@ -35,6 +35,10 @@ final class BrowserTab: NSObject, WKNavigationDelegate, WKUIDelegate {
     self.engine = engine
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
+    webView.isOpaque = false
+    webView.backgroundColor = .clear
+    webView.scrollView.backgroundColor = .clear
+    webView.scrollView.contentInsetAdjustmentBehavior = .automatic
     webView.navigationDelegate = self
     webView.uiDelegate = self
     webView.allowsBackForwardNavigationGestures = true

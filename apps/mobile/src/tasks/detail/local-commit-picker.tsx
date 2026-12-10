@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import { responses, type LocalCommit } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Action } from '../../ui/controls/action'
@@ -22,7 +22,8 @@ export function LocalCommitPicker({
   const uiText = useInterfaceText()
 
   const { read, connected, connection } = useRuntime()
-  const { styles, colors } = useTheme()
+  const { styles, colors, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const [open, setOpen] = useState(false)
   const [cursor, setCursor] = useState<string>()
   const [retry, setRetry] = useState(0)
@@ -81,11 +82,12 @@ export function LocalCommitPicker({
           setOpen(true)
         }}
         style={({ pressed }) => ({
-          minHeight: 32,
+          flexShrink: 0,
+          minHeight: 34,
           paddingHorizontal: 10,
-          paddingVertical: 5,
-          borderRadius: 8,
-          borderWidth: StyleSheet.hairlineWidth,
+          paddingVertical: 6,
+          borderRadius: 9,
+          borderWidth: hairline,
           borderColor: colors.border,
           backgroundColor: pressed ? colors.selection : colors.surface,
           alignItems: 'center',
@@ -94,7 +96,10 @@ export function LocalCommitPicker({
           transform: [{ scale: !disabled && connected && pressed ? 0.98 : 1 }],
         })}
       >
-        <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
+        <Text
+          numberOfLines={1}
+          style={{ fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.text }}
+        >
           {uiText('Local commits')}
         </Text>
       </Pressable>

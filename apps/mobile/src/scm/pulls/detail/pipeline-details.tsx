@@ -25,7 +25,18 @@ function usePipelineNow(active: boolean) {
   useForegroundInterval(() => setNow(Date.now()), active && focused ? 1000 : null)
   return now
 }
-export function WorkSignal({ status, emphasis = false }: { status: string; emphasis?: boolean }) {
+function tintHex(color: string | undefined, alphaHex: string, fallback: string | undefined) {
+  return color && /^#[0-9a-f]{6}$/i.test(color) ? `${color}${alphaHex}` : fallback
+}
+export function WorkSignal({
+  status,
+  emphasis = false,
+  pill = false,
+}: {
+  status: string
+  emphasis?: boolean
+  pill?: boolean
+}) {
   const { colors, styles } = useTheme()
 
   const signal = pipelineSignal(status)
@@ -37,9 +48,35 @@ export function WorkSignal({ status, emphasis = false }: { status: string; empha
     neutral: colors.muted,
   }[signal.tone]
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        flexShrink: 1,
+        ...(pill
+          ? {
+              paddingHorizontal: 9,
+              paddingVertical: 4,
+              borderRadius: 999,
+              backgroundColor: tintHex(color, '1F', colors.elevated),
+            }
+          : null),
+      }}
+    >
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
-      <Text style={[styles.muted, { color, fontWeight: emphasis ? '600' : '500', flexShrink: 1 }]}>
+      <Text
+        style={[
+          styles.muted,
+          {
+            color,
+            fontSize: pill ? 12 : 12.5,
+            lineHeight: pill ? 15 : 16,
+            fontWeight: emphasis || pill ? '600' : '500',
+            flexShrink: 1,
+          },
+        ]}
+      >
         {signal.label}
       </Text>
     </View>
@@ -57,7 +94,7 @@ function Metadata({ label, value }: { label: string; value?: string }) {
     <View
       style={{
         flexDirection: 'row',
-        gap: 12,
+        gap: 10,
         paddingVertical: 3,
       }}
     >
@@ -65,7 +102,9 @@ function Metadata({ label, value }: { label: string; value?: string }) {
         style={[
           styles.muted,
           {
-            width: 82,
+            width: 76,
+            fontSize: 12.5,
+            lineHeight: 18,
           },
         ]}
       >
@@ -78,7 +117,8 @@ function Metadata({ label, value }: { label: string; value?: string }) {
           {
             flex: 1,
             minWidth: 0,
-            fontSize: 15,
+            fontSize: 13,
+            lineHeight: 18,
           },
         ]}
       >
@@ -107,15 +147,33 @@ function Errors({ errors }: { errors?: string[] }) {
 export function PipelineRunInfo({ run }: { run: ForgePipeline }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors } = useTheme()
-
+  const { styles, colors, highContrast, typography } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const now = usePipelineNow(pipelineSignal(run.status).phase === 'active' && !!run.startedAt)
   const duration = pipelineDuration(run, now)
   return (
-    <View style={[styles.card, { gap: 12, padding: 16 }]}>
-      <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <WorkSignal status={run.status} emphasis />
-        <Text style={styles.muted}>
+    <View
+      style={{
+        backgroundColor: colors.surface,
+        borderRadius: 14,
+        borderWidth: hairline,
+        borderColor: colors.border,
+        padding: 14,
+        gap: 8,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <WorkSignal status={run.status} emphasis pill />
+        <Text
+          style={[styles.muted, { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] }]}
+        >
           <InterfaceText
             values={{
               value0: run.number || run.id,
@@ -126,40 +184,79 @@ export function PipelineRunInfo({ run }: { run: ForgePipeline }) {
           </InterfaceText>
         </Text>
       </View>
-      {run.workflow && <Text style={[styles.muted, { fontWeight: '600' }]}>{run.workflow}</Text>}
-      <Text
-        selectable
-        style={[
-          styles.title,
-          {
-            fontSize: 22,
-            lineHeight: 28,
-          },
-        ]}
+      <View style={{ gap: 2 }}>
+        {run.workflow && (
+          <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, fontWeight: '500' }]}>
+            {run.workflow}
+          </Text>
+        )}
+        <Text
+          selectable
+          style={[
+            styles.title,
+            {
+              fontSize: 17,
+              lineHeight: 22,
+              fontWeight: '600',
+              letterSpacing: -0.2,
+            },
+          ]}
+        >
+          {run.title}
+        </Text>
+      </View>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          columnGap: 10,
+          rowGap: 4,
+          paddingTop: 2,
+        }}
       >
-        {run.title}
-      </Text>
-      <View style={[styles.row, { gap: 12 }]}>
         {!!run.ref && (
-          <View style={[styles.row, { flexShrink: 1 }]}>
-            <Icon name="changes" size={13} color={colors.muted} />
-            <Text selectable style={[styles.muted, { flexShrink: 1 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}>
+            <Icon name="changes" size={12} color={colors.muted} />
+            <Text
+              selectable
+              style={[styles.muted, { fontSize: 12.5, lineHeight: 17, flexShrink: 1 }]}
+            >
               {run.ref}
             </Text>
           </View>
         )}
         {!!run.sha && (
-          <Text selectable style={styles.muted}>
+          <Text
+            selectable
+            style={[
+              styles.muted,
+              {
+                fontSize: 12,
+                lineHeight: 17,
+                fontFamily: typography?.monospaceFontFamily,
+              },
+            ]}
+          >
             {run.sha.slice(0, 8)}
           </Text>
         )}
-        {duration && <Text style={styles.muted}>{duration}</Text>}
+        {duration && (
+          <Text
+            style={[
+              styles.muted,
+              { fontSize: 12.5, lineHeight: 17, fontVariant: ['tabular-nums'] },
+            ]}
+          >
+            {duration}
+          </Text>
+        )}
+        {run.actor && (
+          <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+            <InterfaceText values={{ value0: run.actor }}>{'Triggered by {value0}'}</InterfaceText>
+          </Text>
+        )}
       </View>
-      {run.actor && (
-        <Text style={styles.muted}>
-          <InterfaceText values={{ value0: run.actor }}>{'Triggered by {value0}'}</InterfaceText>
-        </Text>
-      )}
       <Errors errors={run.errors} />
     </View>
   )
@@ -167,12 +264,15 @@ export function PipelineRunInfo({ run }: { run: ForgePipeline }) {
 export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
-
+  const { colors, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const [expanded, setExpanded] = useApplicationState(false)
   return (
     <View
       style={{
+        borderTopWidth: hairline,
+        borderTopColor: colors.border,
+        paddingTop: 4,
         gap: 4,
       }}
     >
@@ -187,7 +287,7 @@ export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
         style={({ pressed }) => [
           styles.row,
           {
-            minHeight: 44,
+            minHeight: 40,
             flexWrap: 'nowrap',
             opacity: pressed ? 0.55 : 1,
           },
@@ -195,10 +295,11 @@ export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
       >
         <Text
           style={[
-            styles.text,
+            styles.muted,
             {
               flex: 1,
-              fontSize: 15,
+              fontSize: 13.5,
+              fontWeight: '600',
             },
           ]}
         >
@@ -217,9 +318,10 @@ export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
             <Text
               selectable
               style={[
-                styles.text,
+                styles.muted,
                 {
-                  fontSize: 15,
+                  fontSize: 13.5,
+                  lineHeight: 19,
                   marginBottom: 8,
                 },
               ]}
@@ -255,8 +357,8 @@ function PipelineJob({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
-
+  const { colors, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const failed = pipelineSignal(job.status).tone === 'danger' || !!job.errors?.length
   const [expanded, setExpanded] = useApplicationState(failed)
   useEffect(() => {
@@ -266,7 +368,7 @@ function PipelineJob({
   return (
     <View
       style={{
-        borderWidth: 1,
+        borderWidth: selected || failed ? 1 : hairline,
         borderColor: selected ? colors.accent : failed ? colors.error : colors.border,
         backgroundColor: colors.surface,
         borderRadius: 12,
@@ -281,47 +383,55 @@ function PipelineJob({
           expanded,
         }}
         onPress={() => setExpanded((value) => !value)}
-        style={({ pressed }) => [
-          styles.row,
-          {
-            flexWrap: 'nowrap',
-            minHeight: 56,
-            padding: 14,
-            opacity: pressed ? 0.55 : 1,
-          },
-        ]}
+        style={({ pressed }) => ({
+          minHeight: 48,
+          padding: 12,
+          gap: 6,
+          opacity: pressed ? 0.68 : 1,
+        })}
       >
         <View
           style={{
-            flex: 1,
-            minWidth: 0,
-            gap: 4,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
           }}
         >
           <Text
             style={[
               styles.text,
               {
+                flex: 1,
+                minWidth: 0,
+                fontSize: 14,
+                lineHeight: 19,
                 fontWeight: '600',
               },
             ]}
           >
             {job.name}
           </Text>
-          <View style={styles.row}>
-            <WorkSignal status={job.status} />
-            {duration && <Text style={styles.muted}>· {duration}</Text>}
-          </View>
-          <PipelineStepProgress job={job} />
+          {duration && (
+            <Text
+              style={[
+                styles.muted,
+                { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+              ]}
+            >
+              {duration}
+            </Text>
+          )}
+          <Icon name={expanded ? 'down' : 'next'} size={12} color={colors.muted} />
         </View>
-        <Icon name={expanded ? 'down' : 'next'} size={13} color={colors.muted} />
+        <WorkSignal status={job.status} />
+        <PipelineStepProgress job={job} />
       </Pressable>
       {expanded && (
         <View
           style={{
-            gap: 14,
-            padding: 14,
-            borderTopWidth: 0.5,
+            gap: 10,
+            padding: 12,
+            borderTopWidth: hairline,
             borderTopColor: colors.border,
           }}
         >
@@ -329,60 +439,91 @@ function PipelineJob({
           {job.steps?.length ? (
             <View
               style={{
-                gap: 12,
+                gap: 9,
               }}
             >
-              {job.steps.map((step) => (
-                <View
-                  key={step.id}
-                  style={{
-                    gap: 4,
-                    paddingLeft: 12,
-                    borderLeftWidth: 2,
-                    borderLeftColor:
-                      pipelineSignal(step.status).tone === 'danger' ? colors.error : colors.border,
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.text,
-                      {
-                        fontSize: 15,
-                      },
-                    ]}
+              {job.steps.map((step) => {
+                const stepTone = pipelineSignal(step.status).tone
+                const stepRailColor = {
+                  success: colors.success,
+                  danger: colors.error,
+                  warning: colors.warning,
+                  info: colors.accent,
+                  neutral: colors.border,
+                }[stepTone]
+                const stepDuration = pipelineDuration(step, now)
+                return (
+                  <View
+                    key={step.id}
+                    style={{
+                      gap: 3,
+                      paddingLeft: 10,
+                      borderLeftWidth: 2,
+                      borderLeftColor: stepRailColor,
+                    }}
                   >
-                    {step.number !== undefined ? `${step.number}. ` : ''}
-                    {step.name}
-                  </Text>
-                  <View style={styles.row}>
-                    <WorkSignal status={step.status} />
-                    {!!pipelineDuration(step, now) && (
-                      <Text style={styles.muted}>· {pipelineDuration(step, now)}</Text>
+                    <Text
+                      style={[
+                        styles.text,
+                        {
+                          fontSize: 13.5,
+                          lineHeight: 18,
+                        },
+                      ]}
+                    >
+                      {step.number !== undefined ? `${step.number}. ` : ''}
+                      {step.name}
+                    </Text>
+                    <View style={[styles.row, { gap: 6 }]}>
+                      <WorkSignal status={step.status} />
+                      {!!stepDuration && (
+                        <Text
+                          style={[
+                            styles.muted,
+                            { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+                          ]}
+                        >
+                          · {stepDuration}
+                        </Text>
+                      )}
+                    </View>
+                    <Errors errors={step.errors} />
+                    {step.url && (
+                      <View style={{ alignItems: 'flex-start' }}>
+                        <Action
+                          secondary
+                          compact
+                          label={uiText('Open {value0} logs', { value0: step.name })}
+                          onPress={() => onOpen(step.url!)}
+                        />
+                      </View>
                     )}
                   </View>
-                  <Errors errors={step.errors} />
-                  {step.url && (
-                    <Action
-                      secondary
-                      label={uiText('Open {value0} logs', { value0: step.name })}
-                      onPress={() => onOpen(step.url!)}
-                    />
-                  )}
-                </View>
-              ))}
+                )
+              })}
             </View>
           ) : (
-            <Text style={styles.muted}>
+            <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
               <InterfaceText>
                 {'The provider did not supply step details for this job.'}
               </InterfaceText>
             </Text>
           )}
-          <Action
-            secondary
-            label={uiText('Open {value0} logs', { value0: job.name })}
-            onPress={() => onOpen(job.url)}
-          />
+          <View
+            style={{
+              alignItems: 'flex-start',
+              borderTopWidth: hairline,
+              borderTopColor: colors.border,
+              paddingTop: 4,
+            }}
+          >
+            <Action
+              secondary
+              compact
+              label={uiText('Open {value0} logs', { value0: job.name })}
+              onPress={() => onOpen(job.url)}
+            />
+          </View>
           <View>
             <Metadata label={uiText('Runner')} value={job.runner} />
             <Metadata label={uiText('Started')} value={date(job.startedAt)} />
@@ -410,7 +551,8 @@ export function PipelineJobs({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors } = useTheme()
+  const { styles, colors, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const [selected, setSelected] = useApplicationState<string | null>(null)
   const columns = pipelineGraphColumns(graph, jobs)
   const impact = pipelineFailureImpact(graph, jobs)
@@ -436,8 +578,11 @@ export function PipelineJobs({
       }}
     >
       {!!failedJobs.length && (
-        <View style={{ gap: 10 }}>
-          <Text accessibilityRole="header" style={[styles.text, { fontWeight: '600' }]}>
+        <View style={{ gap: 8 }}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.muted, { fontSize: 12, lineHeight: 16, fontWeight: '600' }]}
+          >
             {uiText('Failed jobs')}
           </Text>
           {failedJobs.map((job) => (
@@ -452,94 +597,261 @@ export function PipelineJobs({
         </View>
       )}
       {!!columns.length && (
-        <View accessibilityLabel={uiText('Pipeline graph')} style={{ gap: 10 }}>
-          <Text style={styles.text}>
+        <View accessibilityLabel={uiText('Pipeline graph')} style={{ gap: 8 }}>
+          <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, fontWeight: '600' }]}>
             <InterfaceText>{'Workflow'}</InterfaceText>
           </Text>
-          {graphNotice && <Text style={styles.muted}>{graphNotice}</Text>}
+          {graphNotice && (
+            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>{graphNotice}</Text>
+          )}
           {!graph && (
-            <Text style={styles.muted}>
+            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
               <InterfaceText>{'Jobs · dependencies not provided'}</InterfaceText>
             </Text>
           )}
-          <View style={{ gap: 16, paddingVertical: 8 }}>
+          <View style={{ gap: 12, paddingVertical: 2 }}>
             {columns.map((column, index) => (
-              <View key={index} style={{ gap: 12 }}>
+              <View key={index} style={{ gap: 8 }}>
                 {columns.length > 1 && (
                   <Text
-                    style={[styles.muted, { fontSize: 11, fontWeight: '600', letterSpacing: 1 }]}
+                    style={[
+                      styles.muted,
+                      { fontSize: 10.5, lineHeight: 14, fontWeight: '600', letterSpacing: 0.8 },
+                    ]}
                   >
                     <InterfaceText values={{ value0: index + 1 }}>{'STAGE {value0}'}</InterfaceText>
                   </Text>
                 )}
-                {column.map((node) => (
-                  <View
-                    key={node.id}
-                    style={[
-                      styles.card,
-                      {
-                        gap: 8,
-                        borderLeftWidth: impact.affected.has(node.id) ? 3 : 0,
-                        borderLeftColor: impact.failed.has(node.id) ? colors.error : colors.warning,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.text, { fontWeight: '600' }]}>{node.name}</Text>
-                    {impact.affected.has(node.id) && (
-                      <Text
-                        style={{
-                          color: impact.failed.has(node.id) ? colors.error : colors.warning,
-                        }}
+                {column.map((node) => {
+                  const nodeJobs = node.jobIds
+                    .map((id) => jobs.find((job) => job.id === id))
+                    .filter((job): job is ForgePipelineJob => !!job)
+                  const singleJob =
+                    nodeJobs.length === 1 && nodeJobs[0]!.name === node.name
+                      ? nodeJobs[0]
+                      : undefined
+                  const isFailed = impact.failed.has(node.id)
+                  const isAffected = impact.affected.has(node.id)
+                  if (singleJob) {
+                    const isSelected = selected === singleJob.id
+                    const duration = pipelineDuration(singleJob, now)
+                    return (
+                      <Pressable
+                        key={node.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={uiText('View job {value0}', {
+                          value0: singleJob.name,
+                        })}
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => setSelected(singleJob.id)}
+                        style={({ pressed }) => ({
+                          padding: 12,
+                          gap: 6,
+                          borderRadius: 12,
+                          backgroundColor: isSelected ? colors.selection : colors.surface,
+                          borderWidth: isSelected ? 1 : hairline,
+                          borderColor: isSelected
+                            ? colors.accent
+                            : isFailed
+                              ? colors.error
+                              : isAffected
+                                ? colors.warning
+                                : colors.border,
+                          borderLeftWidth: isAffected ? 3 : isSelected ? 1 : hairline,
+                          borderLeftColor: isFailed
+                            ? colors.error
+                            : isAffected
+                              ? colors.warning
+                              : isSelected
+                                ? colors.accent
+                                : colors.border,
+                          opacity: pressed ? 0.72 : 1,
+                        })}
                       >
-                        {impact.failed.has(node.id)
-                          ? uiText('Failed stage')
-                          : uiText('Depends on failed stage')}
-                      </Text>
-                    )}
-                    {!!node.needs.length && (
-                      <Text style={styles.muted}>
-                        <InterfaceText values={{ value0: node.needs.join(', ') }}>
-                          {'After {value0}'}
-                        </InterfaceText>
-                      </Text>
-                    )}
-                    {node.jobIds.map((id) => {
-                      const job = jobs.find((job) => job.id === id)
-                      return (
-                        job && (
-                          <Pressable
-                            key={id}
-                            accessibilityRole="button"
-                            accessibilityLabel={uiText('View job {value0}', { value0: job.name })}
-                            accessibilityState={{ selected: selected === id }}
-                            onPress={() => setSelected(id)}
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.text,
+                              {
+                                flex: 1,
+                                minWidth: 0,
+                                fontSize: 14,
+                                lineHeight: 19,
+                                fontWeight: '600',
+                              },
+                            ]}
+                          >
+                            {node.name}
+                          </Text>
+                          {duration && (
+                            <Text
+                              style={[
+                                styles.muted,
+                                { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+                              ]}
+                            >
+                              {duration}
+                            </Text>
+                          )}
+                          <Icon name="next" size={12} color={colors.muted} />
+                        </View>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            columnGap: 8,
+                            rowGap: 2,
+                          }}
+                        >
+                          <WorkSignal status={singleJob.status} />
+                          {isAffected && (
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                lineHeight: 16,
+                                color: isFailed ? colors.error : colors.warning,
+                              }}
+                            >
+                              {isFailed
+                                ? uiText('Failed stage')
+                                : uiText('Depends on failed stage')}
+                            </Text>
+                          )}
+                          {!!node.needs.length && (
+                            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                              <InterfaceText values={{ value0: node.needs.join(', ') }}>
+                                {'After {value0}'}
+                              </InterfaceText>
+                            </Text>
+                          )}
+                        </View>
+                        <PipelineStepProgress job={singleJob} />
+                      </Pressable>
+                    )
+                  }
+                  return (
+                    <View
+                      key={node.id}
+                      style={{
+                        backgroundColor: colors.surface,
+                        borderRadius: 12,
+                        borderWidth: hairline,
+                        borderColor: isFailed
+                          ? colors.error
+                          : isAffected
+                            ? colors.warning
+                            : colors.border,
+                        borderLeftWidth: isAffected ? 3 : hairline,
+                        borderLeftColor: isFailed
+                          ? colors.error
+                          : isAffected
+                            ? colors.warning
+                            : colors.border,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <View
+                        style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 8, gap: 3 }}
+                      >
+                        <Text
+                          style={[styles.text, { fontSize: 14, lineHeight: 19, fontWeight: '600' }]}
+                        >
+                          {node.name}
+                        </Text>
+                        {isAffected && (
+                          <Text
                             style={{
-                              padding: 10,
-                              gap: 8,
-                              minHeight: 44,
-                              backgroundColor: selected === id ? colors.selection : colors.elevated,
-                              borderRadius: 8,
-                              borderWidth: 1,
-                              borderColor: selected === id ? colors.accent : colors.border,
+                              fontSize: 12,
+                              lineHeight: 16,
+                              color: isFailed ? colors.error : colors.warning,
                             }}
                           >
-                            {job.name !== node.name && <Text style={styles.text}>{job.name}</Text>}
-                            <View style={[styles.row, { justifyContent: 'space-between' }]}>
+                            {isFailed ? uiText('Failed stage') : uiText('Depends on failed stage')}
+                          </Text>
+                        )}
+                        {!!node.needs.length && (
+                          <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                            <InterfaceText values={{ value0: node.needs.join(', ') }}>
+                              {'After {value0}'}
+                            </InterfaceText>
+                          </Text>
+                        )}
+                      </View>
+                      {nodeJobs.map((job) => (
+                        <View key={job.id}>
+                          <View style={{ height: hairline, backgroundColor: colors.border }} />
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={uiText('View job {value0}', { value0: job.name })}
+                            accessibilityState={{ selected: selected === job.id }}
+                            onPress={() => setSelected(job.id)}
+                            style={({ pressed }) => ({
+                              paddingHorizontal: 12,
+                              paddingVertical: 10,
+                              gap: 6,
+                              minHeight: 44,
+                              backgroundColor:
+                                selected === job.id ? colors.selection : 'transparent',
+                              opacity: pressed ? 0.72 : 1,
+                            })}
+                          >
+                            {job.name !== node.name && (
+                              <Text
+                                style={[
+                                  styles.text,
+                                  { fontSize: 13.5, lineHeight: 18, fontWeight: '500' },
+                                ]}
+                              >
+                                {job.name}
+                              </Text>
+                            )}
+                            <View
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
                               <WorkSignal status={job.status} />
-                              <Text style={styles.muted}>{pipelineDuration(job, now)}</Text>
+                              <Text
+                                style={[
+                                  styles.muted,
+                                  { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+                                ]}
+                              >
+                                {pipelineDuration(job, now)}
+                              </Text>
                             </View>
                             <PipelineStepProgress job={job} />
                           </Pressable>
-                        )
-                      )
-                    })}
-                    {!node.jobIds.length && (
-                      <Text style={styles.muted}>
-                        <InterfaceText>{'Not reported'}</InterfaceText>
-                      </Text>
-                    )}
-                  </View>
-                ))}
+                        </View>
+                      ))}
+                      {!nodeJobs.length && (
+                        <View
+                          style={{
+                            borderTopWidth: hairline,
+                            borderTopColor: colors.border,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                          }}
+                        >
+                          <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+                            <InterfaceText>{'Not reported'}</InterfaceText>
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  )
+                })}
               </View>
             ))}
           </View>
@@ -549,10 +861,12 @@ export function PipelineJobs({
       <Text
         accessibilityRole="header"
         style={[
-          styles.text,
+          styles.muted,
           {
+            fontSize: 12,
+            lineHeight: 16,
             fontWeight: '600',
-            paddingBottom: 6,
+            paddingTop: 4,
           },
         ]}
       >

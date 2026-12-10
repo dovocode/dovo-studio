@@ -81,11 +81,11 @@ export function PipelineDetail({
     [active ? 'Elapsed' : 'Duration', duration],
   ]
   return (
-    <article ref={panel} className="mx-auto max-w-4xl space-y-5" aria-label="Pipeline details">
-      <header className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center gap-3">
+    <article ref={panel} className="mx-auto max-w-4xl space-y-4" aria-label="Pipeline details">
+      <header className="space-y-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/75 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <PipelineState status={run.status} />
-          <span className="text-xs text-muted-foreground">
+          <span className="font-mono text-xs tabular-nums text-ink-tertiary">
             Run {run.number || run.id}
             {run.attempt ? ` · Attempt ${run.attempt}` : ''}
           </span>
@@ -94,48 +94,58 @@ export function PipelineDetail({
             href={run.url}
             target="_blank"
             rel="noreferrer"
-            className="ml-auto inline-flex items-center gap-1.5 rounded py-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
           >
             Open run and logs <ExternalLink className="size-3.5 shrink-0" />
           </a>
         </div>
-        <div className="space-y-1">
-          {run.workflow && (
-            <p className="text-xs font-medium text-muted-foreground">{run.workflow}</p>
-          )}
-          <h2 className="break-words text-xl font-semibold tracking-tight">{run.title}</h2>
+        <div className="space-y-0.5">
+          {run.workflow && <p className="text-xs font-medium text-ink-secondary">{run.workflow}</p>}
+          <h2 className="break-words text-lg font-semibold tracking-tight text-ink-primary">
+            {run.title}
+          </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-ink-secondary">
           {run.ref && (
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <GitBranch className="size-3.5 shrink-0" />
+              <GitBranch className="size-3.5 shrink-0 text-ink-tertiary" />
               <span className="break-all">{run.ref}</span>
+            </span>
+          )}
+          {run.sha && (
+            <span
+              className="rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary"
+              title={run.sha}
+            >
+              {run.sha.slice(0, 8)}
             </span>
           )}
           {duration && (
             <span className="inline-flex items-center gap-1.5 tabular-nums">
-              <Clock3 className="size-3.5" />
+              <Clock3 className="size-3.5 text-ink-tertiary" />
               {active ? 'Running for ' : ''}
               {duration}
             </span>
           )}
           {run.actor && <span>Triggered by {run.actor}</span>}
-          {run.sha && (
-            <span className="font-mono" title={run.sha}>
-              {run.sha.slice(0, 8)}
-            </span>
-          )}
         </div>
         {jobsReady && failedJobs > 0 && (
-          <Button variant="outline" size="sm" onClick={() => selectJob(orderedJobs[0].id)}>
-            {uiText('View first failed job')}
-          </Button>
+          <div className="pt-0.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => selectJob(orderedJobs[0].id)}
+            >
+              {uiText('View first failed job')}
+            </Button>
+          </div>
         )}
       </header>
       {comparison}
       <WorkTaskLinks key={run.url} repositoryId={repositoryId} source={run} disabled={disabled} />
       {notice && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-xs text-ink-secondary">
           {notice}
         </p>
       )}
@@ -146,12 +156,12 @@ export function PipelineDetail({
       )}
       {jobsStatus}
       {jobsReady && (
-        <section aria-label="Pipeline jobs" className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-sm font-medium">
+        <section aria-label="Pipeline jobs" className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xs font-semibold text-ink-secondary">
               {failedJobs ? `${failedJobs} failed ${failedJobs === 1 ? 'job' : 'jobs'}` : 'Jobs'}
             </h3>
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs tabular-nums text-ink-tertiary">
               {jobs.length}
               {detail.next ? '+' : ''} {jobs.length === 1 && !detail.next ? 'job' : 'jobs'}
             </span>
@@ -161,7 +171,7 @@ export function PipelineDetail({
               <PipelineJob key={job.id} job={job} now={now} selected={selectedJob === job.id} />
             ))}
             {!jobs.length && (
-              <p className="p-4 text-sm text-muted-foreground">
+              <p className="p-4 text-sm text-ink-secondary">
                 {active
                   ? 'Jobs will appear when the runner reports them. Refresh to check for updates.'
                   : 'No jobs were returned for this run.'}
@@ -169,34 +179,42 @@ export function PipelineDetail({
             )}
           </div>
           {detail.next && (
-            <Button disabled={loading} variant="outline" size="sm" onClick={onMore}>
+            <Button
+              disabled={loading}
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={onMore}
+            >
               More jobs
             </Button>
           )}
         </section>
       )}
-      <details className="border-t pt-3">
-        <summary className="cursor-pointer py-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+      <details className="border-t border-border-hairline pt-3">
+        <summary className="cursor-pointer py-1.5 text-xs font-medium text-ink-secondary hover:text-ink-primary">
           Run details
         </summary>
         {run.commitMessage && (
-          <p className="my-3 whitespace-pre-wrap break-words text-sm text-muted-foreground">
+          <p className="my-3 whitespace-pre-wrap break-words text-sm text-ink-secondary">
             {run.commitMessage}
           </p>
         )}
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-3 sm:grid-cols-3">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3.5 py-3 sm:grid-cols-3">
           {metadata.map(([label, value]) =>
             value ? (
-              <div key={label} className="min-w-0 space-y-1">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="break-words text-sm">{value}</dd>
+              <div key={label} className="min-w-0 space-y-0.5">
+                <dt className="text-[11px] text-ink-tertiary">{label}</dt>
+                <dd className="break-words text-xs text-ink-primary">{value}</dd>
               </div>
             ) : null,
           )}
           {run.sha && (
-            <div className="col-span-full min-w-0 space-y-1">
-              <dt className="text-xs text-muted-foreground">Commit</dt>
-              <dd className="break-all font-mono text-xs select-text">{run.sha}</dd>
+            <div className="col-span-full min-w-0 space-y-0.5">
+              <dt className="text-[11px] text-ink-tertiary">Commit</dt>
+              <dd className="break-all font-mono text-xs text-ink-secondary select-text">
+                {run.sha}
+              </dd>
             </div>
           )}
         </dl>
@@ -224,29 +242,39 @@ function PipelineJob({
       id={`pipeline-job-${job.id}`}
       tabIndex={-1}
       aria-label={`Job ${job.name}`}
-      className={`overflow-hidden rounded-xl border bg-card ${selected ? 'ring-2 ring-primary/40' : failed ? 'border-destructive/40' : ''}`}
+      className={`overflow-hidden rounded-[var(--radius-card)] border bg-surface-l2/75 ${
+        selected
+          ? 'border-primary/50 ring-1 ring-primary/35'
+          : failed
+            ? 'border-status-danger/40'
+            : 'border-border-hairline'
+      }`}
     >
       <button
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        className="flex w-full min-w-0 flex-wrap items-center gap-3 p-3 text-left transition-colors hover:bg-muted/40 sm:p-4"
+        className="flex w-full min-w-0 flex-col gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-control-hover/50"
       >
-        <ChevronDown
-          className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? '' : '-rotate-90'}`}
-        />
-        <span className="min-w-20 flex-1 break-words text-sm font-medium">{job.name}</span>
-        <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-          {duration && (
-            <span className="text-xs tabular-nums text-muted-foreground">{duration}</span>
-          )}
-          <PipelineState status={job.status} />
-        </span>
-        <PipelineStepProgress job={job} />
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5">
+          <ChevronDown
+            className={`size-3.5 shrink-0 text-ink-tertiary transition-transform ${expanded ? '' : '-rotate-90'}`}
+          />
+          <span className="min-w-20 flex-1 break-words text-[13px] font-medium text-ink-primary">
+            {job.name}
+          </span>
+          <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
+            {duration && <span className="text-xs tabular-nums text-ink-tertiary">{duration}</span>}
+            <PipelineState status={job.status} />
+          </span>
+        </div>
+        <div className="w-full pl-6">
+          <PipelineStepProgress job={job} />
+        </div>
       </button>
       {expanded && (
-        <div className="space-y-4 border-t bg-muted/10 p-3 sm:p-4 sm:pl-11">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+        <div className="space-y-3 border-t border-border-hairline bg-surface-inset/40 px-3.5 py-3 sm:pl-9">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-tertiary">
             {job.runner && <span className="min-w-0 break-words">Runner · {job.runner}</span>}
             {job.startedAt && <span>Started {formatPipelineDate(job.startedAt)}</span>}
             {job.completedAt && <span>Finished {formatPipelineDate(job.completedAt)}</span>}
@@ -255,25 +283,27 @@ function PipelineJob({
               href={job.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 underline underline-offset-4"
+              className="inline-flex items-center gap-1.5 text-ink-secondary underline-offset-4 hover:text-ink-primary hover:underline"
             >
               Open job logs <ExternalLink className="size-3 shrink-0" />
             </a>
           </div>
           <PipelineErrors errors={job.errors} />
           {job.steps?.length ? (
-            <ol aria-label={`${job.name} steps`} className="divide-y divide-border/60">
+            <ol aria-label={`${job.name} steps`} className="divide-y divide-border-hairline">
               {job.steps.map((step) => (
-                <li key={step.id} className="space-y-2 py-2.5">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                <li key={step.id} className="space-y-1.5 py-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
                     {step.number !== undefined && (
-                      <span className="w-4 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                      <span className="w-4 shrink-0 text-right text-xs tabular-nums text-ink-tertiary">
                         {step.number}
                       </span>
                     )}
-                    <span className="min-w-20 flex-1 break-words text-sm">{step.name}</span>
-                    <span className="ml-auto flex flex-wrap justify-end gap-x-3 gap-y-1">
-                      <span className="text-xs tabular-nums text-muted-foreground">
+                    <span className="min-w-20 flex-1 break-words text-[13px] text-ink-primary">
+                      {step.name}
+                    </span>
+                    <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
+                      <span className="text-xs tabular-nums text-ink-tertiary">
                         {pipelineDuration(step, now)}
                       </span>
                       <PipelineState status={step.status} />
@@ -286,7 +316,7 @@ function PipelineJob({
                       href={step.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-muted-foreground underline"
+                      className="inline-flex items-center gap-1 text-xs text-ink-secondary underline-offset-4 hover:text-ink-primary hover:underline"
                     >
                       Open step logs <ExternalLink className="size-3" />
                     </a>
@@ -295,7 +325,7 @@ function PipelineJob({
               ))}
             </ol>
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ink-secondary">
               Step details were not provided for this job. Open its logs for the full output.
             </p>
           )}

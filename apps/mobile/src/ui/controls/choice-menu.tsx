@@ -24,7 +24,9 @@ import type { ChoiceProps } from './choice'
 /** Short choices stay anchored to their control instead of opening another sheet. */
 export function ChoiceMenu(props: ChoiceProps) {
   const uiText = useInterfaceText()
-  const { colors, mode: appearanceMode } = useTheme()
+  const { colors, mode: appearanceMode, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
+  const pill = !!props.pill
 
   const [width, setWidth] = useApplicationState<number | undefined>(undefined)
   const selectedIcon = props.items.find((item) => item.id === props.value)?.icon
@@ -37,9 +39,15 @@ export function ChoiceMenu(props: ChoiceProps) {
       onLayout={({ nativeEvent }) => setWidth(Math.floor(nativeEvent.layout.width))}
       style={{
         minWidth: 0,
-        minHeight: 44,
-        borderRadius: designTokens.radius.control,
-        backgroundColor: props.compact || props.quiet ? 'transparent' : colors.surface,
+        minHeight: pill ? 34 : 44,
+        borderRadius: pill ? 9 : designTokens.radius.control,
+        borderWidth: pill ? hairline : 0,
+        borderColor: colors.border,
+        backgroundColor: pill
+          ? colors.surface
+          : props.compact || props.quiet
+            ? 'transparent'
+            : colors.surface,
         opacity: props.disabled ? 0.45 : 1,
       }}
     >
@@ -49,7 +57,7 @@ export function ChoiceMenu(props: ChoiceProps) {
         colorScheme={appearanceMode}
         style={{
           width: '100%',
-          minHeight: 44,
+          minHeight: pill ? 34 : 44,
         }}
       >
         <Menu
@@ -65,14 +73,14 @@ export function ChoiceMenu(props: ChoiceProps) {
               spacing={6}
               modifiers={[
                 padding({
-                  horizontal: props.compact || props.quiet ? 4 : 12,
-                  vertical: 8,
+                  horizontal: pill ? 10 : props.compact || props.quiet ? 4 : 12,
+                  vertical: pill ? 6 : 8,
                 }),
                 frame({
                   width,
                   alignment: 'leading',
                 }),
-                frame({ minHeight: 44, alignment: 'leading' }),
+                frame({ minHeight: pill ? 34 : 44, alignment: 'leading' }),
                 contentShape(shapes.rectangle(), ['interaction', 'accessibility']),
               ]}
             >
@@ -80,18 +88,26 @@ export function ChoiceMenu(props: ChoiceProps) {
               {selectedIcon && (
                 <NativeIcon
                   name={selectedIcon}
-                  size={18}
-                  color={props.compact || props.quiet ? colors.accent : colors.text}
+                  size={pill ? 14 : 18}
+                  color={
+                    pill ? colors.text : props.compact || props.quiet ? colors.accent : colors.text
+                  }
                 />
               )}
               <Text
                 modifiers={[
                   font({
-                    textStyle: props.compact || props.quiet ? 'subheadline' : 'body',
+                    textStyle: pill
+                      ? 'footnote'
+                      : props.compact || props.quiet
+                        ? 'subheadline'
+                        : 'body',
                     weight: 'medium',
                   }),
-                  foregroundStyle(props.compact || props.quiet ? colors.accent : colors.text),
-                  props.compact && !props.quiet ? lineLimit(1) : lineLimit(),
+                  foregroundStyle(
+                    pill ? colors.text : props.compact || props.quiet ? colors.accent : colors.text,
+                  ),
+                  pill || (props.compact && !props.quiet) ? lineLimit(1) : lineLimit(),
                 ]}
               >
                 {selected}

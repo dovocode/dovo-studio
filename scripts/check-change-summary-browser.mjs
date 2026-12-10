@@ -147,14 +147,19 @@ try {
     'An unknown side is not shown as zero',
   )
   assert.equal(await summary.getByText('1 of 10 files loaded', { exact: true }).count(), 1)
-  await summary.getByRole('button', { name: 'Filter Code: 1 files', exact: true }).waitFor()
+  assert.equal(
+    await summary.locator('.studio-change-category-card').count(),
+    0,
+    'Single-category summaries omit redundant category filter pills',
+  )
+  assert.equal(await summary.getByText('· Code', { exact: true }).count(), 1)
   await page.evaluate(() => {
     window.partialTotal = undefined
     window.setSummaryFiles([{ path: 'image.png', additions: null, deletions: null }])
   })
   await summary.getByRole('button', { name: '1 file changed', exact: true }).waitFor()
   assert.equal(
-    await summary.locator('.studio-change-category-card').getByText('+0', { exact: true }).count(),
+    await summary.getByText('+0', { exact: true }).count(),
     0,
     'Unknown binary line counts remain unknown',
   )

@@ -1,12 +1,12 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
-import { Linking, View } from 'react-native'
+import { Linking, Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import type { LinkTarget } from '@dovo/studio-core/links'
 import { RuntimeRoute } from '../../shell/runtime-route'
 import { linkTargetHref } from '../../ui/content/app-link-target'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
-import { Action } from '../../ui/controls/action'
+import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { WorkItemScreen } from './work-item'
@@ -22,31 +22,81 @@ export default function PipelinePreview({
 
   const sheet = useRef<SheetHandle>(null)
   const [error, setError] = useState('')
-  const { styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   if (target.kind !== 'pipeline') return null
   const close = () => sheet.current?.dismiss()
+  const hairline = highContrast ? 1 : 0.5
+  const detailsLabel = uiText('Open details')
+  const urlLabel = uiText('Open URL')
   return (
     <Sheet
       title={uiText('Pipeline preview')}
       ref={sheet}
-      presentation="dialog"
       scrollable={false}
       onClose={onClose}
       footer={
         <View style={{ gap: 8 }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <Action
-              label={uiText('Open details')}
-              secondary
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Pressable
+              testID={detailsLabel}
+              accessibilityRole="button"
+              accessibilityLabel={detailsLabel}
               onPress={() => sheet.current?.dismiss(() => router.push(linkTargetHref(target)))}
-            />
-            <Action
-              label={uiText('Open URL')}
-              secondary
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 42,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                borderRadius: 12,
+                borderWidth: hairline,
+                borderColor: colors.border,
+                backgroundColor: pressed ? colors.selection : colors.elevated,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                opacity: pressed ? 0.85 : 1,
+              })}
+            >
+              <Icon name="steer" size={14} color={colors.text} />
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 14, lineHeight: 18, fontWeight: '600', color: colors.text }}
+              >
+                {detailsLabel}
+              </Text>
+            </Pressable>
+            <Pressable
+              testID={urlLabel}
+              accessibilityRole="button"
+              accessibilityLabel={urlLabel}
               onPress={() => {
                 void Linking.openURL(target.url).catch((cause: unknown) => setError(String(cause)))
               }}
-            />
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 42,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                borderRadius: 12,
+                borderWidth: hairline,
+                borderColor: colors.border,
+                backgroundColor: pressed ? colors.selection : colors.surface,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                opacity: pressed ? 0.85 : 1,
+              })}
+            >
+              <Icon name="external" size={14} color={colors.accent} />
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 14, lineHeight: 18, fontWeight: '600', color: colors.accent }}
+              >
+                {urlLabel}
+              </Text>
+            </Pressable>
           </View>
           {!!error && (
             <Text accessibilityRole="alert" style={styles.error}>
@@ -56,7 +106,7 @@ export default function PipelinePreview({
         </View>
       }
     >
-      <View style={{ height: 520, minHeight: 0, flexShrink: 1 }}>
+      <View style={{ flex: 1, minHeight: 0 }}>
         <RuntimeRoute
           runtimeId={target.runtimeId}
           repositoryId={target.repositoryId}

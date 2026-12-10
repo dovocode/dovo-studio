@@ -137,6 +137,12 @@ public class DovoWebKitBrowserModule: Module {
       Prop("tabId") { (view: DovoWebKitBrowserView, tabId: String?) in
         view.host.tabId = tabId
       }
+      Prop("bottomInset") { (view: DovoWebKitBrowserView, value: Double?) in
+        view.host.bottomInset = CGFloat(max(0, value ?? 0))
+      }
+      Prop("darkChrome") { (view: DovoWebKitBrowserView, value: Bool?) in
+        view.host.darkChrome = value ?? true
+      }
     }
   }
 }

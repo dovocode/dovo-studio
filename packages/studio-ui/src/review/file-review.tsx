@@ -83,11 +83,11 @@ export function FileReviewControls({
               </span>
             </span>
           </label>
-          <div className="inline-flex items-center">
+          <div className="inline-flex items-center overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/80">
             <Button
               size="sm"
               variant="ghost"
-              className="size-7 p-0 text-ink-secondary hover:text-ink-primary"
+              className="size-6 rounded-none p-0 text-ink-secondary hover:text-ink-primary"
               aria-label="Previous file"
               title="Previous file (k)"
               disabled={navigationDisabled || index <= 0}
@@ -98,10 +98,11 @@ export function FileReviewControls({
             >
               <ChevronLeft aria-hidden="true" className="size-3.5" />
             </Button>
+            <span aria-hidden="true" className="h-3.5 w-px bg-border-hairline" />
             <Button
               size="sm"
               variant="ghost"
-              className="size-7 p-0 text-ink-secondary hover:text-ink-primary"
+              className="size-6 rounded-none p-0 text-ink-secondary hover:text-ink-primary"
               aria-label="Next file"
               title="Next file (j)"
               disabled={navigationDisabled || index < 0 || index >= files.length - 1}

@@ -14,6 +14,8 @@ type ActionProps = {
   variant?: 'default' | 'outline' | 'ghost'
   /** Full-width primary call to action, e.g. the one decision on a form. */
   wide?: boolean
+  /** Compact rounded button proportions for inline detail bars. */
+  compact?: boolean
   icon?: IconName
 }
 export function Action(props: ActionProps) {
@@ -50,6 +52,7 @@ function TextAction({
   secondary = false,
   variant = secondary ? 'ghost' : 'default',
   wide = false,
+  compact = false,
   destructive: dangerous = false,
 }: ActionProps) {
   const { colors } = useTheme()
@@ -74,13 +77,13 @@ function TextAction({
         maxWidth: '100%',
         flexShrink: 1,
         alignSelf: wide ? 'stretch' : 'flex-start',
-        minHeight: wide ? 50 : 44,
+        minHeight: compact ? 42 : wide ? 50 : 44,
         // Text-only actions align with the content they belong to; the hit area stays 44pt.
-        paddingHorizontal: variant === 'ghost' && !wide ? 0 : 16,
-        paddingVertical: 10,
+        paddingHorizontal: variant === 'ghost' && !wide ? 0 : compact ? 14 : 16,
+        paddingVertical: compact ? 9 : 10,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: 999,
+        borderRadius: compact ? 12 : 999,
         borderWidth: variant === 'outline' ? 1 : 0,
         borderColor: colors.border,
         backgroundColor: filled
@@ -98,7 +101,7 @@ function TextAction({
     >
       <Text
         style={{
-          fontSize: 15,
+          fontSize: compact ? 14 : 15,
           fontWeight: '600',
           color: !filled
             ? danger

@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, Pressable, ScrollView, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import {
   compareCodeReviews,
@@ -42,7 +42,8 @@ export function CodeReviewReport({
   const uiText = useInterfaceText()
 
   const { snapshot, connected } = useRuntime(),
-    { styles, colors } = useTheme()
+    { styles, colors, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const [agentId, setAgentId] = useState(''),
     [selectedId, setSelectedId] = useState(''),
     [expandedCommand, setExpandedCommand] = useState(''),
@@ -67,34 +68,43 @@ export function CodeReviewReport({
     editing ||
     task.status === 'running' ||
     latest?.status === 'running'
-  const chipStyle = (pressed: boolean, active = false, primary = false, isDisabled = false) => ({
-    minHeight: 34,
+  const chipStyle = (
+    pressed: boolean,
+    active = false,
+    tone: 'default' | 'accent' | 'primary' = 'default',
+    isDisabled = false,
+  ) => ({
+    flexShrink: 0,
+    minHeight: 30,
     paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 9,
-    borderWidth: primary ? 0 : StyleSheet.hairlineWidth,
-    borderColor: active ? colors.accent : colors.border,
-    backgroundColor: primary
-      ? colors.action
-      : active || pressed
-        ? colors.selection
-        : colors.surface,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: tone === 'primary' ? 0 : hairline,
+    borderColor: active || tone === 'accent' ? colors.accent : colors.border,
+    backgroundColor:
+      tone === 'primary'
+        ? colors.action
+        : active || pressed
+          ? colors.selection
+          : tone === 'accent'
+            ? (colors.elevated ?? colors.surface)
+            : colors.surface,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     opacity: isDisabled ? 0.45 : pressed ? 0.8 : 1,
     transform: [{ scale: !isDisabled && pressed ? 0.98 : 1 }],
   })
   const controls = (
-    <View style={{ gap: 8, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 6 }}>
+    <View style={{ gap: 6, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 4 }}>
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           backgroundColor: colors.surface,
           borderRadius: 10,
-          borderWidth: StyleSheet.hairlineWidth,
+          borderWidth: hairline,
           borderColor: colors.border,
-          padding: 3,
+          padding: 2,
           gap: 2,
         }}
       >
@@ -119,10 +129,10 @@ export function CodeReviewReport({
               onPress={() => onTab(value)}
               style={({ pressed }) => ({
                 flex: 1,
-                minHeight: 34,
+                minHeight: 32,
                 paddingHorizontal: 8,
-                paddingVertical: 6,
-                borderRadius: 7,
+                paddingVertical: 5,
+                borderRadius: 8,
                 backgroundColor: active
                   ? colors.background
                   : pressed
@@ -136,7 +146,7 @@ export function CodeReviewReport({
               <Text
                 numberOfLines={1}
                 style={{
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: active ? '600' : '500',
                   color: active ? colors.text : colors.muted,
                 }}
@@ -164,10 +174,10 @@ export function CodeReviewReport({
             unstable_pressDelay={0}
             onPress={() => onScope(scope === 'working' ? 'branch' : 'working')}
             style={({ pressed }) =>
-              chipStyle(pressed, scope === 'branch', false, editing || review.busy)
+              chipStyle(pressed, scope === 'branch', 'default', editing || review.busy)
             }
           >
-            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
               {scope === 'branch' ? uiText('Branch + local edits') : uiText('Local edits')}
             </Text>
           </Pressable>
@@ -200,10 +210,15 @@ export function CodeReviewReport({
             })
           }}
           style={({ pressed }) =>
-            chipStyle(pressed, false, true, disabled || (scope === 'working' && !task.files.length))
+            chipStyle(
+              pressed,
+              false,
+              'accent',
+              disabled || (scope === 'working' && !task.files.length),
+            )
           }
         >
-          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.onAccent }}>
+          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
             {latest?.status === 'running'
               ? uiText('Reviewing…')
               : latest
@@ -220,9 +235,9 @@ export function CodeReviewReport({
           accessibilityState={{ expanded: optionsOpen }}
           unstable_pressDelay={0}
           onPress={() => setOptionsOpen(!optionsOpen)}
-          style={({ pressed }) => chipStyle(pressed, optionsOpen, false, false)}
+          style={({ pressed }) => chipStyle(pressed, optionsOpen, 'default', false)}
         >
-          <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: colors.muted }}>
             {optionsOpen ? uiText('Hide review options') : uiText('Review options')}
           </Text>
         </Pressable>
@@ -235,9 +250,12 @@ export function CodeReviewReport({
             disabled={review.busy || !connected}
             unstable_pressDelay={0}
             onPress={() => void review.run('stop', { reviewId: latest.id })}
-            style={({ pressed }) => chipStyle(pressed, false, false, review.busy || !connected)}
+            style={({ pressed }) => chipStyle(pressed, false, 'default', review.busy || !connected)}
           >
-            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.error }}>
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 12, fontWeight: '500', color: colors.error }}
+            >
               {uiText('Stop review')}
             </Text>
           </Pressable>
@@ -253,9 +271,9 @@ export function CodeReviewReport({
             disabled={editing || review.busy}
             unstable_pressDelay={0}
             onPress={() => onSince(selected.id)}
-            style={({ pressed }) => chipStyle(pressed, false, false, editing || review.busy)}
+            style={({ pressed }) => chipStyle(pressed, false, 'default', editing || review.busy)}
           >
-            <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
               {selected === latest ? uiText('Since last review') : uiText('Since this review')}
             </Text>
           </Pressable>
@@ -271,10 +289,13 @@ export function CodeReviewReport({
               unstable_pressDelay={0}
               onPress={() => void review.run('approve', { reviewId: selected.id, approved: false })}
               style={({ pressed }) =>
-                chipStyle(pressed, true, false, review.busy || !connected || editing)
+                chipStyle(pressed, true, 'default', review.busy || !connected || editing)
               }
             >
-              <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 12, fontWeight: '500', color: colors.text }}
+              >
                 {uiText('Approved · Undo')}
               </Text>
             </Pressable>
@@ -304,7 +325,7 @@ export function CodeReviewReport({
                 chipStyle(
                   pressed,
                   false,
-                  true,
+                  'primary',
                   review.busy ||
                     !connected ||
                     editing ||
@@ -313,7 +334,10 @@ export function CodeReviewReport({
                 )
               }
             >
-              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.onAccent }}>
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 12, fontWeight: '600', color: colors.onAccent }}
+              >
                 {uiText('Approve changes')}
               </Text>
             </Pressable>

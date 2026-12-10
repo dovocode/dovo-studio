@@ -416,15 +416,13 @@ try {
     .getByText('2 files', { exact: true })
     .waitFor()
   await screenshot({ path: '/tmp/dovo-pull-summary-expanded.png' })
-  await changes.getByRole('button', { name: 'Filter Code: 2 files', exact: true }).click()
   assert.equal(
-    await changes
-      .getByRole('button', { name: 'Filter Code: 2 files', exact: true })
-      .getAttribute('aria-pressed'),
-    'true',
+    await changes.getByRole('button', { name: 'Filter Code: 2 files', exact: true }).count(),
+    0,
+    'Single-category PR summary omits redundant category filter pills',
   )
+  assert.equal(await changes.getByText('· Code', { exact: true }).count(), 1)
   assert.equal(await changes.locator('article').count(), 2)
-  await changes.getByRole('button', { name: 'Filter Code: 2 files', exact: true }).click()
   await page.getByRole('checkbox', { name: 'File viewed', exact: true }).click()
   await page.waitForFunction(
     () =>

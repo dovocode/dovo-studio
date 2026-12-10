@@ -27,7 +27,8 @@ import { nativeEffect, mobileWorkflow } from '../../runtime/state/native-effect'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Choice } from '../../ui/controls/choice'
 import { useMemo, useEffect, useState, useRef } from 'react'
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Alert, Pressable, ScrollView, View } from 'react-native'
+import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
 import { responses, type Task } from '@dovo/protocol'
@@ -63,7 +64,8 @@ export function TaskReview({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors, code } = useTheme()
+  const { styles, colors, code, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
 
   const task = useConversationSelector((value) => value.task)
   const { call, read, connected, callEffect, snapshot, connection } = useRuntime(),
@@ -441,7 +443,7 @@ export function TaskReview({
         </Text>
       )}
       <View style={tab === 'diff' ? { flex: 1, minHeight: 0 } : { display: 'none' }}>
-        <View style={{ paddingHorizontal: 12, paddingVertical: 2, gap: 4 }}>
+        <View style={{ paddingHorizontal: 12, paddingTop: 2, paddingBottom: 6, gap: 6 }}>
           {!!(checkpoint ? selectedTurn?.linked?.length : task.linkedCheckouts?.length) && (
             <Choice
               label={uiText('Project checkout')}
@@ -470,9 +472,10 @@ export function TaskReview({
           {!!checkoutId && !checkpoint && linkedFiles?.key === loadKey && !!linkedFiles.error && (
             <Text style={styles.error}>{linkedFiles.error}</Text>
           )}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Choice
+                pill
                 compact
                 hideLabel
                 label={uiText('Change history')}
@@ -494,10 +497,14 @@ export function TaskReview({
                     : []),
                   ...(task.turns ?? [])
                     .filter((turn) => turn.checkpoint)
-                    .map((turn, index) => ({
-                      id: turn.id,
-                      name: `Turn ${index + 1} · ${turn.status} · ${turn.checkpoint ? checkpointFiles(turn.checkpoint).length : 0} files`,
-                    })),
+                    .map((turn, index) => {
+                      const count = turn.checkpoint ? checkpointFiles(turn.checkpoint).length : 0
+                      const statusPart = turn.status === 'completed' ? '' : ` · ${turn.status}`
+                      return {
+                        id: turn.id,
+                        name: `Turn ${index + 1}${statusPart} · ${count} ${count === 1 ? 'file' : 'files'}`,
+                      }
+                    }),
                 ]}
                 onChange={(value) => {
                   if (value === 'review' || value.startsWith('commit:')) return
@@ -509,52 +516,6 @@ export function TaskReview({
                 }}
               />
             </View>
-            <Action
-              secondary
-              icon="refresh"
-              label={uiText('Refresh changes')}
-              disabled={!connected || busy || task.example || !!edit || !!checkpoint || !!commit}
-              onPress={() =>
-                act(async () => {
-                  if (since) {
-                    const result = await call(
-                      '/api/review/task/changes',
-                      { taskId: task.id, reviewId: since.id },
-                      responses.files,
-                    )
-                    setSince({ ...since, files: result.files })
-                    return
-                  }
-                  await refresh()
-                  review.reload()
-                })
-              }
-            />
-            <Action
-              secondary
-              label={uiText('More actions')}
-              icon="more"
-              disabled={!!edit}
-              onPress={() => setToolsOpen((value) => !value)}
-            />
-            {edit && (
-              <Action
-                label={uiText('Cancel edit')}
-                secondary
-                disabled={busy}
-                onPress={() => setEdit(null)}
-              />
-            )}
-          </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: 6,
-              paddingBottom: 2,
-            }}
-          >
             <LocalCommitPicker
               taskId={task.id}
               checkoutId={checkoutId || undefined}
@@ -570,7 +531,82 @@ export function TaskReview({
                 setTab('diff')
               }}
             />
-            {hasTests && (!hideTests || !!files.length) && (
+            <Pressable
+              testID={uiText('Refresh changes')}
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Refresh changes')}
+              accessibilityState={{
+                disabled: !connected || busy || task.example || !!edit || !!checkpoint || !!commit,
+              }}
+              disabled={!connected || busy || task.example || !!edit || !!checkpoint || !!commit}
+              hitSlop={5}
+              onPress={() =>
+                act(async () => {
+                  if (since) {
+                    const result = await call(
+                      '/api/review/task/changes',
+                      { taskId: task.id, reviewId: since.id },
+                      responses.files,
+                    )
+                    setSince({ ...since, files: result.files })
+                    return
+                  }
+                  await refresh()
+                  review.reload()
+                })
+              }
+              style={({ pressed }) => ({
+                width: 34,
+                height: 34,
+                borderRadius: 9,
+                borderWidth: hairline,
+                borderColor: colors.border,
+                backgroundColor: pressed ? colors.selection : colors.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity:
+                  !connected || busy || task.example || !!edit || !!checkpoint || !!commit
+                    ? 0.4
+                    : pressed
+                      ? 0.78
+                      : 1,
+              })}
+            >
+              <Icon name="refresh" size={15} color={colors.text} />
+            </Pressable>
+            <Pressable
+              testID={uiText('More actions')}
+              accessibilityRole="button"
+              accessibilityLabel={uiText('More actions')}
+              accessibilityState={{ disabled: !!edit }}
+              disabled={!!edit}
+              hitSlop={5}
+              onPress={() => setToolsOpen((value) => !value)}
+              style={({ pressed }) => ({
+                width: 34,
+                height: 34,
+                borderRadius: 9,
+                borderWidth: hairline,
+                borderColor: colors.border,
+                backgroundColor: pressed ? colors.selection : colors.surface,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: edit ? 0.4 : pressed ? 0.78 : 1,
+              })}
+            >
+              <Icon name="more" size={15} color={colors.text} />
+            </Pressable>
+            {edit && (
+              <Action
+                label={uiText('Cancel edit')}
+                secondary
+                disabled={busy}
+                onPress={() => setEdit(null)}
+              />
+            )}
+          </View>
+          {hasTests && (!hideTests || !!files.length) && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Pressable
                 testID={uiText(hideTests ? 'Show test files' : 'Hide test files')}
                 accessibilityRole="button"
@@ -580,11 +616,11 @@ export function TaskReview({
                 unstable_pressDelay={0}
                 onPress={() => setHideTests((value) => !value)}
                 style={({ pressed }) => ({
-                  minHeight: 32,
+                  minHeight: 30,
                   paddingHorizontal: 10,
                   paddingVertical: 5,
-                  borderRadius: 8,
-                  borderWidth: StyleSheet.hairlineWidth,
+                  borderRadius: 999,
+                  borderWidth: hairline,
                   borderColor: hideTests ? colors.accent : colors.border,
                   backgroundColor: hideTests || pressed ? colors.selection : colors.surface,
                   alignItems: 'center',
@@ -597,8 +633,8 @@ export function TaskReview({
                   {uiText(hideTests ? 'Show test files' : 'Hide test files')}
                 </Text>
               </Pressable>
-            )}
-          </View>
+            </View>
+          )}
           {commit && (
             <Text style={styles.muted}>
               <InterfaceText values={{ value0: commit.subject }}>
