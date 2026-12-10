@@ -15,6 +15,7 @@ import { Check, ChevronDown, Plus } from 'lucide-react'
 
 export function StartPullTask({
   repositoryId,
+  compact = false,
   initialObjective,
   stackAction,
   pull,
@@ -22,6 +23,7 @@ export function StartPullTask({
   onOpenChange,
 }: {
   repositoryId: string
+  compact?: boolean
   initialObjective?: string
   stackAction?: 'update'
   pull: PullDetail['pull']
@@ -136,16 +138,20 @@ export function StartPullTask({
       >
         <DropdownMenu.Trigger asChild>
           <Button
-            size="sm"
-            variant="outline"
-            className="@max-sm/pr-detail:hidden"
+            size={compact ? 'xs' : 'sm'}
+            variant={compact ? 'subtle' : 'outline'}
+            className={
+              compact
+                ? '@max-sm/pr-detail:hidden h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs font-medium'
+                : '@max-sm/pr-detail:hidden'
+            }
             aria-label={uiText('New thread')}
             title="Start a thread from this PR"
             disabled={(!connected && !computers.some((computer) => computer.connected)) || busy}
           >
             <Plus className="size-3.5" />
             <span className="hidden @lg/pr-detail:inline">{busy ? 'Creating…' : 'New thread'}</span>
-            <ChevronDown className="size-3" />
+            <ChevronDown className="size-3 text-ink-tertiary" />
           </Button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>

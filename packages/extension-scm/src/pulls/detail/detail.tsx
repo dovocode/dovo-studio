@@ -72,7 +72,8 @@ type PullDetailProps = {
   repositoryId: string
   connectionId?: string
   number: number
-  onBack: () => void
+  onBack?: () => void
+  backLabel?: string
   onChanged: () => void
   onSelect?: (number: number) => void
   onTabChange?: (tab: Exclude<PullTab, 'review'>) => void
@@ -116,6 +117,7 @@ function PullDetailContent({
   number,
   connectionId,
   onBack,
+  backLabel,
   onChanged,
   onSelect,
   onTabChange,
@@ -367,6 +369,7 @@ function PullDetailContent({
       }}
     />
   )
+  const resolvedBackLabel = backLabel ?? (embedded ? 'Close preview' : 'Back to PRs')
   return (
     <Tabs
       id="pr"
@@ -377,71 +380,87 @@ function PullDetailContent({
           selectTab(value)
       }}
       aria-label="Pull request details"
+      data-pull-detail-embedded={embedded || undefined}
       className="@container/pr-detail flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       <HeaderContent enabled={!embedded}>
         <header
-          className="studio-task-thread-header studio-pull-header"
+          className={
+            embedded
+              ? 'studio-thread-tools-header studio-pull-header flex h-[42px] shrink-0 items-center gap-2 border-b border-border-hairline px-3.5 sm:px-5'
+              : 'studio-task-thread-header studio-pull-header'
+          }
           data-window-edge={!embedded || undefined}
           data-window-right-edge={!embedded || undefined}
           data-embedded={embedded || undefined}
         >
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onBack}
-            aria-label={embedded ? 'Close preview' : 'Back to PRs'}
-            className="shrink-0 px-2"
-          >
-            <ArrowLeft className="size-4" />
-            <span className="hidden @lg/pr-detail:inline">
-              {embedded ? 'Close preview' : 'Back to PRs'}
-            </span>
-          </Button>
-          <ProjectIcon
-            repository={workspace.repositories.find((repo) => repo.id === repositoryId)}
-            className="size-4 max-sm:hidden @max-sm/pr-detail:hidden"
-          />
-          <h1 className="studio-titlebar-heading min-w-0 flex-1" title={detail?.pull.title}>
-            <span className="studio-titlebar-project">
-              {repository?.name ?? detail?.pull.repositoryUrl.split('/').slice(-2).join('/')}
-            </span>
-            <span className="studio-titlebar-divider">/</span>
-            <span className="studio-titlebar-task">{`PR #${number}`}</span>
-          </h1>
-          <Button
-            size="icon"
-            className="size-8"
-            variant="ghost"
-            aria-label="Refresh details"
-            disabled={!readConnected || busy}
-            onClick={refresh}
-          >
-            <RefreshCw className={`size-4 ${busy ? 'animate-spin' : ''}`} />
-          </Button>
-          {detail && repository && (
-            <StartPullTask
-              repositoryId={repositoryId}
-              pull={
-                objectiveBaseline
-                  ? {
-                      ...detail.pull,
-                      headSha: objectiveBaseline.headSha,
-                      destination: objectiveBaseline.expectedDestination,
-                    }
-                  : detail.pull
-              }
-              initialObjective={objective}
-              stackAction={stackAction}
-              open={starting}
-              onOpenChange={(open) => {
-                setStarting(open)
-                setObjective(undefined)
-                setObjectiveBaseline(undefined)
-                setStackAction(undefined)
-              }}
-            />
+          {onBack && (
+            <>
+              <Button
+                size={embedded ? 'xs' : 'sm'}
+                variant="ghost"
+                onClick={onBack}
+                aria-label={resolvedBackLabel}
+                className="-ml-1.5 shrink-0 gap-1.5 px-2 text-ink-secondary hover:text-ink-primary"
+              >
+                <ArrowLeft className={embedded ? 'size-3.5' : 'size-4'} />
+                <span className="hidden @lg/pr-detail:inline">{resolvedBackLabel}</span>
+              </Button>
+              <span aria-hidden className="h-3.5 w-px shrink-0 bg-border-hairline" />
+            </>
           )}
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <ProjectIcon
+              repository={workspace.repositories.find((repo) => repo.id === repositoryId)}
+              className="size-4 shrink-0 max-sm:hidden @max-sm/pr-detail:hidden"
+            />
+            <h1 className="studio-titlebar-heading min-w-0 flex-1" title={detail?.pull.title}>
+              <span className="studio-titlebar-project">
+                {repository?.name ?? detail?.pull.repositoryUrl.split('/').slice(-2).join('/')}
+              </span>
+              <span className="studio-titlebar-divider">/</span>
+              <span className="studio-titlebar-task tabular-nums">{`PR #${number}`}</span>
+            </h1>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              size={embedded ? 'icon-sm' : 'icon'}
+              variant="ghost"
+              aria-label="Refresh details"
+              title="Refresh details"
+              className={`${embedded ? 'size-7' : 'size-8'} text-ink-secondary hover:text-ink-primary`}
+              disabled={!readConnected || busy}
+              onClick={refresh}
+            >
+              <RefreshCw
+                className={`${embedded ? 'size-3.5' : 'size-4'} ${busy ? 'animate-spin' : ''}`}
+              />
+            </Button>
+            {detail && repository && (
+              <StartPullTask
+                repositoryId={repositoryId}
+                compact={embedded}
+                pull={
+                  objectiveBaseline
+                    ? {
+                        ...detail.pull,
+                        headSha: objectiveBaseline.headSha,
+                        destination: objectiveBaseline.expectedDestination,
+                      }
+                    : detail.pull
+                }
+                initialObjective={objective}
+                stackAction={stackAction}
+                open={starting}
+                onOpenChange={(open) => {
+                  setStarting(open)
+                  setObjective(undefined)
+                  setObjectiveBaseline(undefined)
+                  setStackAction(undefined)
+                }}
+              />
+            )}
+          </div>
         </header>
       </HeaderContent>
       <div
@@ -458,7 +477,9 @@ function PullDetailContent({
         )}
         {detail && (
           <>
-            <header className="shrink-0 border-b border-border-hairline px-3.5 pb-3 pt-4 sm:px-5">
+            <header
+              className={`shrink-0 border-b border-border-hairline px-3.5 pb-3 sm:px-5 ${embedded ? 'pt-3.5' : 'pt-4'}`}
+            >
               <div className="mx-auto w-full max-w-6xl space-y-2">
                 <h2
                   className="text-base font-semibold leading-snug tracking-tight text-ink-primary sm:text-lg [overflow-wrap:anywhere]"
@@ -553,7 +574,11 @@ function PullDetailContent({
                 </div>
               </div>
             </header>
-            <div className="px-3.5 sm:px-5">
+            <div
+              className={
+                embedded ? 'border-b border-border-hairline px-3.5 sm:px-5' : 'px-3.5 sm:px-5'
+              }
+            >
               <div className="mx-auto w-full max-w-6xl">
                 <TabsList
                   aria-label="PR detail sections"

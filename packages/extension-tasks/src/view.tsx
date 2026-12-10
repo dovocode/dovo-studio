@@ -2126,14 +2126,19 @@ export default function TasksView({
                         initialTab={pullPreviews[threadKey]?.tab}
                         initialFragment={pullPreviews[threadKey]?.fragment}
                         embedded
-                        onBack={() =>
-                          selectSurface(
-                            pullPreviews[threadKey]?.returnTo === 'linked-pulls' &&
-                              taskPullLinks(task).length
-                              ? 'linked-pulls'
-                              : 'chat',
-                            true,
-                          )
+                        backLabel={
+                          pullPreviews[threadKey]?.returnTo === 'linked-pulls' &&
+                          taskPullLinks(task).length
+                            ? 'Linked PRs'
+                            : undefined
+                        }
+                        onBack={
+                          pullPreviews[threadKey]?.returnTo === 'linked-pulls' &&
+                          taskPullLinks(task).length
+                            ? () => selectSurface('linked-pulls', true)
+                            : compact
+                              ? () => selectSurface('chat', true)
+                              : undefined
                         }
                         onChanged={() => {}}
                         linkedThread={{
