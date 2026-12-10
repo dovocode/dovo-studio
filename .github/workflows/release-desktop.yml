@@ -509,11 +509,7 @@ jobs:
           name: server-windows-${{ matrix.arch }}
           path: work/windows-server
       - name: Verify signed installer, signatures, runtime, server and dictation on Windows
-        run: |
-          node scripts/packaging/verify-windows-release.mjs \
-            --installer-dir work/windows-installer \
-            --server-dir work/windows-server \
-            --arch ${{ matrix.arch }}
+        run: node scripts/packaging/verify-windows-release.mjs --installer-dir work/windows-installer --server-dir work/windows-server --arch ${{ matrix.arch }}
   upload:
     needs: [draft, mac, platform, windows-sign, windows-verify]
     runs-on: ubuntu-24.04

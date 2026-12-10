@@ -69,6 +69,10 @@ void test('Windows release artifacts build and sign on Linux, then verify on Win
     !release['windows-verify'].steps.some((step) => step.run?.includes('pnpm install')),
     'Windows verification runs without pnpm install',
   )
+  assert.ok(
+    !release['windows-verify'].steps.some((step) => /\\\s*$/m.test(step.run ?? '')),
+    'Windows PowerShell steps must not use bash backslash line continuations',
+  )
   assert.ok(release.upload.needs.includes('windows-sign'), 'Signed artifacts must exist at upload')
   assert.ok(
     release.upload.needs.includes('windows-verify'),
