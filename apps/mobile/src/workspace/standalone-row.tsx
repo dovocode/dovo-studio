@@ -219,7 +219,7 @@ export function StandaloneRow({
           minHeight: tile ? 44 : minimal ? 44 : comfortable ? 62 : 52,
           opacity: pressed ? 0.55 : 1,
           width: tile ? 88 : undefined,
-          alignItems: tile ? 'center' : comfortable ? 'flex-start' : 'center',
+          alignItems: tile || layout ? 'center' : comfortable ? 'flex-start' : 'center',
           flexDirection: tile ? 'column' : 'row',
         })}
       >

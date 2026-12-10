@@ -800,7 +800,7 @@ function TaskListRowView({
             flexDirection: 'row',
             minHeight: settled || layout ? 44 : undefined,
             height: layout ? undefined : settled ? Math.max(44, titleHeight + 12) : openRowHeight,
-            alignItems: 'center',
+            alignItems: !layout && comfortable ? 'flex-start' : 'center',
             paddingVertical: comfortable ? 10 : 6,
             paddingLeft: settled ? 0 : comfortable ? 13 : 12,
             paddingRight: 12,
@@ -891,7 +891,10 @@ function TaskListRowView({
             </>
           ) : (
             <>
-              <View testID={task.bot ? 'Bot identity icon' : 'Thread project icon'}>
+              <View
+                testID={task.bot ? 'Bot identity icon' : 'Thread project icon'}
+                style={comfortable ? { marginTop: 2 } : undefined}
+              >
                 {leadingBadge}
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: rowGap }}>
@@ -950,8 +953,6 @@ function TaskListRowView({
                     )}
                   </View>
                   {task.pinned && <Pin size={12} color={colors.muted} />}
-                  {terminalIndicator}
-                  {subthreadIndicator}
                   {!car && pulls.length > 0 ? (
                     <View
                       ref={pullAnchorElement}
@@ -972,6 +973,8 @@ function TaskListRowView({
                   ) : (
                     pullIndicators
                   )}
+                  {subthreadIndicator}
+                  {terminalIndicator}
                   {(agent || (showDevice && !car)) && (
                     <View
                       style={{

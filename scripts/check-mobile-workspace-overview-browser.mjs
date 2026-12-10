@@ -369,20 +369,21 @@ try {
     .getByTestId('Workspace row line middle')
     .getByText('http://app.lan/docs/start')
     .waitFor()
-  const terminalRow = page
-    .getByTestId('Workspace terminal Shell A')
-    .getByTestId('Workspace row line top')
+  const terminalItem = page.getByTestId('Workspace terminal Shell A')
+  const terminalRow = terminalItem.getByTestId('Workspace row line top')
   await terminalRow.getByText('/project/shell', { exact: true }).waitFor()
+  await terminalItem.getByTestId('Workspace row field icon').waitFor()
   assert.deepEqual(
     await terminalRow
       .getByTestId(/^Workspace row field /)
       .evaluateAll((fields) => fields.map((field) => field.dataset.testid)),
-    [
-      'Workspace row field icon',
-      'Workspace row field title',
-      'Workspace row field directory',
-      'Workspace row field status',
-    ],
+    ['Workspace row field title', 'Workspace row field directory', 'Workspace row field status'],
+  )
+  const leadingIconBox = await terminalItem.getByTestId('Workspace row field icon').boundingBox()
+  const bottomLineBox = await terminalItem.getByTestId('Workspace row line bottom').boundingBox()
+  assert.ok(
+    leadingIconBox && bottomLineBox && bottomLineBox.x >= leadingIconBox.x + leadingIconBox.width,
+    `Leading icon should stay in its own left column beside multi-line content: ${JSON.stringify({ leadingIconBox, bottomLineBox })}`,
   )
   await page.evaluate((pages) => {
     window.mountRowSettings(false)
