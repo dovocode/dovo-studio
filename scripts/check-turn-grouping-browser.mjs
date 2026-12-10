@@ -672,17 +672,22 @@ try {
       ])
         await page.getByLabel(label, { exact: true }).waitFor()
       await changes.click()
-      for (const name of ['All 7', 'Code 2', 'Tests 1', 'Mocks 1', 'Docs 2', 'Generated 1'])
+      for (const name of [
+        'All 7',
+        'Filter Code: 2 files',
+        'Filter Tests: 1 files',
+        'Filter Mocks: 1 files',
+        'Filter Docs: 2 files',
+        'Filter Generated: 1 files',
+      ])
         await page.getByRole('button', { name, exact: true }).waitFor()
       assert.equal(await changes.getAttribute('aria-expanded'), 'true')
       const tests = page.getByRole('button', { name: 'Filter Tests: 1 files', exact: true })
       await tests.click()
       assert.equal(await tests.getAttribute('aria-pressed'), 'true')
       assert.equal(
-        await page
-          .getByRole('button', { name: 'Tests 1', exact: true })
-          .getAttribute('aria-pressed'),
-        'true',
+        await page.getByRole('button', { name: 'All 7', exact: true }).getAttribute('aria-pressed'),
+        'false',
       )
       assert.equal(
         await page
@@ -696,7 +701,7 @@ try {
       assert.equal(await testFile.locator('[role=img][aria-label=Tests]').count(), 1)
       assert.equal(await testFile.locator('[data-file-icon]').count(), 1)
       assert.equal(await page.getByRole('button', { name: 'src', exact: true }).count(), 0)
-      const docs = page.getByRole('button', { name: 'Docs 2', exact: true })
+      const docs = page.getByRole('button', { name: 'Filter Docs: 2 files', exact: true })
       await docs.click()
       assert.equal(
         await page.getByRole('button', { name: 'docs', exact: true }).count(),
@@ -705,7 +710,7 @@ try {
       )
       await docs.click()
       assert.equal(await docs.getAttribute('aria-pressed'), 'false')
-      await page.getByRole('button', { name: 'Generated 1', exact: true }).click()
+      await page.getByRole('button', { name: 'Filter Generated: 1 files', exact: true }).click()
       await page.getByRole('button', { name: 'pnpm-lock.yaml', exact: true }).waitFor()
       assert.equal(await page.getByRole('button', { name: 'src', exact: true }).count(), 0)
       await page.getByRole('button', { name: 'All 7', exact: true }).click()
@@ -723,7 +728,12 @@ try {
           })),
         })),
       )
-      await page.getByRole('button', { name: 'Docs 1', exact: true }).waitFor()
+      await page.getByRole('button', { name: 'README.md', exact: true }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'All 1', exact: true }).count(), 0)
+      assert.equal(
+        await page.getByRole('button', { name: 'Filter Docs: 1 files', exact: true }).count(),
+        0,
+      )
       // An empty recent window must still allow older history to load after list layout.
       await page.evaluate(() => {
         window.recentLayouts = 0

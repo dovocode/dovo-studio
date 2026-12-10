@@ -85,12 +85,11 @@ export function MobileFileReview({
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled }}
       disabled={isDisabled}
-      hitSlop={5}
       onPress={onPress}
       style={({ pressed }) => ({
-        width: 32,
-        height: 32,
-        borderRadius: 8,
+        width: 36,
+        height: 44,
+        borderRadius: 10,
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: pressed ? colors.selection : 'transparent',
@@ -117,7 +116,7 @@ export function MobileFileReview({
         disabled={navigationDisabled}
         onPress={() => setOpen(true)}
         style={({ pressed }) => ({
-          minHeight: 38,
+          minHeight: 44,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
@@ -200,10 +199,9 @@ export function MobileFileReview({
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
-          gap: 6,
-          paddingHorizontal: 10,
-          paddingVertical: 4,
-          minHeight: 36,
+          gap: 4,
+          paddingHorizontal: 8,
+          minHeight: 44,
         }}
       >
         <Pressable
@@ -216,13 +214,12 @@ export function MobileFileReview({
             busy,
           }}
           disabled={disabled || busy || !file}
-          hitSlop={6}
           onPress={() => onViewed(!file?.viewed)}
           style={({ pressed }) => ({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 6,
-            minHeight: 32,
+            minHeight: 44,
             opacity: disabled || busy || !file ? 0.45 : pressed ? 0.6 : 1,
           })}
         >
@@ -259,7 +256,7 @@ export function MobileFileReview({
             flexDirection: 'row',
             flexWrap: 'wrap',
             maxWidth: '100%',
-            gap: 2,
+            gap: 0,
             alignItems: 'center',
           }}
         >
@@ -289,34 +286,42 @@ export function MobileFileReview({
               accessibilityRole="switch"
               accessibilityLabel={uiText('Wrap diff lines')}
               accessibilityState={{ checked: wrapLines }}
-              hitSlop={6}
               onPress={() => onWrapLinesChange(!wrapLines)}
               style={({ pressed }) => ({
-                minHeight: 28,
-                paddingHorizontal: 9,
-                paddingVertical: 4,
-                marginLeft: 2,
-                borderRadius: 999,
-                borderWidth: hairline,
-                borderColor: wrapLines ? colors.accent : colors.border,
-                backgroundColor: wrapLines
-                  ? colors.selection
-                  : (colors.elevated ?? colors.background),
+                minHeight: 44,
+                minWidth: 44,
+                paddingLeft: 2,
                 alignItems: 'center',
                 justifyContent: 'center',
                 opacity: pressed ? 0.7 : 1,
               })}
             >
-              <Text
+              <View
                 style={{
-                  fontSize: 11.5,
-                  lineHeight: 15,
-                  fontWeight: '600',
-                  color: wrapLines ? colors.accent : colors.muted,
+                  minHeight: 28,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 999,
+                  borderWidth: hairline,
+                  borderColor: wrapLines ? colors.accent : colors.border,
+                  backgroundColor: wrapLines
+                    ? colors.selection
+                    : (colors.elevated ?? colors.background),
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                <InterfaceText>{'Wrap'}</InterfaceText>
-              </Text>
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    lineHeight: 15,
+                    fontWeight: '600',
+                    color: wrapLines ? colors.accent : colors.muted,
+                  }}
+                >
+                  <InterfaceText>{'Wrap'}</InterfaceText>
+                </Text>
+              </View>
             </Pressable>
           )}
           {onOptions && navIconButton(uiText('File actions'), 'more', false, onOptions)}
