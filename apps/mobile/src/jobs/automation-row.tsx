@@ -89,37 +89,57 @@ export function AutomationRow({
           opacity: pressed ? 0.6 : 1,
         })}
       >
-        <Icon name="jobs" size={21} color={color} />
+        <View
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 9,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.elevated,
+            flexShrink: 0,
+          }}
+        >
+          <Icon name="jobs" size={18} color={color} />
+        </View>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <View
             style={{
               flexDirection: 'row',
               flexWrap: 'wrap',
-              alignItems: 'baseline',
+              alignItems: 'center',
               columnGap: 8,
-              rowGap: 2,
+              rowGap: 3,
             }}
           >
             <Text
               numberOfLines={2}
-              style={[styles.text, { flexGrow: 1, flexShrink: 1, fontWeight: '600' }]}
+              style={[styles.text, { flexGrow: 1, flexShrink: 1, fontSize: 15, fontWeight: '600' }]}
             >
               {flow.name}
             </Text>
-            <Text style={[styles.muted, { color, fontSize: 13 }]}>{status}</Text>
+            <View
+              style={{
+                paddingHorizontal: 8,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: colors.surface,
+                borderWidth: 0.5,
+                borderColor: colors.border,
+              }}
+            >
+              <Text style={[styles.muted, { color, fontSize: 11, fontWeight: '600' }]}>
+                {status}
+              </Text>
+            </View>
           </View>
           {botJob && (
-            <Text numberOfLines={2} style={styles.muted}>
+            <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
               {botJob}
             </Text>
           )}
-          <Text numberOfLines={1} style={styles.muted}>
-            {policy}
-          </Text>
-          <Text numberOfLines={1} style={[styles.muted, { fontSize: 13 }]}>
-            {progress}
-            {runtimeName ? ` · ${runtimeName}` : ''}
-            {sourceStatus ? ` · ${sourceStatus}` : ''}
+          <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+            {[policy, progress, runtimeName, sourceStatus].filter(Boolean).join(' · ')}
           </Text>
         </View>
         {!needsAttention && <Icon name="next" size={12} color={colors.muted} />}

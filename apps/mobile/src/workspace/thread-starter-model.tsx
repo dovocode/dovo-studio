@@ -1,5 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
+import { Pressable } from 'react-native'
 import {
   decode,
   defaultTaskHarness,
@@ -9,6 +10,7 @@ import {
   type Task,
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
+import { HarnessIcon } from '../agents/harness-icon'
 import { HarnessModelPicker } from '../agents/harness-model-picker'
 import { useHarnessAvailability } from '../agents/use-harness-availability'
 import {
@@ -16,8 +18,10 @@ import {
   taskHarnessLabel,
   taskHarnessSelection,
 } from '../tasks/creation/harness-choices'
-import { Action } from '../ui/controls/action'
+import { Text } from '../ui/content/text'
+import { Icon } from '../ui/controls/icon'
 import { Sheet } from '../ui/layout/sheet'
+import { useTheme } from '../ui/theme'
 
 export type StarterModel = Pick<
   Task,
@@ -33,6 +37,7 @@ export function ThreadStarterModel({
   onChange: (fields: StarterModel) => void
 }) {
   const uiText = useInterfaceText()
+  const { colors, highContrast } = useTheme()
 
   const { snapshot } = useRuntime()
   const [open, setOpen] = useState(false)
@@ -48,16 +53,43 @@ export function ThreadStarterModel({
     name: 'Codex',
   }
   const availability = useHarnessAvailability(task.repositoryId, agents)
+  const label = taskHarnessLabel(task, agent, snapshot?.acpInstallations)
+  const automatic = task.modelSelection === 'auto' || task.modelSelection === 'smart'
   return (
     <>
-      <Action
-        secondary
-        label={uiText('Model · {value0}', {
-          value0: taskHarnessLabel(task, agent, snapshot?.acpInstallations),
-        })}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={uiText('Model · {value0}', { value0: label })}
+        accessibilityState={{ expanded: open, disabled }}
         disabled={disabled}
         onPress={() => setOpen(true)}
-      />
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          minHeight: 44,
+          paddingHorizontal: 12,
+          borderRadius: 999,
+          borderWidth: highContrast ? 1 : 0.5,
+          borderColor: colors.border,
+          backgroundColor: pressed ? colors.selection : colors.surface,
+          opacity: disabled ? 0.4 : 1,
+        })}
+      >
+        {automatic ? (
+          <Icon
+            name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
+            size={15}
+            color={colors.muted}
+          />
+        ) : (
+          <HarnessIcon provider={agent.provider} harness={agent} size={15} />
+        )}
+        <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, fontWeight: '500' }}>
+          {label}
+        </Text>
+        <Icon name="down" size={11} color={colors.muted} />
+      </Pressable>
       {open && (
         <Sheet title={uiText('Choose a model')} onClose={() => setOpen(false)}>
           <HarnessModelPicker

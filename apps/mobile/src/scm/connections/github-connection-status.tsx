@@ -23,7 +23,7 @@ export function GithubConnectionStatus({
   const uiText = useInterfaceText()
 
   const { read, connected } = useRuntime()
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
   const [result, setResult] = useState<GithubConnectionCheck | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -85,61 +85,82 @@ export function GithubConnectionStatus({
             ? 'Repository and Actions access have not been tested.'
             : 'Account has not been verified.'
           : '')
+  const dotColor = !connected
+    ? colors.muted
+    : error || result?.status === 'failed'
+      ? colors.error
+      : result?.status === 'verified'
+        ? colors.success
+        : colors.muted
   return (
     <View
       accessibilityLabel={uiText('GitHub connection status')}
       accessibilityState={{ busy }}
-      style={{ gap: 8, padding: 16 }}
+      style={{ gap: 6, paddingHorizontal: 14, paddingVertical: 10 }}
     >
-      <Text
-        accessibilityRole={error ? 'alert' : undefined}
-        accessibilityLiveRegion="polite"
-        accessibilityElementsHidden={!status}
-        importantForAccessibility={status ? 'auto' : 'no-hide-descendants'}
-        style={[error ? styles.error : styles.muted, { minHeight: 16, opacity: status ? 1 : 0 }]}
-      >
-        {status || uiText('Checking GitHub connection…')}
-      </Text>
-      {result && (
-        <Text
-          accessibilityLiveRegion="polite"
-          accessibilityRole={
-            connected && !busy && !error && result.status === 'failed' ? 'alert' : undefined
-          }
-          style={result.status === 'failed' ? styles.error : styles.muted}
-        >
-          {uiText('{value0}{value1}{value2}\nChecked {value3}', {
-            value0: result.login ? `@${result.login} · ${result.host}\n` : '',
-            value1: result.repository ? `${result.repository}\n` : '',
-            value2: result.message,
-            value3: new Date(result.checkedAt).toLocaleString(),
-          })}
-        </Text>
-      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: 4,
+            backgroundColor: dotColor,
+            flexShrink: 0,
+          }}
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text
+            accessibilityRole={error ? 'alert' : undefined}
+            accessibilityLiveRegion="polite"
+            accessibilityElementsHidden={!status}
+            importantForAccessibility={status ? 'auto' : 'no-hide-descendants'}
+            style={[
+              error ? styles.error : styles.muted,
+              { fontSize: 12, minHeight: 16, opacity: status ? 1 : 0 },
+            ]}
+          >
+            {status || uiText('Checking GitHub connection…')}
+          </Text>
+          {result && (
+            <Text
+              accessibilityLiveRegion="polite"
+              accessibilityRole={
+                connected && !busy && !error && result.status === 'failed' ? 'alert' : undefined
+              }
+              style={[
+                result.status === 'failed' ? styles.error : styles.muted,
+                { fontSize: 12, lineHeight: 17 },
+              ]}
+            >
+              {uiText('{value0}{value1}{value2}\nChecked {value3}', {
+                value0: result.login ? `@${result.login} · ${result.host}\n` : '',
+                value1: result.repository ? `${result.repository}\n` : '',
+                value2: result.message,
+                value3: new Date(result.checkedAt).toLocaleString(),
+              })}
+            </Text>
+          )}
+        </View>
+        <Action
+          variant="outline"
+          label={repositoryId ? uiText('Test project connection') : uiText('Test connection')}
+          disabled={!connected || busy}
+          onPress={() => {
+            if (pending.current) return
+            pending.current = true
+            setAttempt((value) => value + 1)
+          }}
+        />
+      </View>
       {lastVerifiedAt && (error || result?.status !== 'verified') && (
-        <Text style={styles.muted}>
+        <Text style={[styles.muted, { fontSize: 12, paddingLeft: 17 }]}>
           <InterfaceText values={{ value0: new Date(lastVerifiedAt).toLocaleString() }}>
             {'Last successful check {value0}'}
           </InterfaceText>
         </Text>
       )}
-      {!repositoryId && (
-        <Text style={styles.muted}>
-          <InterfaceText>{'Account checked in the runtime default context.'}</InterfaceText>
-        </Text>
-      )}
-      <Action
-        variant="outline"
-        label={repositoryId ? uiText('Test project connection') : uiText('Test connection')}
-        disabled={!connected || busy}
-        onPress={() => {
-          if (pending.current) return
-          pending.current = true
-          setAttempt((value) => value + 1)
-        }}
-      />
       {automatic && (
-        <Text style={styles.muted}>
+        <Text style={[styles.muted, { fontSize: 12, paddingLeft: 17 }]}>
           <InterfaceText>
             {
               'Uses GitHub CLI on this computer. A project checkout can resolve a different account.'

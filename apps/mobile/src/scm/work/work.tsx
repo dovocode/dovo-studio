@@ -635,7 +635,18 @@ export function WorkScreen({
               startsStatusGroup(row, visible[index - 1]?.row) && (
                 <Text
                   accessibilityRole="header"
-                  style={[styles.text, { fontWeight: '700', paddingTop: 18, paddingBottom: 8 }]}
+                  style={[
+                    styles.muted,
+                    {
+                      fontSize: 12,
+                      fontWeight: '600',
+                      textTransform: 'uppercase',
+                      letterSpacing: 0.4,
+                      paddingTop: 16,
+                      paddingBottom: 6,
+                      paddingHorizontal: 10,
+                    },
+                  ]}
                 >
                   {row.state}
                 </Text>
@@ -647,14 +658,12 @@ export function WorkScreen({
               onPress={() => choose(page, row)}
               style={({ pressed }) => ({
                 gap: 5,
-                paddingVertical: 12,
+                paddingVertical: 11,
                 paddingHorizontal: 10,
-                marginVertical: 3,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: 'transparent',
+                borderBottomWidth: 0.5,
+                borderColor: colors.border,
                 backgroundColor: pressed ? colors.selection : 'transparent',
-                opacity: pressed ? 0.55 : 1,
+                opacity: pressed ? 0.72 : 1,
               })}
             >
               <View
@@ -662,13 +671,27 @@ export function WorkScreen({
                   styles.row,
                   {
                     flexWrap: 'nowrap',
+                    gap: 6,
                   },
                 ]}
               >
                 {'status' in row ? (
                   <WorkSignal status={row.status} emphasis />
                 ) : (
-                  <Icon name="tasks" size={14} color={colors.muted} />
+                  <View
+                    style={{
+                      paddingHorizontal: 7,
+                      paddingVertical: 2,
+                      borderRadius: 999,
+                      backgroundColor: colors.surface,
+                      borderWidth: 0.5,
+                      borderColor: colors.border,
+                    }}
+                  >
+                    <Text style={[styles.muted, { fontSize: 11, fontWeight: '600' }]}>
+                      {row.state}
+                    </Text>
+                  </View>
                 )}
                 <Text
                   numberOfLines={1}
@@ -677,6 +700,7 @@ export function WorkScreen({
                     {
                       flex: 1,
                       minWidth: 0,
+                      fontSize: 12,
                     },
                   ]}
                 >
@@ -690,6 +714,7 @@ export function WorkScreen({
                     styles.muted,
                     {
                       flexShrink: 0,
+                      fontSize: 11,
                     },
                   ]}
                 >
@@ -713,6 +738,8 @@ export function WorkScreen({
                     {
                       flex: 1,
                       minWidth: 0,
+                      fontSize: 15,
+                      lineHeight: 20,
                       fontWeight: '600',
                     },
                   ]}
@@ -723,53 +750,74 @@ export function WorkScreen({
               </View>
               {'state' in row ? (
                 <View style={{ gap: 4 }}>
-                  <Text style={styles.muted}>
-                    {row.state} · {row.type}
-                    {row.priority ? uiText(' · {value0} priority', { value0: row.priority }) : ''}
-                  </Text>
-                  <Text numberOfLines={2} style={styles.text}>
-                    {(row.assigneeNames ?? row.assignees).length
-                      ? uiText('Assigned to {value0}', {
-                          value0: (row.assigneeNames ?? row.assignees).join(', '),
-                        })
-                      : uiText('Unassigned')}
+                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                    {[
+                      row.type,
+                      row.priority ? uiText('{value0} priority', { value0: row.priority }) : '',
+                      (row.assigneeNames ?? row.assignees).length
+                        ? (row.assigneeNames ?? row.assignees).join(', ')
+                        : '',
+                      page.options?.provider === 'jira'
+                        ? uiText('Jira · {value0}', {
+                            value0:
+                              (page.source.kind === 'jira' ? page.source.jiraSource.project : '') ??
+                              '',
+                          })
+                        : '',
+                      page.source.computerName,
+                      !page.source.connected
+                        ? uiText('Offline · Saved')
+                        : page.stale
+                          ? uiText('Saved')
+                          : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </Text>
                   {!!row.labels.length && (
-                    <Text numberOfLines={2} style={styles.muted}>
-                      {row.labels.slice(0, 3).join(' · ')}
-                      {row.labels.length > 3
-                        ? uiText(' · +{value0} labels', { value0: row.labels.length - 3 })
-                        : ''}
-                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                      {row.labels.slice(0, 3).map((label) => (
+                        <View
+                          key={label}
+                          style={{
+                            borderRadius: 999,
+                            backgroundColor: colors.surface,
+                            borderWidth: 0.5,
+                            borderColor: colors.border,
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                          }}
+                        >
+                          <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+                            {label}
+                          </Text>
+                        </View>
+                      ))}
+                      {row.labels.length > 3 && (
+                        <Text style={[styles.muted, { fontSize: 11 }]}>
+                          +{row.labels.length - 3}
+                        </Text>
+                      )}
+                    </View>
                   )}
                 </View>
               ) : (
-                <Text numberOfLines={1} style={styles.muted}>
-                  {[row.ref, row.sha?.slice(0, 8), row.actor].filter(Boolean).join(' · ')}
+                <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                  {[
+                    row.ref,
+                    row.sha?.slice(0, 8),
+                    row.actor,
+                    page.source.computerName,
+                    !page.source.connected
+                      ? uiText('Offline · Saved')
+                      : page.stale
+                        ? uiText('Saved')
+                        : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </Text>
               )}
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.muted,
-                  {
-                    fontSize: 12,
-                  },
-                ]}
-              >
-                {page.options?.provider === 'jira'
-                  ? uiText('Jira · {value0} · ', {
-                      value0:
-                        (page.source.kind === 'jira' ? page.source.jiraSource.project : '') ?? '',
-                    })
-                  : ''}
-                {page.source.computerName}
-                {!page.source.connected
-                  ? uiText(' · Offline · Saved')
-                  : page.stale
-                    ? uiText(' · Saved')
-                    : ''}
-              </Text>
             </Pressable>
           </View>
         )}

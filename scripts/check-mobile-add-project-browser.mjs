@@ -6,6 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const importer = root + 'apps/mobile/src/screens/repositories.tsx'
 const controls = `
 export const View=({children})=><div>{children}</div>;export const ScrollView=View;
+export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Alert={alert:()=>{}};export const Keyboard={dismiss(){}};
 export const Text=({children})=><span>{children}</span>;
 export const Action=({label,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{label}</button>;

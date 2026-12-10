@@ -183,14 +183,14 @@ try {
   )
   for (const width of [320, 390, 768, 1024]) {
     await page.setViewportSize({ width, height: 844 })
-    const row = await preview.evaluate((node) => {
+    const tile = await preview.evaluate((node) => {
       const box = node.parentElement.getBoundingClientRect()
       return { width: box.width, height: box.height }
     })
-    assert.equal(row.width, width - 24)
-    assert.equal(row.height, 46)
-    assert.equal((await edit.boundingBox()).width, 44)
-    assert.equal((await remove.boundingBox()).height, 44)
+    assert.ok(tile.width >= 72 && tile.width <= 74, `Unexpected image tile width ${tile.width}`)
+    assert.ok(tile.height >= 72 && tile.height <= 74, `Unexpected image tile height ${tile.height}`)
+    assert.ok((await edit.boundingBox()).width >= 20)
+    assert.ok((await remove.boundingBox()).height >= 20)
     assert.equal(await edit.innerText(), '')
     assert.equal(await remove.innerText(), '')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)

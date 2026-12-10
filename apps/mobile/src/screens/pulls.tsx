@@ -482,7 +482,13 @@ export default function PullsScreen() {
         data={pulls}
         keyExtractor={(p) => `${p.sourceKey}-${p.number}`}
         renderItem={({ item: p }) => (
-          <View>
+          <View
+            style={{
+              borderBottomWidth: 0.5,
+              borderColor: colors.border,
+              paddingBottom: 2,
+            }}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: marked.includes(`${p.sourceKey}-${p.number}`) }}
@@ -521,16 +527,15 @@ export default function PullsScreen() {
               }}
               onLongPress={() => setRowActions(p)}
               style={({ pressed }) => ({
-                gap: 6,
+                gap: 5,
                 backgroundColor: marked.includes(`${p.sourceKey}-${p.number}`)
                   ? colors.selection
                   : pressed
                     ? colors.surface
                     : undefined,
-                paddingVertical: 14,
-                paddingHorizontal: 12,
-                marginVertical: 2,
-                borderRadius: 14,
+                paddingVertical: 11,
+                paddingHorizontal: 10,
+                borderRadius: 12,
                 borderWidth: highContrast && marked.includes(`${p.sourceKey}-${p.number}`) ? 1 : 0,
                 borderColor: colors.accent,
                 opacity: pressed ? 0.85 : 1,
@@ -541,18 +546,24 @@ export default function PullsScreen() {
                   styles.row,
                   {
                     flexWrap: 'nowrap',
+                    gap: 6,
                   },
                 ]}
               >
-                <View style={[styles.row, { flexWrap: 'nowrap', gap: 5 }]}>
-                  <PullRequestIcon state={p.state} draft={p.draft} size={14} />
+                <View style={[styles.row, { flexWrap: 'nowrap', gap: 4 }]}>
+                  <PullRequestIcon state={p.state} draft={p.draft} size={13} />
                   <Signal signal={pullState(p)} emphasis />
                 </View>
-                <Text style={[styles.muted, { flexShrink: 0 }]}>#{p.number}</Text>
-                <Text numberOfLines={1} style={[styles.muted, { flex: 1, minWidth: 0 }]}>
+                <Text style={[styles.muted, { flexShrink: 0, fontSize: 12 }]}>#{p.number}</Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}
+                >
                   {p.repositoryName}
                 </Text>
-                <Text style={styles.muted}>{formatShortDate(p.updatedAt)}</Text>
+                <Text style={[styles.muted, { fontSize: 11, flexShrink: 0 }]}>
+                  {formatShortDate(p.updatedAt)}
+                </Text>
               </View>
               <View
                 style={[
@@ -569,6 +580,8 @@ export default function PullsScreen() {
                     {
                       flex: 1,
                       minWidth: 0,
+                      fontSize: 15,
+                      lineHeight: 20,
                       fontWeight: '600',
                       letterSpacing: -0.2,
                     },
@@ -580,23 +593,26 @@ export default function PullsScreen() {
               </View>
               <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
                 <AuthorAvatar author={p.author} url={p.authorAvatarUrl} />
-                <Text numberOfLines={1} style={[styles.muted, { flex: 1 }]}>
+                <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12 }]}>
                   {p.author} · {p.head} → {p.base}
                 </Text>
               </View>
               <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
-                <Text numberOfLines={1} style={[styles.muted, { flexShrink: 1, minWidth: 0 }]}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 11 }]}
+                >
                   {p.runtimeName}
                   {!p.online ? uiText(' · Offline') : ''}
                 </Text>
                 {(p.additions != null || p.deletions != null || p.commentCount != null) && (
-                  <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
+                  <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
                     {p.additions != null && (
                       <Text
                         accessibilityLabel={uiText('{value0} lines added', { value0: p.additions })}
                         style={[
                           styles.muted,
-                          { color: colors.success, fontVariant: ['tabular-nums'] },
+                          { color: colors.success, fontSize: 11, fontVariant: ['tabular-nums'] },
                         ]}
                       >
                         +{p.additions.toLocaleString()}
@@ -609,20 +625,20 @@ export default function PullsScreen() {
                         })}
                         style={[
                           styles.muted,
-                          { color: colors.error, fontVariant: ['tabular-nums'] },
+                          { color: colors.error, fontSize: 11, fontVariant: ['tabular-nums'] },
                         ]}
                       >
                         −{p.deletions.toLocaleString()}
                       </Text>
                     )}
                     {p.commentCount != null && (
-                      <View style={[styles.row, { gap: 4 }]}>
-                        <Icon name="chat" size={12} color={colors.muted} />
+                      <View style={[styles.row, { gap: 3 }]}>
+                        <Icon name="chat" size={11} color={colors.muted} />
                         <Text
                           accessibilityLabel={uiText('{value0} comments', {
                             value0: p.commentCount,
                           })}
-                          style={styles.muted}
+                          style={[styles.muted, { fontSize: 11 }]}
                         >
                           {p.commentCount.toLocaleString()}
                         </Text>
@@ -632,9 +648,9 @@ export default function PullsScreen() {
                 )}
               </View>
               {p.stack && (
-                <View style={[styles.row, { gap: 6, paddingVertical: 4 }]}>
-                  <Icon name="stack" size={14} color={colors.accent} />
-                  <Text style={[styles.muted, { color: colors.accent }]}>
+                <View style={[styles.row, { gap: 5 }]}>
+                  <Icon name="stack" size={13} color={colors.accent} />
+                  <Text style={[styles.muted, { color: colors.accent, fontSize: 12 }]}>
                     {pullStackLabel(p.stack)}
                     {p.stack.nativeNumber
                       ? uiText(' · Stack #{value0}', { value0: p.stack.nativeNumber })
@@ -642,7 +658,7 @@ export default function PullsScreen() {
                         ? ` · #${p.stack.rootNumber}`
                         : ''}
                   </Text>
-                  <Text style={styles.muted}>
+                  <Text style={[styles.muted, { fontSize: 12 }]}>
                     {p.stack.parentNumber
                       ? `#${p.stack.parentNumber} → #${p.number}`
                       : p.stack.position === 1
@@ -653,7 +669,10 @@ export default function PullsScreen() {
                   </Text>
                 </View>
               )}
-              {(p.checksState !== undefined || p.reviewDecision !== undefined || p.statusError) && (
+              {(p.checksState !== undefined ||
+                p.reviewDecision !== undefined ||
+                p.statusError ||
+                (p.state === 'open' && !p.draft)) && (
                 <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
                   {(p.checksState !== undefined || p.statusError) && (
                     <Signal signal={pullChecks(p)} />
@@ -661,12 +680,13 @@ export default function PullsScreen() {
                   {(p.reviewDecision !== undefined || p.statusError) && (
                     <Signal signal={pullReview(p)} />
                   )}
+                  {p.state === 'open' && !p.draft && <Signal signal={pullNextStep(p)} />}
                 </View>
               )}
               {!!p.labels.length && (
                 <View
                   accessibilityLabel={uiText('Labels')}
-                  style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}
+                  style={[styles.row, { flexWrap: 'wrap', gap: 5 }]}
                 >
                   {p.labels.slice(0, 2).map((label) => (
                     <View
@@ -675,6 +695,8 @@ export default function PullsScreen() {
                         maxWidth: 160,
                         borderRadius: 999,
                         backgroundColor: colors.surface,
+                        borderWidth: 0.5,
+                        borderColor: colors.border,
                         paddingHorizontal: 8,
                         paddingVertical: 2,
                       }}
@@ -684,29 +706,40 @@ export default function PullsScreen() {
                       </Text>
                     </View>
                   ))}
-                  {p.labels.length > 2 && <Text style={styles.muted}>+{p.labels.length - 2}</Text>}
+                  {p.labels.length > 2 && (
+                    <Text style={[styles.muted, { fontSize: 11 }]}>+{p.labels.length - 2}</Text>
+                  )}
                 </View>
               )}
-              {p.state === 'open' && !p.draft && <Signal signal={pullNextStep(p)} />}
             </Pressable>
-            {pullChecks(p).tone === 'danger' && !marked.length && (
-              <View style={{ paddingHorizontal: 10 }}>
-                <Action
-                  secondary
-                  label={uiText('View failed checks')}
-                  onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'checks')}
-                />
-              </View>
-            )}
-            {p.state === 'open' && !p.draft && p.viewerReviewRequested && !marked.length && (
-              <View style={{ paddingHorizontal: 10 }}>
-                <Action
-                  secondary
-                  label={uiText('Review changes')}
-                  onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'changes')}
-                />
-              </View>
-            )}
+            {!marked.length &&
+              (pullChecks(p).tone === 'danger' ||
+                (p.state === 'open' && !p.draft && p.viewerReviewRequested)) && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    paddingHorizontal: 10,
+                    paddingBottom: 8,
+                  }}
+                >
+                  {pullChecks(p).tone === 'danger' && (
+                    <Action
+                      secondary
+                      label={uiText('View failed checks')}
+                      onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'checks')}
+                    />
+                  )}
+                  {p.state === 'open' && !p.draft && p.viewerReviewRequested && (
+                    <Action
+                      secondary
+                      label={uiText('Review changes')}
+                      onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'changes')}
+                    />
+                  )}
+                </View>
+              )}
           </View>
         )}
         ListEmptyComponent={

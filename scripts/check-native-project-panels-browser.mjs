@@ -148,7 +148,7 @@ try {
     'Compact mobile info must fit within 320px',
   )
   await page.screenshot({ path: '/tmp/dovo-thread-info-compact-mobile.png' })
-  await page.getByText('Codex · 6.1 Sol · Medium', { exact: true }).waitFor()
+  await page.getByText('6.1 Sol · Medium', { exact: true }).waitFor()
   const modelToggle = page.getByRole('button', { name: 'Agent & model', exact: true })
   assert.equal(await modelToggle.locator('svg[data-rn-svg]').count(), 1)
   assert.ok((await modelToggle.boundingBox()).height >= 44)

@@ -17,7 +17,7 @@ import { DirectoryPicker } from '../scm/connections/directory-picker'
 import { GithubRepositoryPicker } from '../scm/connections/github-repository-picker'
 import { CreateGithub } from '../scm/connections/create-github'
 import { suggestedProjectName } from '../scm/connections/project-name'
-import { ScrollView, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import {
   addRepositorySchema,
@@ -42,7 +42,7 @@ import { MobileWorkspaceMigrationWizard } from '../scm/connections/workspace-mig
 export default function RepositoriesScreen() {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
 
   const { overviews } = useRuntime()
   const { navigate } = useNavigation()
@@ -91,23 +91,53 @@ export default function RepositoriesScreen() {
 
         {overviews.map((entry) => (
           <RuntimeScope key={clientScopeKey(entry.profile.connection)} runtimeId={entry.profile.id}>
-            <Text accessibilityRole="header" style={styles.muted}>
-              {runtimeComputerName(entry)}
-              {entry.connected ? '' : uiText(' · Offline')}
-            </Text>
-            {entry.snapshot?.organizationSettingsSupported && (
-              <>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingTop: 4,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 4,
+                    backgroundColor: entry.connected ? colors?.success : colors?.muted,
+                  }}
+                />
+                <Text
+                  accessibilityRole="header"
+                  style={[
+                    styles.muted,
+                    {
+                      fontSize: 12,
+                      fontWeight: '600',
+                      textTransform: 'uppercase',
+                      letterSpacing: 0.4,
+                    },
+                  ]}
+                >
+                  {runtimeComputerName(entry)}
+                  {entry.connected ? '' : uiText(' · Offline')}
+                </Text>
+              </View>
+              {entry.snapshot?.organizationSettingsSupported && (
                 <Action
                   secondary
                   label={uiText('New organization')}
                   disabled={!entry.connected}
                   onPress={() => setOrganizationRuntime(entry.profile.id)}
                 />
-                {organizationRuntime === entry.profile.id && (
-                  <CreateOrganization onClose={() => setOrganizationRuntime(null)} />
-                )}
-              </>
-            )}
+              )}
+            </View>
+            {entry.snapshot?.organizationSettingsSupported &&
+              organizationRuntime === entry.profile.id && (
+                <CreateOrganization onClose={() => setOrganizationRuntime(null)} />
+              )}
             {!entry.snapshot?.workspace.repositories.length && (
               <EmptyState
                 icon="projects"
@@ -182,7 +212,7 @@ export function AddProject({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
 
   const { profile, snapshot, connected, connection, callEffect, readEffect } = useRuntime()
   const { busy, error, act } = useAction()
@@ -298,44 +328,84 @@ export function AddProject({
           }}
         />
       ) : (
-        <>
-          <Text style={styles.muted}>{runtimeComputerName({ profile, snapshot })}</Text>
-          <View style={[styles.row, { flexWrap: 'wrap' }]}>
-            {projectCreationSupported ? (
-              <Action
-                label={uiText('New project')}
-                secondary={source !== 'new'}
-                disabled={busy}
-                onPress={() => setSource('new')}
-              />
-            ) : (
-              <Action
-                label={uiText('Dovo Project')}
-                secondary={source !== 'dovo'}
-                disabled={busy}
-                onPress={() => setSource('dovo')}
-              />
-            )}
-            <Action
-              label={uiText('Local path')}
-              secondary={source !== 'local'}
-              disabled={busy}
-              onPress={() => setSource('local')}
+        <View style={{ gap: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: connected ? colors?.success : colors?.muted,
+              }}
             />
-            <Action
-              label="GitHub"
-              secondary={source !== 'github'}
-              disabled={busy}
-              onPress={() => setSource('github')}
-            />
-            {snapshot?.workspaceMigrationSupported && (
-              <Action
-                label={uiText('Import Orca / Conductor')}
-                secondary={source !== 'migrate'}
-                disabled={busy}
-                onPress={() => setSource('migrate')}
-              />
-            )}
+            <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
+              {runtimeComputerName({ profile, snapshot })}
+            </Text>
+          </View>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: 4,
+              padding: 4,
+              borderRadius: 12,
+              backgroundColor: colors?.elevated,
+              borderWidth: highContrast ? 1 : 0.5,
+              borderColor: colors?.border,
+            }}
+          >
+            {(
+              [
+                projectCreationSupported
+                  ? { id: 'new' as const, label: uiText('New project') }
+                  : { id: 'dovo' as const, label: uiText('Dovo Project') },
+                { id: 'local' as const, label: uiText('Local path') },
+                { id: 'github' as const, label: 'GitHub' },
+                ...(snapshot?.workspaceMigrationSupported
+                  ? [{ id: 'migrate' as const, label: uiText('Import Orca / Conductor') }]
+                  : []),
+              ] as const
+            ).map((item) => {
+              const active = source === item.id
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.label}
+                  accessibilityState={{ selected: active, disabled: busy }}
+                  disabled={busy}
+                  onPress={() => setSource(item.id)}
+                  style={({ pressed }) => ({
+                    flexGrow: 1,
+                    minHeight: 38,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 9,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: active
+                      ? colors?.surface
+                      : pressed
+                        ? colors?.selection
+                        : 'transparent',
+                    borderWidth: active ? (highContrast ? 1 : 0.5) : 0,
+                    borderColor: colors?.border,
+                    opacity: busy ? 0.45 : 1,
+                  })}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13,
+                      fontWeight: active ? '600' : '500',
+                      color: active ? colors?.text : colors?.muted,
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              )
+            })}
           </View>
           {source === 'migrate' ? (
             <MobileWorkspaceMigrationWizard
@@ -344,8 +414,8 @@ export function AddProject({
               onBrowse={() => setPicker('directory')}
             />
           ) : (
-            <>
-              <Text style={styles.muted}>
+            <View style={{ gap: 14 }}>
+              <Text style={[styles.muted, { fontSize: 13, lineHeight: 18 }]}>
                 {source === 'new'
                   ? alsoCreateGithub
                     ? uiText(
@@ -366,23 +436,66 @@ export function AddProject({
                 placeholder={uiText('my-project')}
               />
               {source === 'new' && (
-                <>
-                  <View style={[styles.row, { flexWrap: 'wrap' }]}>
-                    <Action
-                      label="~/.dovo/projects"
-                      secondary={locationMode !== 'dovo'}
-                      disabled={busy}
-                      onPress={() => setLocationMode('dovo')}
-                    />
-                    <Action
-                      label={uiText('Custom folder')}
-                      secondary={locationMode !== 'custom'}
-                      disabled={busy}
-                      onPress={() => setLocationMode('custom')}
-                    />
+                <View style={{ gap: 12 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      gap: 4,
+                      padding: 4,
+                      borderRadius: 12,
+                      backgroundColor: colors?.elevated,
+                      borderWidth: highContrast ? 1 : 0.5,
+                      borderColor: colors?.border,
+                    }}
+                  >
+                    {(
+                      [
+                        { id: 'dovo' as const, label: '~/.dovo/projects' },
+                        { id: 'custom' as const, label: uiText('Custom folder') },
+                      ] as const
+                    ).map((option) => {
+                      const active = locationMode === option.id
+                      return (
+                        <Pressable
+                          key={option.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={option.label}
+                          accessibilityState={{ selected: active, disabled: busy }}
+                          disabled={busy}
+                          onPress={() => setLocationMode(option.id)}
+                          style={({ pressed }) => ({
+                            flex: 1,
+                            minHeight: 36,
+                            paddingHorizontal: 10,
+                            borderRadius: 9,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: active
+                              ? colors?.surface
+                              : pressed
+                                ? colors?.selection
+                                : 'transparent',
+                            borderWidth: active ? (highContrast ? 1 : 0.5) : 0,
+                            borderColor: colors?.border,
+                            opacity: busy ? 0.45 : 1,
+                          })}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              fontSize: 13,
+                              fontWeight: active ? '600' : '500',
+                              color: active ? colors?.text : colors?.muted,
+                            }}
+                          >
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      )
+                    })}
                   </View>
                   {locationMode === 'custom' && (
-                    <>
+                    <View style={{ gap: 8 }}>
                       <Field
                         label={uiText('Parent folder on runtime host')}
                         value={directory}
@@ -397,7 +510,7 @@ export function AddProject({
                         disabled={!connected || busy}
                         onPress={() => setPicker('directory')}
                       />
-                    </>
+                    </View>
                   )}
                   <Field
                     label={uiText('Folder name')}
@@ -408,56 +521,105 @@ export function AddProject({
                     placeholder={uiText('my-project')}
                   />
                   {!!previewDestination && (
-                    <Text style={styles.muted} numberOfLines={2}>
+                    <Text style={[styles.muted, { fontSize: 12 }]} numberOfLines={2}>
                       {uiText('Creates {value0}', { value0: previewDestination })}
                     </Text>
                   )}
                   <View
-                    style={[
-                      styles.row,
-                      { alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-                    ]}
+                    style={{
+                      borderRadius: 12,
+                      backgroundColor: colors?.surface,
+                      borderWidth: highContrast ? 1 : 0.5,
+                      borderColor: colors?.border,
+                      overflow: 'hidden',
+                    }}
                   >
-                    <Text style={[styles.text, { flex: 1 }]}>
-                      {uiText('Initialize Git repository (main)')}
-                    </Text>
-                    <Switch
-                      value={initGit || alsoCreateGithub}
-                      disabled={busy || alsoCreateGithub}
-                      onValueChange={setInitGit}
-                    />
-                  </View>
-                  <View
-                    style={[
-                      styles.row,
-                      { alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-                    ]}
-                  >
-                    <Text style={[styles.muted, { flex: 1 }]}>
-                      {uiText('Create starter README.md')}
-                    </Text>
-                    <Switch value={createReadme} disabled={busy} onValueChange={setCreateReadme} />
-                  </View>
-                  <View
-                    style={[
-                      styles.row,
-                      { alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-                    ]}
-                  >
-                    <Text style={[styles.text, { flex: 1 }]}>
-                      {uiText('Also create on GitHub')}
-                    </Text>
-                    <Switch
-                      value={alsoCreateGithub}
-                      disabled={busy}
-                      onValueChange={(enabled) => {
-                        setAlsoCreateGithub(enabled)
-                        if (enabled) setInitGit(true)
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        paddingHorizontal: 14,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <Text style={[styles.text, { flex: 1, fontSize: 14 }]}>
+                        {uiText('Initialize Git repository (main)')}
+                      </Text>
+                      <Switch
+                        value={initGit || alsoCreateGithub}
+                        disabled={busy || alsoCreateGithub}
+                        onValueChange={setInitGit}
+                      />
+                    </View>
+                    <View
+                      style={{
+                        height: 0.5,
+                        marginLeft: 14,
+                        backgroundColor: colors?.border,
                       }}
                     />
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        paddingHorizontal: 14,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <Text style={[styles.muted, { flex: 1, fontSize: 14 }]}>
+                        {uiText('Create starter README.md')}
+                      </Text>
+                      <Switch
+                        value={createReadme}
+                        disabled={busy}
+                        onValueChange={setCreateReadme}
+                      />
+                    </View>
+                    <View
+                      style={{
+                        height: 0.5,
+                        marginLeft: 14,
+                        backgroundColor: colors?.border,
+                      }}
+                    />
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        paddingHorizontal: 14,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <Text style={[styles.text, { flex: 1, fontSize: 14 }]}>
+                        {uiText('Also create on GitHub')}
+                      </Text>
+                      <Switch
+                        value={alsoCreateGithub}
+                        disabled={busy}
+                        onValueChange={(enabled) => {
+                          setAlsoCreateGithub(enabled)
+                          if (enabled) setInitGit(true)
+                        }}
+                      />
+                    </View>
                   </View>
                   {alsoCreateGithub && (
-                    <>
+                    <View
+                      style={{
+                        gap: 10,
+                        padding: 12,
+                        borderRadius: 12,
+                        backgroundColor: colors?.surface,
+                        borderWidth: highContrast ? 1 : 0.5,
+                        borderColor: colors?.border,
+                      }}
+                    >
                       {githubOwners ? (
                         <Choice
                           label={uiText('GitHub owner')}
@@ -517,9 +679,9 @@ export function AddProject({
                         </Text>
                         <Switch value={githubPush} disabled={busy} onValueChange={setGithubPush} />
                       </View>
-                    </>
+                    </View>
                   )}
-                </>
+                </View>
               )}
               {source === 'github' && (
                 <>
@@ -683,9 +845,9 @@ export function AddProject({
                   )
                 }
               />
-            </>
+            </View>
           )}
-        </>
+        </View>
       )}
     </Sheet>
   )

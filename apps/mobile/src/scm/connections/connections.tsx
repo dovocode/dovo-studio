@@ -82,10 +82,10 @@ export default function SourceControlSettings() {
           <RuntimeScope key={clientScopeKey(entry.profile.connection)} runtimeId={entry.profile.id}>
             <View
               style={{
-                gap: 12,
+                gap: 10,
               }}
             >
-              <Text style={styles.text}>
+              <Text style={[styles.text, { fontSize: 15, fontWeight: '600' }]}>
                 {runtimeComputerName(entry)}
                 {entry.connected ? '' : uiText(' · Offline')}
               </Text>
@@ -207,12 +207,12 @@ function ConnectionsContent() {
   return (
     <View
       style={{
-        gap: 12,
+        gap: 10,
       }}
     >
       <View
         style={{
-          gap: 12,
+          gap: 10,
         }}
       >
         {!connected && (
@@ -229,7 +229,7 @@ function ConnectionsContent() {
         )}
         <SettingsGroup title={uiText('Automatic GitHub CLI')}>
           <GithubConnectionStatus automatic key={`automatic:${revision}`} />
-          <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 16 }]}>
+          <Text style={[styles.muted, { fontSize: 12, paddingHorizontal: 14, paddingBottom: 10 }]}>
             <InterfaceText
               values={{
                 value0: automaticProjects.length,
@@ -244,7 +244,9 @@ function ConnectionsContent() {
         </SettingsGroup>
         <SettingsGroup title={uiText('Saved accounts')}>
           {!loading && !error && !connections.length && (
-            <Text style={[styles.muted, { padding: 16 }]}>
+            <Text
+              style={[styles.muted, { fontSize: 12, paddingHorizontal: 14, paddingVertical: 10 }]}
+            >
               <InterfaceText>
                 {'No saved accounts. Projects can use automatic GitHub CLI detection above.'}
               </InterfaceText>
@@ -263,7 +265,9 @@ function ConnectionsContent() {
               {connection.provider === 'github' && (
                 <GithubConnectionStatus connectionId={connection.id} />
               )}
-              <Text style={[styles.muted, { paddingHorizontal: 16, paddingBottom: 16 }]}>
+              <Text
+                style={[styles.muted, { fontSize: 12, paddingHorizontal: 14, paddingBottom: 10 }]}
+              >
                 <InterfaceText
                   values={{
                     value0:
@@ -279,18 +283,19 @@ function ConnectionsContent() {
             </View>
           ))}
         </SettingsGroup>
-        <Action
-          label={uiText('Connect account')}
-          disabled={!connected}
-          onPress={() => setEditing('new')}
-        />
-        <Text style={styles.muted}>
-          <InterfaceText>
-            {
-              'GitHub projects already use the runtime’s GitHub CLI login. Add a connection to use a different GitHub user, wrapper selector, host or provider.'
-            }
-          </InterfaceText>
-        </Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Action
+            label={uiText('Connect account')}
+            disabled={!connected}
+            onPress={() => setEditing('new')}
+          />
+          <Action
+            secondary
+            label={uiText('Clone a project')}
+            disabled={!connected || !connections.length}
+            onPress={() => setProject('new')}
+          />
+        </View>
         <SettingsGroup title={uiText('Projects')}>
           {projects.map((repo, index) => (
             <View
@@ -319,12 +324,6 @@ function ConnectionsContent() {
             </View>
           ))}
         </SettingsGroup>
-        <Action
-          secondary
-          label={uiText('Clone a project')}
-          disabled={!connected || !connections.length}
-          onPress={() => setProject('new')}
-        />
         {!!error && (
           <Text accessibilityRole="alert" style={styles.error}>
             {error}

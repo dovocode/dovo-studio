@@ -236,13 +236,13 @@ export default function ArtifactsScreen() {
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 6,
-                        minHeight: 44,
+                        minHeight: 38,
                         paddingHorizontal: 12,
                         borderRadius: 999,
-                        backgroundColor: value === format ? colors.selection : 'transparent',
-                        borderWidth: value === format && highContrast ? 1 : 0,
-                        borderColor: colors.text,
-                        opacity: pressed ? 0.6 : 1,
+                        backgroundColor: value === format ? colors.selection : colors.surface,
+                        borderWidth: value === format ? (highContrast ? 1 : 0.5) : 0.5,
+                        borderColor: value === format ? colors.accent : colors.border,
+                        opacity: pressed ? 0.7 : 1,
                       })}
                     >
                       <Text
@@ -418,7 +418,7 @@ export default function ArtifactsScreen() {
           <View
             style={{
               borderRadius: designTokens.radius.card,
-              borderWidth: highContrast ? 1 : 0,
+              borderWidth: highContrast ? 1 : 0.5,
               borderColor: colors.border,
               backgroundColor: colors.surface,
               overflow: 'hidden',
@@ -430,8 +430,8 @@ export default function ArtifactsScreen() {
               onPress={() => setSelected(item)}
               style={({ pressed }) => ({
                 flexDirection: 'column',
-                gap: 12,
-                opacity: pressed ? 0.6 : 1,
+                gap: 10,
+                opacity: pressed ? 0.72 : 1,
               })}
             >
               {layout !== 'list' && (
@@ -448,40 +448,68 @@ export default function ArtifactsScreen() {
                   flexDirection: 'row',
                   alignItems: 'flex-start',
                   gap: 12,
-                  paddingHorizontal: 16,
-                  paddingTop: layout === 'list' ? 14 : 0,
-                  paddingBottom: 8,
+                  paddingHorizontal: 14,
+                  paddingTop: layout === 'list' ? 12 : 2,
+                  paddingBottom: 10,
                 }}
               >
-                {layout === 'list' && <ArtifactFormatIcon format={item.artifact.format} />}
-                <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                  <Text numberOfLines={2} style={[styles.text, { fontWeight: '600' }]}>
+                {layout === 'list' && (
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 9,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: colors.elevated,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <ArtifactFormatIcon format={item.artifact.format} />
+                  </View>
+                )}
+                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                  <Text
+                    numberOfLines={2}
+                    style={[styles.text, { fontSize: 15, lineHeight: 20, fontWeight: '600' }]}
+                  >
                     {item.artifact.title}
                   </Text>
-                  <Text numberOfLines={1} style={styles.muted}>
+                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
                     {item.artifact.threadTitle} · {item.computerName}
                     {!item.connected &&
                       (item.connecting ? ` · ${uiText('Connecting…')}` : uiText(', Offline'))}
                   </Text>
-                  <Text style={styles.muted}>
-                    {artifactLabel(item.artifact)} · v{item.artifact.revision} ·{' '}
-                    {new Date(item.artifact.updatedAt).toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                    })}
-                  </Text>
                   <View
                     style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}
                   >
+                    <View
+                      style={{
+                        paddingHorizontal: 7,
+                        paddingVertical: 2,
+                        borderRadius: 999,
+                        backgroundColor: colors.elevated,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '500', color: colors.muted }}>
+                        {artifactLabel(item.artifact)} · v{item.artifact.revision}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 11, color: colors.muted }}>
+                      {new Date(item.artifact.updatedAt).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </Text>
                     <Text
                       style={{ fontSize: 11, color: colors.muted, textTransform: 'capitalize' }}
                     >
-                      {item.artifact.threadState}
+                      · {item.artifact.threadState}
                     </Text>
                     <ArtifactSharedBadge artifact={item.artifact} />
                   </View>
                   {item.artifact.deleteAt && (
-                    <Text style={styles.error}>
+                    <Text style={[styles.error, { fontSize: 12 }]}>
                       <InterfaceText
                         values={{ value0: new Date(item.artifact.deleteAt).toLocaleDateString() }}
                       >
@@ -492,38 +520,40 @@ export default function ArtifactsScreen() {
                 </View>
               </View>
             </Pressable>
-            <ArtifactLibraryActions
-              profile={item.profile}
-              artifact={item.artifact}
-              onOpenSource={() => openSourceThread(item)}
-              onDeleted={() => {
-                // A library read started before deletion must not restore the deleted card.
-                guard.begin(item.owner)
-                const saved = statesRef.current.get(item.owner)?.saved
-                if (saved) {
-                  const artifacts = saved.artifacts.filter(
-                    (entry) =>
-                      entry.id !== item.artifact.id || entry.taskId !== item.artifact.taskId,
+            <View style={{ borderTopWidth: 0.5, borderColor: colors.border }}>
+              <ArtifactLibraryActions
+                profile={item.profile}
+                artifact={item.artifact}
+                onOpenSource={() => openSourceThread(item)}
+                onDeleted={() => {
+                  // A library read started before deletion must not restore the deleted card.
+                  guard.begin(item.owner)
+                  const saved = statesRef.current.get(item.owner)?.saved
+                  if (saved) {
+                    const artifacts = saved.artifacts.filter(
+                      (entry) =>
+                        entry.id !== item.artifact.id || entry.taskId !== item.artifact.taskId,
+                    )
+                    artifactLibraryMemory.remember(item.owner, { ...saved, artifacts })
+                    void saveArtifacts(() => cacheForRuntime(item.profile), artifacts)
+                    setStates((previous) => {
+                      const current = previous.get(item.owner)
+                      return current?.saved
+                        ? new Map(previous).set(item.owner, {
+                            status: item.connected ? 'ready' : 'offline',
+                            saved: { ...current.saved, artifacts },
+                          })
+                        : previous
+                    })
+                  }
+                  if (
+                    selected?.profile.id === item.profile.id &&
+                    selected.artifact.id === item.artifact.id
                   )
-                  artifactLibraryMemory.remember(item.owner, { ...saved, artifacts })
-                  void saveArtifacts(() => cacheForRuntime(item.profile), artifacts)
-                  setStates((previous) => {
-                    const current = previous.get(item.owner)
-                    return current?.saved
-                      ? new Map(previous).set(item.owner, {
-                          status: item.connected ? 'ready' : 'offline',
-                          saved: { ...current.saved, artifacts },
-                        })
-                      : previous
-                  })
-                }
-                if (
-                  selected?.profile.id === item.profile.id &&
-                  selected.artifact.id === item.artifact.id
-                )
-                  setSelected(undefined)
-              }}
-            />
+                    setSelected(undefined)
+                }}
+              />
+            </View>
           </View>
         )}
       />

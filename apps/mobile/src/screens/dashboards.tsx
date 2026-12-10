@@ -52,6 +52,7 @@ import { Action } from '../ui/controls/action'
 import { Choice } from '../ui/controls/choice'
 import { Field } from '../ui/controls/field'
 import { Icon } from '../ui/controls/icon'
+import { EmptyState } from '../ui/content/empty-state'
 import { McpAppView } from '../ui/content/mcp-app'
 import { RemoteBrowser } from '../tasks/preview/remote-browser'
 import { Text } from '../ui/content/text'
@@ -73,8 +74,9 @@ export default function DashboardsScreen() {
     computers.find((entry) => entry.profile.id === owner) ??
     computers.find((entry) => entry.profile.id === activeId) ??
     computers[0]
+  const { styles } = useTheme()
   return (
-    <View style={{ flex: 1 }}>
+    <View style={styles.screen}>
       <ScreenHeader title={uiText('Dashboards')} onBack={() => navigate('tasks')} />
       {selected ? (
         <RuntimeScope key={selected.profile.id} runtimeId={selected.profile.id}>
@@ -88,7 +90,13 @@ export default function DashboardsScreen() {
           />
         </RuntimeScope>
       ) : (
-        <Text>{uiText('Connect a computer with dashboard support.')}</Text>
+        <View style={{ flex: 1, padding: 16 }}>
+          <EmptyState
+            icon="artifact"
+            title={uiText('Dashboards')}
+            description={uiText('Connect a computer with dashboard support.')}
+          />
+        </View>
       )}
     </View>
   )
@@ -106,7 +114,7 @@ function Board({
   const uiText = useInterfaceText()
   const { read, connected, readCache, snapshot } = useRuntime()
   const { focused } = useNavigation()
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const dataSources = snapshot?.studioDataSourcesSupported === true
   const state = useDashboards(
     read,
@@ -235,14 +243,54 @@ function Board({
               disabled={state.pending || fileBusy}
             />
           )}
-          {state.dashboards.length > 0 && (
-            <Choice
-              label={uiText('Dashboard')}
-              value={dashboard?.id ?? ''}
-              items={state.dashboards.map((item) => ({ id: item.id, name: item.title }))}
-              onChange={state.select}
-              disabled={state.pending || fileBusy}
-            />
+          {state.dashboards.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6, paddingVertical: 2 }}
+            >
+              {state.dashboards.map((item) => {
+                const active = item.id === dashboard?.id
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active, disabled: state.pending || fileBusy }}
+                    disabled={state.pending || fileBusy}
+                    onPress={() => state.select(item.id)}
+                    style={({ pressed }) => ({
+                      minHeight: 36,
+                      paddingHorizontal: 14,
+                      borderRadius: 999,
+                      justifyContent: 'center',
+                      borderWidth: active ? (highContrast ? 1 : 0.5) : 0.5,
+                      borderColor: active ? colors.accent : colors.border,
+                      backgroundColor: active
+                        ? colors.selection
+                        : pressed
+                          ? colors.elevated
+                          : colors.surface,
+                    })}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: 13,
+                        fontWeight: active ? '600' : '500',
+                        color: active ? colors.text : colors.muted,
+                      }}
+                    >
+                      {item.title}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          )}
+          {state.dashboards.length === 1 && dashboard && (
+            <Text style={{ fontSize: 17, fontWeight: '600', color: colors.text }}>
+              {dashboard.title}
+            </Text>
           )}
         </>
       )}
@@ -466,22 +514,44 @@ function Board({
                   accessibilityLabel={tile.title || uiText(dashboardTileLabels[tile.kind])}
                   disabled={state.pending}
                   onPress={() => setEditingTile(tile.id)}
-                  style={{ flex: 1, minHeight: 84 + tile.height * 24, padding: 12, gap: 6 }}
+                  style={{ flex: 1, minHeight: 84 + tile.height * 24, padding: 14, gap: 8 }}
                 >
-                  <Icon name="artifact" size={18} color={colors.accent} />
-                  <Text numberOfLines={2} style={{ fontWeight: '600' }}>
-                    {tile.title || uiText(dashboardTileLabels[tile.kind])}
-                  </Text>
-                  <Text style={{ color: colors.muted, marginTop: 'auto' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: colors.elevated,
+                      }}
+                    >
+                      <Icon name="artifact" size={15} color={colors.accent} />
+                    </View>
+                    <Text numberOfLines={2} style={{ flex: 1, fontWeight: '600', fontSize: 14 }}>
+                      {tile.title || uiText(dashboardTileLabels[tile.kind])}
+                    </Text>
+                  </View>
+                  <Text style={{ color: colors.muted, fontSize: 12, marginTop: 'auto' }}>
                     {uiText('{width} × {height}', { width: tile.span, height: tile.height })}
                   </Text>
                 </Pressable>
               )}
             />
           ) : (
-            <Text style={{ color: colors.muted }}>
-              {uiText('Add a tile to start arranging this dashboard.')}
-            </Text>
+            <EmptyState
+              icon="artifact"
+              title={uiText('Tiles')}
+              description={uiText('Add a tile to start arranging this dashboard.')}
+              action={
+                <Action
+                  label={uiText('Add tile')}
+                  disabled={state.pending}
+                  onPress={() => setMenu('tiles')}
+                />
+              }
+            />
           )}
           {selectedTile && (
             <Sheet title={uiText('Tile settings')} onClose={() => setEditingTile(undefined)}>
@@ -521,12 +591,23 @@ function Board({
           render={(tile) => (
             <View
               key={`${dashboard.id}:${tile.id}:${dashboard.revision}`}
-              style={{ padding: 12, gap: 8 }}
+              style={{ padding: 14, gap: 10 }}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Icon name="artifact" size={16} color={colors.accent} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 7,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: colors.elevated,
+                  }}
+                >
+                  <Icon name="artifact" size={14} color={colors.accent} />
+                </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text accessibilityRole="header" style={{ fontWeight: '600' }}>
+                  <Text accessibilityRole="header" style={{ fontWeight: '600', fontSize: 14 }}>
                     {tile.title}
                   </Text>
                   {tile.title !== uiText(dashboardTileLabels[tile.kind]) && (
@@ -541,15 +622,29 @@ function Board({
           )}
         />
       ) : (
-        <View style={{ alignItems: 'center', gap: 8, padding: 24 }}>
-          <Icon name="artifact" size={24} color={colors.muted} />
-          <Text style={{ color: colors.muted }}>
-            {dashboard
+        <EmptyState
+          icon="artifact"
+          title={dashboard ? dashboard.title : uiText('Dashboards')}
+          description={
+            dashboard
               ? uiText('This dashboard has no tiles yet.')
-              : uiText('Create a dashboard to add your first tile.')}
-          </Text>
-          {dashboard && <Action label={uiText('Add tiles')} onPress={editBoard} />}
-        </View>
+              : uiText('Create a dashboard to add your first tile.')
+          }
+          action={
+            dashboard ? (
+              <Action label={uiText('Add tiles')} onPress={editBoard} />
+            ) : (
+              <Action
+                label={uiText('New dashboard')}
+                disabled={state.pending || fileBusy}
+                onPress={() => {
+                  setEditingTile(undefined)
+                  state.create()
+                }}
+              />
+            )
+          }
+        />
       )}
     </ScrollView>
   )
@@ -564,7 +659,7 @@ function DashboardGrid({
   editing?: boolean
   render: (tile: DashboardTile) => ReactNode
 }) {
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const [width, setWidth] = useState(0)
   const columns = width >= (editing ? 300 : 620) ? 2 : 1
   const gap = 10
@@ -579,9 +674,10 @@ function DashboardGrid({
           style={{
             width: columns === 2 && tile.span <= 2 ? (width - gap) / 2 : '100%',
             backgroundColor: colors.surface,
-            borderWidth: 1,
+            borderWidth: highContrast ? 1 : 0.5,
             borderColor: colors.border,
             borderRadius: 14,
+            overflow: 'hidden',
           }}
         >
           {render(tile)}

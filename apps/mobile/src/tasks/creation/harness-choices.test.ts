@@ -229,13 +229,13 @@ it('shows the custom name alongside its provider and model', () => {
       ...agents[0],
       model: 'gpt-test',
     }),
-  ).toBe('Builder · Codex · gpt-test')
+  ).toBe('Builder · gpt-test')
   expect(
     taskHarnessLabel(draft, {
       ...agents[0],
       model: 'gpt-test',
     }),
-  ).toBe('Codex · gpt-test')
+  ).toBe('gpt-test')
   expect(taskHarnessLabel(draft, agents[0])).toBe('Codex')
 })
 it('re-selects the active custom agent without losing task model and access overrides', () => {

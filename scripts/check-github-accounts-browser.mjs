@@ -297,6 +297,7 @@ try {
       name: mobile ? 'Save account' : 'Save connection',
       exact: true,
     })
+    await saveButton.scrollIntoViewIfNeeded()
     const beforeSave = await saveButton.boundingBox()
     await page.evaluate(() => {
       window.holdConnectionSave = true

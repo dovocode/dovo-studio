@@ -29,6 +29,9 @@ export const NestedThreads = memo(function NestedThreads({
   acknowledgedFailures = [],
   onAcknowledgeFailure,
   hideSummary = false,
+  showFinished,
+  hideFinishedToggle = false,
+  selectedKey,
   beforeNavigate,
   onOpenChild,
 }: {
@@ -40,6 +43,9 @@ export const NestedThreads = memo(function NestedThreads({
   beforeNavigate?: (open: () => void) => void
   onOpenChild?: OpenThreadInInspector
   hideSummary?: boolean
+  showFinished?: boolean
+  hideFinishedToggle?: boolean
+  selectedKey?: string
 }) {
   const uiText = useInterfaceText()
 
@@ -65,8 +71,16 @@ export const NestedThreads = memo(function NestedThreads({
   )
   const activeThreads = thread.children.filter((child) => activeKeys.has(child.key))
   const finishedThreads = thread.children.filter((child) => !activeKeys.has(child.key))
-  const finishedOpen = searching || finishedExpanded
+  const finishedOpen = searching || (showFinished ?? finishedExpanded)
   const open = hideSummary || searching || expanded
+  const dotColor = (child: NestedThread) =>
+    child.phase === 'failed'
+      ? colors.error
+      : child.phase === 'needs-input'
+        ? colors.warning
+        : child.phase === 'running' || child.phase === 'waiting'
+          ? colors.accent
+          : colors.muted
   const parts = [
     `${summary.total} spawned ${summary.total === 1 ? 'thread' : 'threads'}`,
     summary.running ? `${summary.running} running` : '',
@@ -75,145 +89,171 @@ export const NestedThreads = memo(function NestedThreads({
     summary.failed ? `${summary.failed} failed` : '',
     summary.offline ? `${summary.offline} offline` : '',
   ].filter(Boolean)
-  const renderChild = (child: NestedThread) => (
-    <View key={child.key}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={uiText('Open child thread {value0}', { value0: child.title })}
-        accessibilityHint={threadInputLabel(threadInputSummary(child, false), uiText) || undefined}
-        disabled={disabled}
-        style={{ paddingVertical: 10, gap: 4 }}
-        onPress={() => {
-          navigate(child)
-        }}
-      >
-        <Text
-          numberOfLines={1}
-          style={{
-            fontWeight: '600',
-            fontSize: 13,
-            color: child.phase === 'failed' ? colors.error : colors.text,
+  const renderChild = (child: NestedThread) => {
+    const isSelected = selectedKey === child.key
+    return (
+      <View key={child.key}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={uiText('Open child thread {value0}', { value0: child.title })}
+          accessibilityHint={
+            threadInputLabel(threadInputSummary(child, false), uiText) || undefined
+          }
+          disabled={disabled}
+          style={({ pressed }) => ({
+            paddingVertical: 8,
+            paddingHorizontal: isSelected ? 8 : 2,
+            borderRadius: 8,
+            backgroundColor: isSelected || pressed ? colors.selection : 'transparent',
+            gap: 3,
+          })}
+          onPress={() => {
+            navigate(child)
           }}
         >
-          {child.title}
-        </Text>
-        <Text numberOfLines={2} style={[styles.muted, { fontSize: 11 }]}>
-          {[
-            child.computerName,
-            child.projectName,
-            child.executedModel ? modelDisplayName(child.executedModel) : '',
-            child.nativeAgentKey && child.activity
-              ? child.activity
-              : threadInputLabel(threadInputSummary(child, false), uiText) ||
-                threadPhaseLabel(child) ||
-                (child.statusAt && formatThreadAge(Date.now() - Date.parse(child.statusAt))),
-            child.nativeAgentKey ? 'Read only' : '',
-            !child.online
-              ? 'Offline · saved state'
-              : child.paused && !child.nativeAgentKey
-                ? 'Monitor stopped'
-                : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
-        {threadNeedsInput(child) && child.phase !== 'needs-input' && (
-          <Text style={[styles.muted, { fontSize: 11 }]}>
-            <InterfaceText>{'Needs input in child work'}</InterfaceText>
-          </Text>
-        )}
-        {child.partial && (
-          <Text style={[styles.muted, { fontSize: 11 }]}>
-            <InterfaceText>{'Some child details unavailable'}</InterfaceText>
-          </Text>
-        )}
-        {!!child.activity && !child.nativeAgentKey && (
-          <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
-            {child.activity}
-          </Text>
-        )}
-      </Pressable>
-      {child.phase === 'failed' &&
-        child.failureKey &&
-        onAcknowledgeFailure &&
-        !acknowledgedFailures.includes(child.failureKey) && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={uiText('Acknowledge failure')}
-            disabled={disabled}
-            style={{ minHeight: 44, paddingVertical: 12 }}
-            onPress={() => onAcknowledgeFailure(child.failureKey!)}
-          >
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              <InterfaceText>{'Acknowledge failure'}</InterfaceText>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: dotColor(child),
+                flexShrink: 0,
+              }}
+            />
+            <Text
+              numberOfLines={1}
+              style={{
+                flex: 1,
+                fontWeight: '600',
+                fontSize: 13,
+                color: child.phase === 'failed' ? colors.error : colors.text,
+              }}
+            >
+              {child.title}
             </Text>
-          </Pressable>
-        )}
-      {!!child.nativeAgentOverflow?.total && (
-        <View style={{ paddingLeft: 12, gap: 4 }}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={disabled}
-            onPress={() => navigate(child)}
-            style={{ minHeight: 44, paddingVertical: 12 }}
-          >
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              <InterfaceText
-                values={{ value0: child.nativeAgentOverflow.total, value1: child.title }}
-              >
-                {'Open {value0} additional agents in {value1}'}
-              </InterfaceText>
-            </Text>
-          </Pressable>
-          {!!child.nativeAgentOverflow.working && (
-            <Text style={styles.muted}>
-              <InterfaceText values={{ value0: child.nativeAgentOverflow.working }}>
-                {'{value0} working'}
-              </InterfaceText>
+          </View>
+          <Text numberOfLines={2} style={[styles.muted, { fontSize: 11, paddingLeft: 13 }]}>
+            {[
+              child.computerName,
+              child.projectName,
+              child.executedModel ? modelDisplayName(child.executedModel) : '',
+              child.nativeAgentKey && child.activity
+                ? child.activity
+                : threadInputLabel(threadInputSummary(child, false), uiText) ||
+                  threadPhaseLabel(child) ||
+                  (child.statusAt && formatThreadAge(Date.now() - Date.parse(child.statusAt))),
+              child.nativeAgentKey ? 'Read only' : '',
+              !child.online
+                ? 'Offline · saved state'
+                : child.paused && !child.nativeAgentKey
+                  ? 'Monitor stopped'
+                  : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
+          {threadNeedsInput(child) && child.phase !== 'needs-input' && (
+            <Text style={[styles.muted, { fontSize: 11 }]}>
+              <InterfaceText>{'Needs input in child work'}</InterfaceText>
             </Text>
           )}
-          {nativeOverflowFailures(child, acknowledgedFailures) > 0 && (
-            <Text style={{ color: colors.error }}>
-              <InterfaceText
-                values={{ value0: nativeOverflowFailures(child, acknowledgedFailures) }}
-              >
-                {'{value0} additional failures'}
-              </InterfaceText>
+          {child.partial && (
+            <Text style={[styles.muted, { fontSize: 11 }]}>
+              <InterfaceText>{'Some child details unavailable'}</InterfaceText>
             </Text>
           )}
-          {child.nativeAgentOverflow.failureKey &&
-            nativeOverflowFailures(child, acknowledgedFailures) > 0 &&
-            onAcknowledgeFailure && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={disabled}
-                style={{ minHeight: 44, paddingVertical: 12 }}
-                onPress={() => onAcknowledgeFailure(child.nativeAgentOverflow!.failureKey!)}
-              >
-                <Text style={[styles.muted, { fontSize: 12 }]}>
-                  <InterfaceText
-                    values={{ value0: child.nativeAgentOverflow.failed, value1: child.title }}
-                  >
-                    {'Acknowledge {value0} additional failures in {value1}'}
-                  </InterfaceText>
-                </Text>
-              </Pressable>
+          {!!child.activity && !child.nativeAgentKey && (
+            <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+              {child.activity}
+            </Text>
+          )}
+        </Pressable>
+        {child.phase === 'failed' &&
+          child.failureKey &&
+          onAcknowledgeFailure &&
+          !acknowledgedFailures.includes(child.failureKey) && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Acknowledge failure')}
+              disabled={disabled}
+              style={{ minHeight: 44, paddingVertical: 12 }}
+              onPress={() => onAcknowledgeFailure(child.failureKey!)}
+            >
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                <InterfaceText>{'Acknowledge failure'}</InterfaceText>
+              </Text>
+            </Pressable>
+          )}
+        {!!child.nativeAgentOverflow?.total && (
+          <View style={{ paddingLeft: 12, gap: 4 }}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={disabled}
+              onPress={() => navigate(child)}
+              style={{ minHeight: 44, paddingVertical: 12 }}
+            >
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                <InterfaceText
+                  values={{ value0: child.nativeAgentOverflow.total, value1: child.title }}
+                >
+                  {'Open {value0} additional agents in {value1}'}
+                </InterfaceText>
+              </Text>
+            </Pressable>
+            {!!child.nativeAgentOverflow.working && (
+              <Text style={styles.muted}>
+                <InterfaceText values={{ value0: child.nativeAgentOverflow.working }}>
+                  {'{value0} working'}
+                </InterfaceText>
+              </Text>
             )}
-        </View>
-      )}
-      <NestedThreads
-        thread={child}
-        beforeNavigate={beforeNavigate}
-        onOpenChild={onOpenChild}
-        disabled={disabled}
-        searching={searching}
-        acknowledgedFailures={acknowledgedFailures}
-        onAcknowledgeFailure={onAcknowledgeFailure}
-      />
-    </View>
-  )
+            {nativeOverflowFailures(child, acknowledgedFailures) > 0 && (
+              <Text style={{ color: colors.error }}>
+                <InterfaceText
+                  values={{ value0: nativeOverflowFailures(child, acknowledgedFailures) }}
+                >
+                  {'{value0} additional failures'}
+                </InterfaceText>
+              </Text>
+            )}
+            {child.nativeAgentOverflow.failureKey &&
+              nativeOverflowFailures(child, acknowledgedFailures) > 0 &&
+              onAcknowledgeFailure && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  style={{ minHeight: 44, paddingVertical: 12 }}
+                  onPress={() => onAcknowledgeFailure(child.nativeAgentOverflow!.failureKey!)}
+                >
+                  <Text style={[styles.muted, { fontSize: 12 }]}>
+                    <InterfaceText
+                      values={{ value0: child.nativeAgentOverflow.failed, value1: child.title }}
+                    >
+                      {'Acknowledge {value0} additional failures in {value1}'}
+                    </InterfaceText>
+                  </Text>
+                </Pressable>
+              )}
+          </View>
+        )}
+        <NestedThreads
+          thread={child}
+          beforeNavigate={beforeNavigate}
+          onOpenChild={onOpenChild}
+          disabled={disabled}
+          searching={searching}
+          showFinished={showFinished}
+          hideFinishedToggle={hideFinishedToggle}
+          selectedKey={selectedKey}
+          acknowledgedFailures={acknowledgedFailures}
+          onAcknowledgeFailure={onAcknowledgeFailure}
+        />
+      </View>
+    )
+  }
   return (
-    <View style={{ paddingHorizontal: 12, paddingBottom: 6 }}>
+    <View style={{ paddingHorizontal: hideSummary ? 0 : 12, paddingBottom: 4 }}>
       {!hideSummary && (
         <Pressable
           accessibilityRole="button"
@@ -230,9 +270,15 @@ export const NestedThreads = memo(function NestedThreads({
         </Pressable>
       )}
       {open && (
-        <View style={{ borderLeftWidth: 1, borderColor: colors.border, paddingLeft: 10 }}>
+        <View
+          style={{
+            borderLeftWidth: 0.5,
+            borderColor: colors.border,
+            paddingLeft: 10,
+          }}
+        >
           {activeThreads.map(renderChild)}
-          {!!finishedThreads.length && (
+          {!!finishedThreads.length && !hideFinishedToggle && (
             <View>
               <Pressable
                 accessibilityRole="button"
@@ -243,7 +289,7 @@ export const NestedThreads = memo(function NestedThreads({
                 aria-expanded={finishedOpen}
                 disabled={searching}
                 onPress={() => setFinishedExpanded(!finishedOpen)}
-                style={{ paddingVertical: 12, minHeight: 44 }}
+                style={{ paddingVertical: 10, minHeight: 44, justifyContent: 'center' }}
               >
                 <Text style={[styles.muted, { fontSize: 12 }]}>
                   <InterfaceText
@@ -257,6 +303,9 @@ export const NestedThreads = memo(function NestedThreads({
                 <View style={{ paddingLeft: 10 }}>{finishedThreads.map(renderChild)}</View>
               )}
             </View>
+          )}
+          {!!finishedThreads.length && hideFinishedToggle && finishedOpen && (
+            <View>{finishedThreads.map(renderChild)}</View>
           )}
         </View>
       )}

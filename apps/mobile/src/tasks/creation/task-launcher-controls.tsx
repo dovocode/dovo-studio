@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   taskModelSelectionDifficultySchema,
+  builtInAgentDefinition,
   claudeAutoRestrictionText,
   selectPermissionPreset,
   permissionPolicyLabel,
@@ -54,6 +55,9 @@ export function TaskLauncherPicker(
     id: selection.agentId,
   }
   const name = isAntigravityHarness(brand) ? 'Antigravity' : selection.name
+  const customName =
+    selection.agentId && !builtInAgentDefinition(selection.agentId) ? selection.name : ''
+  const rawModel = modelDisplayName(selection.model ?? selection.harness?.model ?? '')
   const model =
     selection.modelSelection === 'auto'
       ? 'Tune'
@@ -61,9 +65,14 @@ export function TaskLauncherPicker(
         ? 'Maestro'
         : selection.modelSelection === 'inherit'
           ? 'Inherit'
-          : modelDisplayName(selection.model ?? selection.harness?.model ?? '') ||
-            'Provider default'
+          : rawModel || 'Provider default'
   const automatic = selection.modelSelection === 'auto' || selection.modelSelection === 'smart'
+  const displayLabel =
+    props.compact && (automatic || selection.modelSelection === 'inherit')
+      ? model
+      : customName
+        ? [customName, rawModel || model].filter(Boolean).join(' · ')
+        : rawModel || name
   const reasoning =
     (automatic ? selection.modelSelectionDifficulty : selection.harness?.reasoning) ||
     (automatic ? 'auto' : 'default')
@@ -113,9 +122,7 @@ export function TaskLauncherPicker(
               fontSize: props.compact ? 13 : undefined,
             }}
           >
-            {props.compact && (automatic || selection.modelSelection === 'inherit')
-              ? model
-              : `${name} · ${model}`}
+            {displayLabel}
           </Text>
         )}
         {props.compact && <Text style={{ color: colors.muted, fontSize: 11 }}>{effort}</Text>}

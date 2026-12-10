@@ -1,18 +1,48 @@
 import { useMemo, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { FlatList, Pressable, View } from 'react-native'
+import { FlatList, Pressable, ScrollView, View } from 'react-native'
 import {
   planAttentionBulkAction,
   projectAttentionInbox,
   type AttentionBulkAction,
   type AttentionEntry,
+  type AttentionKind,
   type AttentionRuntimeSource,
 } from '@dovo/protocol'
+import { EmptyState } from '../ui/content/empty-state'
+import { formatShortDate } from '../ui/content/format-date'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
-import { useTheme } from '../ui/theme'
+import { Icon, type IconName } from '../ui/controls/icon'
+import { useTheme, type MobileColors } from '../ui/theme'
 
 type InboxFilter = 'all' | 'needs-you' | 'bots' | 'finished'
+
+function entryVisual(
+  kind: AttentionKind,
+  colors: MobileColors,
+  uiText: ReturnType<typeof useInterfaceText>,
+): { icon: IconName; color: string; label: string } {
+  switch (kind) {
+    case 'approval':
+      return { icon: 'checkCircle', color: colors.warning, label: uiText('Approval') }
+    case 'question':
+      return { icon: 'chat', color: colors.accent, label: uiText('Question') }
+    case 'access-request':
+      return { icon: 'info', color: colors.warning, label: uiText('Access') }
+    case 'bot-item-decision':
+      return { icon: 'bot', color: colors.accent, label: uiText('Bot') }
+    case 'spend-limit-hold':
+      return { icon: 'error', color: colors.warning, label: uiText('Spend limit') }
+    case 'routine-review':
+    case 'reviewed-action-card':
+      return { icon: 'jobs', color: colors.accent, label: uiText('Review') }
+    case 'routine-failure':
+      return { icon: 'error', color: colors.error, label: uiText('Failed') }
+    case 'finished-turn':
+      return { icon: 'check', color: colors.success, label: uiText('Finished') }
+  }
+}
 
 export function MobileActivityInbox({
   sources,
@@ -24,7 +54,7 @@ export function MobileActivityInbox({
   onSettleTask?: (runtimeId: string, taskId: string) => Promise<void>
 }) {
   const uiText = useInterfaceText()
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [readKeys, setReadKeys] = useState<string[]>([])
   const [dismissedKeys, setDismissedKeys] = useState<string[]>([])
@@ -35,6 +65,15 @@ export function MobileActivityInbox({
     () => projectAttentionInbox({ sources, readKeys, dismissedKeys }),
     [sources, readKeys, dismissedKeys],
   )
+  const counts = useMemo(
+    () => ({
+      all: allEntries.length,
+      'needs-you': allEntries.filter((e) => e.kind !== 'finished-turn').length,
+      bots: allEntries.filter((e) => e.isBot || Boolean(e.botFamilyId)).length,
+      finished: allEntries.filter((e) => e.kind === 'finished-turn').length,
+    }),
+    [allEntries],
+  )
   const visibleEntries = useMemo(() => {
     if (filter === 'needs-you') {
       return allEntries.filter((e) => e.kind !== 'finished-turn')
@@ -43,6 +82,7 @@ export function MobileActivityInbox({
     if (filter === 'finished') return allEntries.filter((e) => e.kind === 'finished-turn')
     return allEntries
   }, [allEntries, filter])
+  const unreadVisible = visibleEntries.filter((entry) => !entry.read)
 
   const runBulk = async (action: AttentionBulkAction) => {
     const plan = planAttentionBulkAction(visibleEntries, selectedKeys, action)
@@ -73,23 +113,96 @@ export function MobileActivityInbox({
 
   return (
     <View style={{ flex: 1, gap: 10 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 16 }}>
-        {filters.map((item) => (
-          <Pressable
-            key={item.id}
-            onPress={() => setFilter(item.id)}
+      <View style={{ gap: 8 }}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 6, paddingHorizontal: 4 }}
+        >
+          {filters.map((item) => {
+            const active = filter === item.id
+            const count = counts[item.id]
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setFilter(item.id)}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  minHeight: 36,
+                  paddingHorizontal: 12,
+                  borderRadius: 999,
+                  borderWidth: active ? (highContrast ? 1 : 0.5) : 0.5,
+                  borderColor: active ? colors.accent : colors.border,
+                  backgroundColor: active
+                    ? colors.selection
+                    : pressed
+                      ? colors.elevated
+                      : colors.surface,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: active ? '600' : '500',
+                    color: active ? colors.text : colors.muted,
+                  }}
+                >
+                  {item.label}
+                </Text>
+                {count > 0 && (
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '600',
+                      color: active ? colors.accent : colors.muted,
+                      fontVariant: ['tabular-nums'],
+                    }}
+                  >
+                    {count}
+                  </Text>
+                )}
+              </Pressable>
+            )
+          })}
+        </ScrollView>
+        {unreadVisible.length > 0 && selectedKeys.length === 0 && (
+          <View
             style={{
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 16,
-              borderWidth: 1,
-              borderColor: filter === item.id ? colors.accent : colors.border,
-              backgroundColor: filter === item.id ? colors.elevated : colors.surface,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 6,
             }}
           >
-            <Text style={{ fontSize: 12, fontWeight: '600' }}>{item.label}</Text>
-          </Pressable>
-        ))}
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              {uiText('{value0} unread', { value0: unreadVisible.length })}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Mark read')}
+              onPress={() =>
+                setReadKeys((prev) =>
+                  Array.from(new Set([...prev, ...unreadVisible.map((entry) => entry.key)])),
+                )
+              }
+              style={({ pressed }) => ({
+                minHeight: 32,
+                paddingHorizontal: 8,
+                borderRadius: 8,
+                justifyContent: 'center',
+                backgroundColor: pressed ? colors.selection : 'transparent',
+              })}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '500', color: colors.accent }}>
+                {uiText('Mark read')}
+              </Text>
+            </Pressable>
+          </View>
+        )}
       </View>
 
       {selectedKeys.length > 0 && (
@@ -98,75 +211,176 @@ export function MobileActivityInbox({
             flexDirection: 'row',
             flexWrap: 'wrap',
             gap: 8,
-            paddingHorizontal: 16,
+            padding: 10,
+            borderRadius: 12,
+            backgroundColor: colors.elevated,
+            borderWidth: highContrast ? 1 : 0.5,
+            borderColor: colors.border,
             alignItems: 'center',
           }}
         >
           <Action label={uiText('Mark read')} onPress={() => void runBulk('mark-read')} />
-          <Action label={uiText('Dismiss')} onPress={() => void runBulk('dismiss')} />
+          <Action secondary label={uiText('Dismiss')} onPress={() => void runBulk('dismiss')} />
           {!!onSettleTask && (
-            <Action label={uiText('Settle')} onPress={() => void runBulk('settle')} />
+            <Action secondary label={uiText('Settle')} onPress={() => void runBulk('settle')} />
           )}
           <Action secondary label={uiText('Clear')} onPress={() => setSelectedKeys([])} />
         </View>
       )}
 
       {!!notice && (
-        <Text style={[styles.muted, { paddingHorizontal: 16, fontSize: 12 }]}>{notice}</Text>
+        <Text style={[styles.muted, { paddingHorizontal: 6, fontSize: 12 }]}>{notice}</Text>
       )}
 
       <FlatList
         data={visibleEntries}
         keyExtractor={(item) => item.key}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 8 }}
+        contentContainerStyle={{ paddingBottom: 24, gap: 6 }}
         ListEmptyComponent={
-          <Text style={styles.muted}>
-            {uiText('All caught up. Approvals, Bot decisions, and finished threads appear here.')}
-          </Text>
+          <EmptyState
+            icon="checkCircle"
+            title={uiText('All caught up')}
+            description={uiText(
+              'All caught up. Approvals, Bot decisions, and finished threads appear here.',
+            )}
+          />
         }
         renderItem={({ item }) => {
           const selected = selectedKeys.includes(item.key)
+          const visual = entryVisual(item.kind, colors, uiText)
+          const dateLabel =
+            item.updatedAt && !Number.isNaN(Date.parse(item.updatedAt))
+              ? formatShortDate(item.updatedAt)
+              : ''
           return (
-            <Pressable
-              onLongPress={() =>
-                setSelectedKeys((prev) =>
-                  prev.includes(item.key)
-                    ? prev.filter((k) => k !== item.key)
-                    : [...prev, item.key],
-                )
-              }
-              onPress={() => {
-                if (selectedKeys.length > 0) {
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                borderRadius: 12,
+                borderWidth: selected ? 1 : highContrast ? 1 : 0.5,
+                borderColor: selected ? colors.accent : colors.border,
+                backgroundColor: selected ? colors.selection : colors.surface,
+                opacity: item.read && !selected ? 0.68 : 1,
+                overflow: 'hidden',
+              }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onLongPress={() =>
                   setSelectedKeys((prev) =>
                     prev.includes(item.key)
                       ? prev.filter((k) => k !== item.key)
                       : [...prev, item.key],
                   )
-                  return
                 }
-                setReadKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]))
-                onOpenEntry(item)
-              }}
-              style={{
-                padding: 12,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: selected ? colors.accent : colors.border,
-                backgroundColor: selected ? colors.elevated : colors.surface,
-                opacity: item.read ? 0.72 : 1,
-                gap: 4,
-              }}
-            >
-              <Text style={{ fontWeight: '600', fontSize: 14 }}>{item.title}</Text>
-              <Text style={styles.muted} numberOfLines={2}>
-                {item.subtitle}
-              </Text>
-              <Text style={[styles.muted, { fontSize: 11 }]}>
-                {item.offline
-                  ? `${item.runtimeName} · ${uiText('Last saved state')}`
-                  : item.runtimeName}
-              </Text>
-            </Pressable>
+                onPress={() => {
+                  if (selectedKeys.length > 0) {
+                    setSelectedKeys((prev) =>
+                      prev.includes(item.key)
+                        ? prev.filter((k) => k !== item.key)
+                        : [...prev, item.key],
+                    )
+                    return
+                  }
+                  setReadKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]))
+                  onOpenEntry(item)
+                }}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minWidth: 0,
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  paddingVertical: 11,
+                  paddingLeft: 12,
+                  paddingRight: 6,
+                  opacity: pressed ? 0.72 : 1,
+                })}
+              >
+                <View
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: colors.elevated,
+                    marginTop: 1,
+                    flexShrink: 0,
+                  }}
+                >
+                  <Icon name={visual.icon} size={15} color={visual.color} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {!item.read && (
+                      <View
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: 3,
+                          backgroundColor: colors.accent,
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.text,
+                        { flex: 1, fontWeight: item.read ? '500' : '600', fontSize: 14 },
+                      ]}
+                    >
+                      {item.title}
+                    </Text>
+                    {!!dateLabel && (
+                      <Text style={[styles.muted, { fontSize: 11, flexShrink: 0 }]}>
+                        {dateLabel}
+                      </Text>
+                    )}
+                  </View>
+                  {!!item.subtitle && (
+                    <Text
+                      style={[styles.muted, { fontSize: 12, lineHeight: 17 }]}
+                      numberOfLines={2}
+                    >
+                      {item.subtitle}
+                    </Text>
+                  )}
+                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+                    {[
+                      visual.label,
+                      item.runtimeName,
+                      item.offline ? uiText('Last saved state') : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                </View>
+              </Pressable>
+              {selectedKeys.length === 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Dismiss')}
+                  onPress={() =>
+                    setDismissedKeys((prev) =>
+                      prev.includes(item.key) ? prev : [...prev, item.key],
+                    )
+                  }
+                  style={({ pressed }) => ({
+                    width: 40,
+                    minHeight: 44,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.5 : 0.7,
+                  })}
+                >
+                  <Icon name="close" size={14} color={colors.muted} />
+                </Pressable>
+              )}
+            </View>
           )
         }}
       />

@@ -65,30 +65,44 @@ export const ArtifactCard = memo(function ArtifactCard({
           flexDirection: 'row',
           gap: 12,
           alignItems: 'center',
-          padding: 14,
-          marginVertical: 8,
+          padding: 12,
+          marginVertical: 6,
           borderRadius: 12,
-          borderWidth: 1,
+          borderWidth: 0.5,
           borderColor: colors.border,
           backgroundColor: colors.surface,
-          opacity: pressed ? 0.7 : 1,
+          opacity: pressed ? 0.72 : 1,
         })}
       >
-        <ArtifactFormatIcon format={reference.format} />
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text numberOfLines={2} style={[styles.text, { fontWeight: '600' }]}>
+        <View
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.elevated,
+            flexShrink: 0,
+          }}
+        >
+          <ArtifactFormatIcon format={reference.format} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text numberOfLines={2} style={[styles.text, { fontSize: 14, fontWeight: '600' }]}>
             {reference.title}
           </Text>
-          <Text style={styles.muted}>
-            <InterfaceText
-              values={{ value0: artifactLabel(reference), value1: reference.revision }}
-            >
-              {'{value0} · Version {value1}'}
-            </InterfaceText>
-          </Text>
-          <ArtifactSharedBadge artifact={reference} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              <InterfaceText
+                values={{ value0: artifactLabel(reference), value1: reference.revision }}
+              >
+                {'{value0} · Version {value1}'}
+              </InterfaceText>
+            </Text>
+            <ArtifactSharedBadge artifact={reference} />
+          </View>
         </View>
-        <Icon name="external" size={16} color={colors.muted} />
+        <Icon name="next" size={14} color={colors.muted} />
       </Pressable>
       <InlineArtifact
         key={`${activeId}:${reference.taskId}:${reference.id}:${reference.revision}`}
@@ -384,17 +398,32 @@ export function ArtifactBrowser({
             borderBottomColor: colors.border,
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            {metadata ? (
-              <ArtifactFormatIcon format={metadata.format} />
-            ) : (
-              <Icon name="artifactList" color={colors.muted} />
-            )}
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text numberOfLines={2} style={{ fontSize: 18, fontWeight: '600' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.elevated,
+                flexShrink: 0,
+              }}
+            >
+              {metadata ? (
+                <ArtifactFormatIcon format={metadata.format} />
+              ) : (
+                <Icon name="artifactList" size={18} color={colors.muted} />
+              )}
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text
+                numberOfLines={2}
+                style={{ fontSize: 17, fontWeight: '600', color: colors.text }}
+              >
                 {link?.title ?? artifact?.title ?? metadata?.title ?? uiText('Thread artifacts')}
               </Text>
-              <Text style={styles.muted}>
+              <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
                 {link
                   ? artifactLinkLabel(link.provider)
                   : metadata
@@ -405,12 +434,8 @@ export function ArtifactBrowser({
                     value0: artifact.revision,
                     value1: revision === undefined ? ' · Latest' : '',
                   })}
+                {sourceThread ? ` · ${sourceThread.title}` : ''}
               </Text>
-              {sourceThread && (
-                <Text numberOfLines={1} style={styles.muted}>
-                  {sourceThread.title} · {sourceThread.computerName}
-                </Text>
-              )}
             </View>
             {sourceThread && (
               <IconButton
@@ -432,9 +457,12 @@ export function ArtifactBrowser({
             style={{
               flexDirection: 'row',
               justifyContent: 'space-between',
-              gap: 4,
-              paddingVertical: 6,
-              borderRadius: 14,
+              gap: 2,
+              paddingVertical: 4,
+              paddingHorizontal: 2,
+              borderRadius: 12,
+              borderWidth: 0.5,
+              borderColor: colors.border,
               backgroundColor: colors.surface,
             }}
           >

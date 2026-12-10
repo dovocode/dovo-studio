@@ -96,7 +96,11 @@ it('rejects tampering, wrong task binding and cross-request ciphertext without i
   const envelope = sealSecureInput(info, 'synthetic-secret')
   const tampered = {
     ...envelope,
-    box: { ...envelope.box, ciphertext: '00' + envelope.box.ciphertext.slice(2) },
+    box: {
+      ...envelope.box,
+      ciphertext:
+        (envelope.box.ciphertext.startsWith('00') ? '01' : '00') + envelope.box.ciphertext.slice(2),
+    },
   }
   await expect(store.submit(tampered, 'phone')).rejects.toThrow('could not be authenticated')
   const wrongTask = sealSecureInput({ ...info, taskId: 'other' }, 'synthetic-secret')

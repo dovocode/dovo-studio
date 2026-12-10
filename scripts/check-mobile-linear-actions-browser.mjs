@@ -42,7 +42,7 @@ createRoot(document.getElementById('app')).render(<LinearIssuesSheet sources={[s
     {
       path: 'react-native',
       contents:
-        'export const Alert={alert(){}}; export const Linking={openURL:async()=>{}}; export const View=({children})=><div>{children}</div>;',
+        "export const Alert={alert(){}}; export const Linking={openURL:async()=>{}}; export const View=({children})=><div>{children}</div>; export const Pressable=({children,onPress,accessibilityLabel,disabled})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{typeof children==='function'?children({pressed:false}):children}</button>;",
     },
     {
       path: 'expo-crypto',
@@ -60,6 +60,7 @@ createRoot(document.getElementById('app')).render(<LinearIssuesSheet sources={[s
       '../../ui/controls/action',
       'export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;',
     ),
+    mobile('../../ui/controls/icon', 'export const Icon=()=>null;'),
     mobile(
       '../../ui/controls/choice',
       'export const Choice=({label,value,onChange,items,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;',

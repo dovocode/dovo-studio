@@ -218,7 +218,7 @@ export function taskHarnessLabel(
       : (acpHarnessName(agent, installations) ?? harnessNames[agent.provider])
   const customName = !task.agentId || builtIn ? '' : agent.name
   const model = modelDisplayName(agent.model, modelName)
-  return [customName, harness && harness !== customName ? harness : '', model]
-    .filter(Boolean)
-    .join(' · ')
+  if (agent.provider === 'opencode' && harnessName)
+    return [customName, harnessName, model].filter(Boolean).join(' · ')
+  return customName ? [customName, model].filter(Boolean).join(' · ') : model || harness
 }

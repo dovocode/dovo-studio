@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Alert, Linking, View } from 'react-native'
+import { Alert, Linking, Pressable, View } from 'react-native'
 import {
   linearIssuesSchema,
   linearIssueSources,
@@ -14,6 +14,7 @@ import { useRuntime } from '../../runtime/connection/provider'
 import { Action } from '../../ui/controls/action'
 import { Choice } from '../../ui/controls/choice'
 import { Field, SearchField } from '../../ui/controls/field'
+import { Icon } from '../../ui/controls/icon'
 import { copyText } from '../../ui/content/clipboard'
 import { Text } from '../../ui/content/text'
 import { Sheet } from '../../ui/layout/sheet'
@@ -120,54 +121,108 @@ function LinearList({
       {!issues.busy && !issues.error && !issues.items.length && (
         <Text>{uiText('No issues found.')}</Text>
       )}
-      {issues.items.map((issue) => (
-        <View
-          key={issue.id}
-          style={{ borderBottomWidth: 1, borderColor: colors.border, paddingBottom: 6 }}
-        >
-          <Action
-            variant="ghost"
-            label={`${issue.identifier} · ${issue.status} · ${issue.title}`}
-            onPress={() => setSelected((current) => (current === issue.id ? undefined : issue.id))}
-          />
-          {selected === issue.id && (
-            <View style={{ gap: 6 }}>
-              <Text selectable style={styles.text}>
-                {issue.description}
+      {issues.items.map((issue) => {
+        const open = selected === issue.id
+        return (
+          <View
+            key={issue.id}
+            style={{
+              borderBottomWidth: 0.5,
+              borderColor: colors.border,
+              paddingVertical: 10,
+              gap: 8,
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${issue.identifier} · ${issue.status} · ${issue.title}`}
+              accessibilityState={{ expanded: open }}
+              onPress={() =>
+                setSelected((current) => (current === issue.id ? undefined : issue.id))
+              }
+              style={({ pressed }) => ({ gap: 4, opacity: pressed ? 0.7 : 1 })}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={[styles.muted, { fontSize: 12, fontWeight: '600' }]}>
+                  {issue.identifier}
+                </Text>
+                <View
+                  style={{
+                    paddingHorizontal: 7,
+                    paddingVertical: 2,
+                    borderRadius: 999,
+                    backgroundColor: colors.surface,
+                    borderWidth: 0.5,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text style={[styles.muted, { fontSize: 11, fontWeight: '500' }]}>
+                    {issue.status}
+                  </Text>
+                </View>
+                <View style={{ marginLeft: 'auto' }}>
+                  <Icon name={open ? 'down' : 'next'} size={12} color={colors.muted} />
+                </View>
+              </View>
+              <Text
+                numberOfLines={open ? undefined : 2}
+                style={[styles.text, { fontSize: 15, fontWeight: '600', lineHeight: 20 }]}
+              >
+                {issue.title}
               </Text>
-              {source.snapshot?.linearIssueActionsSupported && (
-                <LinearIssueEditor
-                  source={source}
-                  selection={selection}
-                  issueId={issue.id}
-                  onStatus={(status) => issues.updateStatus(issue.id, status)}
-                />
-              )}
-              <Action
-                label={uiText('Open in Linear')}
-                variant="outline"
-                onPress={() =>
-                  void Linking.openURL(issue.url).catch(() =>
-                    Alert.alert(uiText('Could not open link')),
-                  )
-                }
-              />
-              <Action
-                label={uiText('Copy issue')}
-                variant="outline"
-                onPress={() =>
-                  void copyText(
-                    `${issue.identifier} ${issue.title}\n${issue.url}\n\n${issue.description}`,
-                  ).then(
-                    () => setNotice(uiText('Issue copied.')),
-                    () => setNotice(uiText('Could not copy issue.')),
-                  )
-                }
-              />
-            </View>
-          )}
-        </View>
-      ))}
+            </Pressable>
+            {open && (
+              <View
+                style={{
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: 12,
+                  backgroundColor: colors.surface,
+                  borderWidth: 0.5,
+                  borderColor: colors.border,
+                }}
+              >
+                {!!issue.description && (
+                  <Text selectable style={[styles.text, { fontSize: 13, lineHeight: 19 }]}>
+                    {issue.description}
+                  </Text>
+                )}
+                {source.snapshot?.linearIssueActionsSupported && (
+                  <LinearIssueEditor
+                    source={source}
+                    selection={selection}
+                    issueId={issue.id}
+                    onStatus={(status) => issues.updateStatus(issue.id, status)}
+                  />
+                )}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Action
+                    label={uiText('Open in Linear')}
+                    variant="outline"
+                    onPress={() =>
+                      void Linking.openURL(issue.url).catch(() =>
+                        Alert.alert(uiText('Could not open link')),
+                      )
+                    }
+                  />
+                  <Action
+                    label={uiText('Copy issue')}
+                    variant="outline"
+                    onPress={() =>
+                      void copyText(
+                        `${issue.identifier} ${issue.title}\n${issue.url}\n\n${issue.description}`,
+                      ).then(
+                        () => setNotice(uiText('Issue copied.')),
+                        () => setNotice(uiText('Could not copy issue.')),
+                      )
+                    }
+                  />
+                </View>
+              </View>
+            )}
+          </View>
+        )
+      })}
       {issues.next && (
         <Action
           label={uiText('Load more')}

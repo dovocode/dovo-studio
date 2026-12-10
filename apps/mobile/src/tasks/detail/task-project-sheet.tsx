@@ -6,9 +6,11 @@ import { randomUUID } from 'expo-crypto'
 import {
   aggregateRuntimeTasks,
   threadChildRows,
+  visibleThreadChildren,
   runtimeComputerName,
   runtimeResourceKey,
   workspacePatchResultSchema,
+  type NestedThread,
   type ProjectAction,
   type Task,
   type ThreadInfoSectionId,
@@ -209,18 +211,36 @@ export function TaskProjectSheet({
   const [editingScripts, setEditingScripts] = useState(false)
   const [drafts, setDrafts] = useState<ProjectAction[]>(() => repository?.actions ?? [])
   const [icons, setIcons] = useState(false)
-  const thread = useMemo(() => {
+  const [finishedScope, setFinishedScope] = useState<string>()
+  const showFinished = finishedScope === scope
+  const selectedKey = profile ? runtimeResourceKey(profile.id, task.id) : ''
+  const lineage = useMemo(() => {
     if (!profile) return
     const tree = mobileThreadTreeFromRows(
       aggregateRuntimeTasks(overviews, Date.now(), true),
       overviews,
     )
-    const parent = tree.nodes.get(runtimeResourceKey(profile.id, task.id))
-    if (!parent) return
-    const children = threadChildRows(parent)
-    if (children.length)
-      return { ...parent, children, nativeAgents: undefined, linkedThreads: undefined }
-  }, [overviews, profile, task.id])
+    const root = tree.nodes.get(tree.rootKeys.get(selectedKey) ?? selectedKey)
+    if (!root) return
+    const children = threadChildRows(root)
+    const hasOnlySelf =
+      root.key !== selectedKey &&
+      children.length === 1 &&
+      children[0]?.key === selectedKey &&
+      !children[0].children.length &&
+      !children[0].nativeAgentOverflow?.total
+    if (hasOnlySelf || (!children.length && !root.nativeAgentOverflow?.total)) return
+    const countDescendants = (nodes: readonly NestedThread[]): number =>
+      nodes.reduce((sum, node) => sum + 1 + countDescendants(threadChildRows(node)), 0)
+    const activeRows = visibleThreadChildren(children, true, task.acknowledgedSubagentFailures)
+    const totalCount = countDescendants(children)
+    const activeCount = countDescendants(activeRows)
+    return {
+      thread: { ...root, children, nativeAgents: undefined, linkedThreads: undefined },
+      hasActive: activeRows.length > 0,
+      finishedCount: Math.max(0, totalCount - activeCount),
+    }
+  }, [overviews, profile, selectedKey, task.acknowledgedSubagentFailures])
   const sheet = useRef<SheetHandle>(null)
   const dismissThen = (action: () => void) => (inline ? action() : sheet.current?.dismiss(action))
   const sections = {
@@ -504,27 +524,77 @@ export function TaskProjectSheet({
     lineage: (
       <>
         {show('lineage') && <TaskSource task={task} />}
-        {show('lineage') && thread && (
-          <View style={{ gap: 4 }}>
-            <Text style={styles.muted}>
-              {uiText('Subthreads for {value0}', { value0: task.title })}
-            </Text>
-            <NestedThreads
-              hideSummary
-              thread={thread}
-              acknowledgedFailures={task.acknowledgedSubagentFailures}
-              beforeNavigate={(open) =>
-                dismissThen(() => {
-                  if (inline) onClose()
-                  open()
-                })
-              }
-            />
-            {onAgents && (
-              <ProjectRow
-                label={uiText('Agents')}
-                icon="agents"
-                onPress={() => dismissThen(onAgents)}
+        {show('lineage') && lineage && (
+          <View style={{ gap: 6 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>
+                <InterfaceText>{'Agent lineage'}</InterfaceText>
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {lineage.finishedCount > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showFinished }}
+                    onPress={() => setFinishedScope(showFinished ? undefined : scope)}
+                    style={({ pressed }) => ({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      minHeight: 32,
+                      paddingHorizontal: 8,
+                      borderRadius: 8,
+                      backgroundColor: pressed ? colors.selection : colors.elevated,
+                    })}
+                  >
+                    <Icon name={showFinished ? 'down' : 'next'} size={10} color={colors.muted} />
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      {showFinished
+                        ? uiText('Hide finished')
+                        : uiText('{value0} finished', { value0: lineage.finishedCount })}
+                    </Text>
+                  </Pressable>
+                )}
+                {onAgents && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Agents')}
+                    onPress={() => dismissThen(onAgents)}
+                    style={({ pressed }) => ({
+                      minHeight: 32,
+                      paddingHorizontal: 8,
+                      borderRadius: 8,
+                      justifyContent: 'center',
+                      backgroundColor: pressed ? colors.selection : 'transparent',
+                    })}
+                  >
+                    <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '500' }}>
+                      <InterfaceText>{'Agents'}</InterfaceText>
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+            {(lineage.hasActive || showFinished) && (
+              <NestedThreads
+                hideSummary
+                hideFinishedToggle
+                showFinished={showFinished}
+                selectedKey={selectedKey}
+                thread={lineage.thread}
+                acknowledgedFailures={task.acknowledgedSubagentFailures}
+                beforeNavigate={(open) =>
+                  dismissThen(() => {
+                    if (inline) onClose()
+                    open()
+                  })
+                }
               />
             )}
           </View>

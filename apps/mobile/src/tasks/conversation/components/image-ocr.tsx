@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, ScrollView, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, TextInput, View } from 'react-native'
 import { runClientEffect } from '@dovo/client-runtime'
 import { attachmentReadSchema, attachmentOcrResultSchema, type Attachment } from '@dovo/protocol'
 import { useRuntime } from '../../../runtime/connection/provider'
 import { useTheme } from '../../../ui/theme'
 import { Text } from '../../../ui/content/text'
 import { Action } from '../../../ui/controls/action'
+import { Icon } from '../../../ui/controls/icon'
 import { IconButton } from '../../../ui/controls/icon-button'
 import { SafeModal } from '../../../ui/layout/safe-modal'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -15,11 +16,13 @@ export function ImageOcr({
   file,
   disabled,
   attachText,
+  compact = false,
 }: {
   taskId: string
   file: Attachment
   disabled?: boolean
   attachText?: (text: string, name: string) => Promise<void>
+  compact?: boolean
 }) {
   const { callEffect, connected, profile } = useRuntime()
   const { styles, colors } = useTheme()
@@ -67,12 +70,34 @@ export function ImageOcr({
   }
   return (
     <>
-      <IconButton
-        icon="scanText"
-        label={uiText('Extract text from {value0}', { value0: file.name })}
-        disabled={!connected || disabled}
-        onPress={() => void extract()}
-      />
+      {compact ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={uiText('Extract text from {value0}', { value0: file.name })}
+          accessibilityState={{ disabled: !connected || disabled }}
+          disabled={!connected || disabled}
+          hitSlop={10}
+          onPress={() => void extract()}
+          style={({ pressed }) => ({
+            width: 24,
+            height: 24,
+            borderRadius: 6,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: pressed ? colors.selection : 'transparent',
+            opacity: !connected || disabled ? 0.4 : 1,
+          })}
+        >
+          <Icon name="scanText" size={13} color={colors.text} />
+        </Pressable>
+      ) : (
+        <IconButton
+          icon="scanText"
+          label={uiText('Extract text from {value0}', { value0: file.name })}
+          disabled={!connected || disabled}
+          onPress={() => void extract()}
+        />
+      )}
       <SafeModal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
         <View style={styles.screen}>
           <ScrollView

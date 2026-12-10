@@ -451,7 +451,7 @@ export function PullDetail({
             <View ref={content} collapsable={false} style={{ gap: 8 }}>
               <View
                 accessibilityLabel={uiText('Pull request summary')}
-                style={{ gap: 10, paddingBottom: 8 }}
+                style={{ gap: 8, paddingBottom: 6 }}
               >
                 <Text
                   selectable
@@ -459,41 +459,58 @@ export function PullDetail({
                   style={[
                     styles.title,
                     {
-                      fontSize: 20,
-                      lineHeight: 26,
+                      fontSize: 19,
+                      lineHeight: 25,
+                      letterSpacing: -0.2,
                     },
                   ]}
                 >
                   {detail.pull.title}
                 </Text>
-                <View style={styles.row}>
-                  <PullRequestIcon state={detail.pull.state} draft={detail.pull.draft} />
+                <View style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}>
+                  <PullRequestIcon state={detail.pull.state} draft={detail.pull.draft} size={14} />
                   <Signal signal={pullState(detail.pull)} emphasis />
                   <Text style={styles.muted}>·</Text>
                   <AuthorAvatar author={detail.pull.author} url={detail.pull.authorAvatarUrl} />
-                  <Text
-                    style={[
-                      styles.muted,
-                      {
-                        flexShrink: 1,
-                      },
-                    ]}
-                  >
+                  <Text style={[styles.muted, { flexShrink: 1, fontSize: 13 }]}>
                     {detail.pull.author}
                   </Text>
+                  <Text style={[styles.muted, { fontSize: 12 }]}>
+                    ·{' '}
+                    <InterfaceText values={{ value0: formatDateTime(detail.pull.updatedAt) }}>
+                      {'Updated {value0}'}
+                    </InterfaceText>
+                  </Text>
                 </View>
-                <Text style={styles.muted}>
-                  <InterfaceText values={{ value0: formatDateTime(detail.pull.updatedAt) }}>
-                    {'Updated {value0}'}
-                  </InterfaceText>
-                </Text>
-                <View style={[styles.row, { flexWrap: 'nowrap', gap: 6 }]}>
-                  <Icon name="changes" size={14} color={colors.muted} />
-                  <Text selectable numberOfLines={1} style={[styles.muted, { flexShrink: 1 }]}>
+                <View
+                  style={[
+                    styles.row,
+                    {
+                      flexWrap: 'nowrap',
+                      gap: 6,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 10,
+                      backgroundColor: colors.surface,
+                      borderWidth: highContrast ? 1 : 0.5,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Icon name="changes" size={13} color={colors.muted} />
+                  <Text
+                    selectable
+                    numberOfLines={1}
+                    style={[styles.muted, { flexShrink: 1, fontSize: 12 }]}
+                  >
                     {detail.pull.base}
                   </Text>
-                  <Text style={styles.muted}>←</Text>
-                  <Text selectable numberOfLines={1} style={[styles.muted, { flexShrink: 1 }]}>
+                  <Text style={[styles.muted, { fontSize: 12 }]}>←</Text>
+                  <Text
+                    selectable
+                    numberOfLines={1}
+                    style={[styles.text, { flexShrink: 1, fontSize: 12, fontWeight: '500' }]}
+                  >
                     {detail.pull.head}
                   </Text>
                 </View>
@@ -516,7 +533,7 @@ export function PullDetail({
                     paddingVertical: 8,
                     borderRadius: 12,
                     backgroundColor: pressed ? colors.selection : colors.surface,
-                    borderWidth: highContrast ? 1 : 0,
+                    borderWidth: highContrast ? 1 : 0.5,
                     borderColor: colors.border,
                   })}
                 >
@@ -568,12 +585,25 @@ export function PullDetail({
                 ))}
               </PullReadinessPanel>
               <PullLinkedThreads pull={detail.pull} />
-              <Action
-                secondary
-                label={uiText('Ask agent about this PR')}
-                disabled={actionDisabled}
-                onPress={() => setAgentContext({ detail })}
-              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Action
+                  secondary
+                  label={uiText('Ask agent about this PR')}
+                  disabled={actionDisabled}
+                  onPress={() => setAgentContext({ detail })}
+                />
+                {tab === 'overview' && (
+                  <Action
+                    secondary
+                    label={uiText('Review changes')}
+                    onPress={() => {
+                      setFragment('')
+                      setTab('changes')
+                      setChangesOpened(true)
+                    }}
+                  />
+                )}
+              </View>
               {!!fragment && !destination?.comment && (
                 <Text style={styles.muted}>
                   <InterfaceText>
@@ -608,15 +638,6 @@ export function PullDetail({
                   gap: 12,
                 }}
               >
-                <Action
-                  secondary
-                  label={uiText('Review changes')}
-                  onPress={() => {
-                    setFragment('')
-                    setTab('changes')
-                    setChangesOpened(true)
-                  }}
-                />
                 {tab === 'overview' && (
                   <AutomationSubjectRuns subject={{ kind: 'url', url: detail.pull.url }} />
                 )}
