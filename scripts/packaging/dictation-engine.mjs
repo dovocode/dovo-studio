@@ -57,20 +57,18 @@ const forbiddenMingwRuntimeDll = /^(libgcc_s_|libstdc\+\+|libwinpthread)/i
 
 /** Verify a MinGW cross-compiled Windows binary is self-contained with no MinGW runtime DLLs. */
 export function verifyStaticMingwBinary(binaryPath, arch, run = execFileSync) {
+  const options = {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 30_000,
+    maxBuffer: 64 * 1024 * 1024,
+  }
   let output
   try {
-    output = run(`${mingwPrefix(arch)}-objdump`, ['-p', binaryPath], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 30_000,
-    })
+    output = run(`${mingwPrefix(arch)}-objdump`, ['-p', binaryPath], options)
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error
-    output = run('objdump', ['-p', binaryPath], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 30_000,
-    })
+    output = run('objdump', ['-p', binaryPath], options)
   }
   const imports = [...output.matchAll(/^\s*DLL Name:\s*(.+)$/gm)].map((match) => match[1].trim())
   if (!imports.length) throw new Error(`Could not read PE DLL import table from ${binaryPath}`)
@@ -192,6 +190,20 @@ async function cachedBundle(bundle, name, fingerprint, appleSpeech) {
   }
 }
 
+/** Guard Windows 11 thread-throttling APIs missing from Ubuntu 24.04's mingw-w64 v11 headers. */
+export async function patchMingwThreadThrottling(sourceDir) {
+  const file = join(sourceDir, 'ggml/src/ggml-cpu/ggml-cpu.c')
+  const original = await readFile(file, 'utf8')
+  const pattern = /(#if\s+_WIN32_WINNT\s*>=\s*0x0602)(\r?\n\s*THREAD_POWER_THROTTLING_STATE\s+t;)/
+  if (!pattern.test(original))
+    throw new Error(`Expected THREAD_POWER_THROTTLING_STATE guard not found in ${file}`)
+  const updated = original.replace(
+    pattern,
+    '$1 && defined(THREAD_POWER_THROTTLING_CURRENT_VERSION)$2',
+  )
+  await writeFile(file, updated)
+}
+
 /** Build on the packaging host; never download or execute a third-party binary at runtime. */
 export async function prepareDictationEngine(root, target = targetPlatform()) {
   const { platform, arch, cross } = target
@@ -222,6 +234,7 @@ export async function prepareDictationEngine(root, target = targetPlatform()) {
   const archive = join(directory, 'source.tar.gz')
   await writeFile(archive, bytes)
   execFileSync(archiveTool(), ['-xzf', archive, '-C', directory], { stdio: 'inherit' })
+  if (cross && platform === 'win32') await patchMingwThreadThrottling(source)
   // Add Dovo's pipe consumer to the extracted, integrity-checked upstream project.
   const cmakePath = (path) => path.replaceAll('\\', '/')
   const cmake = join(source, 'CMakeLists.txt')
@@ -233,7 +246,7 @@ add_executable(dovo-dictation "${cmakePath(helper)}")
 target_link_libraries(dovo-dictation PRIVATE transcribe)
 set_target_properties(dovo-dictation PROPERTIES CXX_STANDARD 17)
 if(MINGW)
-  target_link_options(dovo-dictation PRIVATE -static -static-libgcc -static-libstdc++ -Wl,-Bstatic -lpthread -Wl,-Bdynamic)
+  target_link_options(dovo-dictation PRIVATE -static -static-libgcc -static-libstdc++)
 endif()
 `,
   )

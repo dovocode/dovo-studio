@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import {
   dictationFingerprint,
   dictationToolchain,
+  patchMingwThreadThrottling,
   prepareDictationEngine,
   verifyStaticMingwBinary,
 } from './dictation-engine.mjs'
@@ -181,6 +182,31 @@ await test('cross-target Windows MinGW toolchain fingerprints compilers and reje
         ),
       /dynamically links MinGW runtime DLLs/,
     )
+  }
+})
+
+await test('patchMingwThreadThrottling guards THREAD_POWER_THROTTLING_STATE for mingw-w64 v11 headers', async () => {
+  const source = await mkdtemp(join(tmpdir(), 'dovo-dictation-mingw-'))
+  try {
+    const cpuFile = join(source, 'ggml/src/ggml-cpu/ggml-cpu.c')
+    await mkdir(dirname(cpuFile), { recursive: true })
+    await writeFile(
+      cpuFile,
+      '        #if _WIN32_WINNT >= 0x0602\r\n        THREAD_POWER_THROTTLING_STATE t;\r\n',
+    )
+    await patchMingwThreadThrottling(source)
+    const patched = await readFile(cpuFile, 'utf8')
+    assert.equal(
+      patched,
+      '        #if _WIN32_WINNT >= 0x0602 && defined(THREAD_POWER_THROTTLING_CURRENT_VERSION)\r\n        THREAD_POWER_THROTTLING_STATE t;\r\n',
+    )
+    await writeFile(cpuFile, 'int no_match = 1;\n')
+    await assert.rejects(
+      () => patchMingwThreadThrottling(source),
+      /Expected THREAD_POWER_THROTTLING_STATE guard not found/,
+    )
+  } finally {
+    await rm(source, { recursive: true, force: true })
   }
 })
 
