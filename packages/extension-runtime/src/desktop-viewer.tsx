@@ -14,8 +14,8 @@ import {
   type RemoteDesktopWindow,
 } from '@dovo/protocol'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@dovo/studio-ui'
 import { Button } from '@dovo/web-ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@dovo/web-ui/select'
 import { DesktopUnlock } from './desktop-unlock'
 
 export type DesktopViewerProps = {

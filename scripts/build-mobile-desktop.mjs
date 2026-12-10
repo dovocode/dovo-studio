@@ -61,6 +61,7 @@ const result = await build({
   alias: {
     '@dovo/web-ui/button': root + 'packages/web-ui/src/button.tsx',
     '@dovo/web-ui/input': root + 'packages/web-ui/src/input.tsx',
+    '@dovo/web-ui/select': root + 'packages/web-ui/src/select.tsx',
   },
   jsx: 'automatic',
   conditions: ['development'],
