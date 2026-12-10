@@ -1,20 +1,20 @@
 class DovoServerNightly < Formula
   desc "Dovo Studio personal agent runtime and pairing CLI"
   homepage "https://github.com/dovocode/dovo-studio"
-  version "0.0.9-nightly.1234"
+  version "0.0.9-nightly.1237"
   on_macos do
     depends_on arch: :arm64
-    url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1234/Dovo-Server-Nightly-0.0.9-nightly.1234-macos-arm64.tar.gz"
-      sha256 "22c4119b90e9dcde8488d6950796e81fa6c4d98917cf9f90502f0c625c192670"
+    url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1237/Dovo-Server-Nightly-0.0.9-nightly.1237-macos-arm64.tar.gz"
+      sha256 "63e002bbeb9a6d9b1fde920042a5e2b32451658a76312585de3e2e3368857979"
   end
   on_linux do
     on_arm do
-      url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1234/Dovo-Server-Nightly-0.0.9-nightly.1234-linux-arm64.tar.gz"
-      sha256 "6df7f355153f118dde551a919442a49d1f674a751ff7ccbd699ebee1876ec285"
+      url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1237/Dovo-Server-Nightly-0.0.9-nightly.1237-linux-arm64.tar.gz"
+      sha256 "4c4d3320b0afbf74d65f65d0f39c4adb3022457f31cdb1c76ae5018945a5d5e4"
     end
     on_intel do
-      url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1234/Dovo-Server-Nightly-0.0.9-nightly.1234-linux-x64.tar.gz"
-      sha256 "5baa00c738c915b1af4e0577d7dd5bf8cac7a5e01c0b8b627d6f6d4f4fcb005f"
+      url "https://github.com/dovocode/dovo-studio/releases/download/v0.0.9-nightly.1237/Dovo-Server-Nightly-0.0.9-nightly.1237-linux-x64.tar.gz"
+      sha256 "b699b0f2e8ca370a0089971e151483247928f5d9e714b8adc9ef77008016842d"
     end
   end
   def install
