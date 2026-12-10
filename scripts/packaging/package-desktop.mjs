@@ -6,7 +6,11 @@ import { stageDesktopWorkspace } from './stage-workspace.mjs'
 import { desktopMiseArchive } from './desktop-mise-archive.mjs'
 import { verifyDesktopImports } from './desktop-imports.mjs'
 import { verifyDesktopBuild } from './desktop-build-stamp.mjs'
-import { copyPreparedRuntime, verifyWindowsRuntimeBinaries } from './prepared-runtime.mjs'
+import {
+  copyPreparedRuntime,
+  pruneWindowsIllegalPaths,
+  verifyWindowsRuntimeBinaries,
+} from './prepared-runtime.mjs'
 import { targetNodePath, targetPlatform } from './target-platform.mjs'
 import { prepareWorkspaceRouterModel } from './workspace-router-model.mjs'
 import { windowsReleaseConfig } from './windows-signing.mjs'
@@ -107,7 +111,10 @@ try {
     await chmod(join(pty, 'prebuilds/darwin-arm64/spawn-helper'), 0o755)
   // Verify the deployed dependency closure with its bundled Node, before making an installer.
   if (target.cross) {
-    if (target.platform === 'win32') await verifyWindowsRuntimeBinaries(runtime, target.arch)
+    if (target.platform === 'win32') {
+      await pruneWindowsIllegalPaths(runtime)
+      await verifyWindowsRuntimeBinaries(runtime, target.arch)
+    }
   } else {
     execFileSync(join(runtime, 'bin', nodeName), ['--input-type=module', '--eval', runtimeSmoke], {
       cwd: runtime,
@@ -131,6 +138,7 @@ try {
     ],
     source,
   )
+  if (target.cross && target.platform === 'win32') await pruneWindowsIllegalPaths(application)
   await cp(join(root, 'apps/desktop/dist'), join(application, 'dist'), { recursive: true })
   await cp(join(root, 'apps/desktop/dist-electron'), join(application, 'dist-electron'), {
     recursive: true,

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { dirname, join } from 'node:path'
 import { targetPlatform } from './target-platform.mjs'
 import { expectedNodeArchiveSha256 } from './prepare-target-node.mjs'
+import { isWindowsIllegalName, pruneWindowsIllegalPaths } from './prepared-runtime.mjs'
 import { verifyDictationHelper } from './verify-windows-release.mjs'
 import { inspectPeAuthenticode, verifyWindowsSignatureLinux } from './verify-windows-signature.mjs'
 
@@ -86,4 +89,26 @@ await test('Linux PE Authenticode verifier rejects unsigned Windows binaries and
     verifyWindowsSignatureLinux(sqliteWinPe, { expectedPublisher: 'Dovocode' }),
     /no embedded Authenticode signature/,
   )
+})
+
+await test('pruneWindowsIllegalPaths removes NTFS-illegal filenames while preserving valid files', async () => {
+  assert.equal(isWindowsIllegalName('package-json:version.d.ts'), true)
+  assert.equal(isWindowsIllegalName('con.txt'), true)
+  assert.equal(isWindowsIllegalName('trailing.'), true)
+  assert.equal(isWindowsIllegalName('valid-file.d.ts'), false)
+  if (process.platform === 'win32') return
+  const root = await mkdtemp(join(tmpdir(), 'dovo-ntfs-prune-'))
+  try {
+    const mocks = join(root, 'node_modules/redos-detector/dist/__mocks__')
+    await mkdir(mocks, { recursive: true })
+    await writeFile(join(mocks, 'package-json:version.d.ts'), 'export {}\n')
+    await writeFile(join(mocks, 'valid.d.ts'), 'export {}\n')
+    const removed = await pruneWindowsIllegalPaths(root)
+    assert.deepEqual(removed, [
+      'node_modules/redos-detector/dist/__mocks__/package-json:version.d.ts',
+    ])
+    assert.deepEqual(await pruneWindowsIllegalPaths(root), [])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

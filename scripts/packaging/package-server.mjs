@@ -3,7 +3,11 @@ import { runtimeSmoke } from './runtime-smoke.mjs'
 import { deploy } from './deploy.mjs'
 import { stageWorkspace } from './stage-workspace.mjs'
 import { releaseVariant } from './release-variant.mjs'
-import { copyPreparedRuntime, verifyWindowsRuntimeBinaries } from './prepared-runtime.mjs'
+import {
+  copyPreparedRuntime,
+  pruneWindowsIllegalPaths,
+  verifyWindowsRuntimeBinaries,
+} from './prepared-runtime.mjs'
 import { targetNodePath, targetPlatform } from './target-platform.mjs'
 import { mkdtemp, cp, mkdir, writeFile, chmod, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -88,7 +92,10 @@ exec "$base/libexec/node" "$base/libexec/server/dist/server-cli.js" "$@"
     )
   await writeFile(join(archive, 'VERSION'), `${version}\n`)
   if (target.cross) {
-    if (windows) await verifyWindowsRuntimeBinaries(server, target.arch)
+    if (windows) {
+      await pruneWindowsIllegalPaths(server)
+      await verifyWindowsRuntimeBinaries(server, target.arch)
+    }
   } else {
     execFileSync(
       join(archive, 'libexec', nodeName),

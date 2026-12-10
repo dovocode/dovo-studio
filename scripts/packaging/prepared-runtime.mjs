@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, readdir, rm, writeFile, chmod, realpath, cp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, isAbsolute, dirname } from 'node:path'
+import { join, isAbsolute, dirname, relative } from 'node:path'
 import { createRequire } from 'node:module'
 import { deploy } from './deploy.mjs'
 import { stageWorkspace } from './stage-workspace.mjs'
@@ -35,6 +35,38 @@ async function stamp(root, target = targetPlatform()) {
       ...packages.flatMap((name) => [`${name}/package.json`, `${name}/dist`]),
     ]),
   }
+}
+
+const windowsIllegalChars = /[<>:"\\|?*]/
+const windowsReservedName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i
+const windowsTrailingDotOrSpace = /[. ]$/
+
+export function isWindowsIllegalName(name) {
+  if (
+    windowsIllegalChars.test(name) ||
+    windowsReservedName.test(name) ||
+    windowsTrailingDotOrSpace.test(name)
+  )
+    return true
+  for (let i = 0; i < name.length; i++) if (name.charCodeAt(i) < 0x20) return true
+  return false
+}
+
+/** Remove dependency files whose names cannot exist on Windows NTFS (e.g. colons in test mocks). */
+export async function pruneWindowsIllegalPaths(directory, root = directory) {
+  const removed = []
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const fullPath = join(directory, entry.name)
+    if (isWindowsIllegalName(entry.name)) {
+      await rm(fullPath, { recursive: true, force: true })
+      const rel = relative(root, fullPath).replaceAll('\\', '/')
+      removed.push(rel)
+      console.log(`[packaging] Removed Windows-illegal path: ${rel}`)
+      continue
+    }
+    if (entry.isDirectory()) removed.push(...(await pruneWindowsIllegalPaths(fullPath, root)))
+  }
+  return removed
 }
 
 /** Verify cross-deployed Windows native addons exist and are valid PE binaries before archiving. */
@@ -101,7 +133,10 @@ export async function prepareRuntime(root, targetDir, target = targetPlatform())
       await chmod(join(pty, `prebuilds/darwin-${target.arch}/spawn-helper`), 0o755)
     }
     if (target.cross) {
-      if (target.platform === 'win32') await verifyWindowsRuntimeBinaries(targetDir, target.arch)
+      if (target.platform === 'win32') {
+        await pruneWindowsIllegalPaths(targetDir)
+        await verifyWindowsRuntimeBinaries(targetDir, target.arch)
+      }
     } else {
       execFileSync(process.execPath, ['--input-type=module', '--eval', runtimeSmoke], {
         cwd: targetDir,
