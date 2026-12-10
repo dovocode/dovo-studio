@@ -23,7 +23,7 @@ const { parse } = createRequire(new URL('../../packages/runtime/package.json', i
   'yaml',
 )
 
-void test('Windows release artifacts come from x64 builds and upload waits for signing', async () => {
+void test('Windows release artifacts build and sign on Linux, then verify on Windows before upload', async () => {
   const release = parse(workflow).jobs
   const check = parse(
     await readFile(new URL('../../.github/workflows/check.yml', import.meta.url), 'utf8'),
@@ -31,13 +31,49 @@ void test('Windows release artifacts come from x64 builds and upload waits for s
   assert.equal(check['runs-on'], 'windows-2025')
   assert.equal(check.if, undefined, 'Windows checks run on pushes and pull requests')
   assert.deepEqual(
-    release.platform.strategy.matrix.include.filter((entry) => entry.runner.startsWith('windows')),
-    [{ runner: 'windows-2025', arch: 'x64', unpacked: 'win-unpacked' }],
+    release.platform.strategy.matrix.include.filter((entry) => entry.target === 'win32'),
+    [
+      {
+        runner: 'ubuntu-24.04',
+        target: 'win32',
+        arch: 'x64',
+        unpacked: 'win-unpacked',
+        artifact: 'windows-x64',
+      },
+    ],
   )
+  assert.equal(release['windows-sign']['runs-on'], 'ubuntu-24.04')
   assert.deepEqual(release['windows-sign'].strategy.matrix.arch, ['x64'])
   assert.equal(release['windows-sign'].if, release.platform.if)
   assert.ok(release['windows-sign'].needs.includes('platform'))
+  assert.ok(
+    release['windows-sign'].needs.includes('mac'),
+    'Windows signing waits for macOS and all platform builds to succeed',
+  )
+  assert.ok(
+    release['windows-sign'].steps.some((step) =>
+      step.run?.includes('windows-signing-cache.mjs finalize'),
+    ),
+    'Windows signing finalizes and prunes its verified signed-PE cache',
+  )
+  assert.equal(release['windows-verify']['runs-on'], 'windows-2025')
+  assert.deepEqual(release['windows-verify'].strategy.matrix.arch, ['x64'])
+  assert.equal(release['windows-verify'].if, release.platform.if)
+  assert.ok(release['windows-verify'].needs.includes('windows-sign'))
+  assert.equal(
+    release['windows-verify'].permissions?.['id-token'],
+    undefined,
+    'Windows verification must not request OIDC signing permissions',
+  )
+  assert.ok(
+    !release['windows-verify'].steps.some((step) => step.run?.includes('pnpm install')),
+    'Windows verification runs without pnpm install',
+  )
   assert.ok(release.upload.needs.includes('windows-sign'), 'Signed artifacts must exist at upload')
+  assert.ok(
+    release.upload.needs.includes('windows-verify'),
+    'Windows verification must pass before release upload',
+  )
 })
 
 const release = parse(workflow).jobs
@@ -253,7 +289,7 @@ esac
 })
 
 await test('all release packages and signing use the verified source and Mac artifacts wait for signature verification', () => {
-  for (const job of ['mac', 'platform', 'windows-sign', 'upload']) {
+  for (const job of ['mac', 'platform', 'windows-sign', 'windows-verify', 'upload']) {
     const checkout = release[job].steps.find(({ uses }) => uses?.startsWith('actions/checkout@'))
     assert.equal(checkout.with.ref, '${{ needs.draft.outputs.sha }}')
   }

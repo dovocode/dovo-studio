@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { test } from 'node:test'
+import { dirname, join } from 'node:path'
+import { targetPlatform } from './target-platform.mjs'
+import { expectedNodeArchiveSha256 } from './prepare-target-node.mjs'
+import { verifyDictationHelper } from './verify-windows-release.mjs'
+import { inspectPeAuthenticode, verifyWindowsSignatureLinux } from './verify-windows-signature.mjs'
+
+await test('targetPlatform allows native builds and Linux-to-Windows cross builds only', () => {
+  assert.deepEqual(targetPlatform({}, { platform: 'linux', arch: 'x64' }), {
+    platform: 'linux',
+    arch: 'x64',
+    cross: false,
+    hostPlatform: 'linux',
+    hostArch: 'x64',
+  })
+  assert.deepEqual(
+    targetPlatform(
+      { DOVO_TARGET_PLATFORM: 'win32', DOVO_TARGET_ARCH: 'x64' },
+      { platform: 'linux', arch: 'x64' },
+    ),
+    {
+      platform: 'win32',
+      arch: 'x64',
+      cross: true,
+      hostPlatform: 'linux',
+      hostArch: 'x64',
+    },
+  )
+  assert.throws(
+    () =>
+      targetPlatform(
+        { DOVO_TARGET_PLATFORM: 'darwin', DOVO_TARGET_ARCH: 'arm64' },
+        { platform: 'linux', arch: 'x64' },
+      ),
+    /Unsupported cross-target packaging/,
+  )
+  assert.throws(
+    () =>
+      targetPlatform(
+        { DOVO_TARGET_PLATFORM: 'win32', DOVO_TARGET_ARCH: 'x64' },
+        { platform: 'darwin', arch: 'arm64' },
+      ),
+    /Unsupported cross-target packaging/,
+  )
+})
+
+await test('expectedNodeArchiveSha256 extracts the pinned checksum for the requested archive', () => {
+  const shasums = [
+    `${'a'.repeat(64)}  node-v26.13.1-win-arm64.zip`,
+    `${'b'.repeat(64)}  node-v26.13.1-win-x64.zip`,
+  ].join('\n')
+  assert.equal(expectedNodeArchiveSha256(shasums, 'node-v26.13.1-win-x64.zip'), 'b'.repeat(64))
+  assert.throws(
+    () => expectedNodeArchiveSha256(shasums, 'node-v26.13.1-win-ia32.zip'),
+    /does not list/,
+  )
+})
+
+await test('verifyDictationHelper accepts a model-load diagnostic and rejects missing-DLL crashes', () => {
+  verifyDictationHelper('dovo-dictation.exe', () => ({
+    status: 1,
+    stderr: 'Could not load speech model: file not found\n',
+  }))
+  assert.throws(
+    () =>
+      verifyDictationHelper('dovo-dictation.exe', () => ({
+        status: 3221225781,
+        stderr: '',
+      })),
+    /Dictation helper smoke failed/,
+  )
+})
+
+await test('Linux PE Authenticode verifier rejects unsigned Windows binaries and non-PE buffers', async () => {
+  assert.throws(() => inspectPeAuthenticode(Buffer.from('not a pe')), /missing MZ header/)
+  const runtimeRequire = createRequire(
+    new URL('../../packages/runtime/package.json', import.meta.url),
+  )
+  const sqliteWinPe = join(
+    dirname(runtimeRequire.resolve('better-sqlite3/package.json')),
+    'prebuilds/win32-x64.node',
+  )
+  await assert.rejects(
+    verifyWindowsSignatureLinux(sqliteWinPe, { expectedPublisher: 'Dovocode' }),
+    /no embedded Authenticode signature/,
+  )
+})

@@ -1,5 +1,5 @@
 import { build, Platform, Arch } from 'electron-builder'
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -13,8 +13,8 @@ import {
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const [architecture, directory] = process.argv.slice(2)
-if (process.platform !== 'win32' || process.arch !== 'x64')
-  throw new Error('Create signed installers on Windows x64')
+if (!['linux', 'win32'].includes(process.platform) || process.arch !== 'x64')
+  throw new Error('Create signed installers on Linux x64 or Windows x64')
 if (!['x64', 'arm64'].includes(architecture) || !directory)
   throw new Error('Usage: package-windows-signed.mjs <x64|arm64> <unpacked-directory>')
 const variant = await releaseVariant(root)
@@ -38,7 +38,7 @@ await writeFile(
     updaterCacheDirName: `${variant.nightly ? 'dovo-studio-nightly' : 'dovo-studio'}-updater`,
   }),
 )
-const project = await mkdtemp(join(tmpdir(), 'dovo-windows-installer-'))
+const project = await mkdtemp(join(tmpdir(), 'dovo-win-nsis-'))
 try {
   await writeFile(
     join(project, 'package.json'),
@@ -50,6 +50,8 @@ try {
       main: 'index.js',
     }),
   )
+  // Build inside a short temp directory so Linux makensis never exceeds MAX_PATH (260 bytes).
+  const stageOutput = join(project, 'out')
   const config = windowsReleaseConfig(root, variant)
   await build({
     projectDir: project,
@@ -64,7 +66,7 @@ try {
       appId: variant.appId,
       productName: variant.productName,
       electronVersion: electron.version,
-      directories: { output: join(root, 'release') },
+      directories: { output: stageOutput },
       forceCodeSigning: true,
       win: { ...config.win, signtoolOptions: windowsArtifactSigningOptions(signing) },
       nsis: {
@@ -74,6 +76,17 @@ try {
       publish: [publish],
     },
   })
+  const releaseDir = join(root, 'release')
+  await mkdir(releaseDir, { recursive: true })
+  for (const entry of await readdir(stageOutput, { withFileTypes: true })) {
+    if (!entry.isFile()) continue
+    if (
+      entry.name.endsWith('.exe') ||
+      entry.name.endsWith('.blockmap') ||
+      (entry.name.endsWith('.yml') && entry.name !== 'builder-debug.yml')
+    )
+      await cp(join(stageOutput, entry.name), join(releaseDir, entry.name))
+  }
 } finally {
   await rm(project, { recursive: true, force: true })
 }

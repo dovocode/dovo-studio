@@ -8,6 +8,7 @@ import {
   dictationFingerprint,
   dictationToolchain,
   prepareDictationEngine,
+  verifyStaticMingwBinary,
 } from './dictation-engine.mjs'
 
 const name = process.platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation'
@@ -155,6 +156,33 @@ await test(
     }
   },
 )
+
+await test('cross-target Windows MinGW toolchain fingerprints compilers and rejects dynamic MinGW DLL imports', () => {
+  const mingwToolchain = dictationToolchain('win32', { arch: 'x64', hostPlatform: 'linux' })
+  assert.equal(mingwToolchain.hostPlatform, 'linux')
+  assert.ok('cc' in mingwToolchain && 'cxx' in mingwToolchain && 'windres' in mingwToolchain)
+
+  const okImports = verifyStaticMingwBinary('dovo-dictation.exe', 'x64', () =>
+    [
+      'There is an import table in .idata at 0x140200000',
+      '        DLL Name: KERNEL32.dll',
+      '        DLL Name: msvcrt.dll',
+    ].join('\n'),
+  )
+  assert.deepEqual(okImports, ['KERNEL32.dll', 'msvcrt.dll'])
+
+  for (const dynamicDll of ['libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll']) {
+    assert.throws(
+      () =>
+        verifyStaticMingwBinary(
+          'dovo-dictation.exe',
+          'x64',
+          () => `        DLL Name: KERNEL32.dll\n        DLL Name: ${dynamicDll}\n`,
+        ),
+      /dynamically links MinGW runtime DLLs/,
+    )
+  }
+})
 
 await test('rebuilds stale, tampered or incomplete restored bundles from scratch', async () => {
   for (const damage of [

@@ -5,9 +5,10 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
 import { releaseDownloader } from './github-release-download.mjs'
+import { targetPlatform } from './target-platform.mjs'
 
 /** Use Electron's cache and checksum validator with a download gateway fallback. */
-export async function prepareElectron() {
+export async function prepareElectron(target = targetPlatform()) {
   const desktop = createRequire(new URL('../../apps/desktop/package.json', import.meta.url))
   const electron = createRequire(desktop.resolve('electron/package.json'))
   const { version } = JSON.parse(await readFile(electron.resolve('./package.json'), 'utf8'))
@@ -16,14 +17,14 @@ export async function prepareElectron() {
   const download = releaseDownloader(
     `https://github.com/electron/electron/releases/download/v${version}`,
   )
-  const name = `electron-v${version}-${process.platform}-${process.arch}.zip`
+  const name = `electron-v${version}-${target.platform}-${target.arch}.zip`
   if (!/^[a-f0-9]{64}$/.test(checksums[name] ?? ''))
     throw new Error(`The locked Electron package has no checksum for ${name}`)
   const archive = await downloadArtifact({
     version,
     artifactName: 'electron',
-    platform: process.platform,
-    arch: process.arch,
+    platform: target.platform,
+    arch: target.arch,
     cacheRoot: process.env.electron_config_cache ?? process.env.ELECTRON_CACHE,
     checksums,
     downloader: {

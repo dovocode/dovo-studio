@@ -6,7 +6,8 @@ import { stageDesktopWorkspace } from './stage-workspace.mjs'
 import { desktopMiseArchive } from './desktop-mise-archive.mjs'
 import { verifyDesktopImports } from './desktop-imports.mjs'
 import { verifyDesktopBuild } from './desktop-build-stamp.mjs'
-import { copyPreparedRuntime } from './prepared-runtime.mjs'
+import { copyPreparedRuntime, verifyWindowsRuntimeBinaries } from './prepared-runtime.mjs'
+import { targetNodePath, targetPlatform } from './target-platform.mjs'
 import { prepareWorkspaceRouterModel } from './workspace-router-model.mjs'
 import { windowsReleaseConfig } from './windows-signing.mjs'
 import { releaseVariant } from './release-variant.mjs'
@@ -22,20 +23,18 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { build, Platform, Arch } from 'electron-builder'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-if (
-  !['darwin', 'linux', 'win32'].includes(process.platform) ||
-  !['arm64', 'x64'].includes(process.arch) ||
-  (process.platform === 'darwin' && process.arch !== 'arm64')
-)
+const target = targetPlatform()
+if (target.platform === 'darwin' && target.arch !== 'arm64')
   throw new Error('Build natively on macOS arm64, Windows x64/arm64 or Linux x64/arm64.')
 if (Number(process.versions.node.split('.')[0]) !== 26)
   throw new Error('Package with Node 26, matching the runtime native modules.')
-if (process.platform === 'darwin') verifyMacIconToolchain()
-const nodeName = process.platform === 'win32' ? 'node.exe' : 'node'
+if (target.platform === 'darwin') verifyMacIconToolchain()
+const nodeName = target.platform === 'win32' ? 'node.exe' : 'node'
+const nodeBinary = await targetNodePath(target)
 // A stable signing identity keeps macOS Keychain access consistent across local installs.
 const macSigningIdentity =
   process.env.CSC_NAME ||
-  (process.platform === 'darwin' && process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false'
+  (target.platform === 'darwin' && process.env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false'
     ? execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], {
         encoding: 'utf8',
       }).match(/"(Developer ID Application: [^"]+)"/)?.[1]
@@ -44,23 +43,23 @@ const macSigningIdentity =
 // Content verification accepts cache restores while still rejecting stale or mixed outputs.
 await verifyDesktopBuild(root)
 const platform =
-  process.platform === 'darwin'
+  target.platform === 'darwin'
     ? Platform.MAC
-    : process.platform === 'win32'
+    : target.platform === 'win32'
       ? Platform.WINDOWS
       : Platform.LINUX
 const targets =
-  process.platform === 'darwin'
+  target.platform === 'darwin'
     ? ['dmg', 'zip']
-    : process.platform === 'win32'
+    : target.platform === 'win32'
       ? ['nsis']
       : ['deb', 'rpm', 'AppImage']
-const electron = await prepareElectron()
+const electron = await prepareElectron(target)
 const stage = await mkdtemp(join(tmpdir(), 'dovo-package-'))
 const variant = await releaseVariant(root)
 const timing = createTiming()
 const restoreNotarization =
-  process.platform === 'darwin' ? configureMacNotarization(timing) : undefined
+  target.platform === 'darwin' ? configureMacNotarization(timing) : undefined
 /** @type {Promise<PromiseSettledResult<string>[]> | undefined} */
 let miseArchive
 function startMiseArchive() {
@@ -79,8 +78,8 @@ try {
   const source = join(stage, 'source')
   if (!process.env.DOVO_PREPARED_RUNTIME)
     await prepareWorkspaceRouterModel(join(root, 'packages/runtime/dist/models/workspace-router'))
-  const dependencies = await stageDesktopWorkspace(root, source)
-  if (process.env.DOVO_PREPARED_RUNTIME) await copyPreparedRuntime(root, runtime)
+  const dependencies = await stageDesktopWorkspace(root, source, target)
+  if (process.env.DOVO_PREPARED_RUNTIME) await copyPreparedRuntime(root, runtime, target)
   else
     deploy(
       [
@@ -92,25 +91,30 @@ try {
         'deploy',
         '--prod',
         '--legacy',
+        ...(target.cross ? ['--ignore-scripts'] : []),
         runtime,
       ],
       source,
     )
   await mkdir(join(runtime, 'bin'))
-  await cp(process.execPath, join(runtime, 'bin', nodeName))
+  await cp(nodeBinary, join(runtime, 'bin', nodeName))
   await chmod(join(runtime, 'bin', nodeName), 0o755)
   const runtimeRequire = createRequire(
     await realpath(join(runtime, 'node_modules/@dovo/runtime/package.json')),
   )
   const pty = dirname(runtimeRequire.resolve('node-pty/package.json'))
-  if (process.platform === 'darwin')
+  if (target.platform === 'darwin')
     await chmod(join(pty, 'prebuilds/darwin-arm64/spawn-helper'), 0o755)
   // Verify the deployed dependency closure with its bundled Node, before making an installer.
-  execFileSync(join(runtime, 'bin', nodeName), ['--input-type=module', '--eval', runtimeSmoke], {
-    cwd: runtime,
-    stdio: 'inherit',
-    timeout: 60000,
-  })
+  if (target.cross) {
+    if (target.platform === 'win32') await verifyWindowsRuntimeBinaries(runtime, target.arch)
+  } else {
+    execFileSync(join(runtime, 'bin', nodeName), ['--input-type=module', '--eval', runtimeSmoke], {
+      cwd: runtime,
+      stdio: 'inherit',
+      timeout: 60000,
+    })
+  }
   // Deploy the desktop dependency closure too (notably electron-updater).
   deploy(
     [
@@ -122,6 +126,7 @@ try {
       'deploy',
       '--prod',
       '--legacy',
+      ...(target.cross ? ['--ignore-scripts'] : []),
       application,
     ],
     source,
@@ -146,13 +151,13 @@ try {
     }),
   )
   await verifyDesktopImports(application)
-  if (process.argv.includes('--publish') && process.platform === 'darwin' && !macSigningIdentity)
+  if (process.argv.includes('--publish') && target.platform === 'darwin' && !macSigningIdentity)
     throw new Error(
       'Publishing desktop updates requires a Developer ID signing identity (CSC_NAME).',
     )
   endStaging()
   const dictationBundle = await timing.measure('Native dictation engine', () =>
-    prepareDictationEngine(root),
+    prepareDictationEngine(root, target),
   )
   let endElectronPack, endArtifacts
   const endBuilder = timing.start('electron-builder total')
@@ -160,7 +165,7 @@ try {
     publish: process.argv.includes('--publish') ? 'always' : 'never',
     targets: platform.createTarget(
       process.argv.includes('--dir') ? ['dir'] : targets,
-      process.arch === 'arm64' ? Arch.arm64 : Arch.x64,
+      target.arch === 'arm64' ? Arch.arm64 : Arch.x64,
     ),
     config: {
       appId: variant.appId,
@@ -169,7 +174,7 @@ try {
       electronDist: electron.archive,
       protocols: [
         { name: 'Dovo Studio links', schemes: ['dovo-studio'], role: 'Viewer' },
-        ...(process.platform === 'win32'
+        ...(target.platform === 'win32'
           ? []
           : [{ name: 'Web links', schemes: ['http', 'https'], role: 'Viewer' }]),
       ],
@@ -177,7 +182,7 @@ try {
       files: ['dist/**/*', 'dist-electron/**/*', 'package.json'],
       extraResources: [
         { from: dictationBundle, to: 'dictation' },
-        ...(process.platform === 'linux'
+        ...(target.platform === 'linux'
           ? [{ from: join(root, 'apps/desktop/build/icon.png'), to: 'icon.png' }]
           : []),
       ],
@@ -186,25 +191,30 @@ try {
       },
       afterPack: async (context) => {
         endElectronPack?.()
-        if (process.platform === 'darwin') configureMacSigning(context.packager)
+        if (target.platform === 'darwin') configureMacSigning(context.packager)
         timeMacSigning(timing, context.packager)
         const endRuntime = timing.start('Bundle and smoke-test runtime')
         const destination = join(
           context.appOutDir,
-          process.platform === 'darwin'
+          target.platform === 'darwin'
             ? `${variant.productName}.app/Contents/Resources/runtime`
             : 'resources/runtime',
         )
         await cp(runtime, destination, {
           recursive: true,
-          dereference: process.platform === 'win32',
-          verbatimSymlinks: process.platform !== 'win32',
+          dereference: target.platform === 'win32',
+          verbatimSymlinks: target.platform !== 'win32',
         })
-        execFileSync(
-          join(destination, 'bin', nodeName),
-          ['--input-type=module', '--eval', runtimeSmoke],
-          { cwd: destination, stdio: 'inherit', timeout: 60000 },
-        )
+        if (target.cross) {
+          if (target.platform === 'win32')
+            await verifyWindowsRuntimeBinaries(destination, target.arch)
+        } else {
+          execFileSync(
+            join(destination, 'bin', nodeName),
+            ['--input-type=module', '--eval', runtimeSmoke],
+            { cwd: destination, stdio: 'inherit', timeout: 60000 },
+          )
+        }
         endRuntime()
         // Unsigned builds have no afterSign event; start the installer phase after packing.
         if (!macSigningIdentity) endArtifacts = timing.start('Installers and update archives')
@@ -213,7 +223,7 @@ try {
       // Ad-hoc sign that fallback so Apple Silicon can launch it.
       afterSign: async (context) => {
         if (macSigningIdentity) endArtifacts = timing.start('Installers and update archives')
-        if (process.platform !== 'darwin') return
+        if (target.platform !== 'darwin') return
         if (!macSigningIdentity) {
           const app = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
           execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' })
@@ -230,10 +240,10 @@ try {
           repo: 'dovo-studio',
           releaseType: 'draft',
           channel: variant.nightly
-            ? process.platform === 'win32' && process.arch === 'arm64'
+            ? target.platform === 'win32' && target.arch === 'arm64'
               ? 'nightly-arm64'
               : 'nightly'
-            : process.platform === 'win32' && process.arch === 'arm64'
+            : target.platform === 'win32' && target.arch === 'arm64'
               ? 'latest-arm64'
               : 'latest',
         },
@@ -283,7 +293,7 @@ try {
   })
   endArtifacts?.()
   endBuilder()
-  if (process.platform === 'darwin') {
+  if (target.platform === 'darwin') {
     // Unsigned --dir builds may not emit afterSign.
     const [result] = await startMiseArchive()
     if (result.status === 'rejected') throw result.reason

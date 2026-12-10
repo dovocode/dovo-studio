@@ -6,6 +6,7 @@ import { join, resolve, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { archiveTool } from './archive-tool.mjs'
+import { isWindowsPe, targetPlatform } from './target-platform.mjs'
 
 export const appleSpeechBinary = 'dovo-apple-speech'
 const appleSpeechSource = 'apps/desktop/native/apple-speech.swift'
@@ -51,10 +52,49 @@ const fileHash = async (path) =>
     .update(await readFile(path))
     .digest('hex')
 
+const mingwPrefix = (arch) => (arch === 'arm64' ? 'aarch64-w64-mingw32' : 'x86_64-w64-mingw32')
+const forbiddenMingwRuntimeDll = /^(libgcc_s_|libstdc\+\+|libwinpthread)/i
+
+/** Verify a MinGW cross-compiled Windows binary is self-contained with no MinGW runtime DLLs. */
+export function verifyStaticMingwBinary(binaryPath, arch, run = execFileSync) {
+  let output
+  try {
+    output = run(`${mingwPrefix(arch)}-objdump`, ['-p', binaryPath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 30_000,
+    })
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+    output = run('objdump', ['-p', binaryPath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 30_000,
+    })
+  }
+  const imports = [...output.matchAll(/^\s*DLL Name:\s*(.+)$/gm)].map((match) => match[1].trim())
+  if (!imports.length) throw new Error(`Could not read PE DLL import table from ${binaryPath}`)
+  const forbidden = imports.filter((dll) => forbiddenMingwRuntimeDll.test(dll))
+  if (forbidden.length)
+    throw new Error(
+      `Cross-compiled ${binaryPath} dynamically links MinGW runtime DLLs: ${forbidden.join(', ')}`,
+    )
+  return imports
+}
+
 /** Identify the compilers CMake will select, so runner image updates rebuild the engine. */
-export function dictationToolchain(platform = process.platform) {
+export function dictationToolchain(
+  platform = process.platform,
+  { arch = process.arch, hostPlatform = process.platform } = {},
+) {
   const toolchain = { cmake: toolOutput('cmake', ['--version']).split('\n')[0] }
-  if (platform === 'win32') {
+  if (hostPlatform === 'linux' && platform === 'win32') {
+    const prefix = mingwPrefix(arch)
+    toolchain.hostPlatform = hostPlatform
+    toolchain.cc = toolOutput(`${prefix}-gcc`, ['--version'])
+    toolchain.cxx = toolOutput(`${prefix}-g++`, ['--version'])
+    toolchain.windres = toolOutput(`${prefix}-windres`, ['--version'])
+  } else if (platform === 'win32') {
     const vswhere = join(
       process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)',
       'Microsoft Visual Studio/Installer/vswhere.exe',
@@ -109,7 +149,7 @@ export async function dictationFingerprint(
   {
     platform = process.platform,
     arch = process.arch,
-    toolchain = dictationToolchain(platform),
+    toolchain = dictationToolchain(platform, { arch }),
   } = {},
 ) {
   return createHash('sha256')
@@ -153,14 +193,15 @@ async function cachedBundle(bundle, name, fingerprint, appleSpeech) {
 }
 
 /** Build on the packaging host; never download or execute a third-party binary at runtime. */
-export async function prepareDictationEngine(root) {
-  const directory = join(root, 'work/dictation', `${process.platform}-${process.arch}`)
+export async function prepareDictationEngine(root, target = targetPlatform()) {
+  const { platform, arch, cross } = target
+  const directory = join(root, 'work/dictation', `${platform}-${arch}`)
   const bundle = join(directory, 'bundle')
   const helper = join(root, 'apps/desktop/native/dictation.cpp')
-  const name = process.platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation'
-  const toolchain = dictationToolchain()
-  const appleSpeech = supportsAppleSpeech(process.platform, toolchain.sdk)
-  const fingerprint = await dictationFingerprint(root, { toolchain })
+  const name = platform === 'win32' ? 'dovo-dictation.exe' : 'dovo-dictation'
+  const toolchain = dictationToolchain(platform, { arch })
+  const appleSpeech = supportsAppleSpeech(platform, toolchain.sdk)
+  const fingerprint = await dictationFingerprint(root, { platform, arch, toolchain })
   if (await cachedBundle(bundle, name, fingerprint, appleSpeech)) {
     await cp(join(root, 'apps/desktop/build/dictation'), bundle, { recursive: true })
     return bundle
@@ -191,8 +232,24 @@ export async function prepareDictationEngine(root) {
 add_executable(dovo-dictation "${cmakePath(helper)}")
 target_link_libraries(dovo-dictation PRIVATE transcribe)
 set_target_properties(dovo-dictation PROPERTIES CXX_STANDARD 17)
+if(MINGW)
+  target_link_options(dovo-dictation PRIVATE -static -static-libgcc -static-libstdc++ -Wl,-Bstatic -lpthread -Wl,-Bdynamic)
+endif()
 `,
   )
+  const mingwArgs =
+    cross && platform === 'win32'
+      ? [
+          '-DCMAKE_SYSTEM_NAME=Windows',
+          `-DCMAKE_SYSTEM_PROCESSOR=${arch === 'arm64' ? 'ARM64' : 'AMD64'}`,
+          `-DCMAKE_C_COMPILER=${mingwPrefix(arch)}-gcc`,
+          `-DCMAKE_CXX_COMPILER=${mingwPrefix(arch)}-g++`,
+          `-DCMAKE_RC_COMPILER=${mingwPrefix(arch)}-windres`,
+          '-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER',
+          '-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY',
+          '-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY',
+        ]
+      : []
   execFileSync(
     'cmake',
     [
@@ -210,7 +267,7 @@ set_target_properties(dovo-dictation PROPERTIES CXX_STANDARD 17)
       // MSVC ARM cannot configure GGML_NATIVE=OFF. Enable that code path while
       // fixing its feature probes to baseline ARM64, so release binaries don't
       // inherit optional instructions from the build machine's CPU.
-      ...(process.platform === 'win32' && process.arch === 'arm64'
+      ...(platform === 'win32' && arch === 'arm64' && !cross
         ? [
             '-DGGML_NATIVE=ON',
             '-DGGML_MACHINE_SUPPORTS_dotprod=OFF',
@@ -222,6 +279,7 @@ set_target_properties(dovo-dictation PROPERTIES CXX_STANDARD 17)
         : ['-DGGML_NATIVE=OFF']),
       '-DGGML_METAL_EMBED_LIBRARY=ON',
       '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
+      ...mingwArgs,
     ],
     { stdio: 'inherit' },
   )
@@ -240,13 +298,16 @@ set_target_properties(dovo-dictation PROPERTIES CXX_STANDARD 17)
     { stdio: 'inherit' },
   )
   await mkdir(bundle, { recursive: true })
-  await cp(
-    join(build, 'bin', ...(process.platform === 'win32' ? ['Release'] : []), name),
-    join(bundle, name),
-  )
+  const builtBinary = join(build, 'bin', ...(process.platform === 'win32' ? ['Release'] : []), name)
+  if (cross && platform === 'win32') {
+    if (!(await isWindowsPe(builtBinary)))
+      throw new Error(`Cross-compiled dictation helper is not a Windows PE binary: ${builtBinary}`)
+    verifyStaticMingwBinary(builtBinary, arch)
+  }
+  await cp(builtBinary, join(bundle, name))
   await chmod(join(bundle, name), 0o755)
   if (appleSpeech) {
-    const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64'
+    const macArch = arch === 'arm64' ? 'arm64' : 'x86_64'
     execFileSync(
       'xcrun',
       [
@@ -258,7 +319,7 @@ set_target_properties(dovo-dictation PROPERTIES CXX_STANDARD 17)
         '5',
         '-O',
         '-target',
-        `${arch}-apple-macos26.0`,
+        `${macArch}-apple-macos26.0`,
         join(root, appleSpeechSource),
         '-o',
         join(bundle, appleSpeechBinary),
@@ -289,17 +350,21 @@ set_target_properties(dovo-dictation PROPERTIES CXX_STANDARD 17)
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+  const target = targetPlatform()
   if (process.argv.includes('--cache-key')) {
     // Exact-match key only: a partial restore would fail the fingerprint check and rebuild anyway.
-    const key = `dictation-v1-${process.platform}-${process.arch}-${await dictationFingerprint(root)}`
+    const key = `dictation-v1-${target.platform}-${target.arch}-${await dictationFingerprint(root, {
+      platform: target.platform,
+      arch: target.arch,
+    })}`
     if (process.env.GITHUB_OUTPUT)
       appendFileSync(
         process.env.GITHUB_OUTPUT,
-        `key=${key}\npath=work/dictation/${process.platform}-${process.arch}/bundle\n`,
+        `key=${key}\npath=work/dictation/${target.platform}-${target.arch}/bundle\n`,
       )
     console.log(key)
     process.exit(0)
   }
-  const bundle = await prepareDictationEngine(root)
+  const bundle = await prepareDictationEngine(root, target)
   console.log(`Local dictation engine ready: ${bundle}`)
 }

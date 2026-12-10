@@ -53,6 +53,21 @@ await test('desktop staging keeps host dependencies and runtime outputs without 
       await readFile(join(target, 'packages/durable-connections/dist/index.js'), 'utf8'),
       'export const protocol = 1',
     )
+
+    const crossTarget = join(directory, 'staged-win32')
+    const crossPlatform = process.platform === 'win32' ? 'linux' : 'win32'
+    await stageDesktopWorkspace(root, crossTarget, { platform: crossPlatform, arch: 'x64' })
+    const crossYaml = await readFile(join(crossTarget, 'pnpm-workspace.yaml'), 'utf8')
+    assert.match(
+      crossYaml,
+      new RegExp(
+        `supportedArchitectures:\\n  os:\\n    - ${crossPlatform}\\n  cpu:\\n    - x64\\n$`,
+      ),
+    )
+    assert.equal(
+      await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8'),
+      'packages: [apps/*, packages/*]',
+    )
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }

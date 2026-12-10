@@ -3,7 +3,8 @@ import { runtimeSmoke } from './runtime-smoke.mjs'
 import { deploy } from './deploy.mjs'
 import { stageWorkspace } from './stage-workspace.mjs'
 import { releaseVariant } from './release-variant.mjs'
-import { copyPreparedRuntime } from './prepared-runtime.mjs'
+import { copyPreparedRuntime, verifyWindowsRuntimeBinaries } from './prepared-runtime.mjs'
+import { targetNodePath, targetPlatform } from './target-platform.mjs'
 import { mkdtemp, cp, mkdir, writeFile, chmod, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
@@ -13,14 +14,11 @@ import { createRequire } from 'node:module'
 import { archiveTool } from './archive-tool.mjs'
 import { prepareWorkspaceRouterModel } from './workspace-router-model.mjs'
 const root = fileURLToPath(new URL('../../', import.meta.url))
-if (
-  !['darwin', 'linux', 'win32'].includes(process.platform) ||
-  !['arm64', 'x64'].includes(process.arch)
-)
-  throw new Error('Server archives support macOS/Linux/Windows arm64 and x64.')
+const target = targetPlatform()
 if (Number(process.versions.node.split('.')[0]) !== 26) throw new Error('Package with Node 26.')
-const windows = process.platform === 'win32'
+const windows = target.platform === 'win32'
 const nodeName = windows ? 'node.exe' : 'node'
+const nodeBinary = await targetNodePath(target)
 const { version, nightly } = await releaseVariant(root)
 const launcher = nightly ? 'dovo-server-nightly' : 'dovo-server'
 const stage = await mkdtemp(join(tmpdir(), 'dovo-server-package-'))
@@ -30,10 +28,10 @@ try {
   const server = join(archive, 'libexec/server')
   await mkdir(join(archive, 'libexec'), { recursive: true })
   if (process.env.DOVO_PREPARED_RUNTIME) {
-    await copyPreparedRuntime(root, server)
+    await copyPreparedRuntime(root, server, target)
   } else {
     await prepareWorkspaceRouterModel(join(root, 'packages/runtime/dist/models/workspace-router'))
-    await stageWorkspace(root, source)
+    await stageWorkspace(root, source, target)
     deploy(
       [
         '--config.allow-unused-patches=true',
@@ -44,23 +42,24 @@ try {
         'deploy',
         '--prod',
         '--legacy',
+        ...(target.cross ? ['--ignore-scripts'] : []),
         windows ? join(stage, 'deployed') : server,
       ],
       source,
     )
-    // Materialize pnpm junctions before archiving; ZIPs must not reference the build machine.
+    // Materialize pnpm symlinks/junctions before archiving; ZIPs must not reference the build machine.
     if (windows) await cp(join(stage, 'deployed'), server, { recursive: true, dereference: true })
   }
-  await cp(process.execPath, join(archive, 'libexec', nodeName))
+  await cp(nodeBinary, join(archive, 'libexec', nodeName))
   await chmod(join(archive, 'libexec', nodeName), 0o755)
   const runtimeRequire = createRequire(
     await realpath(join(server, 'node_modules/@dovo/runtime/package.json')),
   )
-  if (process.platform === 'darwin') {
+  if (target.platform === 'darwin') {
     const pty = dirname(runtimeRequire.resolve('node-pty/package.json'))
-    await chmod(join(pty, `prebuilds/darwin-${process.arch}/spawn-helper`), 0o755)
+    await chmod(join(pty, `prebuilds/darwin-${target.arch}/spawn-helper`), 0o755)
   }
-  await cp(await prepareDictationEngine(root), join(archive, 'libexec/dictation'), {
+  await cp(await prepareDictationEngine(root, target), join(archive, 'libexec/dictation'), {
     recursive: true,
   })
   await mkdir(join(archive, 'bin'))
@@ -88,20 +87,28 @@ exec "$base/libexec/node" "$base/libexec/server/dist/server-cli.js" "$@"
       { mode: 0o755 },
     )
   await writeFile(join(archive, 'VERSION'), `${version}\n`)
-  execFileSync(join(archive, 'libexec', nodeName), [join(server, 'dist/server-cli.js'), '--help'], {
-    stdio: 'inherit',
-  })
-  execFileSync(
-    join(archive, 'libexec', nodeName),
-    ['--input-type=module', '--eval', runtimeSmoke],
-    { cwd: server, stdio: 'inherit', timeout: 60000 },
-  )
+  if (target.cross) {
+    if (windows) await verifyWindowsRuntimeBinaries(server, target.arch)
+  } else {
+    execFileSync(
+      join(archive, 'libexec', nodeName),
+      [join(server, 'dist/server-cli.js'), '--help'],
+      { stdio: 'inherit' },
+    )
+    execFileSync(
+      join(archive, 'libexec', nodeName),
+      ['--input-type=module', '--eval', runtimeSmoke],
+      { cwd: server, stdio: 'inherit', timeout: 60000 },
+    )
+  }
   const output = resolve(root, 'release')
   await mkdir(output, { recursive: true })
-  const name = `Dovo-Server${nightly ? '-Nightly' : ''}-${version}-${windows ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'}-${process.arch}.${windows ? 'zip' : 'tar.gz'}`
-  execFileSync(archiveTool(), [windows ? '-acf' : '-czf', join(output, name), '-C', archive, '.'], {
-    stdio: 'inherit',
-  })
+  const name = `Dovo-Server${nightly ? '-Nightly' : ''}-${version}-${windows ? 'windows' : target.platform === 'darwin' ? 'macos' : 'linux'}-${target.arch}.${windows ? 'zip' : 'tar.gz'}`
+  execFileSync(
+    archiveTool(process.platform, undefined, { format: windows ? 'zip' : 'tar' }),
+    [windows ? '-acf' : '-czf', join(output, name), '-C', archive, '.'],
+    { stdio: 'inherit' },
+  )
   console.log(join(output, name))
 } finally {
   // Windows may briefly retain file handles after the PTY child exits.

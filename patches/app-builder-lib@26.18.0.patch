@@ -1,0 +1,54 @@
+diff --git a/out/targets/nsis/NsisTarget.js b/out/targets/nsis/NsisTarget.js
+--- a/out/targets/nsis/NsisTarget.js
++++ b/out/targets/nsis/NsisTarget.js
+@@ -463,7 +463,8 @@
+         await this.executeMakensis(defines, commands, sharedHeader + (await this.computeFinalScript(script, false, archs)));
+         // http://forums.winamp.com/showthread.php?p=3078545
+         // TODO: remove workaround when wine is fully upgraded to 11
+-        if ((0, macosVersion_1.isMacOsCatalina)()) {
++        // Build Windows NSIS installers on Linux without Wine by reading the uninstaller directly.
++        if ((0, macosVersion_1.isMacOsCatalina)() || process.platform === "linux") {
+             try {
+                 await nsisUtil_1.UninstallerReader.exec(installerPath, uninstallerPath);
+             }
+diff --git a/out/targets/nsis/nsisUtil.js b/out/targets/nsis/nsisUtil.js
+--- a/out/targets/nsis/nsisUtil.js
++++ b/out/targets/nsis/nsisUtil.js
+@@ -1,6 +1,9 @@
+ "use strict";
+ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.UninstallerReader = exports.CopyElevateHelper = exports.AppPackageHelper = exports.nsisTemplatesDir = void 0;
++const crypto = require("crypto");
++const fsSync = require("fs");
++const os = require("os");
+ const builder_util_1 = require("builder-util");
+ const fs = require("fs/promises");
+ const path = require("path");
+@@ -9,7 +12,26 @@
+ const _7zip_1 = require("../../toolsets/7zip");
+ const pathManager_1 = require("../../util/pathManager");
+ const archive_1 = require("../archive");
+-exports.nsisTemplatesDir = (0, pathManager_1.getTemplatePath)("nsis");
++function resolveNsisTemplatesDir() {
++    const dir = (0, pathManager_1.getTemplatePath)("nsis");
++    // Linux makensis uses a fixed MAX_PATH buffer for !include paths; pnpm patch_hash directories can overflow it.
++    if (process.platform !== "linux" || dir.length <= 120) {
++        return dir;
++    }
++    const hash = crypto.createHash("sha256").update(dir).digest("hex").slice(0, 12);
++    const link = path.join(os.tmpdir(), `eb-nsis-${hash}`);
++    try {
++        if (fsSync.readlinkSync(link) !== dir) {
++            fsSync.rmSync(link, { recursive: true, force: true });
++            fsSync.symlinkSync(dir, link, "dir");
++        }
++    } catch {
++        fsSync.rmSync(link, { recursive: true, force: true });
++        fsSync.symlinkSync(dir, link, "dir");
++    }
++    return link;
++}
++exports.nsisTemplatesDir = resolveNsisTemplatesDir();
+ class AppPackageHelper {
+     constructor(elevateHelper) {
+         this.elevateHelper = elevateHelper;

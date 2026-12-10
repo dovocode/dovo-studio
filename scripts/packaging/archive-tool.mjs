@@ -5,6 +5,8 @@ import { win32 } from 'node:path'
 export function archiveTool(
   platform = process.platform,
   systemRoot = process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows',
+  { format = 'tar' } = {},
 ) {
-  return platform === 'win32' ? win32.join(systemRoot, 'System32', 'tar.exe') : 'tar'
+  if (platform === 'win32') return win32.join(systemRoot, 'System32', 'tar.exe')
+  return format === 'zip' ? 'bsdtar' : 'tar'
 }

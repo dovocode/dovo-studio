@@ -216,13 +216,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-2025
+          - runner: ubuntu-24.04
+            target: win32
             arch: x64
             unpacked: win-unpacked
+            artifact: windows-x64
           - runner: ubuntu-24.04
+            target: linux
             arch: x64
+            artifact: ubuntu-24.04
           - runner: ubuntu-24.04-arm
+            target: linux
             arch: arm64
+            artifact: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -230,6 +236,8 @@ jobs:
       USE_SYSTEM_FPM: 'true'
       DOVO_RELEASE_VERSION: ${{ needs.draft.outputs.version }}
       DOVO_RELEASE_CHANNEL: ${{ needs.draft.outputs.channel }}
+      DOVO_TARGET_PLATFORM: ${{ matrix.target }}
+      DOVO_TARGET_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -247,7 +255,7 @@ jobs:
       # held this step until the job timeout. Bound every fetch, retry, and fall back to the
       # primary Ubuntu archive before giving up.
       - name: Install Linux packaging tools
-        if: runner.os == 'Linux'
+        if: matrix.target == 'linux'
         timeout-minutes: 12
         run: |
           set -euo pipefail
@@ -265,7 +273,31 @@ jobs:
             echo "::warning::gem install failed (attempt $attempt); retrying"
             sleep 10
           done
-      # After the Linux toolchain install, so the fingerprint sees the compiler CMake will use.
+      - name: Install Windows cross-packaging tools
+        if: matrix.target == 'win32'
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          apt='sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Dpkg::Lock::Timeout=120'
+          install() { $apt update && $apt install -y --no-install-recommends mingw-w64 cmake libarchive-tools unzip; }
+          if ! timeout --kill-after=10s 240 bash -c "$(declare -f install); apt='$apt'; install"; then
+            echo '::warning::apt mirror stalled; retrying against archive.ubuntu.com'
+            timeout --kill-after=10s 120 sudo dpkg --configure -a
+            sudo node scripts/ci/linux-apt.mjs fallback
+            timeout --kill-after=10s 300 bash -c "$(declare -f install); apt='$apt'; install"
+          fi
+      - name: Cache target Windows Node.js
+        if: matrix.target == 'win32'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/dovo-target-node
+          key: target-node-v1-${{ steps.setup.outputs.node }}-win-${{ matrix.arch }}
+      - name: Prepare target Windows Node.js
+        if: matrix.target == 'win32'
+        env:
+          DOVO_TARGET_NODE_CACHE: ${{ runner.temp }}/dovo-target-node
+        run: node scripts/packaging/prepare-target-node.mjs
+      # After the toolchain install, so the fingerprint sees the compiler CMake will use.
       - uses: ./.github/actions/cache-dictation
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/save-dependencies
@@ -283,30 +315,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOVO_PREPARED_RUNTIME: ${{ runner.temp }}/dovo-prepared-runtime
       - name: Build Linux desktop and server packages
-        if: runner.os == 'Linux'
+        if: matrix.target == 'linux'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm run package:platform
-      - name: Build native Windows app and server archive
-        if: runner.os == 'Windows'
+      - name: Build Windows app and server archive on Linux
+        if: matrix.target == 'win32'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm run package:platform -- --dir
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'Windows'
+        if: matrix.target == 'win32'
         with:
           compression-level: 0
           name: windows-unpacked-${{ matrix.arch }}
           if-no-files-found: error
           path: release/${{ matrix.unpacked }}/
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'Linux'
+        if: matrix.target == 'linux'
         with:
           compression-level: 0
-          name: desktop-${{ matrix.runner }}
+          name: desktop-${{ matrix.artifact }}
           if-no-files-found: error
           path: |
-            release/*.exe
             release/*.deb
             release/*.rpm
             release/*.AppImage
@@ -316,14 +347,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           compression-level: 0
-          name: server-${{ matrix.runner }}
+          name: server-${{ matrix.artifact }}
           if-no-files-found: error
           path: release/Dovo-Server-*
   windows-sign:
     if: ${{ needs.draft.outputs.build == 'true' }}
-    needs: [draft, platform]
-    runs-on: windows-2025
-    timeout-minutes: 45
+    # Wait for macOS and Linux builds too so signing quota is only spent on complete releases.
+    needs: [draft, mac, platform]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -349,15 +381,25 @@ jobs:
         with:
           packaging: 'true'
       - name: Verify signing configuration
-        shell: pwsh
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: |
-          foreach ($name in @('AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID', 'AZURE_SIGNING_ENDPOINT', 'AZURE_SIGNING_ACCOUNT', 'AZURE_SIGNING_PROFILE', 'AZURE_SIGNING_PUBLISHER')) {
-            if (-not [Environment]::GetEnvironmentVariable($name)) { throw "Missing $name environment variable" }
-          }
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_SIGNING_PUBLISHER; do
+            test -n "${!name}" || { echo "::error::Missing $name environment variable"; exit 1; }
+          done
+      - name: Install jsign
+        run: |
+          set -euo pipefail
+          command -v java >/dev/null || { echo '::error::Java runtime is required for jsign'; exit 1; }
+          dir="$RUNNER_TEMP/jsign"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 --retry-all-errors -o "$dir/jsign.jar" https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
+          echo "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5  $dir/jsign.jar" | sha256sum -c -
+          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$dir/jsign.jar" > "$dir/jsign"
+          chmod +x "$dir/jsign"
+          echo "DOVO_JSIGN=$dir/jsign" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/save-dependencies
         with:
@@ -373,43 +415,51 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Acquire Azure Artifact Signing access token
+        run: |
+          set -euo pipefail
+          token="$(az account get-access-token --resource https://codesigning.azure.net --query accessToken -o tsv)"
+          test -n "$token" || { echo '::error::Failed to acquire Azure Artifact Signing access token'; exit 1; }
+          echo "::add-mask::$token"
+          printf 'AZURE_SIGNING_ACCESS_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
       - name: Select Windows PE binaries for signing
         id: signing-files
         run: node scripts/packaging/windows-signing-files.mjs work/windows-app
-      - name: Sign native app and bundled runtime
-        uses: azure/artifact-signing-action@v2
+      - name: Resolve signed PE cache key
+        id: signing-cache
+        run: node scripts/packaging/windows-signing-cache.mjs scope ${{ matrix.arch }}
+      - name: Restore verified signed Windows PE cache
+        uses: actions/cache/restore@v6
         with:
-          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
-          files: ${{ steps.signing-files.outputs.files }}
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
+          path: ${{ runner.temp }}/dovo-signed-pe-cache
+          key: ${{ steps.signing-cache.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ steps.signing-cache.outputs.prefix }}
+      - name: Sign native app and bundled runtime
+        env:
+          DOVO_SIGNED_PE_CACHE: ${{ runner.temp }}/dovo-signed-pe-cache
+        run: node scripts/packaging/windows-jsign.mjs work/windows-signing-files.json
       - name: Build signed installer and uninstaller, then generate update hashes
+        env:
+          DOVO_SIGNED_PE_CACHE: ${{ runner.temp }}/dovo-signed-pe-cache
         run: node scripts/packaging/package-windows-signed.mjs ${{ matrix.arch }} work/windows-app
-      - name: Verify app and installer signatures
-        shell: pwsh
+      - name: Verify app and installer signatures on Linux
         run: |
-          $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $signTool) { throw 'Windows SDK SignTool is missing' }
-          $paths = @(Get-Content work/windows-signing-files.json -Raw | ConvertFrom-Json)
-          $files = @($paths | ForEach-Object { Get-Item -LiteralPath $_ }) + @(Get-ChildItem release -File -Filter *.exe) + @(Get-Item work/windows-app/resources/elevate.exe)
-          if (-not (Get-ChildItem release -File -Filter *.exe)) { throw 'Missing signed installer' }
-          foreach ($file in $files) {
-            # /pa verifies the embedded signature; /a would prefer Windows catalog signatures.
-            & $signTool.FullName verify /pa /v $file.FullName
-            if ($LASTEXITCODE -ne 0) { throw "Invalid embedded signature: $($file.FullName)" }
-            $signedCertificate = [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($file.FullName)
-            $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($signedCertificate)
-            try {
-              $publisher = $certificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-              if ($publisher -cne $env:AZURE_SIGNING_PUBLISHER) { throw "Unexpected publisher for $($file.FullName): $publisher" }
-            } finally {
-              $certificate.Dispose()
-              $signedCertificate.Dispose()
-            }
-          }
+          node scripts/packaging/verify-windows-signature.mjs \
+            --json=work/windows-signing-files.json \
+            --release-exes=release \
+            work/windows-app/resources/elevate.exe
+      - name: Finalize and prune signed Windows PE cache
+        id: signing-cache-finalize
+        env:
+          DOVO_SIGNED_PE_CACHE: ${{ runner.temp }}/dovo-signed-pe-cache
+        run: node scripts/packaging/windows-signing-cache.mjs finalize ${{ matrix.arch }}
+      - name: Save signed Windows PE cache
+        if: steps.signing-cache-finalize.outputs.changed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/dovo-signed-pe-cache
+          key: ${{ steps.signing-cache-finalize.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v7
         with:
           compression-level: 0
@@ -420,8 +470,42 @@ jobs:
             release/*.blockmap
             release/latest*.yml
             release/nightly*.yml
+  windows-verify:
+    if: ${{ needs.draft.outputs.build == 'true' }}
+    needs: [draft, windows-sign]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    environment: windows-signing
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64]
+    env:
+      DOVO_RELEASE_CHANNEL: ${{ needs.draft.outputs.channel }}
+      AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-windows-${{ matrix.arch }}
+          path: work/windows-installer
+      - uses: actions/download-artifact@v8
+        with:
+          name: server-windows-${{ matrix.arch }}
+          path: work/windows-server
+      - name: Verify signed installer, signatures, runtime, server and dictation on Windows
+        run: |
+          node scripts/packaging/verify-windows-release.mjs \
+            --installer-dir work/windows-installer \
+            --server-dir work/windows-server \
+            --arch ${{ matrix.arch }}
   upload:
-    needs: [draft, mac, platform, windows-sign]
+    needs: [draft, mac, platform, windows-sign, windows-verify]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

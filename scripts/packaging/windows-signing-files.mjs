@@ -30,14 +30,15 @@ export async function windowsSigningFiles(directory) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const directory = process.argv[2]
-  if (!directory || !process.env.GITHUB_OUTPUT)
-    throw new Error('Usage: windows-signing-files.mjs <directory> in GitHub Actions')
+  if (!directory) throw new Error('Usage: windows-signing-files.mjs <directory>')
   const files = await windowsSigningFiles(resolve(directory))
   if (!files.length) throw new Error('No Windows PE binaries found to sign')
   await writeFile('work/windows-signing-files.json', JSON.stringify(files))
-  const delimiter = randomUUID()
-  await appendFile(
-    process.env.GITHUB_OUTPUT,
-    `files<<${delimiter}\n${files.join('\n')}\n${delimiter}\n`,
-  )
+  if (process.env.GITHUB_OUTPUT) {
+    const delimiter = randomUUID()
+    await appendFile(
+      process.env.GITHUB_OUTPUT,
+      `files<<${delimiter}\n${files.join('\n')}\n${delimiter}\n`,
+    )
+  }
 }

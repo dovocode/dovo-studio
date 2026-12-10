@@ -3,11 +3,25 @@ import { join } from 'node:path'
 import { releaseVariant } from './release-variant.mjs'
 // pnpm's production deploy can prune development links in its source workspace.
 // Stage manifests and compiled runtime packages so packaging never changes the working install.
-export async function stageWorkspace(root, target) {
+export async function stageWorkspace(
+  root,
+  target,
+  { platform = process.platform, arch = process.arch } = {},
+) {
   const { version } = await releaseVariant(root)
   await mkdir(target)
   for (const name of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches'])
     await cp(join(root, name), join(target, name), { recursive: true })
+  if (platform !== process.platform || arch !== process.arch) {
+    const workspaceFile = join(target, 'pnpm-workspace.yaml')
+    const workspaceYaml = await readFile(workspaceFile, 'utf8')
+    if (/^supportedArchitectures\s*:/m.test(workspaceYaml))
+      throw new Error('Staged pnpm-workspace.yaml already defines supportedArchitectures')
+    await writeFile(
+      workspaceFile,
+      `${workspaceYaml.trimEnd()}\nsupportedArchitectures:\n  os:\n    - ${platform}\n  cpu:\n    - ${arch}\n`,
+    )
+  }
   await mkdir(join(target, 'scripts'))
   await cp(join(root, 'scripts/prepare-pty.mjs'), join(target, 'scripts/prepare-pty.mjs'))
   const runtimePackages = new Set([
@@ -38,8 +52,8 @@ export async function stageWorkspace(root, target) {
 
 // The renderer and Electron main/preload are bundled. Only these host dependencies
 // are declared by the packaged app; deploying renderer workspaces wastes hundreds of packages.
-export async function stageDesktopWorkspace(root, target) {
-  await stageWorkspace(root, target)
+export async function stageDesktopWorkspace(root, target, targetInfo) {
+  await stageWorkspace(root, target, targetInfo)
   const file = join(target, 'apps/desktop/package.json')
   const manifest = JSON.parse(await readFile(file, 'utf8'))
   const dependencies = {

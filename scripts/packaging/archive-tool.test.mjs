@@ -8,7 +8,12 @@ import { archiveTool } from './archive-tool.mjs'
 
 void test('Windows uses its native ZIP-capable tar independently of Git Bash PATH', () => {
   assert.equal(archiveTool('win32', 'D:\\Windows'), 'D:\\Windows\\System32\\tar.exe')
+  assert.equal(
+    archiveTool('win32', 'D:\\Windows', { format: 'zip' }),
+    'D:\\Windows\\System32\\tar.exe',
+  )
   assert.equal(archiveTool('linux'), 'tar')
+  assert.equal(archiveTool('linux', undefined, { format: 'zip' }), 'bsdtar')
   assert.equal(archiveTool('darwin'), 'tar')
 })
 

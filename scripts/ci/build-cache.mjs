@@ -24,6 +24,7 @@ appendFileSync(
   [
     `directory=${directory}`,
     `architecture=${process.arch}`,
+    `target=${process.env.DOVO_TARGET_PLATFORM || process.platform}`,
     `node=${process.versions.node}`,
     `metadata=${metadata}`,
     `pnpm=${pnpm}`,

@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { signFileWithJsign } from './windows-jsign.mjs'
 
 // Reuse the module installed by azure/artifact-signing-action. electron-builder's
 // Azure adapter still invokes the retired Invoke-TrustedSigning command.
@@ -10,11 +11,16 @@ $parameters = $env:DOVO_ARTIFACT_SIGNING_REQUEST | ConvertFrom-Json -AsHashtable
 Invoke-ArtifactSigning @parameters
 `
 
-export function windowsArtifactSigningOptions(signing, run = execFileSync) {
+export function windowsArtifactSigningOptions(signing, run = execFileSync, options = {}) {
+  const hostPlatform = options.platform ?? process.platform
   return {
     publisherName: signing.publisherName,
     signingHashAlgorithms: ['sha256'],
     sign: async ({ path }) => {
+      if (hostPlatform !== 'win32') {
+        await signFileWithJsign(path, signing, options.jsign)
+        return
+      }
       run(
         'pwsh.exe',
         ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', artifactSigningCommand],
@@ -43,6 +49,8 @@ export function windowsArtifactSigningOptions(signing, run = execFileSync) {
 
 export function windowsReleaseConfig(root, variant) {
   return {
+    // Use the modern NSIS 3.12 unified bundle (the legacy 3.0.4.1 Linux binary crashes on modern glibc).
+    toolsets: { nsis: '1.2.1' },
     win: { icon: join(root, 'apps/desktop/build/icon.png') },
     nsis: {
       include: join(root, 'apps/desktop/build/browser-associations.nsh'),
