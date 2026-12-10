@@ -2,6 +2,7 @@ import { TaskIssueLinkPreview } from './task-issue-link-preview'
 import { NativeFileDrag } from './native-file-drag'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+import { CodePreview } from '@dovo/studio-ui/code-preview'
 import { ImageViewer } from '@dovo/studio-ui/image-viewer'
 import { selectConversationConnection } from './workspace-selection'
 import { useRepositoryOpen } from '@dovo/studio-core/repository-open'
@@ -476,7 +477,7 @@ function TaskVideo({
 
 const NON_TEXT_PREVIEW_FILE =
   /\.(?:pdf|html?|svg|png|jpe?g|webp|gif|heic|heif|ico|mp4|mov|webm|m4v|mp3|wav|m4a|ogg|zip|tar|gz|tgz|7z|rar|woff2?|ttf|otf|bin|exe|dmg|apk|ipa)(?:$|[?#])/i
-const MAX_INLINE_TEXT_PREVIEW_BYTES = 256 * 1024
+const MAX_INLINE_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024
 
 function displayDialogFilePath(path: string) {
   const local = localMarkdownPath(path)
@@ -487,50 +488,6 @@ function displayDialogFilePath(path: string) {
   } catch {
     return withoutScheme
   }
-}
-
-function TaskFileCodePreview({ text, line }: { text: string; line?: number }) {
-  const container = useRef<HTMLDivElement>(null)
-  const lines = useMemo(() => text.split(/\r\n|\r|\n/), [text])
-  const targetLine = line !== undefined && line >= 1 && line <= lines.length ? line : undefined
-  useEffect(() => {
-    if (!targetLine || !container.current) return
-    const target = container.current.querySelector(`[data-preview-line="${targetLine}"]`)
-    if (target instanceof HTMLElement) target.scrollIntoView({ block: 'center' })
-  }, [targetLine, text])
-  return (
-    <div
-      ref={container}
-      data-code-preview
-      className="min-h-0 flex-1 overflow-auto rounded-md border bg-background font-mono text-[13px] leading-5"
-    >
-      <div className="min-w-max py-3">
-        {lines.map((entry, index) => {
-          const number = index + 1
-          const active = number === targetLine
-          return (
-            <div
-              key={number}
-              data-preview-line={number}
-              className={active ? 'flex bg-accent/15 pr-4' : 'flex pr-4 hover:bg-muted/30'}
-            >
-              <span
-                aria-hidden="true"
-                className={
-                  active
-                    ? 'w-12 shrink-0 select-none border-r border-border/60 pr-3 text-right text-[11.5px] font-semibold tabular-nums text-primary'
-                    : 'w-12 shrink-0 select-none border-r border-border/60 pr-3 text-right text-[11.5px] tabular-nums text-muted-foreground/75'
-                }
-              >
-                {number}
-              </span>
-              <span className="whitespace-pre pl-3 text-foreground">{entry || ' '}</span>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
 }
 
 function TaskFileDialog({
@@ -746,7 +703,7 @@ function TaskFileDialog({
             <MessageResponse localFiles={localFiles}>{current.markdown!}</MessageResponse>
           </div>
         ) : hasNativeText ? (
-          <TaskFileCodePreview text={current.text!} line={line} />
+          <CodePreview text={current.text!} path={localPath ?? path} line={line} />
         ) : current?.url ? (
           <iframe
             ref={frame}

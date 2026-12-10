@@ -14,6 +14,7 @@ import {
   requestWorkspaceTask,
   runtimeSnapshotPath,
   learnRuntimeRoutes,
+  resetRuntimeNetworkRoutes,
   retryRuntimeSync,
   startRuntimeSync,
   runtimeSyncOnline,
@@ -1935,14 +1936,20 @@ export function WorkspaceProvider({
       // Hidden windows park the fallback timer; becoming visible resumes it immediately.
       polling.refresh()
     }
-    window.addEventListener('online', wake)
+    const handleOnline = () => {
+      // Network regain invalidates stale routes and zombie sockets immediately.
+      resetRuntimeNetworkRoutes()
+      live.retry()
+      polling.refresh()
+    }
+    window.addEventListener('online', handleOnline)
     window.addEventListener('focus', wake)
     document.addEventListener('visibilitychange', wake)
     return () => {
       stopped = true
       fallbackRequest?.abort()
       live.stop()
-      window.removeEventListener('online', wake)
+      window.removeEventListener('online', handleOnline)
       window.removeEventListener('focus', wake)
       document.removeEventListener('visibilitychange', wake)
       void polling.stop()

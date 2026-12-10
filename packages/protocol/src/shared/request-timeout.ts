@@ -3,6 +3,7 @@ export const REPOSITORY_CLONE_TIMEOUT_MS = 300_000
 export function runtimeRequestTimeout(path: string, input?: unknown) {
   if (path === '/api/agent/vision' || path === '/api/attachments/ocr') return 150000
   if (path === '/api/agent/code-tools') return 750000
+  if (path === '/api/terminals/summary') return 75000
   if (
     path === '/api/terminals/run' &&
     input &&
@@ -45,6 +46,7 @@ export function runtimeRequestTimeout(path: string, input?: unknown) {
     if (input && typeof input === 'object' && 'part' in input) {
       if (input.part === 'threads') return 900000
       if (input.part === 'browsers' || input.part === 'discover') return 120000
+      if (input.part === 'automations' || input.part === 'diagnostics') return 75000
     }
     return 30000
   }

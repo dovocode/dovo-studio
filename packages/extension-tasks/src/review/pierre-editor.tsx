@@ -108,20 +108,34 @@ export function PierreEditor({
   }, [editing, dirty, file.diskContents, file.after, onEditingChange])
   const saveRef = useRef(onSave)
   saveRef.current = onSave
-  const diff = useMemo(
-    () =>
-      parseDiffFromFile(
-        {
-          name: file.path,
-          contents: file.before,
-        },
-        {
-          name: file.path,
-          contents: file.after,
-        },
-      ),
-    [file.path, file.before, file.after],
-  )
+  const diff = useMemo(() => {
+    const parsed = parseDiffFromFile(
+      {
+        name: file.path,
+        contents: file.before,
+      },
+      {
+        name: file.path,
+        contents: file.after,
+      },
+    )
+    let hash = 2166136261
+    const sample = (text: string) => {
+      const step = text.length > 8192 ? Math.floor(text.length / 2048) : 1
+      for (let i = 0; i < text.length; i += step) {
+        hash ^= text.charCodeAt(i)
+        hash = Math.imul(hash, 16777619)
+      }
+      hash ^= text.length
+      hash = Math.imul(hash, 16777619)
+    }
+    sample(file.before)
+    sample(file.after)
+    return {
+      ...parsed,
+      cacheKey: `review:${file.path}:${file.before.length}:${file.after.length}:${(hash >>> 0).toString(36)}`,
+    }
+  }, [file.path, file.before, file.after])
   const options = useMemo<FileDiffOptions<undefined, undefined>>(
     () => ({
       ...diffs.options,

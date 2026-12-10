@@ -29,3 +29,18 @@ it('cancels the inference worker and handles corrupt images', async () => {
     analyzeMirage(Buffer.from('invalid image'), input, new AbortController().signal),
   ).rejects.toThrow(/image|format/i)
 }, 15000)
+
+it('accepts base64 image data without explicit mimeType and rejects invalid mime', () => {
+  expect(
+    visionSchema.safeParse({
+      action: 'describe',
+      image: { data: 'iVBORw0KGgo=' },
+    }).success,
+  ).toBe(true)
+  expect(
+    visionSchema.safeParse({
+      action: 'describe',
+      image: { data: 'iVBORw0KGgo=', mimeType: 'image/gif' },
+    }).success,
+  ).toBe(false)
+})

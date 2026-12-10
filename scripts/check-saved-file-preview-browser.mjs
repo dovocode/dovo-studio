@@ -78,7 +78,7 @@ function App(){
       importer: files,
       // The checkpoint renderer has its own real-worker suite. Expose both complete inputs here.
       contents:
-        'export const CheckpointDiff=({file})=><article aria-label="Complete diff"><pre aria-label="Before">{file.before}</pre><pre aria-label="After">{file.after}</pre></article>;',
+        'export const CheckpointDiff=({file,patch})=><article aria-label="Complete diff">{patch!==undefined?<pre aria-label="Patch">{patch}</pre>:<><pre aria-label="Before">{file.before}</pre><pre aria-label="After">{file.after}</pre></>}</article>;export const HighlightedCodeExcerpt=({contents,label})=><pre aria-label={label}>{contents||"(empty file)"}</pre>;',
     },
   ],
 )

@@ -261,16 +261,41 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     if (!artifactsEnabled) throw new Error('Dovo Artifacts is disabled')
   }
   const terminals = scope.terminals ?? new Set<string>()
+  const closedTerminals = new Set<string>()
   const codeResults = scope.codeResults ?? new CodeResults()
   const writable = () => {
     if (readOnly) throw new Error('This agent has read-only access to Dovo task tools')
   }
+  async function readCredentialFile(file: string) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return decode(
+          mutableStruct({ token: Schema.String, runId: Schema.String }),
+          JSON.parse(readFileSync(file, 'utf8')),
+        )
+      } catch (error) {
+        const isMissing =
+          error instanceof Error &&
+          'code' in error &&
+          (error as NodeJS.ErrnoException).code === 'ENOENT'
+        if (attempt === 0 && (isMissing || error instanceof SyntaxError)) {
+          await new Promise((resolve) => setTimeout(resolve, 30))
+          continue
+        }
+        if (isMissing)
+          throw new Error(
+            'Agent run credential expired or runtime restarted. Start a fresh turn to refresh tool credentials.',
+          )
+        throw error
+      }
+    }
+    throw new Error(
+      'Agent run credential expired or runtime restarted. Start a fresh turn to refresh tool credentials.',
+    )
+  }
   async function post(path: string, input: unknown): Promise<unknown> {
     const current = credentialFile
-      ? decode(
-          mutableStruct({ token: Schema.String, runId: Schema.String }),
-          JSON.parse(readFileSync(credentialFile, 'utf8')),
-        )
+      ? await readCredentialFile(credentialFile)
       : { token: credential, runId: parentRunId }
     if (input && typeof input === 'object' && 'parentRunId' in input)
       input = { ...input, parentRunId: current.runId }
@@ -755,16 +780,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'browser',
       description:
-        'Isolated Chromium. wait uses condition.kind. upload uses checkout paths; save_download attaches to the draft. Signed-in tabs use studio_browsers.',
+        'Isolated Chromium. batch runs 1-15 steps. wait: condition.kind. upload: checkout paths; save_download -> draft. Signed-in: studio_browsers.',
       inputSchema: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
             enum: readOnly
-              ? [...readBrowserActions]
+              ? [...readBrowserActions, 'batch']
               : [
                   'navigate',
+                  'open',
                   'evaluate',
                   'snapshot',
                   'elements',
@@ -785,6 +811,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                   'forward',
                   'reload',
                   'close',
+                  'batch',
                 ],
           },
           script: {
@@ -798,7 +825,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           target: { type: 'string' },
           option: { type: 'string' },
           condition: Schema.toJsonSchemaDocument(browserWaitCondition).schema,
-          timeoutMs: { type: 'integer', minimum: 0, maximum: 20000 },
+          timeoutMs: { type: 'integer', minimum: 0, maximum: 60000 },
           downloadId: { type: 'string' },
           requestId: { type: 'string' },
           text: { type: 'string' },
@@ -809,6 +836,12 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           },
           key: { type: 'string' },
           deltaY: { type: 'number', minimum: -4000, maximum: 4000 },
+          steps: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 15,
+            items: { type: 'object' },
+          },
         },
         required: ['action'],
       },
@@ -1189,7 +1222,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'recall_context',
       description:
-        'Search prior threads in this project and saved project Memory notes for relevant past decisions, architecture notes, and fixes matching query.',
+        'Search project threads and Memory notes for past decisions and fixes (omit query for recent context).',
       inputSchema: strictCommandInput(recallContextToolInputSchema),
     },
     {
@@ -1630,7 +1663,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           },
           {
             name: 'terminal_run',
-            description: 'Run a command. check:true reports exit, failures and tail.',
+            description: 'Run a command. check:true/waitMs reports exit, failures and tail.',
             inputSchema: {
               type: 'object' as const,
               properties: {
@@ -1642,7 +1675,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                 },
                 checkoutId: { type: 'string' as const },
                 check: { type: 'boolean' as const },
-                waitMs: { type: 'integer' as const, minimum: 0, maximum: 20000 },
+                waitMs: { type: 'integer' as const, minimum: 0, maximum: 60000 },
               },
               required: ['command'],
             },
@@ -1683,7 +1716,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               properties: {
                 id: { type: 'string' as const },
                 summary: { type: 'boolean' as const },
-                waitMs: { type: 'integer' as const, minimum: 0, maximum: 20000 },
+                waitMs: { type: 'integer' as const, minimum: 0, maximum: 60000 },
                 afterTurn: {
                   type: 'integer' as const,
                   minimum: 0,
@@ -2216,10 +2249,38 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             ),
           )
         case 'browser': {
-          if (!readBrowserActions.some((action) => action === input.action)) writable()
+          const normalizedBrowser: Record<string, unknown> = { ...input }
+          if (normalizedBrowser.action === 'open') {
+            normalizedBrowser.action =
+              typeof normalizedBrowser.url === 'string' && normalizedBrowser.url.trim()
+                ? 'navigate'
+                : 'snapshot'
+          }
+          if (
+            typeof normalizedBrowser.timeoutMs === 'number' &&
+            Number.isInteger(normalizedBrowser.timeoutMs) &&
+            normalizedBrowser.timeoutMs > 60000
+          ) {
+            normalizedBrowser.timeoutMs = 60000
+          }
+          const isReadOnlyBrowser =
+            normalizedBrowser.action === 'batch'
+              ? Array.isArray(normalizedBrowser.steps) &&
+                normalizedBrowser.steps.length > 0 &&
+                normalizedBrowser.steps.every(
+                  (step) =>
+                    step &&
+                    typeof step === 'object' &&
+                    'action' in step &&
+                    readBrowserActions.some(
+                      (action) => action === (step as { action?: unknown }).action,
+                    ),
+                )
+              : readBrowserActions.some((action) => action === normalizedBrowser.action)
+          if (!isReadOnlyBrowser) writable()
           const result = decode(
             agentBrowserResultSchema,
-            await post('/api/previews/browser/agent', { taskId: task, command: input }),
+            await post('/api/previews/browser/agent', { taskId: task, command: normalizedBrowser }),
           )
           const { image, ...state } = result
           return {
@@ -2435,6 +2496,14 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               'Dovo terminals cannot enforce this native sandbox. Use the provider command tool.',
             )
           writable()
+          const clampedWaitMs =
+            typeof input.waitMs === 'number' &&
+            Number.isInteger(input.waitMs) &&
+            input.waitMs > 60000
+              ? 60000
+              : input.waitMs
+          const isCheck =
+            input.check === true || (input.check === undefined && clampedWaitMs !== undefined)
           const raw = await post('/api/terminals/run', {
             taskId: task,
             command: string(input.command, 'command'),
@@ -2442,17 +2511,23 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             ...(typeof input.checkoutId === 'string' ? { checkoutId: input.checkoutId } : {}),
             newTerminal: true,
             ...(codeMode.getStore() ? { codeMode: true } : {}),
-            check: input.check,
-            waitMs: input.waitMs,
+            check: isCheck ? true : input.check,
+            waitMs: clampedWaitMs,
           })
           const terminal = decode(mutableStruct({ id: Schema.String }), raw)
           terminals.add(terminal.id)
-          return text(input.check === true ? raw : terminal)
+          closedTerminals.delete(terminal.id)
+          return text(isCheck ? raw : terminal)
         }
         case 'terminal_rename': {
           writable()
           const id = string(input.id, 'id')
-          if (!terminals.has(id)) throw new Error('Open this task terminal with terminal_run first')
+          if (!terminals.has(id)) {
+            const open = [...terminals]
+            throw new Error(
+              `Open this task terminal with terminal_run first${open.length ? ` (open terminals: ${open.join(', ')})` : ''}`,
+            )
+          }
           return text(
             await post('/api/terminals/update', {
               id,
@@ -2463,23 +2538,41 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         case 'terminal_close': {
           writable()
           const id = string(input.id, 'id')
-          if (!terminals.has(id)) throw new Error('Open this task terminal with terminal_run first')
+          if (!terminals.has(id)) {
+            if (closedTerminals.has(id)) return text({ ok: true, alreadyClosed: true })
+            const open = [...terminals]
+            throw new Error(
+              `Open this task terminal with terminal_run first${open.length ? ` (open terminals: ${open.join(', ')})` : ''}`,
+            )
+          }
           const result = await post('/api/terminals/close', { id })
           terminals.delete(id)
+          closedTerminals.add(id)
           return text(result)
         }
         case 'terminal_read':
         case 'terminal_input': {
           if (name === 'terminal_input') writable()
           const id = string(input.id, 'id')
-          if (!terminals.has(id)) throw new Error('Open this task terminal with terminal_run first')
+          if (!terminals.has(id)) {
+            const open = [...terminals]
+            throw new Error(
+              `Open this task terminal with terminal_run first${open.length ? ` (open terminals: ${open.join(', ')})` : ''}`,
+            )
+          }
+          const clampedWaitMs =
+            typeof input.waitMs === 'number' &&
+            Number.isInteger(input.waitMs) &&
+            input.waitMs > 60000
+              ? 60000
+              : input.waitMs
           if (
             name === 'terminal_read' &&
             (input.until !== undefined || input.afterTurn !== undefined)
           ) {
             const summary = await post('/api/terminals/summary', {
               id,
-              waitMs: input.waitMs,
+              waitMs: clampedWaitMs,
               until: input.until,
               afterTurn: input.afterTurn,
             })
@@ -2490,8 +2583,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               throw new Error('Update the runtime to wait for terminal turns')
             return text(summary)
           }
-          if (name === 'terminal_read' && (input.summary === true || input.waitMs !== undefined))
-            return text(await post('/api/terminals/summary', { id, waitMs: input.waitMs }))
+          if (name === 'terminal_read' && (input.summary === true || clampedWaitMs !== undefined))
+            return text(await post('/api/terminals/summary', { id, waitMs: clampedWaitMs }))
           const data = name === 'terminal_input' ? terminalInputData(input) : undefined
           const ticket = decode(
             mutableStruct({ ticket: Schema.String }),

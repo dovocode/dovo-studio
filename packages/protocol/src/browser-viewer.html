@@ -122,6 +122,8 @@
         align-items: center;
         gap: 3px;
         padding: 8px;
+        padding-left: max(8px, env(safe-area-inset-left));
+        padding-right: max(8px, env(safe-area-inset-right));
         border-bottom: 1px solid var(--border);
         background: var(--bar);
         position: relative;

@@ -115,3 +115,65 @@ it('rejects malformed metadata without echoing it', () => {
   )
   expect(() => studioToolCommand('other', { command: {} })).toThrow('Unknown Studio tool')
 })
+
+it('produces action-targeted validation errors, suggests closest actions, and normalizes ergonomic inputs', () => {
+  expect(() => studioToolCommand('studio_threads', { command: { action: 'read' } })).toThrow(
+    /studio_threads action="read": Missing required field: id\. Allowed fields:/,
+  )
+  expect(() => studioToolCommand('studio_threads', { command: { action: 'messages' } })).toThrow(
+    /did you mean "read"\?/,
+  )
+  expect(() => studioToolCommand('studio_diagnostics', { command: { action: 'logs' } })).toThrow(
+    /did you mean "activity"\?/,
+  )
+  expect(
+    studioToolCommand('studio_threads', {
+      command: { action: 'wait', id: 'thread-42', timeoutMs: 45000 },
+    }),
+  ).toEqual({ action: 'wait', id: 'thread-42', timeoutMs: 45000 })
+  expect(
+    studioToolCommand('studio_threads', {
+      command: { action: 'wait', id: 'thread-42', timeoutMs: 90000 },
+    }),
+  ).toEqual({ action: 'wait', id: 'thread-42', timeoutMs: 60000 })
+  expect(
+    studioToolCommand('studio_threads', {
+      command: { action: 'read', id: 'thread-42', detail: true, limit: 5 },
+    }),
+  ).toEqual({ action: 'read', id: 'thread-42', detail: 'full', limit: 5 })
+  expect(
+    studioToolCommand('studio_diagnostics', {
+      command: {
+        action: 'activity',
+        taskId: 'thread-42',
+        kind: 'tool',
+        errorsOnly: true,
+        limit: 10,
+      },
+    }),
+  ).toEqual({
+    action: 'activity',
+    scope: 'thread-42',
+    kind: 'tool',
+    errorsOnly: true,
+    limit: 10,
+  })
+  expect(
+    studioToolCommand('studio_threads', {
+      command: { action: 'snapshots', ids: ['t-1', 't-2'] },
+    }),
+  ).toEqual({ action: 'snapshots', ids: ['t-1', 't-2'] })
+  expect(
+    studioToolCommand('studio_browsers', {
+      command: {
+        action: 'batch',
+        id: 'tab-42',
+        steps: [
+          { action: 'fill', selector: '#q', text: 'dovo' },
+          { action: 'click', selector: 'button' },
+          { action: 'snapshot' },
+        ],
+      },
+    }),
+  ).toMatchObject({ action: 'batch', id: 'tab-42' })
+})

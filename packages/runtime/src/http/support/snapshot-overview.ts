@@ -87,6 +87,10 @@ interface SnapshotHistories {
 }
 const wireSummaries = new WeakMap<TaskSummary, { overview?: Task; scoped?: Task }>()
 const fullTasks = new WeakMap<TaskSummary, WeakRef<Task>>()
+const pagedSummaryCache = new WeakMap<
+  TaskSummary,
+  { raw?: WeakRef<Task>; deferred?: WeakRef<Task> }
+>()
 const snapshotWorkspaces = new WeakMap<WorkspaceSummary, Map<string, WeakRef<Workspace>>>()
 
 /** Wire summaries retain only the latest turn and aggregate facts about earlier turns. */
@@ -154,11 +158,19 @@ export function snapshotWorkspace(
     const details = new Set(taskIds)
     tasks = workspace.tasks.map((summary) => {
       if (!details.has(summary.id)) return wireSummary(summary, false)
-      const task =
-        pagedHistory && histories.publicPagedTask
-          ? histories.publicPagedTask(summary)
-          : histories.publicTask(summary.id)
-      const detail = pagedHistory && !histories.publicPagedTask ? pagedTask(task) : task
+      if (pagedHistory && histories.publicPagedTask) {
+        let entry = pagedSummaryCache.get(summary)
+        const cachedTask = checkpointMetadata ? entry?.deferred?.deref() : entry?.raw?.deref()
+        if (cachedTask) return cachedTask
+        const baseTask = entry?.raw?.deref() ?? histories.publicPagedTask(summary)
+        const finalTask = checkpointMetadata ? deferTaskCheckpointPreviews(baseTask) : baseTask
+        if (!entry) pagedSummaryCache.set(summary, (entry = {}))
+        entry.raw = new WeakRef(baseTask)
+        if (checkpointMetadata) entry.deferred = new WeakRef(finalTask)
+        return finalTask
+      }
+      const task = histories.publicTask(summary.id)
+      const detail = pagedHistory ? pagedTask(task) : task
       return checkpointMetadata ? deferTaskCheckpointPreviews(detail) : detail
     })
   } else if (overview) {

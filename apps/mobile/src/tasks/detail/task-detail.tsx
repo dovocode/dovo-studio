@@ -30,6 +30,8 @@ import {
   readConversationHistory,
   cachedThread,
   cachedRuntimeThread,
+  recentRuntimeThread,
+  rememberRecentRuntimeThread,
   runtimeSnapshotCacheSchema,
   watchRuntimeTask,
   canChangeTaskCheckout,
@@ -364,7 +366,15 @@ export function TaskDetail({
   const [cached, setCached] = useState<{ cache: typeof readCache; task: Task } | null>(null)
   const [cacheRetry, setCacheRetry] = useState(0)
   const revision = task.historyRevision ?? 0
-  const replica = readCache ? cachedRuntimeThread(readCache, task.id) : undefined
+  useEffect(() => {
+    if (loaded && !startup?.temporary && readCache && !readCache.closed) {
+      rememberRecentRuntimeThread(readCache, task)
+    }
+  }, [loaded, startup?.temporary, readCache, task])
+  const replica =
+    readCache && !readCache.closed
+      ? (cachedRuntimeThread(readCache, task.id) ?? recentRuntimeThread(readCache, task.id))
+      : undefined
   const retained = useMemo(
     () => (!loaded && replica ? cachedThread(task, replica) : task),
     [loaded, replica, task],
@@ -378,8 +388,10 @@ export function TaskDetail({
       .then((entry) => {
         const value = entry?.value.snapshot
         const saved = value?.workspace.tasks.find((item) => item.id === task.id)
-        if (!stopped && saved && (!value?.detailTaskIds || value.detailTaskIds.includes(task.id)))
+        if (!stopped && saved && (!value?.detailTaskIds || value.detailTaskIds.includes(task.id))) {
+          rememberRecentRuntimeThread(readCache, saved)
           setCached({ cache: readCache, task: saved })
+        }
       })
       .catch((error: unknown) => {
         if (!stopped)
@@ -674,6 +686,10 @@ function TaskDetailContent({
   const resume = useAction()
   const preparation = taskPreparation(task)
   const startupLabel = providerStartupLabel(task)
+  const hasRunningTurnHeader = !!task.turns?.some(
+    (turn) =>
+      turn.status === 'running' && task.messages.some((message) => message.id === turn.assistantId),
+  )
   const budget = taskBudgetUsage(task)
   const retry = useAction(
     preparation?.failed ? JSON.stringify([activeId, task.id, taskFailureVersion(task)]) : undefined,
@@ -1679,7 +1695,7 @@ function TaskDetailContent({
                       retrying={retry.busy || !!task.activeRunId}
                       retryError={retry.error}
                     />
-                  ) : startupLabel ? (
+                  ) : startupLabel && !hasRunningTurnHeader ? (
                     <View
                       accessibilityRole="text"
                       style={{

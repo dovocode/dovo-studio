@@ -1,8 +1,8 @@
 diff --git a/dist/useStickToBottom.js b/dist/useStickToBottom.js
-index 7d659edace3f497dc867d3ce24d31180e18cf909..d93c0550d70e0f93724351922d767a5f3ff704d3 100644
+index 7d659edace3f497dc867d3ce24d31180e18cf909..b8c7a393a844e2c888b3a6efe4908e1ab9c84eed 100644
 --- a/dist/useStickToBottom.js
 +++ b/dist/useStickToBottom.js
-@@ -128,11 +128,13 @@ export const useStickToBottom = (options = {}) => {
+@@ -128,11 +128,14 @@ export const useStickToBottom = (options = {}) => {
              },
          };
      }, []);
@@ -13,12 +13,16 @@ index 7d659edace3f497dc867d3ce24d31180e18cf909..d93c0550d70e0f93724351922d767a5f
          }
          if (!scrollOptions.preserveScrollPosition) {
 +            followRequest.current += 1;
++            setEscapedFromLock(false);
              setIsAtBottom(true);
          }
          const waitElapsed = Date.now() + (Number(scrollOptions.wait) || 0);
-@@ -223,13 +225,19 @@ export const useStickToBottom = (options = {}) => {
+@@ -221,16 +224,23 @@ export const useStickToBottom = (options = {}) => {
+             return state.animation.promise;
+         }
          return next();
-     }, [setIsAtBottom, isSelecting, state]);
+-    }, [setIsAtBottom, isSelecting, state]);
++    }, [setEscapedFromLock, setIsAtBottom, isSelecting, state]);
      const stopScroll = useCallback(() => {
 +        // Cancel queued follow events and release ignoreEscapes before native turn scrolling.
 +        followRequest.current += 1;
@@ -35,18 +39,101 @@ index 7d659edace3f497dc867d3ce24d31180e18cf909..d93c0550d70e0f93724351922d767a5f
          }
 +        const request = followRequest.current;
          const { scrollTop, ignoreScrollToTop } = state;
++        const clampedAtBottom = scrollTop > state.targetScrollTop;
          let { lastScrollTop = scrollTop } = state;
          state.lastScrollTop = scrollTop;
-@@ -251,6 +259,8 @@ export const useStickToBottom = (options = {}) => {
+         state.ignoreScrollToTop = undefined;
+@@ -251,10 +261,14 @@ export const useStickToBottom = (options = {}) => {
           * @see https://github.com/WICG/resize-observer/issues/25#issuecomment-248757228
           */
          setTimeout(() => {
 +            // A newer explicit follow action supersedes an already queued scroll event.
 +            if (request !== followRequest.current) return;
++            const isScrollingDown = scrollTop > lastScrollTop;
++            const isScrollingUp = scrollTop < lastScrollTop;
              /**
               * When theres a resize difference ignore the resize event.
               */
-@@ -347,7 +357,9 @@ export const useStickToBottom = (options = {}) => {
+-            if (state.resizeDifference || scrollTop === ignoreScrollToTop) {
++            if (state.resizeDifference || scrollTop === ignoreScrollToTop || (isScrollingUp && clampedAtBottom)) {
+                 return;
+             }
+             if (isSelecting()) {
+@@ -262,8 +276,6 @@ export const useStickToBottom = (options = {}) => {
+                 setIsAtBottom(false);
+                 return;
+             }
+-            const isScrollingDown = scrollTop > lastScrollTop;
+-            const isScrollingUp = scrollTop < lastScrollTop;
+             if (state.animation?.ignoreEscapes) {
+                 state.scrollTop = lastScrollTop;
+                 return;
+@@ -302,10 +314,56 @@ export const useStickToBottom = (options = {}) => {
+         }
+     }, [setEscapedFromLock, setIsAtBottom, state]);
+     const scrollRef = useRefCallback((scroll) => {
++        state.scrollResizeObserver?.disconnect();
++        state.scrollResizeObserver = undefined;
+         scrollRef.current?.removeEventListener("scroll", handleScroll);
+         scrollRef.current?.removeEventListener("wheel", handleWheel);
+         scroll?.addEventListener("scroll", handleScroll, { passive: true });
+         scroll?.addEventListener("wheel", handleWheel, { passive: true });
++        if (!scroll) {
++            return;
++        }
++        let previousHeight;
++        state.scrollResizeObserver = new ResizeObserver(() => {
++            const height = scroll.clientHeight;
++            if (!height) {
++                return;
++            }
++            // Viewport growth shrinks max scrollTop like a negative content resize;
++            // viewport shrinkage increases max scrollTop like a positive content resize.
++            const difference = (previousHeight ?? height) - height;
++            previousHeight = height;
++            if (!difference) {
++                return;
++            }
++            const token = (state.resizeToken = (state.resizeToken ?? 0) + 1);
++            state.resizeDifference = difference;
++            if (state.scrollTop > state.targetScrollTop) {
++                state.scrollTop = state.targetScrollTop;
++            }
++            setIsNearBottom(state.isNearBottom);
++            if (difference > 0) {
++                const animation = mergeAnimations(optionsRef.current, optionsRef.current.resize);
++                scrollToBottom({
++                    animation,
++                    wait: true,
++                    preserveScrollPosition: true,
++                    duration: animation === "instant" ? undefined : RETAIN_ANIMATION_DURATION_MS,
++                });
++            }
++            else if (state.isNearBottom && !state.escapedFromLock) {
++                setEscapedFromLock(false);
++                setIsAtBottom(true);
++            }
++            requestAnimationFrame(() => {
++                setTimeout(() => {
++                    if (state.resizeToken === token) {
++                        state.resizeDifference = 0;
++                    }
++                }, 1);
++            });
++        });
++        state.scrollResizeObserver.observe(scroll);
+     }, []);
+     const contentRef = useRefCallback((content) => {
+         state.resizeObserver?.disconnect();
+@@ -317,6 +375,7 @@ export const useStickToBottom = (options = {}) => {
+         state.resizeObserver = new ResizeObserver(([entry]) => {
+             const { height } = entry.contentRect;
+             const difference = height - (previousHeight ?? height);
++            const token = (state.resizeToken = (state.resizeToken ?? 0) + 1);
+             state.resizeDifference = difference;
+             /**
+              * Sometimes the browser can overscroll past the target,
+@@ -347,7 +406,9 @@ export const useStickToBottom = (options = {}) => {
                   * if we are want to un-escape from the lock, because the resize
                   * could have caused the container to be at the bottom.
                   */
@@ -57,3 +144,12 @@ index 7d659edace3f497dc867d3ce24d31180e18cf909..d93c0550d70e0f93724351922d767a5f
                      setEscapedFromLock(false);
                      setIsAtBottom(true);
                  }
+@@ -362,7 +423,7 @@ export const useStickToBottom = (options = {}) => {
+              */
+             requestAnimationFrame(() => {
+                 setTimeout(() => {
+-                    if (state.resizeDifference === difference) {
++                    if (state.resizeToken === token) {
+                         state.resizeDifference = 0;
+                     }
+                 }, 1);

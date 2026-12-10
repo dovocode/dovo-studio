@@ -1,7 +1,12 @@
 import { expect, it } from 'vite-plus/test'
 import { decode } from '../shared/schema.js'
 import { messageSourceSchema } from './message-source.js'
-import { watchMessage, watchMessagePreview } from './watch-message.js'
+import {
+  parsePipelineDetailBlocks,
+  parsePipelineJobHighlight,
+  watchMessage,
+  watchMessagePreview,
+} from './watch-message.js'
 
 const pipeline = {
   id: 'pipeline-watch:watch-id:message-id',
@@ -59,6 +64,31 @@ it('presents existing pipeline notifications without confusing run status with w
     highlights: ['browser (1): failure', 'design-system: in_progress'],
   })
   expect(watchMessagePreview(pipeline)).toBe('Pipeline · Running · Build Studio')
+  expect(parsePipelineJobHighlight('design-system: in_progress')).toEqual({
+    name: 'design-system',
+    rawStatus: 'in_progress',
+    signal: { label: 'Running', tone: 'info', phase: 'active' },
+  })
+  expect(parsePipelineDetailBlocks(watchMessage(pipeline)!.details, 'Build Studio')).toEqual([
+    {
+      kind: 'job',
+      job: {
+        name: 'browser (1)',
+        rawStatus: 'failure',
+        signal: { label: 'Failed', tone: 'danger', phase: 'finished' },
+      },
+      notes: ['Run browser suites: failure'],
+    },
+    {
+      kind: 'job',
+      job: {
+        name: 'design-system',
+        rawStatus: 'in_progress',
+        signal: { label: 'Running', tone: 'info', phase: 'active' },
+      },
+      notes: [],
+    },
+  ])
   expect(pipeline.text).toBe(original)
   expect(watchMessage({ ...pipeline, text: pipeline.text.replace(/\n/g, '\r\n') })).toEqual(
     watchMessage(pipeline),

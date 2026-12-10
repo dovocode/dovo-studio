@@ -99,3 +99,63 @@ export function highlightedDiffRows(
   })
   return rows.length ? rows : diffRows(patch)
 }
+
+const CHUNK_CHAR_LIMIT = 32 * 1024
+const CHUNK_MAX_LINE_LENGTH = 8 * 1024
+
+/**
+ * Highlight a slice of diff rows (e.g. a 100-row virtualized viewport chunk) without
+ * exceeding Shiki's single-call budget, enabling smooth syntax highlighting on diffs up to 2 MB.
+ */
+export function highlightDiffRowSlice(
+  rows: readonly DiffRow[],
+  startIndex: number,
+  endIndex: number,
+  oldLanguage: string | undefined,
+  newLanguage: string | undefined,
+  tokenize: SyntaxTokenize,
+): (ThemedToken[] | undefined)[] {
+  const count = Math.max(0, Math.min(endIndex, rows.length) - startIndex)
+  const spans: (ThemedToken[] | undefined)[] = Array.from({ length: count })
+  if (!count) return spans
+
+  const highlightSide = (side: 'old' | 'new', language: string | undefined) => {
+    if (!language) return
+    let batch: { offset: number; row: DiffRow }[] = []
+    let batchChars = 0
+    const flush = () => {
+      if (!batch.length) return
+      const lines = tokenize(batch.map((item) => item.row.text).join('\n'), language)
+      batch.forEach((item, index) => {
+        if (side === 'new' || item.row.kind === 'deletion') {
+          const tokens = rowTokens(lines?.[index], item.row.text)
+          if (tokens) spans[item.offset] = tokens
+        }
+      })
+      batch = []
+      batchChars = 0
+    }
+    for (let offset = 0; offset < count; offset++) {
+      const row = rows[startIndex + offset]!
+      if (row.kind === 'header') {
+        flush()
+        continue
+      }
+      const belongs = side === 'old' ? row.before !== undefined : row.after !== undefined
+      if (!belongs) continue
+      if (row.text.length > CHUNK_MAX_LINE_LENGTH) {
+        flush()
+        continue
+      }
+      const nextChars = batchChars + row.text.length + 1
+      if (batch.length > 0 && nextChars > CHUNK_CHAR_LIMIT) flush()
+      batch.push({ offset, row })
+      batchChars += row.text.length + 1
+    }
+    flush()
+  }
+
+  highlightSide('old', oldLanguage)
+  highlightSide('new', newLanguage)
+  return spans
+}

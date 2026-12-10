@@ -2,6 +2,7 @@ import {
   createRuntimeClient,
   activeRuntimeStreamRoute,
   reconcileRuntimeRoutes,
+  resetRuntimeNetworkRoutes,
   startRuntimeSync,
   watchRuntimeTask,
   watchRuntimeSettled,
@@ -226,7 +227,7 @@ export class RuntimeConnections {
     const base = subscriber.sequence
     subscriber.publish({
       type: 'delta',
-      delta: snapshotDelta(subscriber.snapshot, projected, true, true, true, true),
+      delta: snapshotDelta(subscriber.snapshot, projected, true, true, true, true, true),
       epoch: pool.epoch,
       base,
       sequence: base + 1,
@@ -391,9 +392,20 @@ export class RuntimeConnections {
       subscriber.sourceWorkspace = undefined
       if (pool.reachable) this.baseline(pool, subscriber)
     }
-    if (retry) pool.live?.retry()
-    else pool.live?.refresh()
+    if (retry) {
+      resetRuntimeNetworkRoutes()
+      pool.live?.retry()
+    } else pool.live?.refresh()
     this.poll(pool)
+  }
+  retryAll() {
+    resetRuntimeNetworkRoutes()
+    for (const pool of this.pools.values()) {
+      if (pool.stopped) continue
+      clearTimeout(pool.timer)
+      pool.request?.abort()
+      pool.live?.retry()
+    }
   }
   unsubscribe(id: string) {
     const pool = this.subscriptions.get(id)

@@ -21,6 +21,7 @@ import {
   studioTool,
   type StudioPolicy,
 } from './tools.js'
+import { formatStudioValidationError, normalizeStudioCommand } from './tool-definitions.js'
 
 type Registration = typeof studioPeerRegistrationSchema.Type
 type Session = Registration & { deviceId: string; seen: number; authorize: () => void }
@@ -180,7 +181,7 @@ export async function routedStudioTool(
   const input = reference ? { ...decoded, id: reference.id } : decoded
   const routedCommand = reference ? input : command
   runtimeId ??= reference?.runtimeId
-  if (policy?.readOnly && !studioReadAction(part, input.action))
+  if (policy?.readOnly && !studioReadAction(part, input.action, input))
     throw new HttpError(403, 'This agent has read-only Studio Tools access')
   if (runtimeId && part === 'ui')
     throw new HttpError(403, 'Studio UI interaction stays on this machine')
@@ -230,7 +231,13 @@ export async function routedStudioTool(
       .list(taskId)
       .filter((watch) => watch.threadId === threadId && sameComputer(s, peers, watch, owner))
   if (part === 'threads') {
-    const command = decode(studioThreadsCommandSchema, input)
+    const normalized = normalizeStudioCommand('threads', input)
+    let command: typeof studioThreadsCommandSchema.Type
+    try {
+      command = decode(studioThreadsCommandSchema, normalized)
+    } catch (cause) {
+      throw new HttpError(400, formatStudioValidationError('threads', normalized, cause))
+    }
     if (command.action === 'watches') return { watches: s.threadWatch.list(taskId) }
     if (command.action === 'send' || command.action === 'resume') {
       const previous = owned(command.id)[0]
@@ -265,6 +272,8 @@ export async function routedStudioTool(
     const result = await studioTool(s, taskId, part, routedCommand, authorize, policy)
     restartMonitor()
     if (part !== 'discover') return result
+    const include = Array.isArray(input.include) ? input.include : undefined
+    if (include?.length && !include.includes('computers')) return result
     const computers = new Map(
       availablePeers(s).map((peer) => [peerOwner(peer), { id: peerOwner(peer), name: peer.name }]),
     )

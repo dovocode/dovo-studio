@@ -6,16 +6,24 @@ import { Text } from '../../ui/content/text'
 import { Switch } from '../../ui/controls/switch'
 import { useTheme } from '../../ui/theme'
 import type { ReviewDiffProps } from './diff-lines'
-import { diffLanguages, highlightedDiffRows, type HighlightedDiffRow } from './diff-syntax'
+import {
+  diffLanguages,
+  highlightDiffRowSlice,
+  highlightedDiffRows,
+  type HighlightedDiffRow,
+} from './diff-syntax'
+import { fileLanguage, type SyntaxTokenize } from '../../ui/content/syntax-highlighter'
 import { diffContentWidth } from './diff-layout'
 import { diffRows } from './diff-lines'
 import { useSyntax } from '../../ui/content/use-syntax'
 import { SyntaxText } from '../../ui/content/syntax-text'
-import type { SyntaxTokenize } from '../../ui/content/syntax-highlighter'
 import { parseUnifiedHunks } from '@dovo/protocol'
 import { carZoom, useCarMode } from '../../runtime/preferences/app-preferences'
 
 const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
+const EAGER_HIGHLIGHT_PATCH_LIMIT = 128 * 1024
+const LAZY_HIGHLIGHT_CHUNK_ROWS = 100
+const LAZY_HIGHLIGHT_CACHE_CHUNKS = 64
 
 export function DiffView({
   patch,
@@ -58,13 +66,53 @@ export function DiffView({
     () => diffLanguages(patch, path, previousPath),
     [patch, path, previousPath],
   )
+  const useChunkedHighlight = patch.length > EAGER_HIGHLIGHT_PATCH_LIMIT
+  const oldLanguage = useMemo(() => fileLanguage(previousPath ?? path), [previousPath, path])
+  const newLanguage = useMemo(() => fileLanguage(path), [path])
   const highlight = useCallback(
     (tokenize: SyntaxTokenize) =>
-      highlightedDiffRows(patch, path, previousPath, tokenize, { before, after }),
-    [patch, path, previousPath, before, after],
+      useChunkedHighlight
+        ? { rows: undefined, tokenize }
+        : {
+            rows: highlightedDiffRows(patch, path, previousPath, tokenize, { before, after }),
+            tokenize,
+          },
+    [useChunkedHighlight, patch, path, previousPath, before, after],
   )
   const syntax = useSyntax(languages, highlight)
-  const rows = syntax?.value ?? plainRows
+  const chunkCache = useRef<{
+    key: string
+    chunks: Map<number, (HighlightedDiffRow['spans'] | undefined)[]>
+  }>({ key: '', chunks: new Map() })
+  const lazyTokenize = useChunkedHighlight ? syntax?.value?.tokenize : undefined
+  const chunkCacheKey = `${patch.length}:${oldLanguage ?? ''}:${newLanguage ?? ''}:${syntaxTheme.name}`
+  if (chunkCache.current.key !== chunkCacheKey) {
+    chunkCache.current = { key: chunkCacheKey, chunks: new Map() }
+  }
+  const getRowSpans = (item: HighlightedDiffRow, index: number) => {
+    if (item.spans) return item.spans
+    if (!lazyTokenize || item.kind === 'header') return undefined
+    const chunkIndex = Math.floor(index / LAZY_HIGHLIGHT_CHUNK_ROWS)
+    let spans = chunkCache.current.chunks.get(chunkIndex)
+    if (!spans) {
+      const start = chunkIndex * LAZY_HIGHLIGHT_CHUNK_ROWS
+      spans = highlightDiffRowSlice(
+        plainRows,
+        start,
+        start + LAZY_HIGHLIGHT_CHUNK_ROWS,
+        oldLanguage,
+        newLanguage,
+        lazyTokenize,
+      )
+      if (chunkCache.current.chunks.size >= LAZY_HIGHLIGHT_CACHE_CHUNKS) {
+        const oldest = chunkCache.current.chunks.keys().next().value
+        if (oldest !== undefined) chunkCache.current.chunks.delete(oldest)
+      }
+      chunkCache.current.chunks.set(chunkIndex, spans)
+    }
+    return spans[index - chunkIndex * LAZY_HIGHLIGHT_CHUNK_ROWS]
+  }
+  const rows: HighlightedDiffRow[] = syntax?.value?.rows ?? plainRows
   const contentWidth = useMemo(
     () =>
       diffContentWidth(
@@ -83,119 +131,122 @@ export function DiffView({
     )
     return () => cancelAnimationFrame(frame)
   }, [plainRows, focusedLine, focusedSide])
-  const render = ({ item }: { item: HighlightedDiffRow }) => (
-    <View>
-      <View
-        style={{
-          flexDirection: 'row',
-          backgroundColor:
-            focusedLine !== undefined && item[focusedSide] === focusedLine
-              ? (code?.colors.selection ?? colors.selection)
-              : item.kind === 'addition'
-                ? `${addition}${changeAlpha}`
-                : item.kind === 'deletion'
-                  ? `${deletion}${changeAlpha}`
-                  : item.kind === 'header'
-                    ? codeColors.surface
-                    : codeColors.background,
-          minHeight: 20,
-        }}
-      >
-        <Pressable
-          // Keep the gutter on the first visual line when source wraps.
-          style={{ justifyContent: 'flex-start' }}
-          disabled={!onLinePress || (item.after === undefined && item.before === undefined)}
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Comment on {value0} line {value1}', {
-            value0: item.kind === 'deletion' ? 'old' : 'new',
-            value1: item.kind === 'deletion' ? item.before : item.after,
-          })}
-          onPress={() => {
-            const line = item.kind === 'deletion' ? item.before : item.after
-            if (line !== undefined)
-              onLinePress?.(line, item.kind === 'deletion' ? 'deletions' : 'additions')
+  const render = ({ item, index }: { item: HighlightedDiffRow; index: number }) => {
+    const spans = getRowSpans(item, index)
+    return (
+      <View>
+        <View
+          style={{
+            flexDirection: 'row',
+            backgroundColor:
+              focusedLine !== undefined && item[focusedSide] === focusedLine
+                ? (code?.colors.selection ?? colors.selection)
+                : item.kind === 'addition'
+                  ? `${addition}${changeAlpha}`
+                  : item.kind === 'deletion'
+                    ? `${deletion}${changeAlpha}`
+                    : item.kind === 'header'
+                      ? codeColors.surface
+                      : codeColors.background,
+            minHeight: 20,
           }}
         >
-          <Text
-            style={{
-              width: 68 * textScale,
+          <Pressable
+            // Keep the gutter on the first visual line when source wraps.
+            style={{ justifyContent: 'flex-start' }}
+            disabled={!onLinePress || (item.after === undefined && item.before === undefined)}
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Comment on {value0} line {value1}', {
+              value0: item.kind === 'deletion' ? 'old' : 'new',
+              value1: item.kind === 'deletion' ? item.before : item.after,
+            })}
+            onPress={() => {
+              const line = item.kind === 'deletion' ? item.before : item.after
+              if (line !== undefined)
+                onLinePress?.(line, item.kind === 'deletion' ? 'deletions' : 'additions')
+            }}
+          >
+            <Text
+              style={{
+                width: 68 * textScale,
 
-              color: codeColors.muted,
+                color: codeColors.muted,
+                fontFamily: monoFont,
+                fontSize: 11,
+                lineHeight: 20,
+                includeFontPadding: false,
+                textAlign: 'right',
+                paddingRight: 6,
+              }}
+            >
+              {item.before ?? ''} {item.after ?? ''}
+            </Text>
+          </Pressable>
+          <Text
+            selectable
+            style={{
+              flex: 1,
+              color: item.kind === 'header' ? codeColors.muted : codeColors.text,
               fontFamily: monoFont,
-              fontSize: 11,
+              fontSize: 13,
               lineHeight: 20,
               includeFontPadding: false,
-              textAlign: 'right',
-              paddingRight: 6,
             }}
           >
-            {item.before ?? ''} {item.after ?? ''}
-          </Text>
-        </Pressable>
-        <Text
-          selectable
-          style={{
-            flex: 1,
-            color: item.kind === 'header' ? codeColors.muted : codeColors.text,
-            fontFamily: monoFont,
-            fontSize: 13,
-            lineHeight: 20,
-            includeFontPadding: false,
-          }}
-        >
-          <Text
-            style={{
-              color:
-                item.kind === 'addition'
-                  ? addition
-                  : item.kind === 'deletion'
-                    ? deletion
-                    : colors.muted,
-            }}
-          >
-            {item.kind === 'addition' ? '+' : item.kind === 'deletion' ? '−' : ' '}
-          </Text>
-          {item.spans?.length ? <SyntaxText tokens={item.spans} /> : item.text || ' '}
-        </Text>
-        {item.kind === 'header' &&
-          item.hunkIndex !== undefined &&
-          onDiscardHunk &&
-          parsedHunks[item.hunkIndex] && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Discard hunk #{value0}', {
-                value0: item.hunkIndex + 1,
-              })}
-              onPress={() => onDiscardHunk(parsedHunks[item.hunkIndex!]!)}
-              style={({ pressed }) => ({
-                paddingHorizontal: 8,
-                paddingVertical: 2,
-                justifyContent: 'center',
-                opacity: pressed ? 0.6 : 1,
-              })}
+            <Text
+              style={{
+                color:
+                  item.kind === 'addition'
+                    ? addition
+                    : item.kind === 'deletion'
+                      ? deletion
+                      : colors.muted,
+              }}
             >
-              <Text style={{ color: colors.error, fontSize: 11, fontWeight: '600' }}>
-                {uiText('Discard')}
-              </Text>
-            </Pressable>
-          )}
-      </View>
-      {annotations
-        .filter((annotation) =>
-          annotation.side === 'deletions'
-            ? annotation.line === item.before && item.kind === 'deletion'
-            : annotation.line === item.after && item.kind !== 'deletion',
-        )
-        .map((annotation, index) => (
-          <View key={index} style={{ padding: 12, backgroundColor: colors.surface }}>
-            <Text style={styles.muted}>
-              <InterfaceText>{'Review comment'}</InterfaceText>
+              {item.kind === 'addition' ? '+' : item.kind === 'deletion' ? '−' : ' '}
             </Text>
-            <Text style={styles.text}>{annotation.text}</Text>
-          </View>
-        ))}
-    </View>
-  )
+            {spans?.length ? <SyntaxText tokens={spans} /> : item.text || ' '}
+          </Text>
+          {item.kind === 'header' &&
+            item.hunkIndex !== undefined &&
+            onDiscardHunk &&
+            parsedHunks[item.hunkIndex] && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiText('Discard hunk #{value0}', {
+                  value0: item.hunkIndex + 1,
+                })}
+                onPress={() => onDiscardHunk(parsedHunks[item.hunkIndex!]!)}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 8,
+                  paddingVertical: 2,
+                  justifyContent: 'center',
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <Text style={{ color: colors.error, fontSize: 11, fontWeight: '600' }}>
+                  {uiText('Discard')}
+                </Text>
+              </Pressable>
+            )}
+        </View>
+        {annotations
+          .filter((annotation) =>
+            annotation.side === 'deletions'
+              ? annotation.line === item.before && item.kind === 'deletion'
+              : annotation.line === item.after && item.kind !== 'deletion',
+          )
+          .map((annotation, index) => (
+            <View key={index} style={{ padding: 12, backgroundColor: colors.surface }}>
+              <Text style={styles.muted}>
+                <InterfaceText>{'Review comment'}</InterfaceText>
+              </Text>
+              <Text style={styles.text}>{annotation.text}</Text>
+            </View>
+          ))}
+      </View>
+    )
+  }
   const list = (
     <FlatList
       ref={listRef}
@@ -207,6 +258,7 @@ export function DiffView({
       }
       key={wrap ? 'wrap' : 'scroll'}
       data={rows}
+      extraData={lazyTokenize}
       keyExtractor={(_, index) => String(index)}
       renderItem={render}
       initialNumToRender={40}

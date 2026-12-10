@@ -138,6 +138,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     useBrowserWorkspace()
   const [pageError, setError] = useState('')
   const [localPageError, setLocalPageError] = useState('')
+  const [floatingBarHeight, setFloatingBarHeight] = useState<{
+    keyboard: boolean
+    height: number
+  } | null>(null)
   const error = pageError || storageError
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1124,7 +1128,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       ? nativeReady === `${active.id}:${active.profileId}`
       : active.profileId === 'device' && !!active.url)
   const floatingLocalBar = fullBleed && active.kind === 'local'
-  const floatingBarInset = keyboard ? 58 : 72
+  const floatingBarInset =
+    floatingBarHeight?.keyboard === keyboard ? floatingBarHeight.height : keyboard ? 58 : 72
   const localNavigationBar = (
     <BrowserNavigation
       addressRef={addressField}
@@ -1236,6 +1241,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           ? {
               margin: 10,
               marginTop: iosTabCanvas ? Math.max(10, insets.top + 4) : 10,
+              marginLeft: iosTabCanvas ? Math.max(10, insets.left + 4) : 10,
+              marginRight: iosTabCanvas ? Math.max(10, insets.right + 4) : 10,
               borderRadius: 18,
               borderWidth: 1,
               borderColor: colors.border,
@@ -1282,7 +1289,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       {hasStatusBanner && (
         <View
           style={{
-            paddingHorizontal: 12,
+            paddingLeft: Math.max(12, insets.left + 8),
+            paddingRight: Math.max(12, insets.right + 8),
             paddingTop: fullBleed ? insets.top + 6 : 4,
             paddingBottom: 4,
           }}
@@ -1354,6 +1362,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         style={{
           flex: 1,
           paddingTop: fullBleed && !hasStatusBanner && !localWebSurface ? insets.top : 0,
+          paddingBottom:
+            floatingLocalBar && !localWebSurface
+              ? floatingBarInset + (keyboard ? 0 : insets.bottom)
+              : 0,
         }}
       >
         {waitingForPreviewClose.has(active.id) ? (
@@ -1492,6 +1504,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
             injectedJavaScript={websiteScripts.join(';\n') + ';true;'}
             style={{ flex: 1 }}
             contentInsetAdjustmentBehavior={floatingLocalBar ? 'automatic' : undefined}
+            automaticallyAdjustsScrollIndicatorInsets={floatingLocalBar ? true : undefined}
             contentInset={floatingLocalBar ? { bottom: floatingBarInset } : undefined}
             source={{ uri: active.url }}
             originWhitelist={['http://*', 'https://*']}
@@ -1574,7 +1587,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       {floatingLocalBar ? (
         <NativeSafeAreaView
           pointerEvents="box-none"
-          edges={{ bottom: !keyboard }}
+          edges={{ bottom: !keyboard, left: true, right: true }}
           style={{
             position: 'absolute',
             left: 0,
@@ -1585,6 +1598,15 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
         >
           <View
             pointerEvents="box-none"
+            onLayout={(event) => {
+              const next = Math.max(0, Math.min(180, Math.round(event.nativeEvent.layout.height)))
+              if (next > 0)
+                setFloatingBarHeight((current) =>
+                  current?.keyboard === keyboard && current.height === next
+                    ? current
+                    : { keyboard, height: next },
+                )
+            }}
             style={{
               paddingHorizontal: width >= 380 ? 6 : 0,
               paddingBottom: keyboard ? 4 : 10,
@@ -1594,7 +1616,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
           </View>
         </NativeSafeAreaView>
       ) : iosTabCanvas ? (
-        <NativeSafeAreaView edges={{ bottom: !keyboard }} style={{ flex: 0 }}>
+        <NativeSafeAreaView
+          edges={{ bottom: !keyboard, left: true, right: true }}
+          style={{ flex: 0 }}
+        >
           {active.kind === 'local' ? localNavigationBar : remoteNavigationBar}
         </NativeSafeAreaView>
       ) : active.kind === 'local' ? (

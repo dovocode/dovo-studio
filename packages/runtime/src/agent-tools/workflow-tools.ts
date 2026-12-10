@@ -127,31 +127,51 @@ export function runRecallContextTool(s: Services, taskId: string, raw: unknown) 
   const command = decode(recallContextToolInputSchema, unwrapCommand(raw))
   const task = s.store.taskSummary(taskId)
   const limit = command.limit ?? 6
-  const history = searchRuntimeHistory(s, command.query, undefined, undefined, {
-    repositoryIds: [task.repositoryId],
-  })
-  const relatedThreads = history.hits
-    .filter((hit) => hit.taskId !== taskId)
-    .slice(0, limit)
-    .map((hit) => {
-      const target = s.store.get().tasks.find((item) => item.id === hit.taskId)
-      return {
-        taskId: hit.taskId,
-        title: target?.title ?? hit.taskId,
-        updatedAt: target?.updatedAt ?? target?.createdAt ?? '',
-        snippet: hit.snippet,
-      }
-    })
+  const query = command.query?.trim() ?? ''
+  const relatedThreads = query
+    ? searchRuntimeHistory(s, query, undefined, undefined, {
+        repositoryIds: [task.repositoryId],
+      })
+        .hits.filter((hit) => hit.taskId !== taskId)
+        .slice(0, limit)
+        .map((hit) => {
+          const target = s.store.get().tasks.find((item) => item.id === hit.taskId)
+          return {
+            taskId: hit.taskId,
+            title: target?.title ?? hit.taskId,
+            updatedAt: target?.updatedAt ?? target?.createdAt ?? '',
+            snippet: hit.snippet,
+          }
+        })
+    : s.store
+        .get()
+        .tasks.filter(
+          (item) =>
+            item.id !== taskId &&
+            item.repositoryId === task.repositoryId &&
+            !item.archivedAt &&
+            !item.archived,
+        )
+        .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
+        .slice(0, limit)
+        .map((target) => ({
+          taskId: target.id,
+          title: target.title,
+          updatedAt: target.updatedAt ?? target.createdAt ?? '',
+          snippet:
+            s.store.latestAssistantText(target.id)?.slice(0, 240) ||
+            `${target.status}: ${target.title}`,
+        }))
   const memoryResult = s.memory.list(
     {
       scope: 'project',
       repositoryId: task.repositoryId,
-      query: command.query,
+      ...(query ? { query } : {}),
     },
     true,
   )
   return {
-    query: command.query,
+    query,
     relatedThreads,
     memories: memoryResult.entries.slice(0, limit).map((entry) => ({
       key: entry.key,

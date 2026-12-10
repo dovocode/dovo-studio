@@ -5,6 +5,7 @@ import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { selectConversationConnection } from './workspace-selection'
 import {
   providerRetryLabel,
+  providerStartupLabel,
   createRuntimeClient,
   checkpointRestoreNotice,
   threadPullLink,
@@ -107,6 +108,8 @@ export function ChatThread({
   > & {
     archived?: Task['archived']
     autoProjectFallback?: Task['autoProjectFallback']
+    runPhase?: Task['runPhase']
+    runAttempt?: Task['runAttempt']
     historyBefore: Task['historyBefore']
     historyRevision: Task['historyRevision']
   }
@@ -422,12 +425,14 @@ export function ChatThread({
   const actionScope = actionTask ? botScope(activeRuntimeId, connection) : undefined
   const highlightedMessage = selectedMatch?.id
   const taskRunning = task.status === 'running'
+  const startup = providerStartupLabel(fullTask ?? liveTask)
   const latestTurnId = lastTurn?.id
   const taskTurns = timeline.index.orderedTurns
   const turnContent = useMemo<TurnContent>(
     () => ({
       taskId: task.id,
       taskRunning,
+      startup,
       latestTurnId,
       connected,
       request,
@@ -449,6 +454,7 @@ export function ChatThread({
     [
       task.id,
       taskRunning,
+      startup,
       latestTurnId,
       connected,
       request,
@@ -741,6 +747,7 @@ export function ChatThread({
                 ))}
               <TaskActivity
                 tools={activityGroups.unassigned}
+                showReasoning={task.status === 'running'}
                 working={
                   connected &&
                   task.status === 'running' &&
@@ -800,6 +807,7 @@ type TurnContent = Pick<
 > & {
   turns: ReadonlyMap<string, NonNullable<Task['turns']>[number]>
   taskTurns: Task['turns']
+  startup?: string
   activity: {
     byMessage: ReadonlyMap<string, typeof emptyTools>
     byTurn: ReadonlyMap<string, typeof emptyTools>
@@ -849,6 +857,7 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
   )
     return false
   const groupTurnId = next.group.turn?.id
+  if (next.group.turn?.status === 'running' && a.startup !== b.startup) return false
   if (
     a.latestTurnId !== b.latestTurnId &&
     (groupTurnId === a.latestTurnId || groupTurnId === b.latestTurnId)
@@ -990,7 +999,11 @@ const ChatTurnSection = memo(function ChatTurnSection({
           )
           // Keep the message tree mounted as an optimistic prompt gains its turn.
           return (
-            <TurnWork turn={group.turn} reveal={reveal}>
+            <TurnWork
+              turn={group.turn}
+              startup={group.turn?.status === 'running' ? content.startup : undefined}
+              reveal={reveal}
+            >
               {render}
             </TurnWork>
           )

@@ -59,16 +59,13 @@ it('preserves legacy replies and supports textless turns', () => {
   })
 })
 
-it('keeps reasoning and the final reply visible in a folded turn', () => {
+it('folds reasoning summaries inside the worked section while keeping the final reply visible', () => {
   const content: ThreadMessage['content'] = [
     { type: 'text', text: 'Earlier update' },
     { type: 'data', name: 'dovo.reasoning', data: [{ summary: 'Check the branch.' }] },
     { type: 'text', text: 'Final answer' },
   ]
-  expect(foldedTurnPartRanges(content, 2, content.length)).toEqual([
-    { start: 1, end: 2 },
-    { start: 2, end: 3 },
-  ])
+  expect(foldedTurnPartRanges(content, 2, content.length)).toEqual([{ start: 2, end: 3 }])
 })
 
 it('keeps created artifacts in folded work, including textless and intermediate replies', () => {

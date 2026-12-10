@@ -18,7 +18,7 @@ export function pipelineUrlTarget(input: string) {
     const url = new URL(input)
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null
     const github = url.pathname.match(
-      /^(\/[^/]+\/[^/]+)\/actions\/runs\/([1-9]\d*)(?:\/job\/[1-9]\d*)?\/?$/,
+      /^(\/[^/]+\/[^/]+)\/actions\/runs\/([1-9]\d*)(?:\/attempts\/[1-9]\d*)?(?:\/jobs?\/[1-9]\d*)?\/?$/,
     )
     const gitlab = url.pathname.match(/^(\/.+?)\/-\/pipelines\/([1-9]\d*)\/?$/)
     const match = github ?? gitlab

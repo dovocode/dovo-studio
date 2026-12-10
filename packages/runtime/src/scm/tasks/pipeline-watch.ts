@@ -429,9 +429,9 @@ export class PipelineWatch {
           url: input.url,
         })
       }
-      const details: ForgePipelineDetail[] = []
-      for (const runId of runIds)
-        details.push(await this.detail(repositoryId, runId, true, false, source))
+      const details = await Promise.all(
+        runIds.map((runId) => this.detail(repositoryId, runId, true, false, source)),
+      )
       if (!this.registrations.has(registration))
         throw new HttpError(409, 'This pipeline watch registration was replaced or stopped')
       this.enabled()

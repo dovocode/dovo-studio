@@ -10,8 +10,9 @@ import {
   selectedRuntimeRoute,
   type RuntimeRoute,
 } from './routes.js'
-import { decode } from '../../shared/schema.js'
+import { decode, mutableStruct } from '../../shared/schema.js'
 import { setRuntimeSnapshotTag } from '../../shared/client.js'
+import { seedRuntimeSnapshotCache } from '../cache/snapshot-memory-cache.js'
 import {
   applySnapshotDelta,
   applyActivityDelta,
@@ -21,7 +22,12 @@ import {
 import { snapshotSchema, type RuntimeConnection, type RuntimeSnapshot } from './runtime.js'
 import type { activitySchema } from '../../automation/activity.js'
 import { retainActivityEvents, createActivityCompactor } from '../../automation/activity.js'
-import { Effect, Fiber, type Schema } from 'effect'
+import { Effect, Fiber, Schema } from 'effect'
+
+const runtimeIdentityProbeSchema = mutableStruct({
+  runtimeId: Schema.optional(Schema.String),
+  runtimeInstanceId: Schema.optional(Schema.String),
+})
 
 type Events = Schema.Schema.Type<typeof activitySchema>['events']
 type Listener = (events: Events) => void
@@ -389,6 +395,7 @@ export function startRuntimeSync(
   let socket: WebSocket | undefined
   let socketRoute: string | undefined
   let socketInstance: string | undefined
+  let socketIdentityProbe = false
   let socketEstablished = false
   let handshakeProbe: AbortController | undefined
   let stopped = false
@@ -507,6 +514,7 @@ export function startRuntimeSync(
   let publishedAt = 0
   let retry: Fiber.Fiber<void, never> | undefined
   let connecting = false
+  let connectStarted = 0
   let request: AbortController | undefined
   let lastWatch: string | undefined
   const activities = value.events
@@ -538,10 +546,11 @@ export function startRuntimeSync(
     }
     if (socket?.readyState !== 1) return
     trimSelections()
-    const retained = incremental
-      ? [...selections.values()].reverse().find(({ cursor }) => cursor.tasks === taskIdentity)
-          ?.cursor
-      : undefined
+    const retained =
+      incremental && snapshotTasks !== taskIdentity
+        ? [...selections.values()].reverse().find(({ cursor }) => cursor.tasks === taskIdentity)
+            ?.cursor
+        : undefined
     const input = {
       type: 'watch',
       ...(taskUpdates ? { tasks: [...value.tasks.keys()], selectionDelta: true } : {}),
@@ -631,6 +640,7 @@ export function startRuntimeSync(
     lastWatch = undefined
     socketRoute = undefined
     socketInstance = undefined
+    socketIdentityProbe = false
     socketEstablished = false
     if (value.live === live) setStreamRoute(undefined)
     online = false
@@ -660,12 +670,29 @@ export function startRuntimeSync(
     }
     const probe = new AbortController()
     handshakeProbe = probe
-    void createRuntimeClient(connection)
-      .request('/api/snapshot?scope=overview', undefined, snapshotSchema, {
-        method: 'GET',
-        signal: probe.signal,
-        timeoutMs: 2000,
-      })
+    const useIdentityProbe = socketIdentityProbe
+    const probeRequest = useIdentityProbe
+      ? createRuntimeClient(connection).request(
+          '/api/runtime/identity',
+          undefined,
+          runtimeIdentityProbeSchema,
+          {
+            method: 'GET',
+            signal: probe.signal,
+            timeoutMs: 2000,
+          },
+        )
+      : createRuntimeClient(connection).request(
+          '/api/snapshot?scope=overview',
+          undefined,
+          snapshotSchema,
+          {
+            method: 'GET',
+            signal: probe.signal,
+            timeoutMs: 2000,
+          },
+        )
+    void probeRequest
       .then(
         (current) => {
           if (handshakeProbe !== probe || stopped || options.active?.() === false) return
@@ -739,23 +766,39 @@ export function startRuntimeSync(
     )
       return
     connecting = true
+    connectStarted = Date.now()
     request = new AbortController()
     const requestedTasks = taskIdentity
+    const initialTasks = [...value.tasks.keys()]
+    const initialScopes = [...value.scopes.keys()].slice(0, 8)
+    const initialDetailScopes = [...value.scopes.entries()]
+      .filter(([, listeners]) => [...listeners].some((listener) => value.details.has(listener)))
+      .map(([scope]) => scope)
+      .slice(0, 8)
+    const initialResume =
+      epoch !== undefined && sequence !== undefined ? { epoch, sequence } : undefined
     try {
-      // Older runtimes ignore incremental and retain their scoped format-4/5 path.
+      // Older runtimes ignore incremental/collections and ticket bodies, retaining format 4-7.
       const query = new URLSearchParams({
         format: '4',
         history: 'paged',
         subscriptions: 'live',
         incremental: '1',
         files: '1',
+        collections: '1',
+        autoResume: '1',
         checkpoints: 'metadata',
       })
-      for (const id of value.tasks.keys()) query.append('task', id)
+      for (const id of initialTasks) query.append('task', id)
       if (listLimit !== undefined) query.set('settled', String(listLimit))
+      const ticketBody = {
+        ...(initialResume ? { resume: initialResume } : {}),
+        ...(initialScopes.length ? { scopes: initialScopes } : {}),
+        ...(initialDetailScopes.length ? { detailScopes: initialDetailScopes } : {}),
+      }
       const ticket = await createRuntimeClient(connection).request(
         `/api/sync/ticket?${query}`,
-        {},
+        ticketBody,
         syncTicketSchema,
         { method: 'POST', timeoutMs: 5000, signal: request.signal, route: 'stream' },
       )
@@ -766,8 +809,10 @@ export function startRuntimeSync(
         options.active?.() === false
       )
         return
-      taskUpdates = ticket.format === 5 || ticket.format === 6 || ticket.format === 7
-      incremental = ticket.format === 6 || ticket.format === 7
+      taskUpdates =
+        ticket.format === 5 || ticket.format === 6 || ticket.format === 7 || ticket.format === 8
+      incremental = ticket.format === 6 || ticket.format === 7 || ticket.format === 8
+      const autoResume = ticket.autoResume === true
       const address = createRuntimeClient(connection).socketUrl('/ws/sync', ticket, {
         route: 'stream',
       })
@@ -784,17 +829,34 @@ export function startRuntimeSync(
       socket = current
       socketRoute = selectedRoute.origin
       socketInstance = ticket.runtimeInstanceId
+      socketIdentityProbe = ticket.identityProbe === true
       socketEstablished = false
       resumeStarted = undefined
       socketStarted = lastSeen = Date.now()
+      if (autoResume) {
+        if (ticket.resumeHeartbeat && snapshot && epoch !== undefined && sequence !== undefined)
+          reconnectBaseline = { snapshot, epoch, sequence, time: Date.now(), tasks: snapshotTasks }
+        lastWatch = JSON.stringify({
+          type: 'watch',
+          ...(taskUpdates ? { tasks: initialTasks, selectionDelta: true } : {}),
+          scopes: initialScopes,
+          detailScopes: initialDetailScopes,
+        })
+      }
       current.onopen = () => {
         if (stopped || current !== socket) {
           current.close()
           return
         }
-        if (ticket.resumeHeartbeat && snapshot && epoch !== undefined && sequence !== undefined)
+        if (
+          !autoResume &&
+          ticket.resumeHeartbeat &&
+          snapshot &&
+          epoch !== undefined &&
+          sequence !== undefined
+        )
           reconnectBaseline = { snapshot, epoch, sequence, time: Date.now(), tasks: snapshotTasks }
-        sendResume()
+        if (!autoResume) sendResume()
         if (current === socket) sendWatch()
       }
       current.onmessage = (event) => {
@@ -858,6 +920,14 @@ export function startRuntimeSync(
             epoch = frame.epoch
             sequence = frame.sequence
             setRuntimeSnapshotTag(snapshot, frame.tag)
+            if (snapshotTasks === taskIdentity)
+              seedRuntimeSnapshotCache(
+                new URL(connection.address).origin,
+                connection.token,
+                runtimeSnapshotPath(connection),
+                frame.tag,
+                snapshot,
+              )
           } else if (frame.type === 'delta' || frame.type === 'selection') {
             if (
               !snapshot ||
@@ -876,6 +946,14 @@ export function startRuntimeSync(
                 snapshot.olderSettled?.limit ?? listLimit,
               )
             setRuntimeSnapshotTag(snapshot, frame.tag)
+            if (snapshotTasks === taskIdentity)
+              seedRuntimeSnapshotCache(
+                new URL(connection.address).origin,
+                connection.token,
+                runtimeSnapshotPath(connection),
+                frame.tag,
+                snapshot,
+              )
           } else if (!snapshot || epoch !== frame.epoch || sequence !== frame.sequence)
             throw new Error('Sync needs a fresh baseline')
           if (reconnectBaseline) {
@@ -1013,6 +1091,8 @@ export function startRuntimeSync(
         if (retry) Effect.runFork(Fiber.interrupt(retry))
         retry = undefined
         void connect()
+      } else if (Date.now() - connectStarted >= 1500) {
+        recover()
       }
     },
     stop: () => {

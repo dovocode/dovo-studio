@@ -1,5 +1,6 @@
 import { newSecret, hashSecret } from '../../auth/devices.js'
 import { HttpError } from '../../errors.js'
+import type { SyncTicketRequest } from '@dovo/protocol'
 export class SocketTickets {
   private tickets = new Map<
     string,
@@ -12,6 +13,7 @@ export class SocketTickets {
       pagedHistory?: boolean
       settledLimit?: number
       checkpointMetadata?: boolean
+      initialSync?: SyncTicketRequest
     }
   >()
   issue(
@@ -22,6 +24,7 @@ export class SocketTickets {
     pagedHistory = false,
     settledLimit?: number,
     checkpointMetadata = false,
+    initialSync?: SyncTicketRequest,
   ) {
     for (const [key, value] of this.tickets)
       if (value.expires < Date.now()) this.tickets.delete(key)
@@ -34,6 +37,7 @@ export class SocketTickets {
       pagedHistory,
       settledLimit,
       checkpointMetadata,
+      initialSync,
       expires: Date.now() + 30000,
     })
     return ticket

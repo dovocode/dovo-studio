@@ -5,6 +5,8 @@ import {
   forgeSourceIdentityQuerySchema,
   forgeIssueDetailSchema,
   forgeIssuePageSchema,
+  forgePipelineDetailSchema,
+  forgePipelinePageSchema,
   forgeWorkOptionsSchema,
   jiraBoardsSchema,
   jiraSprintsSchema,
@@ -340,11 +342,13 @@ export function scmRoute(request: IncomingMessage, path: string) {
         const readSchemas = new Map<string, Schema.Codec<unknown, unknown>>([
           ['issues/list', forgeIssuePageSchema],
           ['issues/detail', forgeIssueDetailSchema],
+          ['pipelines/list', forgePipelinePageSchema],
+          ['pipelines/detail', forgePipelineDetailSchema],
           ['options', forgeWorkOptionsSchema],
           ['jira/boards', jiraBoardsSchema],
           ['jira/sprints', jiraSprintsSchema],
         ])
-        const readSchema = input.jiraSourceId ? readSchemas.get(operation) : undefined
+        const readSchema = readSchemas.get(operation)
         return readSchema ? conditionalRead(input, result, readSchema) : result
       }
       if (method === 'POST' && path === '/api/scm/cli-profiles/read') {
@@ -933,10 +937,21 @@ export function scmRoute(request: IncomingMessage, path: string) {
           if (input.comparison === 'working') {
             const name = decode(maxValue(minValue(Schema.String, 1), 4000), input.path)
             const full = decode(Schema.UndefinedOr(Schema.Boolean), input.full)
-            return yield* serviceResult(s.git.workingFilePreview(cwd, name, undefined, full))
+            const patch = decode(Schema.UndefinedOr(Schema.Boolean), input.patch)
+            const patchOnly = decode(Schema.UndefinedOr(Schema.Boolean), input.patchOnly)
+            return yield* serviceResult(
+              s.git.workingFilePreview(cwd, name, undefined, full, patch, undefined, patchOnly),
+            )
           }
-          const { path: name, comparison } = decode(stagingFilePreviewQuerySchema, input)
-          return yield* serviceResult(s.git.stagingFilePreview(cwd, name, comparison))
+          const {
+            path: name,
+            comparison,
+            full,
+            patchOnly,
+          } = decode(stagingFilePreviewQuerySchema, input)
+          return yield* serviceResult(
+            s.git.stagingFilePreview(cwd, name, comparison, full, patchOnly),
+          )
         }
         if (path === '/api/scm/changes') {
           if (input.revisionOnly === true)

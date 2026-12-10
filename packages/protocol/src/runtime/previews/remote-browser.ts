@@ -3,6 +3,7 @@ import { mutableArray, mutableStruct, uuidSchema } from '../../shared/schema.js'
 import { minValue, maxValue } from '../../shared/schema.js'
 import { Schema, Effect } from 'effect'
 import {
+  browserSafeAreaInsetsSchema,
   previewDeviceSchema,
   browserNavigationHistorySchema,
   browserPageCertificateSchema,
@@ -96,6 +97,7 @@ export const remoteBrowserInputSchema = Schema.Union([
   mutableStruct({
     type: Schema.Literal('resize'),
     ...remoteBrowserViewportSchema.fields,
+    safeAreaInsets: Schema.optional(browserSafeAreaInsetsSchema),
   }),
   mutableStruct({
     type: Schema.Literal('pointer'),
@@ -321,6 +323,9 @@ export const remoteBrowserMessageSchema = Schema.Union([
     url: Schema.String,
     title: Schema.String,
     favicon: Schema.optional(Schema.NullOr(maxValue(Schema.String, 100000))),
+    themeColor: Schema.optional(
+      Schema.NullOr(Schema.String.pipe(Schema.check(Schema.isPattern(/^#[0-9a-f]{6}$/)))),
+    ),
     back: Schema.Boolean,
     navigationHistory: Schema.optional(browserNavigationHistorySchema),
     forward: Schema.Boolean,

@@ -424,7 +424,93 @@ export class PullRequests {
         `${repo.path}/${path}`,
         ...(paginate ? ['--paginate', '--slurp'] : []),
       ])
-    const pull = decode(restDetail, await api(`pulls/${number}`))
+    const discussion = !monitor && (!section || section === 'discussion')
+    const changes = !monitor && !feedbackOnly && (!section || section === 'changes')
+    const checksRequested = !monitor && (!section || section === 'checks')
+    const settings = !monitor && !feedbackOnly && (!section || section === 'status')
+    const settled = <T>(promise: Promise<T>): Promise<PromiseSettledResult<T>> =>
+      promise.then(
+        (value) => ({ status: 'fulfilled' as const, value }),
+        (reason: unknown) => ({ status: 'rejected' as const, reason }),
+      )
+    // Start PR-level reads that do not depend on a pre-read head SHA seqlock alongside
+    // pulls/${number}. Live head-dependent reads (files, statusCheckRollup, head-pinned checks)
+    // still start strictly after pulls/${number} resolves.
+    const pullPromise = api(`pulls/${number}`).then((v) => decode(restDetail, v))
+    const conversationPromise = discussion
+      ? settled(
+          api(`issues/${number}/comments?per_page=100`, true).then((v) =>
+            decode(mutableArray(mutableArray(restComment)), v).flat(),
+          ),
+        )
+      : Promise.resolve({ status: 'fulfilled' as const, value: [] })
+    const reviewsPromise = discussion
+      ? settled(
+          api(`pulls/${number}/reviews?per_page=100`, true).then((v) =>
+            decode(
+              mutableArray(
+                mutableArray(
+                  mutableStruct({
+                    ...restReview.fields,
+                    ...{
+                      commit_id: Schema.optional(Schema.String),
+                    },
+                  }),
+                ),
+              ),
+              v,
+            ).flat(),
+          ),
+        )
+      : Promise.resolve({ status: 'fulfilled' as const, value: [] })
+    const inlinePromise = discussion
+      ? settled(
+          api(`pulls/${number}/comments?per_page=100`, true).then((v) =>
+            decode(mutableArray(mutableArray(restInline)), v).flat(),
+          ),
+        )
+      : Promise.resolve({ status: 'fulfilled' as const, value: [] })
+    const threadsPromise = discussion
+      ? settled(githubThreads(json, repo, number))
+      : Promise.resolve({
+          status: 'fulfilled' as const,
+          value: new Map<
+            string,
+            Pick<PullComment, 'threadId' | 'resolved' | 'outdated' | 'canResolve'>
+          >(),
+        })
+    const repositoryPromise = settings
+      ? settled(
+          json(['api', '--hostname', repo.host, repo.path]).then((value) =>
+            decode(
+              mutableStruct({
+                allow_merge_commit: Schema.optional(Schema.Boolean),
+                allow_squash_merge: Schema.optional(Schema.Boolean),
+                allow_rebase_merge: Schema.optional(Schema.Boolean),
+              }),
+              value,
+            ),
+          ),
+        )
+      : Promise.resolve({
+          status: 'fulfilled' as const,
+          value: {
+            allow_merge_commit: false,
+            allow_squash_merge: false,
+            allow_rebase_merge: false,
+          },
+        })
+    const lifecycleRawPromise =
+      !monitor && (settings || feedbackOnly)
+        ? settled(githubLifecycle(json, repo, number))
+        : Promise.resolve({ status: 'fulfilled' as const, value: undefined })
+    const statusesPromise =
+      !monitor && section === 'status'
+        ? pullStatuses(this.git, cwd, repo.host, repo.nameWithOwner, [number], (args) =>
+            this.run(cwd, args, background),
+          ).catch(() => undefined)
+        : Promise.resolve(undefined)
+    const pull = await pullPromise
     const verifyRevision = async (content: 'files' | 'checks', includeBase = false) => {
       const current = decode(restDetail, await api(`pulls/${number}`))
       if (current.head.sha !== pull.head.sha || (includeBase && current.base.sha !== pull.base.sha))
@@ -472,40 +558,16 @@ export class PullRequests {
         })),
       })
     }
-    const discussion = !section || section === 'discussion'
-    const changes = !feedbackOnly && (!section || section === 'changes')
-    const checksRequested = !section || section === 'checks'
-    const settings = !feedbackOnly && (!section || section === 'status')
-    const results = await Promise.allSettled([
-      (discussion ? api(`issues/${number}/comments?per_page=100`, true) : Promise.resolve([])).then(
-        (v) => decode(mutableArray(mutableArray(restComment)), v).flat(),
-      ),
-      (discussion ? api(`pulls/${number}/reviews?per_page=100`, true) : Promise.resolve([])).then(
-        (v) =>
-          decode(
-            mutableArray(
-              mutableArray(
-                mutableStruct({
-                  ...restReview.fields,
-                  ...{
-                    commit_id: Schema.optional(Schema.String),
-                  },
-                }),
-              ),
-            ),
-            v,
-          ).flat(),
-      ),
-      (discussion ? api(`pulls/${number}/comments?per_page=100`, true) : Promise.resolve([])).then(
-        (v) => decode(mutableArray(mutableArray(restInline)), v).flat(),
-      ),
-      !changes
-        ? Promise.resolve([])
-        : api(`pulls/${number}/files?per_page=30`, true).then((v) =>
+    const filesPromise = changes
+      ? settled(
+          api(`pulls/${number}/files?per_page=100`, true).then((v) =>
             decode(mutableArray(mutableArray(restFile)), v).flat(),
           ),
-      checksRequested
-        ? json([
+        )
+      : Promise.resolve({ status: 'fulfilled' as const, value: [] })
+    const checksPromise = checksRequested
+      ? settled(
+          json([
             'pr',
             'view',
             String(number),
@@ -513,46 +575,35 @@ export class PullRequests {
             repo.repository,
             '--json',
             'statusCheckRollup',
-          ]).then((v) => decode(checkRollup, v).statusCheckRollup ?? [])
-        : Promise.resolve([]),
-      // Feedback watches need thread resolution to decide readiness.
-      !discussion
-        ? Promise.resolve(
-            new Map<
-              string,
-              Pick<PullComment, 'threadId' | 'resolved' | 'outdated' | 'canResolve'>
-            >(),
-          )
-        : githubThreads(json, repo, number),
-      checksRequested
-        ? githubChecks(json, repo, pull.head.sha, !feedbackOnly)
-        : Promise.resolve({ checks: [], warnings: [] }),
-      !settings
-        ? Promise.resolve({
-            allow_merge_commit: false,
-            allow_squash_merge: false,
-            allow_rebase_merge: false,
-          })
-        : json(['api', '--hostname', repo.host, repo.path]).then((value) =>
-            decode(
-              mutableStruct({
-                allow_merge_commit: Schema.optional(Schema.Boolean),
-                allow_squash_merge: Schema.optional(Schema.Boolean),
-                allow_rebase_merge: Schema.optional(Schema.Boolean),
-              }),
-              value,
+          ]).then((v) => decode(checkRollup, v).statusCheckRollup ?? []),
+        )
+      : Promise.resolve({ status: 'fulfilled' as const, value: [] })
+    // statusCheckRollup is the only unpinned read in `checks` (githubChecks is head-SHA pinned).
+    // Verify the revision as soon as statusCheckRollup finishes so it overlaps with check annotations.
+    const earlyChecksVerify =
+      checksRequested && !changes
+        ? checksPromise.then(() =>
+            verifyRevision('checks').then(
+              () => ({ ok: true as const }),
+              (error: unknown) => ({ ok: false as const, error }),
             ),
-          ),
-      settings || feedbackOnly
-        ? githubLifecycle(json, repo, number).then((value) => {
-            if (value.headRefOid !== pull.head.sha)
-              throw new HttpError(409, 'This PR changed while loading merge readiness. Refresh it.')
-            return value
-          })
-        : Promise.resolve(undefined),
-    ])
-    const warnings: string[] = [],
-      comments: PullComment[] = []
+          )
+        : undefined
+    const checkDetailsPromise = checksRequested
+      ? settled(githubChecks(json, repo, pull.head.sha, !feedbackOnly))
+      : Promise.resolve({ status: 'fulfilled' as const, value: { checks: [], warnings: [] } })
+    const lifecyclePromise = lifecycleRawPromise.then((result) => {
+      if (
+        result.status === 'fulfilled' &&
+        result.value &&
+        result.value.headRefOid !== pull.head.sha
+      )
+        return {
+          status: 'rejected' as const,
+          reason: new HttpError(409, 'This PR changed while loading merge readiness. Refresh it.'),
+        }
+      return result
+    })
     const [
       conversation,
       reviews,
@@ -563,7 +614,32 @@ export class PullRequests {
       checkDetails,
       repository,
       lifecycle,
-    ] = results
+      statuses,
+    ] = await Promise.all([
+      conversationPromise,
+      reviewsPromise,
+      inlinePromise,
+      filesPromise,
+      checksPromise,
+      threadsPromise,
+      checkDetailsPromise,
+      repositoryPromise,
+      lifecyclePromise,
+      statusesPromise,
+    ])
+    const results = [
+      conversation,
+      reviews,
+      inline,
+      files,
+      checks,
+      threads,
+      checkDetails,
+      repository,
+      lifecycle,
+    ]
+    const warnings: string[] = [],
+      comments: PullComment[] = []
     if (
       changes &&
       files.status === 'fulfilled' &&
@@ -607,7 +683,10 @@ export class PullRequests {
     }
     // The rollup and paginated files follow the live PR; rich checks are head-pinned.
     // Reject a changed revision instead of combining results from different commits.
-    if (checksRequested || (changes && files.status === 'fulfilled'))
+    if (earlyChecksVerify) {
+      const verified = await earlyChecksVerify
+      if (!verified.ok) throw verified.error
+    } else if (checksRequested || (changes && files.status === 'fulfilled'))
       await verifyRevision(
         checksRequested ? 'checks' : 'files',
         changes && files.status === 'fulfilled',
@@ -733,12 +812,6 @@ export class PullRequests {
               : {}),
           }))
         : []
-    const statuses =
-      section === 'status'
-        ? await pullStatuses(this.git, cwd, repo.host, repo.nameWithOwner, [number], (args) =>
-            this.run(cwd, args, background),
-          )
-        : undefined
     return decode(pullDetailSchema, {
       capabilities,
       fileBaseUrl: `${repo.url}/blob/${pull.head.sha}/`,

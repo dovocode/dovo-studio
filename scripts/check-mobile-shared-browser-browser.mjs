@@ -13,9 +13,9 @@ export const storage={getItem:async k=>localStorage.getItem(k),setItem:async(k,v
 export default storage;
 export const setStringAsync=async text=>{window.copied=text};let uuid=0;export const randomUUID=()=> '00000000-0000-4000-8000-'+String(++uuid).padStart(12,'0');
 const clean=s=>Object.assign({},...([s].flat(Infinity).filter(Boolean)));const css=s=>{const v=clean(s);if(v.paddingHorizontal){v.paddingLeft=v.paddingRight=v.paddingHorizontal;delete v.paddingHorizontal}if(v.paddingVertical){v.paddingTop=v.paddingBottom=v.paddingVertical;delete v.paddingVertical}return v};
-export const View=({children,style,pointerEvents,testID})=><div data-testid={testID} style={{display:'flex',flexDirection:'column',pointerEvents,...css(style)}}>{children}</div>;
+export const View=({children,style,pointerEvents,testID,onLayout,'data-safe-edges':safeEdges})=>{const ref=useRef(null);React.useLayoutEffect(()=>{if(!onLayout||!ref.current)return;const rect=ref.current.getBoundingClientRect();onLayout({nativeEvent:{layout:{x:rect.x,y:rect.y,width:rect.width,height:rect.height}}});},[onLayout]);return <div ref={ref} data-testid={testID} data-safe-edges={safeEdges} style={{display:'flex',flexDirection:'column',pointerEvents,...css(style)}}>{children}</div>};
 export const useSafeAreaInsets=()=>({top:0,bottom:0,left:0,right:0});
-export const SafeAreaView=({children,style,pointerEvents})=><View style={style} pointerEvents={pointerEvents}>{children}</View>;
+export const SafeAreaView=({children,style,pointerEvents,edges})=><View style={style} pointerEvents={pointerEvents} data-safe-edges={edges?JSON.stringify(edges):undefined}>{children}</View>;
 export const Switch=({accessibilityLabel,value,onValueChange})=><input aria-label={accessibilityLabel} type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>;
 export const ScrollView=({children,style,contentContainerStyle})=><div style={{...css(style),overflow:'auto'}}><div style={{display:'flex',...css(contentContainerStyle)}}>{children}</div></div>;
 export const Pressable=({children,onPress,accessibilityLabel,accessibilityRole,accessibilityState})=><button role={accessibilityRole} aria-checked={accessibilityState?.checked} aria-label={accessibilityLabel} onClick={onPress}>{children}</button>;
@@ -58,7 +58,7 @@ activateTab:async tabId=>{window.nativeCalls.push({activate:tabId})},
 closeTab:async tabId=>{window.nativeCalls.push({closedTab:tabId});const tab=nativeTabs.get(tabId);nativeTabs.delete(tabId);if(tab)setTimeout(()=>emit('onTabClosed',{...tab,reason:'api'}),20)},
 navigate:async(tabId,url)=>{if(window.nativeFail)throw Error('Native fixture navigation failed');const tab={...nativeTabs.get(tabId),url:window.nativeRedirect||url,title:'Native page'};nativeTabs.set(tabId,tab);emit('onTabUpdated',tab)},
 reload:async tabId=>window.nativeCalls.push({reload:tabId}),goBack:async()=>{},goForward:async tabId=>window.nativeCalls.push({forward:tabId}),getSelection:async()=>({text:'  Native exact\\nselection ',truncated:false}),
-};const certificateBridge=nativeModule.getPageCertificate;window.setCertificateBridge=enabled=>{nativeModule.getPageCertificate=enabled?certificateBridge:undefined};export const requireOptionalNativeModule=()=>window.fixtureNative?nativeModule:null;export const requireNativeView=()=>({tabId})=><div data-native-tab={tabId}>Native view adapter</div>;
+};const certificateBridge=nativeModule.getPageCertificate;window.setCertificateBridge=enabled=>{nativeModule.getPageCertificate=enabled?certificateBridge:undefined};export const requireOptionalNativeModule=()=>window.fixtureNative?nativeModule:null;export const requireNativeView=()=>({tabId,bottomInset,darkChrome})=><div data-native-tab={tabId} data-bottom-inset={bottomInset} data-dark-chrome={String(darkChrome)}>Native view adapter</div>;
 export const useApplicationState=React.useState;
 export const runClientEffect=effect=>Effect.runPromise(effect);import {Effect} from 'effect';
 `
@@ -613,6 +613,22 @@ try {
   await nativePage.locator('[data-native-tab]').waitFor({ state: 'hidden' })
   await nativePage.evaluate(() => window.setPreviewActive(true))
   await nativePage.locator('[data-native-tab]').waitFor()
+  const safeEdges = await nativePage
+    .locator('[data-safe-edges]')
+    .first()
+    .getAttribute('data-safe-edges')
+  assert.deepEqual(
+    JSON.parse(safeEdges),
+    { bottom: true, left: true, right: true },
+    'Floating mobile browser bar respects bottom and landscape left/right safe-area edges',
+  )
+  const measuredBottomInset = Number(
+    await nativePage.locator('[data-native-tab]').getAttribute('data-bottom-inset'),
+  )
+  assert.ok(
+    measuredBottomInset > 0 && measuredBottomInset <= 180,
+    `Native mobile browser receives measured floating bar inset, got ${measuredBottomInset}`,
+  )
   assert.equal(
     await nativePage.evaluate(() => window.nativeCalls.filter((c) => c.open).length),
     opensBeforeFocus,

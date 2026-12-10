@@ -34,11 +34,52 @@ export class ForgeWorkCache {
     { promise: Promise<unknown>; interest: number; keep: boolean; source: string }
   >()
   private failures = new Map<string, { source: string; failure: RuntimeFailure; at: number }>()
+  private memory = new Map<
+    string,
+    {
+      source: string
+      raw: string
+      updated: number
+      schema: unknown
+      value: unknown
+      fresh: unknown
+    }
+  >()
+  private selectRow: Database.Statement<[string]>
+  private insertRow: Database.Statement<[string, string, string, number]>
+  private pruneRows: Database.Statement<[]>
+  private deleteRow: Database.Statement<[string]>
 
   constructor(private readonly db: Database.Database) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS forge_work_cache (key TEXT PRIMARY KEY, source TEXT NOT NULL, value TEXT NOT NULL, updated INTEGER NOT NULL)',
     )
+    this.selectRow = db.prepare('SELECT value,updated FROM forge_work_cache WHERE key=?')
+    this.insertRow = db.prepare(
+      'INSERT OR REPLACE INTO forge_work_cache(key,source,value,updated) VALUES(?,?,?,?)',
+    )
+    this.pruneRows = db.prepare(
+      'DELETE FROM forge_work_cache WHERE key IN (SELECT key FROM forge_work_cache ORDER BY updated DESC LIMIT -1 OFFSET 500)',
+    )
+    this.deleteRow = db.prepare('DELETE FROM forge_work_cache WHERE key=?')
+  }
+
+  private rememberMemory(
+    key: string,
+    source: string,
+    raw: string,
+    updated: number,
+    schema: unknown,
+    value: unknown,
+    fresh: unknown,
+  ) {
+    this.memory.delete(key)
+    this.memory.set(key, { source, raw, updated, schema, value, fresh })
+    while (this.memory.size > 128) {
+      const oldest = this.memory.keys().next().value
+      if (oldest === undefined) break
+      this.memory.delete(oldest)
+    }
   }
 
   clear() {
@@ -54,6 +95,7 @@ export class ForgeWorkCache {
     this.db.prepare('DELETE FROM forge_work_cache').run()
     this.loads.clear()
     this.failures.clear()
+    this.memory.clear()
   }
 
   invalidateEffect(source: string): Effect.Effect<void, RuntimeFailure> {
@@ -63,6 +105,7 @@ export class ForgeWorkCache {
       for (const [key, value] of this.failures)
         if (value.source === source) this.failures.delete(key)
       for (const [key, value] of this.loads) if (value.source === source) this.loads.delete(key)
+      for (const [key, value] of this.memory) if (value.source === source) this.memory.delete(key)
     })
   }
 
@@ -70,16 +113,38 @@ export class ForgeWorkCache {
     return runClientEffect(this.invalidateEffect(source))
   }
 
-  private read<T extends CacheResult, I>(key: string, schema: Schema.Codec<T, I>) {
-    const row = decode(
-      Schema.UndefinedOr(rowSchema),
-      this.db.prepare('SELECT value,updated FROM forge_work_cache WHERE key=?').get(key),
-    )
-    if (!row) return undefined
+  private read<T extends CacheResult, I>(key: string, schema: Schema.Codec<T, I>, source = '') {
+    const row = decode(Schema.UndefinedOr(rowSchema), this.selectRow.get(key))
+    if (!row) {
+      this.memory.delete(key)
+      return undefined
+    }
+    const mem = this.memory.get(key)
+    if (mem && mem.schema === schema && mem.updated === row.updated && mem.raw === row.value) {
+      this.memory.delete(key)
+      this.memory.set(key, mem)
+      return {
+        updated: row.updated,
+        value: mem.value as T,
+        fresh: mem.fresh as Loaded<T>,
+      }
+    }
     try {
-      return { updated: row.updated, value: decode(schema, JSON.parse(row.value)) }
+      const value = decode(schema, JSON.parse(row.value))
+      const fresh: Loaded<T> = { ...value, cachedAt: new Date(row.updated).toISOString() }
+      this.rememberMemory(
+        key,
+        source || (mem?.source ?? ''),
+        row.value,
+        row.updated,
+        schema,
+        value,
+        fresh,
+      )
+      return { updated: row.updated, value, fresh }
     } catch {
-      this.db.prepare('DELETE FROM forge_work_cache WHERE key=?').run(key)
+      this.memory.delete(key)
+      this.deleteRow.run(key)
       return undefined
     }
   }
@@ -121,20 +186,15 @@ export class ForgeWorkCache {
         validateSource()
         const updated = Date.now()
         const current = version === (this.versions.get(source) ?? 0)
+        const fresh: Loaded<T> = { ...value, cachedAt: new Date(updated).toISOString() }
         if (current && (created.interest > 0 || created.keep)) {
-          this.db
-            .prepare(
-              'INSERT OR REPLACE INTO forge_work_cache(key,source,value,updated) VALUES(?,?,?,?)',
-            )
-            .run(key, source, JSON.stringify(value), updated)
-          this.db
-            .prepare(
-              'DELETE FROM forge_work_cache WHERE key IN (SELECT key FROM forge_work_cache ORDER BY updated DESC LIMIT -1 OFFSET 500)',
-            )
-            .run()
+          const raw = JSON.stringify(value)
+          this.insertRow.run(key, source, raw, updated)
+          this.pruneRows.run()
+          this.rememberMemory(key, source, raw, updated, schema, value, fresh)
         }
         if (current) this.failures.delete(key)
-        return { ...value, cachedAt: new Date(updated).toISOString(), stale: !current }
+        return current ? fresh : { ...fresh, stale: true }
       })()
         .catch((error: unknown) => {
           if (version === (this.versions.get(source) ?? 0)) {
@@ -169,8 +229,8 @@ export class ForgeWorkCache {
     acceptCached?: (value: T) => boolean
   }): Effect.Effect<Loaded<T>, RuntimeFailure> {
     return Effect.gen({ self: this }, function* () {
-      const { key, schema, refresh, validateSource } = options
-      const stored = yield* runtimeOperation(() => this.read(key, schema))
+      const { key, source, schema, refresh, validateSource } = options
+      const stored = yield* runtimeOperation(() => this.read(key, schema, source))
       const cached =
         stored && (!options.acceptCached || options.acceptCached(stored.value)) ? stored : undefined
       yield* runtimeOperation(validateSource)
@@ -191,8 +251,7 @@ export class ForgeWorkCache {
         }
       }
       const age = cached ? Date.now() - cached.updated : Infinity
-      if (cached && !refresh && !previous && age < FRESH_TTL)
-        return { ...cached.value, cachedAt: new Date(cached.updated).toISOString() }
+      if (cached && !refresh && !previous && age < FRESH_TTL) return cached.fresh
       if (cached && !refresh && !blocked && age < STALE_TTL) {
         // Serve what is known and refresh behind it; the next read sees the result.
         void this.start(options, true).promise.catch(() => undefined)

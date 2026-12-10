@@ -32,6 +32,7 @@ import { json } from './support/body.js'
 import { HttpError, errorMessage } from '../errors.js'
 import { attachBrowserSocket } from './support/browser-socket.js'
 import { attachDesktopUnlockSocket } from './support/desktop-unlock-socket.js'
+import { attachRemoteDesktopSocket } from './support/remote-desktop-socket.js'
 import type { PeerOrigin } from './peer-connections.js'
 import { expensiveRequestName, memoryAttribution } from '../diagnostics/memory-attribution.js'
 /** `tunnel` marks the dedicated internet listener. Its connections arrive over loopback, so
@@ -222,6 +223,10 @@ export function createRuntimeServer(
   // Mobile clients reuse idle sockets; closing them sooner than the client's pool races new
   // requests into "network connection was lost". TCP keepalive detects peers that left the LAN/VPN.
   server.keepAliveTimeout = 65_000
+  // Bound header arrival and count to reduce slowloris and header-flood exposure without
+  // shortening request timeouts needed by long-running push/install endpoints.
+  server.headersTimeout = 15_000
+  server.maxHeadersCount = 64
   server.on('error', (error) => console.error('Runtime listener error', error))
   server.on('connection', (socket) => {
     socket.setKeepAlive(true, 30_000)
@@ -235,14 +240,15 @@ export function createRuntimeServer(
   })
   // One activity row per keystroke would grow the database with every character typed.
   // Compress sync JSON only: terminal/video transports retain their existing behavior.
+  // Keeping server context takeover lets repeated JSON keys, epochs, and tags across
+  // streaming deltas compress against the sliding LZ77 window; client frames stay small.
   const syncSockets = new WebSocketServer({
     noServer: true,
     maxPayload: 128 * 1024,
     perMessageDeflate: {
-      serverNoContextTakeover: true,
       clientNoContextTakeover: true,
-      threshold: 1024,
-      concurrencyLimit: 2,
+      threshold: 64,
+      concurrencyLimit: 4,
       zlibDeflateOptions: { level: 3 },
     },
   })
@@ -342,6 +348,27 @@ export function createRuntimeServer(
         })
         return
       }
+      if (url.pathname === '/ws/remote-desktop/stream') {
+        if (request.headers['x-dovo-agent-access'] === '1')
+          throw new HttpError(403, 'Remote desktop is available only to paired human clients')
+        const ticket = services.tickets.consume(url.searchParams.get('ticket') ?? '')
+        if (isRunToken(ticket.token) || !ticket.resourceId.startsWith('remote-desktop-stream:'))
+          throw new HttpError(403, 'Invalid remote desktop stream ticket')
+        const device = services.devices.authenticate(ticket.token)
+        const id = ticket.resourceId.slice('remote-desktop-stream:'.length)
+        const authorize = () => {
+          bind(ticket.token)
+          services.remoteDesktop.authorizeStream(id, device.id, () =>
+            services.devices.authenticate(ticket.token),
+          )
+        }
+        authorize()
+        sockets.handleUpgrade(request, socket, head, (client) => {
+          track(client, ticket.token)
+          attachRemoteDesktopSocket(client, id, device.id, services.remoteDesktop, authorize)
+        })
+        return
+      }
       if (url.pathname === '/ws/sync') {
         const ticket = services.tickets.consume(url.searchParams.get('ticket') ?? '')
         if (
@@ -353,6 +380,7 @@ export function createRuntimeServer(
             'runtime-sync-5',
             'runtime-sync-6',
             'runtime-sync-7',
+            'runtime-sync-8',
           ].includes(ticket.resourceId)
         )
           throw new HttpError(401, 'Invalid sync ticket')
@@ -371,14 +399,19 @@ export function createRuntimeServer(
               'runtime-sync-5',
               'runtime-sync-6',
               'runtime-sync-7',
+              'runtime-sync-8',
             ].includes(ticket.resourceId),
             ticket.syncTasks,
             ticket.pagedHistory,
-            ['runtime-sync-5', 'runtime-sync-6', 'runtime-sync-7'].includes(ticket.resourceId),
+            ['runtime-sync-5', 'runtime-sync-6', 'runtime-sync-7', 'runtime-sync-8'].includes(
+              ticket.resourceId,
+            ),
             ticket.settledLimit,
-            ticket.resourceId === 'runtime-sync-6' || ticket.resourceId === 'runtime-sync-7',
-            ticket.resourceId === 'runtime-sync-7',
+            ['runtime-sync-6', 'runtime-sync-7', 'runtime-sync-8'].includes(ticket.resourceId),
+            ['runtime-sync-7', 'runtime-sync-8'].includes(ticket.resourceId),
             ticket.checkpointMetadata,
+            ticket.resourceId === 'runtime-sync-8',
+            ticket.initialSync,
           )
         })
         return

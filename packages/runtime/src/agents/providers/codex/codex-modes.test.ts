@@ -722,3 +722,37 @@ it('closes the loaded process when context failure follows real accepted work', 
     pressure.mockRestore()
   }
 })
+
+it('reuses a warm initialized utility process across back-to-back ephemeral runs and skips silent account telemetry', async () => {
+  const f = await fixture()
+  const adapter = createCodexAdapter(120_000, { prewarm: true })
+  const pressure = vi.spyOn(warmProcesses, 'releaseIdleProvider').mockReturnValue(false)
+  const firstDir = await mkdtemp(join(tmpdir(), 'dovo-codex-util-1-'))
+  const secondDir = await mkdtemp(join(tmpdir(), 'dovo-codex-util-2-'))
+  try {
+    const baseRun: AgentRun = {
+      ...f.run,
+      taskId: undefined,
+      ephemeral: true,
+      tools: 'none',
+      onEvent: undefined,
+    }
+    await adapter.run({ ...baseRun, cwd: firstDir })
+    await rm(firstDir, { recursive: true, force: true })
+    await adapter.run({ ...baseRun, cwd: secondDir })
+    const rows = await f.requests()
+    // Single Codex app-server PID & single initialize handshake across both utility runs.
+    expect(new Set(rows.map((row) => row.pid)).size).toBe(1)
+    expect(rows.filter((row) => row.method === 'initialize')).toHaveLength(1)
+    const starts = rows.filter((row) => row.method === 'thread/start')
+    expect(starts).toHaveLength(2)
+    expect(starts.map((row) => row.params?.cwd)).toEqual([firstDir, secondDir])
+    expect(rows.some((row) => row.method === 'account/read')).toBe(false)
+    expect(rows.some((row) => row.method === 'account/rateLimits/read')).toBe(false)
+  } finally {
+    await adapter.dispose?.()
+    pressure.mockRestore()
+    await rm(firstDir, { recursive: true, force: true }).catch(() => {})
+    await rm(secondDir, { recursive: true, force: true }).catch(() => {})
+  }
+})

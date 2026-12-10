@@ -338,7 +338,10 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                             (action) =>
                               action.group === group &&
                               (action.id !== 'permissions' || cua.platform === 'darwin') &&
-                              (action.id !== 'start' || cua.platform !== 'linux'),
+                              ((action.id !== 'autostart-enable' &&
+                                action.id !== 'autostart-disable') ||
+                                cua.platform === 'win32') &&
+                              (action.id !== 'update' || cua.updateInfo?.update_available === true),
                           )
                           .map((action) => (
                             <Button
@@ -391,9 +394,49 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   <p>
                     {cua.available ? 'Cua Driver found' : 'Cua Driver unavailable'}
                     {cua.version ? ` · ${cua.version}` : ''}
+                    {cua.channel ? ` · ${cua.channel.selected_channel} channel` : ''}
                   </p>
                   {cua.path && <p className="break-all">{cua.path}</p>}
                   <p>{cua.detail}</p>
+                  {cua.updateInfo?.update_available && cua.updateInfo.latest_version && (
+                    <p className="font-medium text-foreground">
+                      Update available: {cua.updateInfo.current_version} →{' '}
+                      {cua.updateInfo.latest_version}
+                    </p>
+                  )}
+                  {cua.healthReport && (
+                    <div className="space-y-1 rounded-md border bg-muted/20 p-2">
+                      <p className="font-medium text-foreground">
+                        Health report: {cua.healthReport.overall} (v
+                        {cua.healthReport.driver_version})
+                      </p>
+                      <ul className="space-y-0.5">
+                        {cua.healthReport.checks.map((item) => (
+                          <li key={item.name}>
+                            <span>
+                              {item.status === 'pass' ? '✓' : item.status === 'fail' ? '✕' : '–'}{' '}
+                              {item.name}: {item.message}
+                            </span>
+                            {item.hint && item.status === 'fail' ? ` (${item.hint})` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {cua.extensions && cua.extensions.length > 0 && (
+                    <p>
+                      Extensions:{' '}
+                      {cua.extensions
+                        .map(
+                          (ext) =>
+                            `${ext.display_name} (${ext.installed ? (ext.active_version ?? 'installed') : 'not installed'})`,
+                        )
+                        .join(', ')}
+                    </p>
+                  )}
+                  {cua.cursorThemes && cua.cursorThemes.length > 0 && (
+                    <p>Cursor themes: {cua.cursorThemes.join(', ')}</p>
+                  )}
                   {cua.daemon && (
                     <pre className="whitespace-pre-wrap break-all">Daemon: {cua.daemon}</pre>
                   )}

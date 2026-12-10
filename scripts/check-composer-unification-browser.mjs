@@ -129,7 +129,9 @@ try {
   const creationCount = () =>
     page.evaluate(() => window.requests.filter((r) => r.path === '/api/workspace').length)
   await reasoning.waitFor()
-  assert.match(await reasoning.innerText(), /Codex · 6\.1 Sol/)
+  assert.match(await reasoning.innerText(), /6\.1 Sol/)
+  assert.doesNotMatch(await reasoning.innerText(), /Codex\s*·/)
+  assert.equal(await reasoning.getAttribute('title'), 'Codex · 6.1 Sol · Extra')
   assert.match(await reasoning.innerText(), /\bExtra\b/)
   assert.doesNotMatch(await reasoning.innerText(), /Extra High/)
   assert(await send.isDisabled(), 'Empty draft enabled dispatch')

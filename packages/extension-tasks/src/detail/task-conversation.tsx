@@ -319,6 +319,11 @@ export function TaskConversation({
   const viewed = useTaskViewed(task, visible && loaded && !temporary)
   const preparation = taskPreparation(task)
   const startup = providerStartupLabel(task)
+  const hasRunningTurnHeader = !!displayedTask.turns?.some(
+    (turn) =>
+      turn.status === 'running' &&
+      displayedTask.messages.some((message) => message.id === turn.assistantId),
+  )
   const budget = taskBudgetUsage(task)
   const [retrying, setRetrying] = useApplicationState(false)
   const [retryError, setRetryError] = useScopedError(
@@ -453,7 +458,7 @@ export function TaskConversation({
               retrying={retrying || !!task.activeRunId}
               retryError={retryError}
             />
-          ) : startup ? (
+          ) : startup && !hasRunningTurnHeader ? (
             <div
               role="status"
               className="mx-auto flex w-full max-w-[var(--chat-max)] items-center gap-2 px-5 py-2 text-xs text-muted-foreground"

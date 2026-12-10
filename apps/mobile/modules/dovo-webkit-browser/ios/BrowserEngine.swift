@@ -314,17 +314,27 @@ final class BrowserEngine {
 final class BrowserHostView: UIView {
   private let topBlurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
   private let topMaskLayer = CAGradientLayer()
+  private let bottomBlurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+  private let bottomMaskLayer = CAGradientLayer()
+  private weak var observedWebView: WKWebView?
+  private var themeObservations: [NSKeyValueObservation] = []
+  private var chromeStyle: UIBlurEffect.Style?
 
   var tabId: String? {
     didSet { if tabId != oldValue { refresh() } }
   }
 
   var bottomInset: CGFloat = 0 {
-    didSet { if bottomInset != oldValue { applyInsets() } }
+    didSet {
+      if bottomInset != oldValue {
+        applyInsets()
+        layoutChrome()
+      }
+    }
   }
 
   var darkChrome: Bool = true {
-    didSet { if darkChrome != oldValue { updateTopChrome() } }
+    didSet { if darkChrome != oldValue { updateChromeAppearance() } }
   }
 
   override init(frame: CGRect) {
@@ -339,20 +349,89 @@ final class BrowserHostView: UIView {
     topMaskLayer.locations = [0, 0.72, 1]
     topBlurView.layer.mask = topMaskLayer
     addSubview(topBlurView)
-    updateTopChrome()
+
+    bottomBlurView.isUserInteractionEnabled = false
+    bottomMaskLayer.colors = [
+      UIColor.clear.cgColor,
+      UIColor.black.withAlphaComponent(0.78).cgColor,
+      UIColor.black.cgColor,
+    ]
+    bottomMaskLayer.locations = [0, 0.36, 1]
+    bottomBlurView.layer.mask = bottomMaskLayer
+    bottomBlurView.isHidden = true
+    addSubview(bottomBlurView)
+
+    updateChromeAppearance()
     if #available(iOS 17.0, *) { BrowserEngine.shared.attach(self) }
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-  private func updateTopChrome() {
-    topBlurView.effect = UIBlurEffect(
-      style: darkChrome ? .systemThinMaterialDark : .systemThinMaterialLight
-    )
-    layoutTopChrome()
+  private func attachedWebView() -> WKWebView? {
+    subviews.first { $0 is WKWebView } as? WKWebView
   }
 
-  private func layoutTopChrome() {
+  private func observePageAppearance(for webView: WKWebView?) {
+    guard observedWebView !== webView else { return }
+    themeObservations.forEach { $0.invalidate() }
+    themeObservations = []
+    observedWebView = webView
+    guard let webView else { return }
+    themeObservations = [
+      webView.observe(\.themeColor, options: [.new]) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.updateChromeAppearance() }
+      },
+      webView.observe(\.underPageBackgroundColor, options: [.new]) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.updateChromeAppearance() }
+      },
+    ]
+  }
+
+  private func luminance(of color: UIColor?) -> CGFloat? {
+    guard let color else { return nil }
+    let resolved = color.resolvedColor(with: traitCollection)
+    var red: CGFloat = 0
+    var green: CGFloat = 0
+    var blue: CGFloat = 0
+    var alpha: CGFloat = 0
+    if resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
+      guard alpha > 0.1 else { return nil }
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+    var white: CGFloat = 0
+    if resolved.getWhite(&white, alpha: &alpha) {
+      guard alpha > 0.1 else { return nil }
+      return white
+    }
+    return nil
+  }
+
+  private func effectiveDarkChrome() -> Bool {
+    if let webView = attachedWebView() {
+      if let value = luminance(of: webView.themeColor) {
+        return value < 0.5
+      }
+      if let value = luminance(of: webView.underPageBackgroundColor) {
+        return value < 0.5
+      }
+    }
+    return darkChrome
+  }
+
+  private func updateChromeAppearance() {
+    let style: UIBlurEffect.Style = effectiveDarkChrome()
+      ? .systemThinMaterialDark
+      : .systemThinMaterialLight
+    if chromeStyle != style {
+      chromeStyle = style
+      let effect = UIBlurEffect(style: style)
+      topBlurView.effect = effect
+      bottomBlurView.effect = effect
+    }
+    layoutChrome()
+  }
+
+  private func layoutChrome() {
     let topInset = safeAreaInsets.top
     if topInset > 0 {
       topBlurView.isHidden = false
@@ -370,9 +449,39 @@ final class BrowserHostView: UIView {
     } else {
       topBlurView.isHidden = true
     }
+
+    let bottomChromeHeight = bottomInset > 0 ? safeAreaInsets.bottom + bottomInset + 14 : 0
+    if bottomChromeHeight > 0 && bounds.height > 0 {
+      bottomBlurView.isHidden = false
+      let clampedHeight = min(bounds.height, bottomChromeHeight)
+      let frame = CGRect(
+        x: 0,
+        y: bounds.height - clampedHeight,
+        width: bounds.width,
+        height: clampedHeight
+      )
+      if bottomBlurView.frame != frame {
+        bottomBlurView.frame = frame
+      }
+      if bottomMaskLayer.frame != bottomBlurView.bounds {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bottomMaskLayer.frame = bottomBlurView.bounds
+        CATransaction.commit()
+      }
+      bringSubviewToFront(bottomBlurView)
+    } else {
+      bottomBlurView.isHidden = true
+    }
   }
 
   private func applyInsets() {
+    let viewportInsets = UIEdgeInsets(
+      top: max(0, safeAreaInsets.top),
+      left: max(0, safeAreaInsets.left),
+      bottom: max(0, safeAreaInsets.bottom + bottomInset),
+      right: max(0, safeAreaInsets.right)
+    )
     for subview in subviews {
       guard let webView = subview as? WKWebView else { continue }
       if webView.scrollView.contentInset.bottom != bottomInset {
@@ -380,6 +489,12 @@ final class BrowserHostView: UIView {
       }
       if webView.scrollView.verticalScrollIndicatorInsets.bottom != bottomInset {
         webView.scrollView.verticalScrollIndicatorInsets.bottom = bottomInset
+      }
+      if webView.scrollView.horizontalScrollIndicatorInsets.bottom != bottomInset {
+        webView.scrollView.horizontalScrollIndicatorInsets.bottom = bottomInset
+      }
+      if webView.minimumViewportInset != viewportInsets || webView.maximumViewportInset != viewportInsets {
+        webView.setMinimumViewportInset(viewportInsets, maximumViewportInset: viewportInsets)
       }
     }
   }
@@ -389,8 +504,9 @@ final class BrowserHostView: UIView {
     let tab = BrowserEngine.shared.hostedTab(tabId)
     let webView = tab?.webView
     for subview in subviews where subview !== webView && subview is WKWebView { subview.removeFromSuperview() }
+    observePageAppearance(for: webView)
     guard let tab, let webView else {
-      layoutTopChrome()
+      updateChromeAppearance()
       return
     }
     if webView.superview !== self {
@@ -399,18 +515,23 @@ final class BrowserHostView: UIView {
     }
     webView.frame = bounds
     applyInsets()
-    layoutTopChrome()
+    updateChromeAppearance()
     tab.didMoveToHost()
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    if window == nil {
+      observePageAppearance(for: nil)
+      return
+    }
     refresh()
   }
 
   override func safeAreaInsetsDidChange() {
     super.safeAreaInsetsDidChange()
-    layoutTopChrome()
+    applyInsets()
+    layoutChrome()
   }
 
   override var isHidden: Bool {
@@ -421,7 +542,7 @@ final class BrowserHostView: UIView {
     super.layoutSubviews()
     for subview in subviews where subview is WKWebView { subview.frame = bounds }
     applyInsets()
-    layoutTopChrome()
+    layoutChrome()
     if #available(iOS 17.0, *) { BrowserEngine.shared.hostedTab(tabId)?.didMoveToHost() }
   }
 }

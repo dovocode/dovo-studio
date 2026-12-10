@@ -153,8 +153,11 @@ export async function executeCodeTool(options: {
         const tool = isBash ? bash : tools.find((tool) => tool.name === call.name)
         if (!tool) throw new Error('Tool is disabled or unavailable in this run')
         const args = isBash ? { check: true, ...call.arguments } : (call.arguments ?? {})
-        if (!validator.getValidator(ToolSchema.parse(tool).inputSchema)(args).valid)
-          throw new Error(`Arguments do not match the ${tool.name} input schema`)
+        const validation = validator.getValidator(ToolSchema.parse(tool).inputSchema)(args)
+        if (!validation.valid)
+          throw new Error(
+            `Arguments do not match the ${tool.name} input schema${validation.errorMessage ? `: ${validation.errorMessage.slice(0, 400)}` : ''}`,
+          )
         return checkCodeToolResult(
           await options.dovo(isBash ? 'terminal_run' : tool.name, args, signal),
         )

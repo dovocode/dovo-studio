@@ -61,8 +61,14 @@ const request: DesktopViewerProps['request'] = async (path, input, schema) => {
 }
 const unlockUrl = async (id: string) =>
   decode(Schema.String, await call({ action: 'unlock', sessionId: id }))
+const streamUrl = async (id: string) =>
+  decode(Schema.String, await call({ action: 'stream', sessionId: id }))
 function App() {
-  const [configuration, configure] = useState({ connected: false, enabled: false })
+  const [configuration, configure] = useState({
+    connected: false,
+    enabled: false,
+    streamSupported: false,
+  })
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       const configuration = mutableStruct({
@@ -70,15 +76,29 @@ function App() {
         type: Schema.Literal('configure'),
         connected: Schema.Boolean,
         enabled: Schema.Boolean,
+        streamSupported: Schema.optional(Schema.Boolean),
       })
       const result = Schema.decodeUnknownOption(configuration)(event.data)
-      if (result._tag === 'Some') configure(result.value)
+      if (result._tag === 'Some')
+        configure({
+          connected: result.value.connected,
+          enabled: result.value.enabled,
+          streamSupported: result.value.streamSupported === true,
+        })
     }
     window.addEventListener('message', receive)
     post({ type: 'ready' })
     return () => window.removeEventListener('message', receive)
   }, [])
-  return <DesktopViewer request={request} {...configuration} unlockUrl={unlockUrl} />
+  return (
+    <DesktopViewer
+      request={request}
+      connected={configuration.connected}
+      enabled={configuration.enabled}
+      unlockUrl={unlockUrl}
+      streamUrl={configuration.streamSupported ? streamUrl : undefined}
+    />
+  )
 }
 const root = createRoot(document.getElementById('app')!)
 root.render(<App />)

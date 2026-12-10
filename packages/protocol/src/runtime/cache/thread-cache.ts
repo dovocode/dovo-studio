@@ -230,10 +230,43 @@ const replicas = new WeakMap<
     lock: Semaphore.Semaphore
   }
 >()
+const MAX_RECENT_THREADS = 32
+const recentThreads = new WeakMap<RuntimeReadCache, Map<string, Task>>()
+
+/** Remember a recently loaded thread in memory so switching back paints synchronously on frame 0. */
+export function rememberRecentRuntimeThread(cache: RuntimeReadCache | undefined, task: Task) {
+  if (!cache || cache.closed) return
+  let map = recentThreads.get(cache)
+  if (!map) {
+    map = new Map()
+    recentThreads.set(cache, map)
+  }
+  map.delete(task.id)
+  map.set(task.id, task)
+  if (map.size > MAX_RECENT_THREADS) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
+/** Read a recently loaded thread synchronously from the per-cache LRU. */
+export function recentRuntimeThread(
+  cache: RuntimeReadCache | undefined,
+  taskId: string | undefined,
+): Task | undefined {
+  if (!cache || !taskId) return undefined
+  if (cache.closed) {
+    recentThreads.delete(cache)
+    return undefined
+  }
+  return recentThreads.get(cache)?.get(taskId)
+}
+
 /** Reuse the writer's bounded, decoded replica instead of decoding it again on each selection. */
 export function cachedRuntimeThread(cache: RuntimeReadCache, taskId: string): Task | undefined {
   if (cache.closed) {
     replicas.delete(cache)
+    recentThreads.delete(cache)
     return undefined
   }
   const snapshot = replicas.get(cache)?.snapshot

@@ -226,7 +226,7 @@ patchedDependencies:
   react-native-webrtc@155.0.1: 7bafa11af5ee03f5be19791499ffa2ea839384b28b16b2969bbecc22a33f7143
   react-native-webview@14.0.1: e5cdeb5e97bd3928a5c38709ce389696c7158cbd2bc4879bae30a1b3d226377b
   sprintf-js@1.1.3: 150ae794ae4b4b0c19e0b66fe0419c3de0a8a6d60c3a0d228d269db2c3047ba9
-  use-stick-to-bottom@1.1.6: 1c1b1125deab2d49e2371281e7f9eb4b1932c2ee60126cf1d6628bccaedd3b67
+  use-stick-to-bottom@1.1.6: e6230871dec005494d0e2b60db1cda9e60ec1727447653cc421df8c3c4d39209
   werift@0.27.0: eb44d8adea5a6ca7b64d2931f9016116922d8709f54da4dd608f5f1f991273c1
   zod@3.25.76: d165a14757d34869c0f2b9cc1fb992605bed6954111d14837c4d764f640ca3e9
 
@@ -1559,7 +1559,7 @@ importers:
         version: 3.7.0
       use-stick-to-bottom:
         specifier: ^1.1.6
-        version: 1.1.6(patch_hash=1c1b1125deab2d49e2371281e7f9eb4b1932c2ee60126cf1d6628bccaedd3b67)(react@19.3.1)
+        version: 1.1.6(patch_hash=e6230871dec005494d0e2b60db1cda9e60ec1727447653cc421df8c3c4d39209)(react@19.3.1)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1636,7 +1636,7 @@ importers:
         version: 3.7.0
       use-stick-to-bottom:
         specifier: ^1.1.6
-        version: 1.1.6(patch_hash=1c1b1125deab2d49e2371281e7f9eb4b1932c2ee60126cf1d6628bccaedd3b67)(react@19.3.1)
+        version: 1.1.6(patch_hash=e6230871dec005494d0e2b60db1cda9e60ec1727447653cc421df8c3c4d39209)(react@19.3.1)
     devDependencies:
       '@tailwindcss/node':
         specifier: ^4.3.5
@@ -19917,7 +19917,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
-  use-stick-to-bottom@1.1.6(patch_hash=1c1b1125deab2d49e2371281e7f9eb4b1932c2ee60126cf1d6628bccaedd3b67)(react@19.3.1):
+  use-stick-to-bottom@1.1.6(patch_hash=e6230871dec005494d0e2b60db1cda9e60ec1727447653cc421df8c3c4d39209)(react@19.3.1):
     dependencies:
       react: 19.3.1
 

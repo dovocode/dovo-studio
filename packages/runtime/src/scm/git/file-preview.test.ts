@@ -110,3 +110,71 @@ it('enforces the expanded diff byte budget before reading oversized contents', a
     ).after?.truncated,
   ).toBe(false)
 })
+
+it('serves compact patch-only diffs up to 2 MB without sending large raw text bodies', async () => {
+  const base = Array.from({ length: 2500 }, (_, i) => `export const value_${i} = ${i}\n`).join('')
+  const next = base.replace('export const value_1200 = 1200', 'export const value_1200 = 9999')
+  const beforeBytes = Buffer.from(base)
+  const afterBytes = Buffer.from(next)
+  expect(beforeBytes.length).toBeGreaterThan(64 * 1024)
+  expect(afterBytes.length).toBeLessThan(2 * 1024 * 1024)
+  const metadata = {
+    before: { hash: 'old', size: beforeBytes.length, mode: '100644' },
+    after: { hash: 'next', size: afterBytes.length, mode: '100644' },
+  }
+  const read = async (hash: string, limit: number) =>
+    (hash === 'old' ? beforeBytes : afterBytes).subarray(0, limit)
+  const patchOnly = await createFilePreview('large.ts', metadata, read, false, false, {
+    patchOnly: true,
+  })
+  expect(patchOnly.before).toEqual({ kind: 'text', size: beforeBytes.length, truncated: false })
+  expect(patchOnly.after).toEqual({ kind: 'text', size: afterBytes.length, truncated: false })
+  expect(patchOnly.before?.text).toBeUndefined()
+  expect(patchOnly.after?.text).toBeUndefined()
+  expect(patchOnly.patch).toContain('-export const value_1200 = 1200')
+  expect(patchOnly.patch).toContain('+export const value_1200 = 9999')
+  expect(patchOnly.patch!.length).toBeLessThan(2048)
+
+  // Files larger than 2 MB per side fall back cleanly to the compact 64 KB prefix instead of throwing 413.
+  const huge = Buffer.alloc(2 * 1024 * 1024 + 1024, 'a')
+  const overLimit = await createFilePreview(
+    'over.ts',
+    { after: { hash: 'huge', size: huge.length, mode: '100644' } },
+    async (_hash, limit) => huge.subarray(0, limit),
+    false,
+    false,
+    { patchOnly: true },
+  )
+  expect(overLimit.after).toMatchObject({ kind: 'text', size: huge.length, truncated: true })
+  expect(overLimit.after?.text?.length).toBe(64 * 1024)
+  expect(overLimit.patch).toBeUndefined()
+})
+
+it('uses native blob patches when available and normalizes path headers', async () => {
+  const before = Buffer.from('a\n'.repeat(40000))
+  const after = Buffer.from('a\n'.repeat(39999) + 'b\n')
+  let calledWith: [string, string] | undefined
+  const result = await createFilePreview(
+    'src/app.ts',
+    {
+      before: { hash: '1111111', size: before.length, mode: '100644' },
+      after: { hash: '2222222', size: after.length, mode: '100644' },
+    },
+    async (hash, limit) => (hash === '1111111' ? before : after).subarray(0, limit),
+    false,
+    false,
+    {
+      patchOnly: true,
+      nativePatch: async (h1, h2) => {
+        calledWith = [h1, h2]
+        return `diff --git a/${h1} b/${h2}\n--- a/${h1}\n+++ b/${h2}\n@@ -39999,2 +39999,2 @@\n a\n-a\n+b\n`
+      },
+    },
+  )
+  expect(calledWith).toEqual(['1111111', '2222222'])
+  expect(result.patch).toBe(
+    '--- a/src/app.ts\n+++ b/src/app.ts\n@@ -39999,2 +39999,2 @@\n a\n-a\n+b\n',
+  )
+  expect(result.before?.text).toBeUndefined()
+  expect(result.after?.text).toBeUndefined()
+})

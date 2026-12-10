@@ -101,6 +101,8 @@ export function createCodexAdapter(
     (connection) => close(connection),
     (connection) => connection.nativeAgents.some(nativeAgentWorking),
   )
+  const idleUtility = new IdleProviders<CodexConnection>((connection) => close(connection))
+  let utilitySlotSequence = 0
   const close = (connection: CodexConnection): Promise<void> => {
     if (connection.closing) return connection.closing
     const finish = () => {
@@ -179,8 +181,35 @@ export function createCodexAdapter(
       ])
       const previous = run.taskId ? idle.get(run.taskId) : undefined
       if (run.taskId) idle.delete(run.taskId)
+      let utilityReusable: CodexConnection | undefined
+      if (
+        !previous &&
+        run.ephemeral &&
+        !run.taskId &&
+        !run.sandbox &&
+        !run.sessionId &&
+        !run.signal.aborted &&
+        isPrewarmEnabled()
+      ) {
+        for (const [slotKey, candidate] of idleUtility) {
+          if (
+            candidate.endpoint === endpoint &&
+            candidate.launchConfig === launchConfig &&
+            candidate.container === undefined &&
+            candidate.child.exitCode === null &&
+            !candidate.transportError &&
+            !candidate.closing &&
+            !candidate.lifetime.signal.aborted
+          ) {
+            idleUtility.delete(slotKey)
+            utilityReusable = candidate
+            break
+          }
+        }
+      }
       const reusable =
-        previous &&
+        utilityReusable ??
+        (previous &&
         previous.sessionId === run.sessionId &&
         previous.endpoint === endpoint &&
         previous.launchConfig === launchConfig &&
@@ -191,7 +220,7 @@ export function createCodexAdapter(
         !previous.closing &&
         !run.signal.aborted
           ? previous
-          : undefined
+          : undefined)
       if (previous && !reusable) {
         if (
           !previous.transportError &&
@@ -218,6 +247,7 @@ export function createCodexAdapter(
         })
         spares.prepare()
       }
+      const processCwd = run.ephemeral && !run.sandbox ? tmpdir() : run.cwd
       const child =
         reusable?.child ??
         prewarmed?.child ??
@@ -227,7 +257,7 @@ export function createCodexAdapter(
           ['app-server', '--listen', 'stdio://', ...(run.agent.args ?? []), ...providerArgs],
           {
             windowsHide: true,
-            cwd: run.cwd,
+            cwd: processCwd,
             detached: process.platform !== 'win32',
             env: processEnvironment(run.agent.env),
             stdio: ['pipe', 'pipe', 'pipe'],
@@ -285,6 +315,8 @@ export function createCodexAdapter(
               console.error('Could not drain exited Codex process:', error),
             )
           for (const [taskId, connection] of idle) if (connection === transport) idle.delete(taskId)
+          for (const [slotId, connection] of idleUtility)
+            if (connection === transport) idleUtility.delete(slotId)
           rpc.dispose()
         })
       if (!reusable) {
@@ -299,6 +331,8 @@ export function createCodexAdapter(
             else {
               for (const [taskId, connection] of idle)
                 if (connection === transport) idle.delete(taskId)
+              for (const [slotId, connection] of idleUtility)
+                if (connection === transport) idleUtility.delete(slotId)
               void close(transport).catch((error) =>
                 console.error('Could not drain disconnected Codex process:', error),
               )
@@ -713,17 +747,20 @@ export function createCodexAdapter(
         }
         if (!alreadyInitialized) await rpc.sendNotification('initialized', {})
         // Account & rate-limit metadata is informational UI telemetry; fire concurrently off
-        // the turn startup critical path instead of blocking `thread/start` and `turn/start`.
-        const accountTelemetry = Promise.allSettled([
-          request('account/read', { refreshToken: false }).then(
-            (res) => emitEvent('account/read', res),
-            () => undefined,
-          ),
-          request('account/rateLimits/read', {}).then(
-            (res) => emitEvent('account/rateLimits/read', res),
-            () => undefined,
-          ),
-        ])
+        // the turn startup critical path and skip completely on silent ephemeral utility runs.
+        const collectAccountTelemetry = !run.ephemeral || !!run.onEvent
+        const accountTelemetry = collectAccountTelemetry
+          ? Promise.allSettled([
+              request('account/read', { refreshToken: false }).then(
+                (res) => emitEvent('account/read', res),
+                () => undefined,
+              ),
+              request('account/rateLimits/read', {}).then(
+                (res) => emitEvent('account/rateLimits/read', res),
+                () => undefined,
+              ),
+            ])
+          : undefined
         const startsGoal = run.goal?.action === 'set' || run.goal?.action === 'resume'
         if (run.goal && !startsGoal && run.sessionId) {
           // Resuming a saved Codex thread can wake its active goal.
@@ -1078,7 +1115,8 @@ export function createCodexAdapter(
         )
           bindSteer(activeTurnId)
         await completed
-        await Promise.race([accountTelemetry, new Promise((resolve) => setTimeout(resolve, 250))])
+        if (accountTelemetry)
+          await Promise.race([accountTelemetry, new Promise((resolve) => setTimeout(resolve, 250))])
         succeeded = true
       } catch (error) {
         rejectedBeforeAcceptance =
@@ -1129,6 +1167,27 @@ export function createCodexAdapter(
             })
             spares.prepare()
           }
+        } else if (
+          succeeded &&
+          run.ephemeral &&
+          !run.taskId &&
+          !run.sandbox &&
+          isPrewarmEnabled() &&
+          !run.signal.aborted &&
+          child.exitCode === null &&
+          !transport.transportError &&
+          !transport.lifetime.signal.aborted
+        ) {
+          // Reuse initialized utility processes across back-to-back Scope -> Tune/Maestro -> Title runs.
+          transport.sessionId = ''
+          transport.initialized = initialized
+          const existingKeys = [...idleUtility.entries()].map(([slotKey]) => slotKey)
+          while (existingKeys.length >= 2) {
+            const oldest = existingKeys.shift()
+            if (oldest) await idleUtility.release(oldest)
+          }
+          idleUtility.set(`utility:${++utilitySlotSequence}`, transport)
+          await idleUtility.prune(releaseIdleProvider())
         } else await close(transport)
       }
     },
@@ -1155,8 +1214,9 @@ export function createCodexAdapter(
       spares.prepare()
     },
     dispose: async () => {
-      const connections = [...idle.values()]
+      const connections = [...idle.values(), ...idleUtility.values()]
       idle.clear()
+      idleUtility.clear()
       await Promise.all([...connections.map(close), spares.dispose()])
     },
   }

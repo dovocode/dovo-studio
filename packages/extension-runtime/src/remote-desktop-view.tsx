@@ -29,6 +29,19 @@ export function RemoteDesktopViewer() {
         const ticket = await request('/api/remote-desktop/unlock-ticket', { id }, responses.ticket)
         return createRuntimeClient(connection).socketUrl('/ws/remote-desktop/unlock', ticket)
       }}
+      streamUrl={
+        snapshot?.remoteDesktopStreamSupported
+          ? async (id) => {
+              if (!connection) throw new Error('Computer offline')
+              const ticket = await request(
+                '/api/remote-desktop/stream-ticket',
+                { id },
+                responses.ticket,
+              )
+              return createRuntimeClient(connection).socketUrl('/ws/remote-desktop/stream', ticket)
+            }
+          : undefined
+      }
     />
   )
 }

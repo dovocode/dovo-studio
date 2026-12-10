@@ -173,3 +173,34 @@ for (const change of ['destination', 'readerIdentity'] as const) {
     expect(providerReads).toBe(1)
   })
 }
+
+it('coalesces concurrent in-flight identity discovery across parallel section reads', async () => {
+  let resolve!: () => void
+  const pending = new Promise<void>((done) => {
+    resolve = done
+  })
+  let identityCalls = 0
+  const read: Runtime['readEffect'] = (path, _input, schema) =>
+    Effect.tryPromise({
+      try: async () => {
+        if (path === '/api/scm/source/identity') {
+          identityCalls++
+          await pending
+          return decode(schema, { readerIdentity: 'account', destination: 'repo-dest' })
+        }
+        return decode(schema, { title: 'PR #7' })
+      },
+      catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+    })
+  const guarded = verifiedSourceRead(read, 'concurrent-discovery', { repositoryId: 'repo' })
+  const reads = Promise.all(
+    ['overview', 'status', 'discussion', 'checks', 'changes'].map((section) =>
+      Effect.runPromise(guarded('/api/scm/pulls/detail', { number: 7, section }, response)),
+    ),
+  )
+  await vi.waitFor(() => expect(identityCalls).toBe(1))
+  resolve()
+  const results = await reads
+  expect(results).toHaveLength(5)
+  expect(identityCalls).toBe(1)
+})

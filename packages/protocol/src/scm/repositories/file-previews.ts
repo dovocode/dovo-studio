@@ -2,6 +2,9 @@ import { Schema } from 'effect'
 import { mutableStruct } from '../../shared/schema.js'
 import type { ChangedFile, Task, TaskTurn } from '../../workspace.js'
 
+/** Files up to this per-side size load syntax-highlighted diffs automatically on open. */
+export const AUTO_HIGHLIGHT_DIFF_LIMIT = 2 * 1024 * 1024
+
 /** Expanded text is loaded only on request, never embedded in workspace snapshots. */
 export const FULL_FILE_DIFF_LIMIT = 8 * 1024 * 1024
 
@@ -14,6 +17,8 @@ export const stagingFilePreviewQuerySchema = mutableStruct({
     Schema.check(Schema.isMaxLength(4096)),
   ),
   comparison: Schema.Literals(['staged', 'unstaged']),
+  full: Schema.optional(Schema.Boolean),
+  patchOnly: Schema.optional(Schema.Boolean),
 })
 
 const savedFileSchema = mutableStruct({
@@ -92,6 +97,21 @@ export function checkpointFiles(
       })),
   ]
 }
+export function filePreviewMaxSideSize(
+  preview?: Pick<FilePreviewMetadata, 'before' | 'after'> | Pick<FilePreview, 'before' | 'after'>,
+) {
+  return Math.max(preview?.before?.size ?? 0, preview?.after?.size ?? 0)
+}
+
+export function canAutoHighlightPreview(
+  metadata?: Pick<FilePreviewMetadata, 'kind' | 'before' | 'after'>,
+) {
+  if (!metadata) return false
+  if (metadata.kind === 'image' || metadata.kind === 'binary' || metadata.kind === 'submodule')
+    return false
+  return filePreviewMaxSideSize(metadata) <= AUTO_HIGHLIGHT_DIFF_LIMIT
+}
+
 export function filePreviewLabel(file: ChangedFile | undefined) {
   switch (file?.preview?.kind) {
     case 'image':
@@ -99,7 +119,9 @@ export function filePreviewLabel(file: ChangedFile | undefined) {
     case 'binary':
       return 'Binary file'
     case 'large':
-      return 'Large file · compact preview'
+      return canAutoHighlightPreview(file.preview)
+        ? 'Diff loads when opened'
+        : 'Large file · compact preview'
     case 'deferred':
       return 'Preview loads when opened'
     case 'symlink':

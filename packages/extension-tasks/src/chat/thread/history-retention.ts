@@ -106,6 +106,35 @@ export function holdConversationPages(scope: string) {
   }
 }
 
+/**
+ * Rejoins previously retained same-revision pages once a fetched page bridges the gap back to
+ * them, preserving whichever page reaches further into older history as the oldest cursor.
+ */
+export function mergeConversationBridgePage(
+  bridged: readonly ConversationPage[],
+  page: ConversationPage,
+  existing: readonly ConversationPage[],
+  livePage: ConversationPage,
+): { joined: boolean; pages: ConversationPage[] } {
+  const bridgeIds = new Set(bridged.flatMap((entry) => entry.messages.map((message) => message.id)))
+  if (!page.messages.some((message) => bridgeIds.has(message.id))) {
+    return {
+      joined: false,
+      pages: compactConversationPages([page, ...existing, livePage]),
+    }
+  }
+  const merged = compactConversationPages([...bridged, page, ...existing, livePage])
+  const oldestBridged = bridged[0]
+  const oldestBefore =
+    merged[0]?.messages[0]?.id === oldestBridged?.messages[0]?.id
+      ? oldestBridged?.before
+      : page.before
+  return {
+    joined: true,
+    pages: merged.map((entry, index) => (index === 0 ? { ...entry, before: oldestBefore } : entry)),
+  }
+}
+
 function enforceSessionBudget() {
   let total = 0
   for (const entry of retained.values()) total += entry.size

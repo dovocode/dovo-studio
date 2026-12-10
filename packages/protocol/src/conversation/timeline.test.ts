@@ -445,7 +445,7 @@ it('keeps a tool group disclosure stable when new activity events update the sam
   )
 })
 
-it.each(['artifacts', 'images'])(
+it.each(['artifacts', 'images', 'reasoning'])(
   'shows %s only at their owning message, never in the fallback when history is unloaded',
   (kind) => {
     const reference = {
@@ -459,9 +459,9 @@ it.each(['artifacts', 'images'])(
       {
         id: 'artifact',
         time: '2026-10-03T10:00:05Z',
-        kind: 'tool',
+        kind: kind === 'reasoning' ? 'reasoning' : 'tool',
         scope: 'task',
-        summary: 'Design',
+        summary: kind === 'reasoning' ? 'Reasoning summary' : 'Design',
         payload: JSON.stringify({
           turnId: turn.id,
           messageId: 'before',
@@ -469,19 +469,23 @@ it.each(['artifacts', 'images'])(
           status: 'completed',
           ...(kind === 'artifacts'
             ? { artifacts: [reference] }
-            : { toolImages: [{ eventId: 'image', index: 0 }] }),
+            : kind === 'images'
+              ? { toolImages: [{ eventId: 'image', index: 0 }] }
+              : { reasoning: { text: 'Inspect the branch first.' } }),
         }),
       },
       {
         id: 'orphan',
         time: '2026-10-03T10:00:06Z',
-        kind: 'tool',
+        kind: kind === 'reasoning' ? 'reasoning' : 'tool',
         scope: 'task',
-        summary: 'Legacy artifact',
+        summary: kind === 'reasoning' ? 'Reasoning summary' : 'Legacy artifact',
         payload: JSON.stringify(
           kind === 'artifacts'
             ? { artifacts: [{ ...reference, revision: 2 }] }
-            : { toolImages: [{ eventId: 'orphan-image', index: 0 }] },
+            : kind === 'images'
+              ? { toolImages: [{ eventId: 'orphan-image', index: 0 }] }
+              : { reasoning: { text: 'Orphaned reasoning.' } },
         ),
       },
       {

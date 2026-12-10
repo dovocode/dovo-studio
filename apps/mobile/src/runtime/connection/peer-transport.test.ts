@@ -301,3 +301,25 @@ it('retires a Wi-Fi tunnel when the default route changes without an offline eve
     unsubscribe()
   }
 })
+
+it('triggers handover recovery when internet reachability drops and returns on the same network', async () => {
+  const tunnel = {
+    address: 'http://127.0.0.1:12345',
+    close: vi.fn<() => void>(),
+    alive: () => true,
+    route: () => 'direct' as const,
+  }
+  native.open.mockResolvedValue(tunnel)
+  setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: true })
+  await resolvePeerTransport(address, config, signal())
+  expect(
+    setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: false }),
+  ).toBe(false)
+  expect(tunnel.close).toHaveBeenCalledOnce()
+  expect(
+    setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: true }),
+  ).toBe(true)
+  expect(
+    setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: true }),
+  ).toBe(false)
+})

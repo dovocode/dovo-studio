@@ -42,7 +42,7 @@ test('terminates timed out work and reports a fallback', () => {
   vi.stubGlobal('Worker', TestWorker)
   const finish = vi.fn<Parameters<typeof parseSavedFileDiff>[1]>()
   parseSavedFileDiff({ path: 'a', before: 'a', after: 'b' }, finish)
-  vi.advanceTimersByTime(2000)
+  vi.advanceTimersByTime(5000)
   expect(TestWorker.instances[0].terminate).toHaveBeenCalledOnce()
   expect(finish).toHaveBeenCalledWith(null)
 })

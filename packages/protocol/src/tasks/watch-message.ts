@@ -92,3 +92,49 @@ export function watchMessagePreview(message: { id: string; text: string }) {
   const watch = watchMessage(message)
   return watch ? `${watch.label} · ${watch.title}` : message.text
 }
+
+export type WatchPipelineJob = {
+  name: string
+  rawStatus: string
+  signal: ReturnType<typeof pipelineSignal>
+}
+
+export type WatchPipelineDetailBlock =
+  | { kind: 'job'; job: WatchPipelineJob; notes: string[] }
+  | { kind: 'text'; text: string }
+
+/** Split a pipeline highlight line (`job: raw_status`) into display name and normalized signal. */
+export function parsePipelineJobHighlight(item: string): WatchPipelineJob | null {
+  const match = item.match(/^(.+):\s*([\w -]+)$/)
+  if (!match) return null
+  const name = match[1]!.trim()
+  const rawStatus = match[2]!.trim()
+  if (!name || !rawStatus) return null
+  return { name, rawStatus, signal: pipelineSignal(rawStatus) }
+}
+
+/** Parse pipeline watch details into structured job blocks while retaining any non-job notes. */
+export function parsePipelineDetailBlocks(
+  details: string,
+  title: string,
+): WatchPipelineDetailBlock[] {
+  const blocks: WatchPipelineDetailBlock[] = []
+  for (const raw of details.split('\n\n')) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    const lines = trimmed
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+    if (!lines.length) continue
+    if (lines.length === 1 && lines[0] === title.trim()) continue
+    const job = parsePipelineJobHighlight(lines[0]!)
+    if (job) {
+      const notes = lines.slice(1).filter((line, index) => !(index === 0 && webUrl(line)))
+      blocks.push({ kind: 'job', job, notes })
+    } else {
+      blocks.push({ kind: 'text', text: trimmed })
+    }
+  }
+  return blocks
+}

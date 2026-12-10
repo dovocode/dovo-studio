@@ -307,7 +307,10 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                         (action) =>
                           action.group === group &&
                           (action.id !== 'permissions' || cua.platform === 'darwin') &&
-                          (action.id !== 'start' || cua.platform !== 'linux'),
+                          ((action.id !== 'autostart-enable' &&
+                            action.id !== 'autostart-disable') ||
+                            cua.platform === 'win32') &&
+                          (action.id !== 'update' || cua.updateInfo?.update_available === true),
                       )
                       .map((action) => (
                         <Action
@@ -356,9 +359,52 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   <Text style={styles.muted}>
                     {cua.available ? uiText('Cua Driver found') : uiText('Cua Driver unavailable')}
                     {cua.version ? ` · ${cua.version}` : ''}
+                    {cua.channel ? ` · ${cua.channel.selected_channel}` : ''}
                   </Text>
                   {cua.path && <Text style={styles.muted}>{cua.path}</Text>}
                   <Text style={styles.muted}>{cua.detail}</Text>
+                  {cua.updateInfo?.update_available && cua.updateInfo.latest_version && (
+                    <Text style={styles.text}>
+                      <InterfaceText
+                        values={{
+                          value0: cua.updateInfo.current_version,
+                          value1: cua.updateInfo.latest_version,
+                        }}
+                      >
+                        {'Update available: {value0} → {value1}'}
+                      </InterfaceText>
+                    </Text>
+                  )}
+                  {cua.healthReport && (
+                    <View>
+                      <Text style={styles.text}>
+                        <InterfaceText values={{ value0: cua.healthReport.overall }}>
+                          {'Health report: {value0}'}
+                        </InterfaceText>
+                      </Text>
+                      {cua.healthReport.checks.map((item) => (
+                        <Text key={item.name} style={styles.muted}>
+                          {`${item.status === 'pass' ? '✓' : item.status === 'fail' ? '✕' : '–'} ${item.name}: ${item.message}${item.hint && item.status === 'fail' ? ` (${item.hint})` : ''}`}
+                        </Text>
+                      ))}
+                    </View>
+                  )}
+                  {cua.extensions && cua.extensions.length > 0 && (
+                    <Text style={styles.muted}>
+                      <InterfaceText
+                        values={{
+                          value0: cua.extensions
+                            .map(
+                              (ext) =>
+                                `${ext.display_name} (${ext.installed ? (ext.active_version ?? 'installed') : 'not installed'})`,
+                            )
+                            .join(', '),
+                        }}
+                      >
+                        {'Extensions: {value0}'}
+                      </InterfaceText>
+                    </Text>
+                  )}
                   {cua.daemon && (
                     <Text style={styles.muted}>
                       <InterfaceText values={{ value0: cua.daemon }}>

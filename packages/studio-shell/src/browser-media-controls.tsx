@@ -121,34 +121,45 @@ export function BrowserMediaControls({
   return (
     <>
       {snapshot.captures.length > 0 && (
-        <aside
-          aria-label="Browser tab sharing"
-          className="shrink-0 space-y-2 border-b bg-card px-4 py-2"
-        >
+        <aside aria-label="Browser tab sharing" className="studio-media-sharing-banner">
           {snapshot.captures.map((capture) => (
             <div
               key={capture.id}
-              className="flex min-w-0 flex-wrap items-center justify-between gap-2"
+              className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5"
             >
-              <div className="min-w-0 space-y-1 text-xs">
-                <p role="status">
-                  {capture.unresponsive
-                    ? 'Still sharing with '
-                    : capture.state === 'starting'
-                      ? 'Preparing to share with '
-                      : capture.state === 'stopping'
-                        ? 'Stopping sharing with '
-                        : 'Sharing with '}
-                  <span className="break-all font-medium">{capture.origin}</span>
-                  {capture.audio ? ' · tab audio included' : ''}
-                </p>
-                {(capture.sourceTitle || capture.sourceUrl) && (
-                  <p className="truncate text-muted-foreground" title={capture.sourceUrl}>
-                    {capture.sourceTitle || capture.sourceUrl}
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full bg-destructive"
+                  />
+                  <p role="status" className="min-w-0">
+                    {capture.unresponsive
+                      ? 'Still sharing with '
+                      : capture.state === 'starting'
+                        ? 'Preparing to share with '
+                        : capture.state === 'stopping'
+                          ? 'Stopping sharing with '
+                          : 'Sharing with '}
+                    <span className="break-all font-medium">{capture.origin}</span>
+                    {capture.audio ? ' · tab audio included' : ''}
                   </p>
-                )}
+                  {(capture.sourceTitle || capture.sourceUrl) && (
+                    <>
+                      <span aria-hidden="true" className="text-muted-foreground/60">
+                        ·
+                      </span>
+                      <span
+                        className="min-w-0 truncate text-muted-foreground"
+                        title={capture.sourceUrl}
+                      >
+                        {capture.sourceTitle || capture.sourceUrl}
+                      </span>
+                    </>
+                  )}
+                </div>
                 {capture.unresponsive && (
-                  <p role="alert" className="text-destructive">
+                  <p role="alert" className="pl-4 text-destructive">
                     Sharing is still active. Try stopping again, or close the sharing website’s tab.
                   </p>
                 )}
@@ -156,6 +167,7 @@ export function BrowserMediaControls({
               <Button
                 size="sm"
                 variant="destructive"
+                className="shrink-0"
                 disabled={busy || (capture.state === 'stopping' && !capture.unresponsive)}
                 onClick={() =>
                   void act({ action: 'stop-capture', key: capture.key, captureId: capture.id })
@@ -168,7 +180,7 @@ export function BrowserMediaControls({
         </aside>
       )}
       {(pollError || (error && !request)) && (
-        <p role="alert" className="shrink-0 border-b px-4 py-2 text-xs text-destructive">
+        <p role="alert" className="studio-media-sharing-banner text-xs text-destructive">
           {pollError || error}
         </p>
       )}
@@ -256,7 +268,9 @@ function MediaPermission({
   const display = request.kind === 'display'
   const notifications = request.kind === 'notifications'
   const selected = sources.find((item) => item.key === source)
-  const audioSupported = selected?.audioSupported !== false
+  const audioSupported = selected
+    ? selected.audioSupported !== false
+    : kind === 'tab' && matches.some((item) => item.audioSupported !== false)
   const devices = [request.video ? 'camera' : '', request.audio ? 'microphone' : '']
     .filter(Boolean)
     .join(' and ')
@@ -267,178 +281,180 @@ function MediaPermission({
         if (!open && !busy) onAnswer('deny')
       }}
     >
-      <DialogContent className="max-w-lg min-w-0 overflow-x-hidden [&>*]:min-w-0">
-        <DialogTitle>
-          {display
-            ? 'Choose what to share'
-            : notifications
-              ? 'Allow desktop notifications?'
-              : `Allow ${devices}?`}
-        </DialogTitle>
-        <DialogDescription>
-          <span className="break-all font-medium">{request.origin}</span>
-          {display
-            ? ' wants to share your screen. Choose what this website can see.'
-            : notifications
-              ? ' wants to send desktop notifications. Your choice is saved for this website in this browser profile.'
-              : ` wants to use your ${devices} while this page is open.`}
-        </DialogDescription>
-        {request.kind === 'user-media' && (
-          <p className="text-sm text-muted-foreground">
-            Always allow remembers these devices for this website in this browser profile. Allow
-            this time lasts until this page is closed or reloaded. Deny only rejects this request.
-          </p>
-        )}
-        {display && (
-          <>
-            <Input
-              aria-label="Search sharing sources"
-              placeholder="Search tabs, threads, computers…"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <div
-              role="tablist"
-              aria-label="Sharing source type"
-              className="flex min-w-0 gap-1 overflow-x-auto border-b"
-            >
-              {sourceTypes.map((type, index) => (
-                <button
-                  key={type.id}
-                  type="button"
-                  role="tab"
-                  id={`${group}-tab-${type.id}`}
-                  aria-controls={`${group}-sources`}
-                  aria-selected={kind === type.id}
-                  tabIndex={kind === type.id ? 0 : -1}
-                  disabled={busy}
-                  className={`shrink-0 border-b-2 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring ${kind === type.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-                  onClick={() => {
-                    if (kind === type.id) return
-                    setKind(type.id)
-                    setSource('')
-                    setAudio(false)
-                  }}
-                  onKeyDown={(event) => {
-                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                    event.preventDefault()
-                    const next =
-                      event.key === 'Home'
-                        ? 0
-                        : event.key === 'End'
-                          ? sourceTypes.length - 1
-                          : (index + (event.key === 'ArrowRight' ? 1 : -1) + sourceTypes.length) %
-                            sourceTypes.length
-                    const target =
-                      event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                        '[role="tab"]',
-                      )[next]
-                    target?.click()
-                    target?.focus({ preventScroll: true })
-                    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-                  }}
-                >
-                  {type.label}
-                </button>
-              ))}
-            </div>
-            <div
-              role="tabpanel"
-              id={`${group}-sources`}
-              aria-labelledby={`${group}-tab-${kind}`}
-              className="min-w-0"
-            >
-              <fieldset
-                disabled={busy}
-                className="min-w-0 max-w-full max-h-[40vh] space-y-2 overflow-y-auto overflow-x-hidden"
+      <DialogContent className="flex max-w-lg min-w-0 flex-col gap-0 overflow-hidden p-0">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden p-6 [&>*]:min-w-0">
+          <DialogTitle>
+            {display
+              ? 'Choose what to share'
+              : notifications
+                ? 'Allow desktop notifications?'
+                : `Allow ${devices}?`}
+          </DialogTitle>
+          <DialogDescription>
+            <span className="break-all font-medium">{request.origin}</span>
+            {display
+              ? ' wants to share your screen. Choose what this website can see.'
+              : notifications
+                ? ' wants to send desktop notifications. Your choice is saved for this website in this browser profile.'
+                : ` wants to use your ${devices} while this page is open.`}
+          </DialogDescription>
+          {request.kind === 'user-media' && (
+            <p className="text-sm text-muted-foreground">
+              Always allow remembers these devices for this website in this browser profile. Allow
+              this time lasts until this page is closed or reloaded. Deny only rejects this request.
+            </p>
+          )}
+          {display && (
+            <>
+              <Input
+                aria-label="Search sharing sources"
+                placeholder="Search tabs, threads, computers…"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <div
+                role="tablist"
+                aria-label="Sharing source type"
+                className="flex min-w-0 gap-1 overflow-x-auto border-b"
               >
-                <legend className="sr-only">Choose a sharing source</legend>
-                {matches.slice(0, 200).map((tab) => (
-                  <label
-                    key={tab.key}
-                    className="flex min-w-0 cursor-pointer items-start gap-3 rounded-md border p-3 hover:bg-accent"
+                {sourceTypes.map((type, index) => (
+                  <button
+                    key={type.id}
+                    type="button"
+                    role="tab"
+                    id={`${group}-tab-${type.id}`}
+                    aria-controls={`${group}-sources`}
+                    aria-selected={kind === type.id}
+                    tabIndex={kind === type.id ? 0 : -1}
+                    disabled={busy}
+                    className={`shrink-0 border-b-2 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring ${kind === type.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                    onClick={() => {
+                      if (kind === type.id) return
+                      setKind(type.id)
+                      setSource('')
+                      setAudio(false)
+                    }}
+                    onKeyDown={(event) => {
+                      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                      event.preventDefault()
+                      const next =
+                        event.key === 'Home'
+                          ? 0
+                          : event.key === 'End'
+                            ? sourceTypes.length - 1
+                            : (index + (event.key === 'ArrowRight' ? 1 : -1) + sourceTypes.length) %
+                              sourceTypes.length
+                      const target =
+                        event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                          '[role="tab"]',
+                        )[next]
+                      target?.click()
+                      target?.focus({ preventScroll: true })
+                      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                    }}
                   >
-                    <input
-                      type="radio"
-                      name={group}
-                      value={tab.key}
-                      checked={source === tab.key}
-                      onChange={() => {
-                        setSource(tab.key)
-                        setAudio(false)
-                      }}
-                      className="mt-1 shrink-0 accent-primary"
-                    />
-                    {'thumbnail' in tab && tab.thumbnail && (
-                      <img
-                        src={tab.thumbnail}
-                        alt=""
-                        className="h-12 w-20 shrink-0 rounded object-contain"
-                      />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">
-                        {tab.title || tab.url}
-                        {tab.requester ? ' (this tab)' : ''}
-                      </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {[
-                          tab.kind === 'remote'
-                            ? 'Remote tab'
-                            : tab.kind === 'thread'
-                              ? 'Thread'
-                              : tab.kind === 'screen'
-                                ? 'Screen'
-                                : tab.kind === 'window'
-                                  ? 'Window'
-                                  : 'Tab',
-                          'profileId' in tab ? tab.profileId : undefined,
-                          tab.url,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                    </span>
-                  </label>
+                    {type.label}
+                  </button>
                 ))}
-              </fieldset>
-              {matches.length === 0 && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  {query
-                    ? 'No matching sources.'
-                    : `No ${sourceTypes.find((type) => type.id === kind)?.label.toLowerCase()} available.`}
-                </p>
-              )}
-              {matches.length > 200 && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Showing 200 of {matches.length} matches. Refine your search to find another
-                  source.
-                </p>
-              )}
-            </div>
-            {request.audio && audioSupported && (
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={audio}
+              </div>
+              <div
+                role="tabpanel"
+                id={`${group}-sources`}
+                aria-labelledby={`${group}-tab-${kind}`}
+                className="min-w-0"
+              >
+                <fieldset
                   disabled={busy}
-                  onCheckedChange={(value) => setAudio(value === true)}
-                />
-                Share tab audio
-              </label>
-            )}
-          </>
-        )}
-        {request.sourceError && (
-          <p role="alert" className="break-words text-sm text-destructive">
-            Windows and screens unavailable: {request.sourceError}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="break-words text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 bg-background py-1">
+                  className="min-w-0 max-w-full max-h-[40vh] space-y-2 overflow-y-auto overflow-x-hidden"
+                >
+                  <legend className="sr-only">Choose a sharing source</legend>
+                  {matches.slice(0, 200).map((tab) => (
+                    <label
+                      key={tab.key}
+                      className="flex min-w-0 cursor-pointer items-start gap-3 rounded-md border p-3 hover:bg-accent"
+                    >
+                      <input
+                        type="radio"
+                        name={group}
+                        value={tab.key}
+                        checked={source === tab.key}
+                        onChange={() => {
+                          setSource(tab.key)
+                          setAudio(false)
+                        }}
+                        className="mt-1 shrink-0 accent-primary"
+                      />
+                      {'thumbnail' in tab && tab.thumbnail && (
+                        <img
+                          src={tab.thumbnail}
+                          alt=""
+                          className="h-12 w-20 shrink-0 rounded object-contain"
+                        />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">
+                          {tab.title || tab.url}
+                          {tab.requester ? ' (this tab)' : ''}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {[
+                            tab.kind === 'remote'
+                              ? 'Remote tab'
+                              : tab.kind === 'thread'
+                                ? 'Thread'
+                                : tab.kind === 'screen'
+                                  ? 'Screen'
+                                  : tab.kind === 'window'
+                                    ? 'Window'
+                                    : 'Tab',
+                            'profileId' in tab ? tab.profileId : undefined,
+                            tab.url,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                {matches.length === 0 && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {query
+                      ? 'No matching sources.'
+                      : `No ${sourceTypes.find((type) => type.id === kind)?.label.toLowerCase()} available.`}
+                  </p>
+                )}
+                {matches.length > 200 && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Showing 200 of {matches.length} matches. Refine your search to find another
+                    source.
+                  </p>
+                )}
+              </div>
+              {request.audio && audioSupported && (
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={audio}
+                    disabled={busy}
+                    onCheckedChange={(value) => setAudio(value === true)}
+                  />
+                  Share tab audio
+                </label>
+              )}
+            </>
+          )}
+          {request.sourceError && (
+            <p role="alert" className="break-words text-sm text-destructive">
+              Windows and screens unavailable: {request.sourceError}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="break-words text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-6 py-4">
           <Button variant="outline" disabled={busy} onClick={() => onAnswer('deny')}>
             {request.kind === 'user-media' ? 'Deny' : 'Cancel'}
           </Button>

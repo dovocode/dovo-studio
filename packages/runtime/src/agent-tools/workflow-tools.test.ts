@@ -143,6 +143,17 @@ it('exposes model_race, diff_hunks, and second_model_review with read-only serve
         })
       ).status,
     ).toBe(200)
+    // recall_context works without a query to return recent project threads and notes
+    const recalled = await callAgent('/api/agent/recall-context', roToken, 'run-1', {})
+    expect(recalled.status).toBe(200)
+    const recallBody = (await recalled.json()) as {
+      query: string
+      relatedThreads: unknown[]
+      memories: unknown[]
+    }
+    expect(recallBody.query).toBe('')
+    expect(Array.isArray(recallBody.relatedThreads)).toBe(true)
+    expect(Array.isArray(recallBody.memories)).toBe(true)
 
     // 2. Read-write token can discard hunk #0 and revert demo.txt cleanly on disk.
     s.store.updateTask(taskId, (t) => ({ ...t, activeRunId: 'run-2', status: 'running' }))

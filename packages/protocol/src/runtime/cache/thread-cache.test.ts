@@ -2,6 +2,8 @@ import { expect, it } from 'vite-plus/test'
 import {
   cachedThread,
   cachedRuntimeThread,
+  recentRuntimeThread,
+  rememberRecentRuntimeThread,
   retainCachedThreads,
   boundedSnapshotCache,
   writeRuntimeSnapshotCache,
@@ -527,5 +529,33 @@ it('refreshes unchanged snapshots with small metadata writes, retries failures a
     expect(writes.filter((key) => key.endsWith('.snapshot'))).toHaveLength(initial + 1)
   } finally {
     await client.close()
+  }
+})
+
+it('retains a bounded 32-thread synchronous in-memory LRU per read cache and clears on close', async () => {
+  const store = new Map<string, string>()
+  const storage: CacheStorage = {
+    getItem: async (key) => store.get(key) ?? null,
+    setItem: async (key, value) => void store.set(key, value),
+    removeItem: async (key) => void store.delete(key),
+    removePrefix: async (prefix) => {
+      for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key)
+    },
+  }
+  const cache = createRuntimeReadCache(
+    { address: 'http://lru.local', token: 'device' },
+    storage,
+    async (value) => value,
+  )
+  try {
+    for (let i = 0; i < 35; i++) rememberRecentRuntimeThread(cache, task(`t-${i}`))
+    expect(recentRuntimeThread(cache, 't-0')).toBeUndefined()
+    expect(recentRuntimeThread(cache, 't-2')).toBeUndefined()
+    expect(recentRuntimeThread(cache, 't-3')?.id).toBe('t-3')
+    expect(recentRuntimeThread(cache, 't-34')?.id).toBe('t-34')
+    await cache.close()
+    expect(recentRuntimeThread(cache, 't-34')).toBeUndefined()
+  } finally {
+    await cache.close()
   }
 })

@@ -1524,3 +1524,74 @@ it('launches local same-repo subagents in isolated Git worktrees without overrid
   expect(cwds.get(created.id)).toBeTruthy()
   expect(cwds.get(created.id)).not.toBe(f.directory)
 })
+
+it('drops parent-only sandboxMode when spawning a different provider and accepts studio thread references', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'cross-provider-subagent-test-owner-token-32-chars',
+    port: 0,
+  })
+  cleanups.push(runtime.close)
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  const done = deferred<void>()
+  const parentStarted = deferred<void>()
+  const releaseParent = deferred<void>()
+  const codexAdapter: AgentAdapter = {
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      parentStarted.resolve()
+      await releaseParent.promise
+      run.onText('parent ok')
+    },
+  }
+  const claudeAdapter: AgentAdapter = {
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      run.onText('claude child ok')
+      done.resolve()
+    },
+  }
+  vi.spyOn(s.agents, 'get').mockImplementation(async (provider) =>
+    provider === 'claude' ? claudeAdapter : codexAdapter,
+  )
+  const parent = s.tasks.create({
+    title: 'Codex sandboxed parent',
+    repositoryId: 'repo',
+    execution: 'main',
+    agentId: '',
+    harness: {
+      ...defaultTaskHarness('codex'),
+      permission: 'workspace-write',
+      sandboxMode: 'workspace-write',
+    },
+    objective: 'Spawn claude reader',
+  })
+  const parentRun = s.tasks.start(parent.id)
+  await parentStarted.promise
+  const runId = s.store.taskSummary(parent.id).activeRunId!
+  const spawned = s.tasks.subagentSpawn({
+    taskId: parent.id,
+    parentRunId: runId,
+    key: 'claude-reader',
+    name: 'Claude reader',
+    prompt: 'Inspect safely',
+    provider: 'claude',
+    permission: 'read-only',
+  })
+  expect(spawned.id).toBeTruthy()
+  await done.promise
+  releaseParent.resolve()
+  await parentRun.catch(() => {})
+  const { matchesTargetedChild, targetedChildId } = await import('./subagent-target.js')
+  const watch = { runtimeId: 'remote-mac', threadId: 'child-thread-1' }
+  expect(matchesTargetedChild(s.runtimeId, watch, targetedChildId(watch))).toBe(true)
+  expect(matchesTargetedChild(s.runtimeId, watch, 'studio:remote-mac:thread:child-thread-1')).toBe(
+    true,
+  )
+  expect(matchesTargetedChild(s.runtimeId, watch, 'studio:other-mac:thread:child-thread-1')).toBe(
+    false,
+  )
+})

@@ -113,7 +113,7 @@ it.each([false, true])(
         })
         expect({ name, valid: validator({}).valid }).toEqual({
           name,
-          valid: name === 'automation_list' || name === 'daily_digest',
+          valid: name === 'automation_list' || name === 'daily_digest' || name === 'recall_context',
         })
       }
       for (const emptyToolName of [

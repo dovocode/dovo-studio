@@ -99,6 +99,16 @@ export class ModelSelection {
       )
   }
 
+  /**
+   * Read-only background pre-warm of provider availability and model catalogs while Scope runs.
+   * Deduplicates automatically via HarnessAvailabilityCache and ModelCatalogCache.
+   */
+  prewarm(repositoryId: string, sameHarness: boolean) {
+    if (!new RuntimePreferences(this.db).get().enableSmartModelSelection) return
+    const defaults = this.store.taskDefaults(repositoryId).harness
+    void this.candidates(repositoryId, defaults, sameHarness).catch(() => {})
+  }
+
   resolveEffect(id: string, text?: string, signal?: AbortSignal) {
     return runtimeProgram(
       Effect.gen({ self: this }, function* () {
@@ -337,111 +347,109 @@ export class ModelSelection {
     const candidates: Candidate[] = []
     const seen = new Set<string>()
     let failures = 0
-    for (let offset = 0; offset < agents.length; offset += 4) {
-      const results = await Promise.allSettled(
-        agents.slice(offset, offset + 4).map(async (agent) => {
-          if (
-            !(await this.discovery.availability.check(agent, this.registry, false, installations))
-          )
-            return []
-          const generation = configuredModelCatalogKey(agent, this.registry, installations)
-          const adapter = await this.registry.get(agent.provider)
-          const models = adapter.models
-          const catalog = models
-            ? await this.discovery.catalogs.get(
-                generation,
-                async () =>
-                  decode(
-                    modelCatalogSchema,
-                    await models(modelDiscoveryInput(this.registry.configure(agent))),
-                  ),
-                false,
-                () => {
-                  if (
-                    generation !==
-                    configuredModelCatalogKey(agent, this.registry, this.installations())
-                  )
-                    throw new HttpError(
-                      409,
-                      'Model configuration changed during discovery. Try again.',
-                    )
-                },
-              )
-            : { models: [{ id: '', name: 'Provider default' }], reasoning: [] }
-          // Keep account/launch configuration from the candidate; access comes from the project's policy.
-          const policy = changeAgentProvider(preferred, agent.provider)
-          if (!permissionPolicyWithinCeiling(preferred, policy)) return []
-          const base = decode(taskHarnessSchema, {
-            ...agent,
-            permission: policy.permission,
-            approvalPolicy: policy.approvalPolicy,
-            sandboxMode: policy.sandboxMode,
-          })
-          const acpName = acpHarnessName(agent, installations)
-          const acpModes = catalog.acp?.modes
-          const acpCommands = catalog.acp?.commands.map(({ name, description }) => ({
-            name,
-            description,
-          }))
-          const defaultReasoningOption = catalog.acp?.configOptions.find(
-            (option) => acpModelSetting(option) === 'reasoning',
-          )
-          const catalogModels: ModelCatalog['models'] = catalog.models.length
-            ? catalog.models
-            : [
-                {
-                  id: '',
-                  name: 'Default',
-                  isDefault: true,
-                  ...(defaultReasoningOption?.currentValue
-                    ? { defaultReasoning: defaultReasoningOption.currentValue }
-                    : {}),
-                },
-              ]
-          return catalogModels
-            .filter(
-              (model) =>
-                !model.hidden &&
-                !modelPreferences[
-                  modelPreferenceKey(agent.provider, model.id, agent.acpInstallationId)
-                ]?.disabled,
-            )
-            .map((model) => ({
-              discovery: agent,
-              catalog,
+    // Launch all provider discoveries concurrently so fast/cached harnesses proceed immediately
+    // while HarnessAvailabilityCache enforces the shared probe concurrency bound.
+    const results = await Promise.allSettled(
+      agents.map(async (agent) => {
+        if (!(await this.discovery.availability.check(agent, this.registry, false, installations)))
+          return []
+        const generation = configuredModelCatalogKey(agent, this.registry, installations)
+        const adapter = await this.registry.get(agent.provider)
+        const models = adapter.models
+        const catalog = models
+          ? await this.discovery.catalogs.get(
               generation,
-              name: `${agent.name} · ${model.name}`,
-              description: model.description,
-              specialty: model.specialty,
-              ...(agent.acpInstallationId ? { acpInstallationId: agent.acpInstallationId } : {}),
-              ...(acpName ? { acpName } : {}),
-              ...(acpModes?.length ? { acpModes } : {}),
-              ...(acpCommands?.length ? { acpCommands } : {}),
-              reasoning: catalog.acp
-                ? modelReasoningLevels(catalog, model.id)
-                : (model.reasoning ?? catalog.reasoning),
-              harness: {
-                ...(catalog.acp
-                  ? changeModelSettings(base, { model: model.id }, catalog)
-                  : { ...base, model: model.id }),
-                reasoning: model.defaultReasoning,
-                serviceTier: undefined,
-                cyberAccessProgram: undefined,
+              async () =>
+                decode(
+                  modelCatalogSchema,
+                  await models(modelDiscoveryInput(this.registry.configure(agent))),
+                ),
+              false,
+              () => {
+                if (
+                  generation !==
+                  configuredModelCatalogKey(agent, this.registry, this.installations())
+                )
+                  throw new HttpError(
+                    409,
+                    'Model configuration changed during discovery. Try again.',
+                  )
               },
-            }))
-        }),
-      )
-      for (const result of results) {
-        if (result.status === 'rejected') {
-          failures++
-          continue
-        }
-        for (const candidate of result.value) {
-          const key = JSON.stringify(candidate.harness)
-          if (seen.has(key)) continue
-          seen.add(key)
-          candidates.push({ ...candidate, id: String(candidates.length) })
-        }
+            )
+          : { models: [{ id: '', name: 'Provider default' }], reasoning: [] }
+        // Keep account/launch configuration from the candidate; access comes from the project's policy.
+        const policy = changeAgentProvider(preferred, agent.provider)
+        if (!permissionPolicyWithinCeiling(preferred, policy)) return []
+        const base = decode(taskHarnessSchema, {
+          ...agent,
+          permission: policy.permission,
+          approvalPolicy: policy.approvalPolicy,
+          sandboxMode: policy.sandboxMode,
+        })
+        const acpName = acpHarnessName(agent, installations)
+        const acpModes = catalog.acp?.modes
+        const acpCommands = catalog.acp?.commands.map(({ name, description }) => ({
+          name,
+          description,
+        }))
+        const defaultReasoningOption = catalog.acp?.configOptions.find(
+          (option) => acpModelSetting(option) === 'reasoning',
+        )
+        const catalogModels: ModelCatalog['models'] = catalog.models.length
+          ? catalog.models
+          : [
+              {
+                id: '',
+                name: 'Default',
+                isDefault: true,
+                ...(defaultReasoningOption?.currentValue
+                  ? { defaultReasoning: defaultReasoningOption.currentValue }
+                  : {}),
+              },
+            ]
+        return catalogModels
+          .filter(
+            (model) =>
+              !model.hidden &&
+              !modelPreferences[
+                modelPreferenceKey(agent.provider, model.id, agent.acpInstallationId)
+              ]?.disabled,
+          )
+          .map((model) => ({
+            discovery: agent,
+            catalog,
+            generation,
+            name: `${agent.name} · ${model.name}`,
+            description: model.description,
+            specialty: model.specialty,
+            ...(agent.acpInstallationId ? { acpInstallationId: agent.acpInstallationId } : {}),
+            ...(acpName ? { acpName } : {}),
+            ...(acpModes?.length ? { acpModes } : {}),
+            ...(acpCommands?.length ? { acpCommands } : {}),
+            reasoning: catalog.acp
+              ? modelReasoningLevels(catalog, model.id)
+              : (model.reasoning ?? catalog.reasoning),
+            harness: {
+              ...(catalog.acp
+                ? changeModelSettings(base, { model: model.id }, catalog)
+                : { ...base, model: model.id }),
+              reasoning: model.defaultReasoning,
+              serviceTier: undefined,
+              cyberAccessProgram: undefined,
+            },
+          }))
+      }),
+    )
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        failures++
+        continue
+      }
+      for (const candidate of result.value) {
+        const key = JSON.stringify(candidate.harness)
+        if (seen.has(key)) continue
+        seen.add(key)
+        candidates.push({ ...candidate, id: String(candidates.length) })
       }
     }
     if (!candidates.length && failures)

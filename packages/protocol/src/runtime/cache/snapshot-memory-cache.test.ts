@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
-import { clearRuntimeRequestCache, snapshotResponseCache } from './snapshot-memory-cache'
+import {
+  clearRuntimeRequestCache,
+  seedRuntimeSnapshotCache,
+  snapshotResponseCache,
+} from './snapshot-memory-cache'
 
 afterEach(() => {
   clearRuntimeRequestCache()
@@ -62,4 +66,34 @@ it('evicts older bodies when their combined size exceeds the memory budget', () 
   )
   expect(snapshotResponseCache('http://first', 'credential').tag).toBeUndefined()
   expect(snapshotResponseCache('http://second', 'credential').tag).toBe('W/"second"')
+})
+
+it('seeds HTTP ETag cache entries from live WebSocket snapshots without regressing newer revisions', () => {
+  const newer = { revision: 5 }
+  const older = { revision: 4 }
+  seedRuntimeSnapshotCache(
+    'http://live-seed',
+    'credential',
+    '/api/snapshot?scope=threads',
+    'W/"r5"',
+    newer,
+  )
+  const cached = snapshotResponseCache(
+    'http://live-seed',
+    'credential',
+    '/api/snapshot?scope=threads',
+  )
+  expect(cached.tag).toBe('W/"r5"')
+  expect(cached.value()).toBe(newer)
+  // Older revision must not overwrite a newer seeded tag.
+  seedRuntimeSnapshotCache(
+    'http://live-seed',
+    'credential',
+    '/api/snapshot?scope=threads',
+    'W/"r4"',
+    older,
+  )
+  expect(
+    snapshotResponseCache('http://live-seed', 'credential', '/api/snapshot?scope=threads').tag,
+  ).toBe('W/"r5"')
 })

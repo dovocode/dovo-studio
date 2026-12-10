@@ -285,6 +285,65 @@ it('evicts large conditional bodies by total bytes and discards validators when 
   await transport.send(parseGithubApiArgs(['api', 'three']), 'token')
   expect(new Headers(fetcher.mock.calls[5]?.[1]?.headers).has('if-none-match')).toBe(false)
 })
+
+it('supports Accept headers with isolated ETags and rejects unsafe headers', async () => {
+  expect(() =>
+    parseGithubApiArgs(['api', 'repos/a/b/pulls/1', '-H', 'Authorization: Bearer bad']),
+  ).toThrow('Unsupported gh api header')
+  expect(() =>
+    parseGithubApiArgs(['api', 'repos/a/b/pulls/1', '-H', 'Accept: text/plain\r\nX-Bad: 1']),
+  ).toThrow('Invalid gh api header')
+
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(reply({ number: 1 }, { headers: { etag: '"json-v1"' } }))
+    .mockResolvedValueOnce(
+      new Response('diff --git a/a.ts b/a.ts\n', {
+        status: 200,
+        headers: { etag: '"diff-v1"' },
+      }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 304 }))
+  const transport = new GithubTransport(fetcher)
+  const jsonReq = parseGithubApiArgs(['api', 'repos/a/b/pulls/1'])
+  const diffReq = parseGithubApiArgs([
+    'api',
+    'repos/a/b/pulls/1',
+    '-H',
+    'Accept: application/vnd.github.diff',
+  ])
+  expect(JSON.parse(await transport.send(jsonReq, 'token'))).toEqual({ number: 1 })
+  expect(await transport.send(diffReq, 'token')).toBe('diff --git a/a.ts b/a.ts\n')
+  // Diff request must not reuse the JSON ETag, and subsequent diff revalidates with its own ETag.
+  expect(new Headers(fetcher.mock.calls[1]![1]?.headers).get('accept')).toBe(
+    'application/vnd.github.diff',
+  )
+  expect(new Headers(fetcher.mock.calls[1]![1]?.headers).has('if-none-match')).toBe(false)
+  expect(await transport.send(diffReq, 'token')).toBe('diff --git a/a.ts b/a.ts\n')
+  expect(new Headers(fetcher.mock.calls[2]![1]?.headers).get('if-none-match')).toBe('"diff-v1"')
+})
+
+it('coalesces concurrent identical GET requests and replays response callbacks to every caller', async () => {
+  let resolve!: (value: Response) => void
+  const pending = new Promise<Response>((done) => {
+    resolve = done
+  })
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(() => pending)
+  const transport = new GithubTransport(fetcher)
+  const req = parseGithubApiArgs(['api', 'repos/a/b/pulls/7'])
+  const firstInfo = vi.fn<(info: GithubResponseInfo) => void>()
+  const secondInfo = vi.fn<(info: GithubResponseInfo) => void>()
+  const first = transport.send(req, 'token', { onResponse: firstInfo })
+  const second = transport.send(req, 'token', { onResponse: secondInfo })
+  resolve(reply({ number: 7 }, { headers: { etag: '"v1"' } }))
+  expect(await Promise.all([first, second])).toEqual([
+    JSON.stringify({ number: 7 }),
+    JSON.stringify({ number: 7 }),
+  ])
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(firstInfo).toHaveBeenCalledTimes(1)
+  expect(secondInfo).toHaveBeenCalledTimes(1)
+})
 it('invalidates credentials on 401 before reading an interrupted body and does not disclose private error payloads', async () => {
   const unauthorized = vi.fn<() => void>()
   const fetcher = vi.fn<typeof fetch>().mockImplementationOnce(

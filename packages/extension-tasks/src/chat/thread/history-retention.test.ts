@@ -3,6 +3,7 @@ import type { ConversationPage, Task } from '@dovo/protocol'
 import {
   conversationPagesSize,
   holdConversationPages,
+  mergeConversationBridgePage,
   rememberConversationPages,
   restoreConversationPages,
   sessionHistoryBudget,
@@ -136,4 +137,44 @@ it('keeps a second panel protected when an older reader releases an invalidated 
   oldReader(live(messages, 3))
   expect(restoreConversationPages(scope, 4, live(messages, 4))).toHaveLength(1)
   newReader(live(messages, 4))
+})
+
+it('rejoins retained same-revision pages once a bridge page connects them', () => {
+  const all = conversation(16)
+  const bridged: ConversationPage[] = [{ ...page(all.slice(0, 12)), before: undefined }]
+  const livePage: ConversationPage = { messages: all.slice(14), turns: [], historyRevision: 0 }
+
+  // Disjoint page does not prematurely attach bridged pages.
+  const disjoint = mergeConversationBridgePage(
+    bridged,
+    { ...page(all.slice(12, 14)), before: 'm12' },
+    [],
+    livePage,
+  )
+  expect(disjoint.joined).toBe(false)
+  expect(disjoint.pages[0]!.messages.map((item) => item.id)).toEqual(['m12', 'm13', 'm14', 'm15'])
+  expect(disjoint.pages[0]!.before).toBe('m12')
+
+  // Connecting page rejoins all retained messages and keeps the oldest bridged cursor (undefined).
+  const joined = mergeConversationBridgePage(
+    bridged,
+    { ...page(all.slice(10, 12)), before: 'm10' },
+    disjoint.pages,
+    livePage,
+  )
+  expect(joined.joined).toBe(true)
+  expect(joined.pages[0]!.messages.map((item) => item.id)).toEqual(all.map((item) => item.id))
+  expect(joined.pages[0]!.before).toBeUndefined()
+
+  // When the fetched page reaches older than the bridged window, preserve the fetched cursor.
+  const partialBridged: ConversationPage[] = [{ ...page(all.slice(6, 12)), before: 'm6' }]
+  const olderReach = mergeConversationBridgePage(
+    partialBridged,
+    { ...page(all.slice(2, 8)), before: 'm2' },
+    [],
+    livePage,
+  )
+  expect(olderReach.joined).toBe(true)
+  expect(olderReach.pages[0]!.messages[0]!.id).toBe('m2')
+  expect(olderReach.pages[0]!.before).toBe('m2')
 })

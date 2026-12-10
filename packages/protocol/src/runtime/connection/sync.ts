@@ -1,17 +1,131 @@
 import { Schema, Struct } from 'effect'
 import { decode, mutableArray, mutableStruct } from '../../shared/schema.js'
 import {
+  agentSchema,
+  automationSchema,
   messageSchema,
   fileSchema,
+  repositorySchema,
   taskSchema,
   turnSchema,
   workspaceSchema,
   type Workspace,
   type Task,
 } from '../../workspace.js'
-import { snapshotSchema, type RuntimeSnapshot } from './runtime.js'
+import {
+  approvalSchema,
+  jobRunSchema,
+  snapshotSchema,
+  terminalSchema,
+  type RuntimeSnapshot,
+} from './runtime.js'
+import { pendingQuestionSchema } from '../../conversation/workflow/questions.js'
+import { pendingSecureInputSchema } from '../../conversation/workflow/secure-input.js'
+import { botItemSchema } from '../../tasks/bot-items.js'
+import { botSuggestionSchema } from '../../tasks/bot-look-around.js'
+import { botRoomSchema } from '../../tasks/bot-rooms.js'
 import { activitySchema, activityEventSchema } from '../../automation/activity.js'
 const order = mutableArray(Schema.String)
+
+type KeyedFieldDelta<T extends { id: string }> = {
+  values: Partial<Omit<T, 'id'>>
+  removed: Array<Exclude<keyof T, 'id'> & string>
+}
+export type KeyedCollectionDelta<T extends { id: string }> = {
+  order?: string[]
+  changes: Array<{
+    id: string
+    fields?: T
+    fieldDelta?: KeyedFieldDelta<T>
+  }>
+}
+type KeyedDeltaCodec<T extends { id: string }, E extends { readonly id: string }> = {
+  fieldDeltaSchema: Schema.Codec<KeyedFieldDelta<T>, unknown>
+  deltaSchema: Schema.Codec<KeyedCollectionDelta<T>, unknown>
+  assertItem: (input: unknown) => asserts input is T
+  _encoded?: E
+}
+
+function keyedDeltaSchemas<T extends Schema.Struct<Schema.Struct.Fields>>(
+  itemSchema: T,
+): KeyedDeltaCodec<
+  Schema.Schema.Type<T> & { id: string },
+  Schema.Codec.Encoded<T> & { readonly id: string }
+> {
+  const fieldsWithoutId = itemSchema.mapFields(Struct.omit(['id']))
+  const fieldDeltaSchema = mutableStruct({
+    values: fieldsWithoutId.mapFields(Struct.map(Schema.optional)),
+    removed: mutableArray(Schema.Literals(Object.keys(fieldsWithoutId.fields))),
+  })
+  const deltaSchema = mutableStruct({
+    order: Schema.optional(order),
+    changes: mutableArray(
+      mutableStruct({
+        id: Schema.String,
+        fields: Schema.optional(itemSchema),
+        fieldDelta: Schema.optional(fieldDeltaSchema),
+      }),
+    ),
+  })
+  const assertItem = (input: unknown): asserts input is Schema.Schema.Type<T> & { id: string } =>
+    Schema.asserts(itemSchema, input)
+  return {
+    fieldDeltaSchema: fieldDeltaSchema as unknown as Schema.Codec<
+      KeyedFieldDelta<Schema.Schema.Type<T> & { id: string }>,
+      unknown
+    >,
+    deltaSchema: deltaSchema as unknown as Schema.Codec<
+      KeyedCollectionDelta<Schema.Schema.Type<T> & { id: string }>,
+      unknown
+    >,
+    assertItem,
+  }
+}
+
+const agentsKeyed = keyedDeltaSchemas(agentSchema)
+const repositoriesKeyed = keyedDeltaSchemas(repositorySchema)
+const automationsKeyed = keyedDeltaSchemas(automationSchema)
+const terminalsKeyed = keyedDeltaSchemas(terminalSchema)
+const runsKeyed = keyedDeltaSchemas(jobRunSchema)
+const approvalsKeyed = keyedDeltaSchemas(approvalSchema)
+const questionsKeyed = keyedDeltaSchemas(pendingQuestionSchema)
+const secureInputsKeyed = keyedDeltaSchemas(pendingSecureInputSchema)
+const botItemsKeyed = keyedDeltaSchemas(botItemSchema)
+const botSuggestionsKeyed = keyedDeltaSchemas(botSuggestionSchema)
+const botRoomsKeyed = keyedDeltaSchemas(botRoomSchema)
+
+export type StateCollectionsDelta = {
+  terminals?: KeyedCollectionDelta<Schema.Schema.Type<typeof terminalSchema>>
+  runs?: KeyedCollectionDelta<Schema.Schema.Type<typeof jobRunSchema>>
+  approvals?: KeyedCollectionDelta<Schema.Schema.Type<typeof approvalSchema>>
+  questions?: KeyedCollectionDelta<Schema.Schema.Type<typeof pendingQuestionSchema>>
+  secureInputs?: KeyedCollectionDelta<Schema.Schema.Type<typeof pendingSecureInputSchema>>
+  botItems?: KeyedCollectionDelta<Schema.Schema.Type<typeof botItemSchema>>
+  botSuggestions?: KeyedCollectionDelta<Schema.Schema.Type<typeof botSuggestionSchema>>
+  botRooms?: KeyedCollectionDelta<Schema.Schema.Type<typeof botRoomSchema>>
+}
+const stateCollectionsDeltaSchema: Schema.Codec<StateCollectionsDelta, unknown> = mutableStruct({
+  terminals: Schema.optional(terminalsKeyed.deltaSchema),
+  runs: Schema.optional(runsKeyed.deltaSchema),
+  approvals: Schema.optional(approvalsKeyed.deltaSchema),
+  questions: Schema.optional(questionsKeyed.deltaSchema),
+  secureInputs: Schema.optional(secureInputsKeyed.deltaSchema),
+  botItems: Schema.optional(botItemsKeyed.deltaSchema),
+  botSuggestions: Schema.optional(botSuggestionsKeyed.deltaSchema),
+  botRooms: Schema.optional(botRoomsKeyed.deltaSchema),
+})
+type StateCollectionKey = keyof StateCollectionsDelta
+const stateCollectionSpecs = {
+  terminals: terminalsKeyed,
+  runs: runsKeyed,
+  approvals: approvalsKeyed,
+  questions: questionsKeyed,
+  secureInputs: secureInputsKeyed,
+  botItems: botItemsKeyed,
+  botSuggestions: botSuggestionsKeyed,
+  botRooms: botRoomsKeyed,
+} as const
+const stateCollectionKeys = Object.keys(stateCollectionSpecs) as StateCollectionKey[]
 const stateFieldsSchema = snapshotSchema.mapFields(Struct.omit(['workspace', 'revision']))
 const stateFieldDeltaSchema = mutableStruct({
   values: stateFieldsSchema.mapFields(Struct.map(Schema.optional)),
@@ -90,35 +204,47 @@ function applyTaskFields(before: Task, delta: Schema.Schema.Type<typeof taskFiel
   const { messages: _messages, ...previous } = before
   return patchFields(previous, delta, assertTaskFields)
 }
+const messageFieldsSchema = messageSchema.mapFields(Struct.omit(['text']))
+const messageTextPatchSchema = Schema.Union([
+  Schema.String,
+  mutableStruct({
+    length: Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
+    append: Schema.String,
+  }),
+])
 const messagesSchema = mutableStruct({
   order: Schema.optional(order),
   changes: mutableArray(
-    mutableStruct({
-      fields: messageSchema.mapFields(Struct.omit(['text'])),
-      text: Schema.Union([
-        Schema.String,
-        mutableStruct({
-          length: Schema.Number.pipe(
-            Schema.check(Schema.isInt()),
-            Schema.check(Schema.isGreaterThanOrEqualTo(0)),
-          ),
-          append: Schema.String,
-        }),
-      ]),
-    }),
+    Schema.Union([
+      mutableStruct({
+        fields: messageFieldsSchema,
+        text: messageTextPatchSchema,
+      }),
+      mutableStruct({
+        id: Schema.String,
+        text: messageTextPatchSchema,
+      }),
+    ]),
   ),
 })
-export const snapshotDeltaSchema = mutableStruct({
+const snapshotDeltaRawSchema = mutableStruct({
   revision: Schema.optional(snapshotSchema.fields.revision),
   state: Schema.optional(snapshotSchema.mapFields(Struct.omit(['workspace']))),
   stateDelta: Schema.optional(stateFieldDeltaSchema),
+  stateCollections: Schema.optional(stateCollectionsDeltaSchema),
   workspace: mutableStruct({
     metadata: Schema.optional(
       workspaceSchema.mapFields(Struct.omit(['tasks', 'agents', 'repositories', 'automations'])),
     ),
     agents: Schema.optional(workspaceSchema.fields.agents),
+    agentsDelta: Schema.optional(agentsKeyed.deltaSchema),
     repositories: Schema.optional(workspaceSchema.fields.repositories),
+    repositoriesDelta: Schema.optional(repositoriesKeyed.deltaSchema),
     automations: Schema.optional(workspaceSchema.fields.automations),
+    automationsDelta: Schema.optional(automationsKeyed.deltaSchema),
     tasks: Schema.optional(
       mutableStruct({
         order: Schema.optional(order),
@@ -137,6 +263,8 @@ export const snapshotDeltaSchema = mutableStruct({
     ),
   }),
 })
+export type SnapshotDelta = Schema.Schema.Type<typeof snapshotDeltaRawSchema>
+export const snapshotDeltaSchema: Schema.Codec<SnapshotDelta, unknown> = snapshotDeltaRawSchema
 const cursor = {
   epoch: Schema.String,
   sequence: Schema.Number.pipe(
@@ -176,7 +304,7 @@ const syncSnapshotSchema: Schema.Codec<RuntimeSnapshot, (typeof snapshotSchema)[
   snapshotSchema
 const syncDeltaSchema: Schema.Codec<SnapshotDelta, (typeof snapshotDeltaSchema)['Encoded']> =
   snapshotDeltaSchema
-export const syncFrameSchema = Schema.Union([
+const syncFrameRawSchema = Schema.Union([
   mutableStruct({ type: Schema.Literal('watch-ack'), watchId: cursor.sequence }),
   mutableStruct({
     type: Schema.Literal('snapshot'),
@@ -216,6 +344,8 @@ export const syncFrameSchema = Schema.Union([
   }),
   mutableStruct({ type: Schema.Literal('heartbeat'), ...cursor }),
 ])
+export type SyncFrame = Schema.Schema.Type<typeof syncFrameRawSchema>
+export const syncFrameSchema: Schema.Codec<SyncFrame, unknown> = syncFrameRawSchema
 export const syncInputSchema = Schema.Union([
   mutableStruct({
     type: Schema.Literal('resume'),
@@ -247,14 +377,33 @@ export const syncInputSchema = Schema.Union([
     ),
   }),
 ])
+export const syncTicketRequestSchema = mutableStruct({
+  resume: Schema.optional(
+    mutableStruct({
+      epoch: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(200)))),
+      sequence: Schema.optional(cursor.sequence),
+    }),
+  ),
+  scopes: Schema.optional(
+    mutableArray(Schema.String.pipe(Schema.check(Schema.isMaxLength(200)))).pipe(
+      Schema.check(Schema.isMaxLength(8)),
+    ),
+  ),
+  detailScopes: Schema.optional(
+    mutableArray(Schema.String.pipe(Schema.check(Schema.isMaxLength(200)))).pipe(
+      Schema.check(Schema.isMaxLength(8)),
+    ),
+  ),
+})
+export type SyncTicketRequest = Schema.Schema.Type<typeof syncTicketRequestSchema>
 export const syncTicketSchema = mutableStruct({
   ticket: Schema.String,
   runtimeInstanceId: Schema.optional(Schema.String),
   format: Schema.optional(Schema.Number),
   resumeHeartbeat: Schema.optional(Schema.Literal(true)),
+  autoResume: Schema.optional(Schema.Literal(true)),
+  identityProbe: Schema.optional(Schema.Literal(true)),
 })
-export type SyncFrame = Schema.Schema.Type<typeof syncFrameSchema>
-export type SnapshotDelta = Schema.Schema.Type<typeof snapshotDeltaSchema>
 function taskMetadata(
   { messages: _messages, updatedAt, turns, ...metadata }: Task,
   compact: boolean,
@@ -349,6 +498,93 @@ function fileDelta(previous: Task['files'], next: Task['files']) {
   if (!orderChanged && !changes.length) return undefined
   return { ...(orderChanged ? { order: next.map((file) => file.path) } : {}), changes }
 }
+type KeyedDeltaSpec<T extends { id: string }, FD, D> = {
+  fieldDeltaSchema: Schema.Codec<FD, unknown>
+  deltaSchema: Schema.Codec<D, unknown>
+  assertItem: (input: unknown) => asserts input is T
+}
+type KeyedDelta<T extends { id: string }> = {
+  order?: string[]
+  changes: Array<{
+    id: string
+    fields?: T
+    fieldDelta?: { values: Record<string, unknown>; removed: string[] }
+  }>
+}
+function hasUniqueIds<T extends { id: string }>(items: readonly T[]) {
+  if (items.length <= 1) return true
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (seen.has(item.id)) return false
+    seen.add(item.id)
+  }
+  return true
+}
+function diffKeyedCollection<T extends { id: string }, FD, D>(
+  previous: readonly T[] | undefined,
+  next: readonly T[] | undefined,
+  spec: KeyedDeltaSpec<T, FD, D>,
+): { kind: 'unchanged' } | { kind: 'full' } | { kind: 'delta'; delta: D } {
+  if (previous === next) return { kind: 'unchanged' }
+  if (!previous || !next || !hasUniqueIds(previous) || !hasUniqueIds(next)) return { kind: 'full' }
+  const old = new Map(previous.map((item) => [item.id, item]))
+  const changes: Array<{ id: string; fields?: T; fieldDelta?: FD }> = []
+  for (const item of next) {
+    const before = old.get(item.id)
+    if (before && (before === item || equalFields(before, item))) continue
+    changes.push({
+      id: item.id,
+      ...(before
+        ? { fieldDelta: decode(spec.fieldDeltaSchema, changedFields(before, item)) }
+        : { fields: item }),
+    })
+  }
+  const orderChanged = !equal(
+    previous.map((item) => item.id),
+    next.map((item) => item.id),
+  )
+  if (!orderChanged && !changes.length) return { kind: 'unchanged' }
+  return {
+    kind: 'delta',
+    delta: {
+      ...(orderChanged ? { order: next.map((item) => item.id) } : {}),
+      changes,
+    } as D,
+  }
+}
+function applyKeyedCollection<T extends { id: string }>(
+  previous: readonly T[] | undefined,
+  delta: KeyedDelta<T>,
+  assertItem: (input: unknown) => asserts input is T,
+  label: string,
+): T[] {
+  if (!previous) throw new Error(`Sync ${label} baseline is missing`)
+  const byId = new Map(previous.map((item) => [item.id, item]))
+  if (byId.size !== previous.length) throw new Error(`Sync ${label} baseline has duplicate IDs`)
+  const changed = new Set<string>()
+  for (const update of delta.changes) {
+    if (changed.has(update.id)) throw new Error(`Sync ${label} changes have duplicate IDs`)
+    changed.add(update.id)
+    const last = byId.get(update.id)
+    if (update.fieldDelta && (!last || update.fields))
+      throw new Error(`Sync ${label} baseline is missing or ambiguous`)
+    if (!last && !delta.order) throw new Error(`Sync ${label} order is missing`)
+    const item =
+      update.fieldDelta && last ? patchFields(last, update.fieldDelta, assertItem) : update.fields
+    if (!item || item.id !== update.id) throw new Error(`Sync ${label} identity does not match`)
+    byId.set(update.id, item)
+  }
+  const ids = delta.order ?? previous.map((item) => item.id)
+  const orderedIds = new Set(ids)
+  if (orderedIds.size !== ids.length) throw new Error(`Sync ${label} order has duplicate IDs`)
+  if ([...changed].some((id) => !orderedIds.has(id)))
+    throw new Error(`Sync ${label} change is outside its order`)
+  return ids.map((id) => {
+    const item = byId.get(id)
+    if (!item) throw new Error(`Sync ${label} baseline is missing`)
+    return item
+  })
+}
 export function snapshotDelta(
   previous: RuntimeSnapshot,
   next: RuntimeSnapshot,
@@ -356,6 +592,7 @@ export function snapshotDelta(
   fieldUpdates = false,
   incremental = false,
   fileUpdates = false,
+  collectionUpdates = false,
 ): SnapshotDelta {
   const { workspace, ...state } = next
   const { tasks, agents, repositories, automations, ...metadata } = workspace
@@ -401,14 +638,17 @@ export function snapshotDelta(
         if (last === message) continue
         const { text, ...messageFields } = message
         const { text: oldText, ...oldMessageFields } = last ?? { text: undefined }
-        if (last && text === oldText && equalFields(messageFields, oldMessageFields)) continue
-        messageChanges.push({
-          fields: messageFields,
-          text:
-            last && text.startsWith(last.text)
-              ? { length: last.text.length, append: text.slice(last.text.length) }
-              : text,
-        })
+        const sameFields = !!last && equalFields(messageFields, oldMessageFields)
+        if (last && text === oldText && sameFields) continue
+        const textPatch =
+          last && text.startsWith(last.text)
+            ? { length: last.text.length, append: text.slice(last.text.length) }
+            : text
+        messageChanges.push(
+          collectionUpdates && sameFields
+            ? { id: message.id, text: textPatch }
+            : { fields: messageFields, text: textPatch },
+        )
       }
       messageOrderChanged = !equal(
         oldMessages.map((message) => message.id),
@@ -474,17 +714,65 @@ export function snapshotDelta(
     previous.workspace.tasks.map((task) => task.id),
     tasks.map((task) => task.id),
   )
+  const agentsDiff = collectionUpdates
+    ? diffKeyedCollection(previous.workspace.agents, agents, agentsKeyed)
+    : equal(previous.workspace.agents, agents)
+      ? ({ kind: 'unchanged' } as const)
+      : ({ kind: 'full' } as const)
+  const repositoriesDiff = collectionUpdates
+    ? diffKeyedCollection(previous.workspace.repositories, repositories, repositoriesKeyed)
+    : equal(previous.workspace.repositories, repositories)
+      ? ({ kind: 'unchanged' } as const)
+      : ({ kind: 'full' } as const)
+  const automationsDiff = collectionUpdates
+    ? diffKeyedCollection(previous.workspace.automations, automations, automationsKeyed)
+    : equal(previous.workspace.automations, automations)
+      ? ({ kind: 'unchanged' } as const)
+      : ({ kind: 'full' } as const)
+  const nextStateMeta = stateMetadata(state)
+  const prevStateMeta = stateMetadata(oldState)
+  const stateCollections: Record<string, unknown> = {}
+  const patchedStateKeys = new Set<string>()
+  if (incremental && collectionUpdates) {
+    for (const key of stateCollectionKeys) {
+      const prevItems = Reflect.get(prevStateMeta, key) as readonly { id: string }[] | undefined
+      const nextItems = Reflect.get(nextStateMeta, key) as readonly { id: string }[] | undefined
+      const spec = stateCollectionSpecs[key] as unknown as KeyedDeltaSpec<
+        { id: string },
+        unknown,
+        unknown
+      >
+      const diff = diffKeyedCollection(prevItems, nextItems, spec)
+      if (diff.kind === 'delta') {
+        stateCollections[key] = diff.delta
+        patchedStateKeys.add(key)
+      }
+    }
+  }
+  const hasStateCollections = patchedStateKeys.size > 0
+  let stateDelta: Schema.Schema.Type<typeof stateFieldDeltaSchema> | undefined
+  if (incremental) {
+    const rawDelta = changedFields(prevStateMeta, nextStateMeta)
+    if (hasStateCollections) {
+      for (const key of patchedStateKeys) delete rawDelta.values[key]
+      rawDelta.removed = rawDelta.removed.filter((key) => !patchedStateKeys.has(key))
+    }
+    if (Object.keys(rawDelta.values).length || rawDelta.removed.length)
+      stateDelta = decode(stateFieldDeltaSchema, rawDelta)
+  }
   return {
     ...(incremental
-      ? !equalFields(stateMetadata(state), stateMetadata(oldState))
-        ? {
-            stateDelta: decode(
-              stateFieldDeltaSchema,
-              changedFields(stateMetadata(oldState), stateMetadata(state)),
-            ),
-          }
-        : {}
-      : !compact || !equalFields(stateMetadata(state), stateMetadata(oldState))
+      ? {
+          ...(stateDelta ? { stateDelta } : {}),
+          ...(hasStateCollections
+            ? {
+                stateCollections: stateCollections as Schema.Schema.Type<
+                  typeof stateCollectionsDeltaSchema
+                >,
+              }
+            : {}),
+        }
+      : !compact || !equalFields(nextStateMeta, prevStateMeta)
         ? { state }
         : {}),
     ...((compact || incremental) && state.revision !== oldState.revision
@@ -492,9 +780,21 @@ export function snapshotDelta(
       : {}),
     workspace: {
       ...(!compact || !equalFields(metadata, oldMetadata) ? { metadata } : {}),
-      ...(!equal(previous.workspace.agents, agents) ? { agents } : {}),
-      ...(!equal(previous.workspace.repositories, repositories) ? { repositories } : {}),
-      ...(!equal(previous.workspace.automations, automations) ? { automations } : {}),
+      ...(agentsDiff.kind === 'delta'
+        ? { agentsDelta: agentsDiff.delta }
+        : agentsDiff.kind === 'full'
+          ? { agents }
+          : {}),
+      ...(repositoriesDiff.kind === 'delta'
+        ? { repositoriesDelta: repositoriesDiff.delta }
+        : repositoriesDiff.kind === 'full'
+          ? { repositories }
+          : {}),
+      ...(automationsDiff.kind === 'delta'
+        ? { automationsDelta: automationsDiff.delta }
+        : automationsDiff.kind === 'full'
+          ? { automations }
+          : {}),
       ...(changes.length || taskOrderChanged
         ? {
             tasks: {
@@ -510,15 +810,49 @@ export function applySnapshotDelta(
   previous: RuntimeSnapshot,
   delta: SnapshotDelta,
 ): RuntimeSnapshot {
-  if (delta.state && delta.stateDelta) throw new Error('Sync state baseline is ambiguous')
+  if (delta.state && (delta.stateDelta || delta.stateCollections))
+    throw new Error('Sync state baseline is ambiguous')
   const { workspace: _workspace, ...previousState } = previous
-  const state = delta.stateDelta
-    ? patchFields(stateMetadata(previousState), delta.stateDelta, assertStateFields)
-    : (delta.state ?? previous)
+  let state: Omit<RuntimeSnapshot, 'workspace'> = delta.stateDelta
+    ? {
+        ...patchFields(stateMetadata(previousState), delta.stateDelta, assertStateFields),
+        revision: previous.revision,
+      }
+    : (delta.state ?? previousState)
+  if (delta.stateCollections) {
+    const patched: Record<string, unknown> = { ...state }
+    for (const key of stateCollectionKeys) {
+      const collectionDelta = delta.stateCollections[key]
+      if (!collectionDelta) continue
+      if (delta.stateDelta?.values && Reflect.get(delta.stateDelta.values, key) !== undefined)
+        throw new Error(`Sync ${key} baseline is ambiguous`)
+      if (delta.stateDelta?.removed.includes(key))
+        throw new Error(`Sync ${key} baseline is ambiguous`)
+      const prevItems = Reflect.get(previousState, key) as readonly { id: string }[] | undefined
+      const spec = stateCollectionSpecs[key] as unknown as KeyedDeltaSpec<
+        { id: string },
+        unknown,
+        unknown
+      >
+      patched[key] = applyKeyedCollection(
+        prevItems,
+        collectionDelta as KeyedDelta<{ id: string }>,
+        spec.assertItem,
+        key,
+      )
+    }
+    state = patched as Omit<RuntimeSnapshot, 'workspace'>
+  }
   const revision = delta.revision ?? delta.state?.revision ?? previous.revision
   // Terminal/status changes do not rebuild the thread workspace or its lookup map.
   if (Object.values(delta.workspace).every((value) => value === undefined))
     return { ...state, revision, workspace: previous.workspace }
+  if (delta.workspace.agents && delta.workspace.agentsDelta)
+    throw new Error('Sync agents baseline is ambiguous')
+  if (delta.workspace.repositories && delta.workspace.repositoriesDelta)
+    throw new Error('Sync repositories baseline is ambiguous')
+  if (delta.workspace.automations && delta.workspace.automationsDelta)
+    throw new Error('Sync automations baseline is ambiguous')
   const tasks = new Map(
     delta.workspace.tasks ? previous.workspace.tasks.map((task) => [task.id, task]) : [],
   )
@@ -603,12 +937,14 @@ export function applySnapshotDelta(
     if (change.messages) {
       const messages = new Map(ordered.map((message) => [message.id, message]))
       for (const message of change.messages.changes) {
-        const old = messages.get(message.fields.id)
+        const id = 'fields' in message ? message.fields.id : message.id
+        const old = messages.get(id)
+        if (!('fields' in message) && !old) throw new Error('Sync message baseline is missing')
         if (typeof message.text !== 'string' && (!old || old.text.length !== message.text.length))
           throw new Error('Sync text baseline does not match')
         const text =
           typeof message.text === 'string' ? message.text : (old?.text ?? '') + message.text.append
-        messages.set(message.fields.id, { ...message.fields, text })
+        messages.set(id, 'fields' in message ? { ...message.fields, text } : { ...old!, text })
       }
       const getMessage = (id: string) => {
         const message = messages.get(id)
@@ -629,9 +965,30 @@ export function applySnapshotDelta(
   }
   const workspace: Workspace = {
     ...(delta.workspace.metadata ?? previous.workspace),
-    agents: delta.workspace.agents ?? previous.workspace.agents,
-    repositories: delta.workspace.repositories ?? previous.workspace.repositories,
-    automations: delta.workspace.automations ?? previous.workspace.automations,
+    agents: delta.workspace.agentsDelta
+      ? applyKeyedCollection(
+          previous.workspace.agents,
+          delta.workspace.agentsDelta,
+          agentsKeyed.assertItem,
+          'agents',
+        )
+      : (delta.workspace.agents ?? previous.workspace.agents),
+    repositories: delta.workspace.repositoriesDelta
+      ? applyKeyedCollection(
+          previous.workspace.repositories,
+          delta.workspace.repositoriesDelta,
+          repositoriesKeyed.assertItem,
+          'repositories',
+        )
+      : (delta.workspace.repositories ?? previous.workspace.repositories),
+    automations: delta.workspace.automationsDelta
+      ? applyKeyedCollection(
+          previous.workspace.automations,
+          delta.workspace.automationsDelta,
+          automationsKeyed.assertItem,
+          'automations',
+        )
+      : (delta.workspace.automations ?? previous.workspace.automations),
     tasks:
       delta.workspace.tasks?.order?.map((id) => {
         const task = tasks.get(id)

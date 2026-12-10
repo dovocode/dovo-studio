@@ -1,20 +1,24 @@
 import type { TaskMetadata as Task } from './task-summary.js'
 import type { ProviderStartupStep } from '../workspace.js'
 
-const startupLabels: Record<ProviderStartupStep, string> = {
+const startupLabels: Record<Exclude<ProviderStartupStep, 'sending-prompt'>, string> = {
   starting: 'Starting agent…',
   initializing: 'Initializing agent…',
   'opening-session': 'Opening agent session…',
   'resuming-session': 'Resuming agent session…',
   'connecting-tools': 'Connecting agent tools…',
-  'sending-prompt': 'Sending message to agent…',
 }
 
-export function providerStartupLabel(task: Task) {
+export function providerStartupLabel(task: Pick<Task, 'status' | 'runPhase' | 'runAttempt'>) {
   if (task.status !== 'running') return undefined
   if (task.runPhase === 'preparing') return startupLabels.starting
   const attempt = task.runAttempt
-  if (task.runPhase === 'provider' && attempt?.providerStartup && !attempt.promptAccepted)
+  if (
+    task.runPhase === 'provider' &&
+    attempt?.providerStartup &&
+    attempt.providerStartup !== 'sending-prompt' &&
+    !attempt.promptAccepted
+  )
     return startupLabels[attempt.providerStartup]
 }
 

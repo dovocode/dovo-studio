@@ -1638,3 +1638,124 @@ it('replaces a healthy stream for a new list limit without waking HTTP fallback,
   clock.mockReturnValue(1000 + 10000)
   expect(live.online()).toBe(false)
 })
+
+it('uses 0-RTT autoResume without sending redundant resume/watch frames, seeds HTTP ETag cache, and probes lightweight identity on upgrade failure', async () => {
+  const { decode } = await import('../../shared/schema.js')
+  const { snapshotSchema } = await import('./runtime.js')
+  const { snapshotResponseCache } = await import('../cache/snapshot-memory-cache.js')
+  const baseline = decode(snapshotSchema, {
+    revision: 7,
+    owner: false,
+    runtimeId: 'rt-auto-1',
+    runtimeInstanceId: 'inst-1',
+    workspace: {
+      version: 1,
+      runtimeAddress: '',
+      agents: [],
+      repositories: [],
+      tasks: [],
+      automations: [],
+    },
+    approvals: [],
+    questions: [],
+    terminals: [],
+    runs: [],
+    devices: [],
+    pendingDevices: [],
+  })
+  const address = 'http://auto-resume-runtime.local'
+  const token = 'auto-resume-test-token'
+  const connection = { address, token }
+  const seenRequests: Array<{ url: string; method?: string; body?: unknown }> = []
+
+  class Socket {
+    static instances: Socket[] = []
+    readyState = 1
+    sent: string[] = []
+    onopen?: () => void
+    onmessage?: (event: { data: string }) => void
+    onerror?: () => void
+    onclose?: () => void
+    constructor() {
+      Socket.instances.push(this)
+    }
+    send(value: string) {
+      this.sent.push(value)
+    }
+    close() {
+      this.readyState = 3
+      this.onclose?.()
+    }
+  }
+  vi.stubGlobal('WebSocket', Socket)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = requestUrl(input)
+      const parsedBody =
+        typeof init?.body === 'string' && init.body.length > 0 ? JSON.parse(init.body) : undefined
+      seenRequests.push({ url: url.pathname + url.search, method: init?.method, body: parsedBody })
+      if (url.pathname === '/api/sync/ticket') {
+        return Response.json({
+          ticket: `ticket-${seenRequests.length}`,
+          runtimeInstanceId: 'inst-1',
+          format: 8,
+          subscriptions: true,
+          incremental: true,
+          autoResume: true,
+          identityProbe: true,
+        })
+      }
+      if (url.pathname === '/api/runtime/identity') {
+        return Response.json({ runtimeId: 'rt-auto-1', runtimeInstanceId: 'inst-2' })
+      }
+      return Response.json({ error: 'unexpected route' }, { status: 500 })
+    }),
+  )
+
+  const received: RuntimeSnapshot[] = []
+  const live = startRuntimeSync(connection, {
+    onSnapshot: (value) => received.push(value),
+  })
+  stopped.push(live.stop)
+
+  await vi.waitFor(() => expect(Socket.instances).toHaveLength(1))
+  const firstTicket = seenRequests.find((entry) => entry.url.startsWith('/api/sync/ticket'))
+  expect(firstTicket?.url).toContain('collections=1')
+  expect(firstTicket?.url).toContain('autoResume=1')
+  expect(firstTicket?.body).toEqual({})
+
+  const first = Socket.instances[0]!
+  first.onopen?.()
+  // Server accepted autoResume=true, so client sends 0 startup frames on open.
+  expect(first.sent).toEqual([])
+  first.onmessage?.({
+    data: JSON.stringify({
+      type: 'snapshot',
+      epoch: 'auto-1',
+      sequence: 1,
+      tag: 'W/"r7-etag"',
+      snapshot: baseline,
+    }),
+  })
+  expect(received).toHaveLength(1)
+  // Live WS snapshot immediately seeded the HTTP ETag cache for 0-byte 304 fallback.
+  const seeded = snapshotResponseCache(address, token, runtimeSnapshotPath(connection))
+  expect(seeded.tag).toBe('W/"r7-etag"')
+  expect(seeded.value()).toBe(received[0])
+
+  // Drop socket before next handshake fails: next ticket sends cursor in POST body,
+  // and upgrade error probes lightweight /api/runtime/identity instead of /api/snapshot.
+  first.onclose?.()
+  live.retry()
+  await vi.waitFor(() => expect(Socket.instances).toHaveLength(2))
+  const secondTicket = seenRequests.filter((entry) => entry.url.startsWith('/api/sync/ticket'))[1]
+  expect(secondTicket?.body).toEqual({
+    resume: { epoch: 'auto-1', sequence: 1 },
+  })
+  Socket.instances[1]!.onerror?.()
+  await vi.waitFor(() =>
+    expect(seenRequests.some((entry) => entry.url === '/api/runtime/identity')).toBe(true),
+  )
+  expect(seenRequests.some((entry) => entry.url.startsWith('/api/snapshot'))).toBe(false)
+})

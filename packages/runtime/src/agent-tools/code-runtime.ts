@@ -1,7 +1,26 @@
-import { getQuickJS, type QuickJSDeferredPromise, type QuickJSHandle } from 'quickjs-emscripten'
+import {
+  newQuickJSWASMModule,
+  type QuickJSDeferredPromise,
+  type QuickJSHandle,
+  type QuickJSWASMModule,
+} from 'quickjs-emscripten'
 import { codeFileAliases } from './code-catalog.js'
 
 const MAX_BYTES = 4 * 1024 * 1024
+let cachedQuickJS: Promise<QuickJSWASMModule> | undefined
+function loadQuickJS(): Promise<QuickJSWASMModule> {
+  if (!cachedQuickJS) {
+    cachedQuickJS = newQuickJSWASMModule().catch((error) => {
+      cachedQuickJS = undefined
+      throw error
+    })
+  }
+  return cachedQuickJS
+}
+function isQuickJsGcAbort(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error)
+  return msg.includes('gc_obj_list') || msg.includes('JS_FreeRuntime')
+}
 export type CodeCall = { source: string; name: string; server?: string; arguments?: unknown }
 export type CodeExecution = { result: unknown; output: unknown[]; calls: number }
 
@@ -28,7 +47,8 @@ export async function runToolCode(options: {
 }): Promise<CodeExecution> {
   if (Buffer.byteLength(options.code) > 100_000) throw new Error('Code exceeds 100 KB')
   options.signal.throwIfAborted()
-  const engine = await getQuickJS()
+  const modulePromise = loadQuickJS()
+  const engine = await modulePromise
   options.signal.throwIfAborted()
   const runtime = engine.newRuntime()
   runtime.setMemoryLimit(64 * 1024 * 1024)
@@ -94,7 +114,19 @@ export async function runToolCode(options: {
     }
   }
   const guestError = (handle: QuickJSHandle) => {
-    const details = JSON.stringify(context.dump(handle)) ?? 'undefined'
+    const dumped: unknown = context.dump(handle)
+    if (
+      dumped &&
+      typeof dumped === 'object' &&
+      'message' in dumped &&
+      typeof dumped.message === 'string' &&
+      /out of memory/i.test(dumped.message)
+    ) {
+      return new Error(
+        'Tool code exceeded its 64 MB memory limit. Filter or process large payloads in smaller batches.',
+      )
+    }
+    const details = JSON.stringify(dumped) ?? 'undefined'
     return new Error(
       `Tool code failed: ${details.length > 4096 ? details.slice(0, 4096) + '…' : details}`,
     )
@@ -266,11 +298,26 @@ globalThis.data = result => {
     ready.length = 0
     options.signal.removeEventListener('abort', abort)
     controller.abort()
-    for (const promise of deferred) promise.dispose()
+    for (const promise of deferred) {
+      if (promise.alive) promise.dispose()
+    }
     deferred.clear()
-    script?.dispose()
-    parseJson.dispose()
-    context.dispose()
-    runtime.dispose()
+    if (script?.alive) script.dispose()
+    if (parseJson.alive) parseJson.dispose()
+    const disposeQuietly = (resource: { alive: boolean; dispose: () => void }) => {
+      try {
+        if (resource.alive) resource.dispose()
+      } catch (disposeError) {
+        // Upstream QuickJS can trigger a JS_FreeRuntime gc_obj_list assertion after an async OOM.
+        // Recycle the WASM module cleanly without discarding the actual execution error/result.
+        if (isQuickJsGcAbort(disposeError)) {
+          if (cachedQuickJS === modulePromise) cachedQuickJS = undefined
+        } else {
+          console.error('QuickJS cleanup failed', disposeError)
+        }
+      }
+    }
+    disposeQuietly(context)
+    disposeQuietly(runtime)
   }
 }

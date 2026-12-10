@@ -43,7 +43,7 @@ export const secondModelReviewToolInputSchema = strictStruct({
 export type SecondModelReviewToolInput = Schema.Schema.Type<typeof secondModelReviewToolInputSchema>
 
 export const recallContextToolInputSchema = strictStruct({
-  query: maxValue(minValue(Schema.String, 1), 500),
+  query: Schema.optional(maxValue(Schema.String, 500)),
   limit: Schema.optional(
     Schema.Number.pipe(
       Schema.check(Schema.isInt()),

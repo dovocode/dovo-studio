@@ -796,7 +796,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             ...agentDiscoverySchema.fields,
             refresh: Schema.optional(Schema.Boolean),
           }),
-          yield* serviceResult(body(request)),
+          yield* serviceResult(body(request, 32768)),
         )
         if (path === '/api/agents/models' && input.refresh && s.agents.refreshPath)
           yield* serviceResult(s.agents.refreshPath())
@@ -831,7 +831,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             remember: Schema.optional(Schema.Boolean),
             decision: Schema.optional(approvalDecisionSchema),
           }),
-          yield* serviceResult(body(request)),
+          yield* serviceResult(body(request, 4096)),
         )
         if (input.decision) s.approvals.decide(input.id, input.decision)
         else s.approvals.respond(input.id, input.allow, input.remember)
@@ -846,7 +846,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             repositoryId: Schema.optional(idSchema),
             settingsScope: Schema.optional(settingsScopeSchema),
           }),
-          yield* serviceResult(body(request)),
+          yield* serviceResult(body(request, 4096)),
         )
         const candidates = settingsScope
           ? scopedAgentEntries(
@@ -942,12 +942,22 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           !before.queue?.length &&
           !taskHistoryCounts(before).turns
         // Bots are standalone; automatic project selection never moves one into a project.
-        if (input.selectProject && !before.bot)
+        if (input.selectProject && !before.bot) {
+          const prefs = s.preferences.get()
+          const nextSelection =
+            before.modelSelection ??
+            (before.autoProject ? prefs.autoProjectModelSelection : undefined)
+          if (
+            prefs.enableSmartModelSelection &&
+            (nextSelection === 'auto' || nextSelection === 'smart')
+          )
+            s.modelSelection.prewarm(before.repositoryId, nextSelection === 'auto')
           yield* s.titles.selectProjectsEffect({
             id: input.id,
             requestId: input.messageId,
             text: input.text || 'Work with the attached files',
           })
+        }
         const result = yield* s.tasks.sendEffect(
           input.id,
           input.messageId,
@@ -1479,11 +1489,21 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             after: Schema.String,
             path: maxValue(minValue(Schema.String, 1), 4000),
             full: Schema.optional(Schema.Boolean),
+            patch: Schema.optional(Schema.Boolean),
+            patchOnly: Schema.optional(Schema.Boolean),
           }),
           yield* serviceResult(body(request)),
         )
         return yield* serviceResult(
-          s.tasks.sideThreadFile(input.id, input.before, input.after, input.path, input.full),
+          s.tasks.sideThreadFile(
+            input.id,
+            input.before,
+            input.after,
+            input.path,
+            input.full,
+            input.patch,
+            input.patchOnly,
+          ),
         )
       }
       if (method === 'POST' && path === '/api/tasks/handoff') {
@@ -1547,6 +1567,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             working: Schema.optional(Schema.Boolean),
             full: Schema.optional(Schema.Boolean),
             patch: Schema.optional(Schema.Boolean),
+            patchOnly: Schema.optional(Schema.Boolean),
             branchComparison: Schema.optional(maxValue(Schema.String, 64)),
             checkpointFingerprint: Schema.optional(
               Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
@@ -1564,6 +1585,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               input.path,
               !!input.full,
               !!input.patch,
+              !!input.patchOnly,
             ),
           )
         }
@@ -1577,6 +1599,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             input.full,
             input.patch,
             input.checkpointFingerprint,
+            input.patchOnly,
           ),
         )
       }

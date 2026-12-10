@@ -117,7 +117,7 @@ export function permissionPolicyIssue(agent: PermissionPolicy): string | undefin
   if (agent.approvalPolicy && !capabilities.approvalPolicies.includes(agent.approvalPolicy))
     return `${agent.provider} does not support approval policy ${agent.approvalPolicy}`
   if (agent.sandboxMode && !capabilities.sandboxModes.includes(agent.sandboxMode))
-    return `${agent.provider} does not support sandbox mode ${agent.sandboxMode}`
+    return `${agent.provider} does not support sandbox mode ${agent.sandboxMode} (only codex supports sandboxMode; use permission: "read-only" instead)`
   return undefined
 }
 

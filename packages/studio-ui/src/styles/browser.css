@@ -501,6 +501,51 @@
     background-color: var(--control-bg-active);
   }
 
+  /* Contrast-adaptive ink and control tokens whenever a webpage theme color tints the chrome. */
+  :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+    :is(
+      .studio-thread-tools-panel[data-browser-theme-tone='light'] .studio-browser-toolbar,
+      .studio-browser-header[data-browser-theme-tone='light']
+    ) {
+    --ink-primary: oklch(0.18 0.01 255);
+    --ink-secondary: oklch(0.36 0.01 255);
+    --ink-tertiary: oklch(0.46 0.01 255);
+    --ink-disabled: oklch(0.18 0.01 255 / 0.36);
+    --foreground: oklch(0.18 0.01 255);
+    --muted-foreground: oklch(0.4 0.01 255);
+    --surface-inset: oklch(0.18 0.01 255 / 0.06);
+    --border-interactive: oklch(0.18 0.01 255 / 0.16);
+    --border-default: oklch(0.18 0.01 255 / 0.14);
+    --border-hairline: oklch(0.18 0.01 255 / 0.1);
+    --control-bg-hover: oklch(0.18 0.01 255 / 0.08);
+    --control-bg-active: oklch(0.18 0.01 255 / 0.14);
+    color: var(--ink-primary);
+  }
+  :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+    :is(
+      .studio-thread-tools-panel[data-browser-theme-tone='dark'] .studio-browser-toolbar,
+      .studio-browser-header[data-browser-theme-tone='dark']
+    ) {
+    --ink-primary: oklch(0.95 0.005 255);
+    --ink-secondary: oklch(0.8 0.008 255);
+    --ink-tertiary: oklch(0.68 0.008 255);
+    --ink-disabled: oklch(0.95 0.005 255 / 0.36);
+    --foreground: oklch(0.95 0.005 255);
+    --muted-foreground: oklch(0.76 0.008 255);
+    --surface-inset: oklch(0.98 0 0 / 0.09);
+    --border-interactive: oklch(0.98 0 0 / 0.18);
+    --border-default: oklch(0.98 0 0 / 0.16);
+    --border-hairline: oklch(0.98 0 0 / 0.12);
+    --control-bg-hover: oklch(0.98 0 0 / 0.12);
+    --control-bg-active: oklch(0.98 0 0 / 0.18);
+    color: var(--ink-primary);
+  }
+  :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+    .studio-thread-tools-panel[data-browser-theme-tone]
+    .studio-browser-toolbar {
+    border-bottom-color: var(--border-hairline);
+  }
+
   .studio-browser-settings {
     gap: var(--space-4);
     padding: var(--space-5);

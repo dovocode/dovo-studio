@@ -16,6 +16,7 @@ import {
   runtimeDefaultsSchema,
   decode,
   type RuntimeSnapshot,
+  type Task,
   type Workspace,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
@@ -42,6 +43,15 @@ function sameRepository(
     entries.every(([key, value]) => Object.hasOwn(b, key) && value === Reflect.get(b, key))
   )
 }
+const tasksWithArtifactCount = new WeakMap<Task, { count: number; task: Task }>()
+function withArtifactCount(task: Task, count: number): Task {
+  if (task.artifactCount === count) return task
+  const cached = tasksWithArtifactCount.get(task)
+  if (cached && cached.count === count) return cached.task
+  const next = { ...task, artifactCount: count }
+  tasksWithArtifactCount.set(task, { count, task: next })
+  return next
+}
 /** Derived Git/forge/icon fields can change independently of the stored workspace.
  * Reconcile them on every refresh, but reuse the immutable projection while unchanged. */
 function projectWorkspace(
@@ -64,19 +74,9 @@ function projectWorkspace(
       : items
   const artifactCounts = services.artifacts.countsByTask()
   const priorTasks = previousWorkspace?.tasks ?? source.tasks
-  const nextTasks = source.tasks.map((task, index) => {
-    const count = artifactCounts.get(task.id) ?? 0
-    const before = priorTasks[index]
-    if (
-      before &&
-      before.id === task.id &&
-      (before.artifactCount ?? 0) === count &&
-      previousSource?.tasks[index] === task
-    )
-      return before
-    if ((task.artifactCount ?? 0) === count && task.artifactCount !== undefined) return task
-    return { ...task, artifactCount: count }
-  })
+  const nextTasks = source.tasks.map((task) =>
+    withArtifactCount(task, artifactCounts.get(task.id) ?? 0),
+  )
   const stableTasks =
     nextTasks.length === priorTasks.length &&
     nextTasks.every((task, index) => task === priorTasks[index])
@@ -417,6 +417,7 @@ export function runtimeSnapshot(
       selectedWorkingChangeSupported: true,
       selectedCheckoutDiffSupported: true,
       savedCheckpointPreviewSupported: true,
+      fastPatchPreviewSupported: true,
       checkoutChangesRevisionSupported: true,
       workspaceReconciliationSupported: true,
       taskListUndoSupported: true,
@@ -617,6 +618,7 @@ export function runtimeSnapshot(
       studioPeerRegistrationEnabled: preferences.enableStudioPeerRegistration,
       remoteDesktopEnabled: preferences.enableRemoteDesktop,
       remoteDesktopSession: s.remoteDesktop.status(),
+      remoteDesktopStreamSupported: true,
       artifactsEnabled: preferences.enableArtifacts,
       codeReviewsEnabled: preferences.enableCodeReviews,
       autoProjectModelSelection: preferences.autoProjectModelSelection,
@@ -651,5 +653,85 @@ export function runtimeSnapshot(
       owner: device.owner,
     }
     return yield* serviceResult(snapshot)
+  })
+}
+
+/**
+ * Reproject an existing owner snapshot at the same store revision for a different `taskIds`
+ * selection without redoing repository icon/git enrichment, defaults decoding, or device/job lists.
+ */
+export function reprojectRuntimeSnapshot(
+  s: Services,
+  base: RuntimeSnapshot,
+  taskIds: readonly string[],
+  pagedHistory: boolean,
+  settledLimit: number | undefined,
+  checkpointMetadata: boolean,
+): Effect.Effect<RuntimeSnapshot, RuntimeFailure> {
+  return Effect.gen(function* () {
+    // Preserve scratch workspace async projection boundary (used by slow-navigation ordering tests).
+    yield* serviceResult(s.scratch.available())
+    if (s.store.version() !== base.revision) {
+      return yield* runtimeSnapshot(
+        s,
+        { id: 'owner', owner: true },
+        false,
+        taskIds,
+        pagedHistory,
+        settledLimit,
+        checkpointMetadata,
+      )
+    }
+    const localWorkspace = snapshotWorkspace(
+      s.store.publicWorkspace(),
+      {
+        publicTask: (id) => s.store.publicTask(id),
+        publicCompleteTasks: (reuse) => s.store.publicCompleteTasks(reuse),
+        publicPagedTask: (summary) =>
+          pagedSummaryTask(s.db, s.store.hydrateTaskFiles(summary), () => {
+            const page = s.store.historyPage(summary.id)
+            if (!page) throw new Error(`History for ${summary.id} could not be read.`)
+            return page
+          }),
+      },
+      {
+        overview: false,
+        taskIds,
+        pagedHistory,
+        checkpointMetadata,
+      },
+    )
+    const page =
+      settledLimit === undefined
+        ? undefined
+        : pagedWorkspace(localWorkspace, s.runtimeId, settledLimit, [
+            ...taskIds,
+            ...s.approvals.list().map((request) => request.taskId),
+            ...s.questions.list().map((request) => request.taskId),
+            ...s.secureInputs.list().map((request) => request.taskId),
+          ])
+    const storedWorkspace = page?.workspace ?? localWorkspace
+    const artifactCounts = s.artifacts.countsByTask()
+    const nextTasks = storedWorkspace.tasks.map((task) =>
+      withArtifactCount(task, artifactCounts.get(task.id) ?? 0),
+    )
+    const { olderSettled: _olderSettled, detailTaskIds: _detailTaskIds, ...rest } = base
+    return {
+      ...rest,
+      detailTaskIds: [...taskIds],
+      ...(page && settledLimit !== undefined
+        ? {
+            olderSettled: {
+              limit: settledLimit,
+              omitted: page.omitted,
+              threadKeys: page.threadKeys,
+            },
+          }
+        : {}),
+      workspace: {
+        ...base.workspace,
+        tasks: nextTasks,
+      },
+    }
   })
 }

@@ -234,7 +234,7 @@ class PageCdp {
             `Desktop browser command timed out: ${method}. Inspect the page before retrying an action.`,
           ),
         )
-      }, 10000)
+      }, 15000)
       this.pending.set(id, {
         resolve: (value) => {
           clearTimeout(timer)
@@ -391,10 +391,18 @@ async function actOnElement(
   const snapshot = snapshots.get(endpoint)
   const backendNodeId = snapshot?.refs.get(selector.slice(4))
   if (!snapshot || backendNodeId === undefined) throw staleBrowserRef()
-  const resolved = decode(
-    mutableStruct({ object: mutableStruct({ objectId: Schema.optional(Schema.String) }) }),
-    await cdp.send('DOM.resolveNode', { backendNodeId }),
-  )
+  let resolved: { object: { objectId?: string } }
+  try {
+    resolved = decode(
+      mutableStruct({ object: mutableStruct({ objectId: Schema.optional(Schema.String) }) }),
+      await cdp.send('DOM.resolveNode', { backendNodeId }),
+    )
+  } catch (error) {
+    if (error instanceof HttpError && /no node with given id/i.test(error.message)) {
+      throw staleBrowserRef()
+    }
+    throw error
+  }
   const objectId = resolved.object.objectId
   if (!objectId) throw staleBrowserRef()
   try {
@@ -473,9 +481,21 @@ async function runDesktopBrowserCommand(
       ['hover', 'drag', 'network'].includes(command.action)
     )
       throw new HttpError(409, 'Choose a runtime browser tab for this action.')
-    await cdp.send('Page.enable')
-    if (['navigate', 'back', 'forward', 'reload', 'close'].includes(command.action))
-      snapshots.delete(target.endpoint)
+    const isNav = ['navigate', 'back', 'forward', 'reload'].includes(command.action)
+    if (isNav) {
+      try {
+        await cdp.send('Page.enable')
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 504) {
+          authorize()
+          await delay(250)
+          await cdp.send('Page.enable')
+        } else {
+          throw error
+        }
+      }
+    }
+    if (isNav || command.action === 'close') snapshots.delete(target.endpoint)
     const loaded = () => withTimeout(cdp.onceEvent('Page.loadEventFired'), 10000)
     let scriptResult: unknown
     let matched: boolean | undefined

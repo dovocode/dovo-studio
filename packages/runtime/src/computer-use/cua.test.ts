@@ -304,3 +304,188 @@ it('keeps driver errors visible and never retries a failed action', async () => 
       .mock.calls.filter(([, args]) => args?.[0] === 'history' && args?.[1] === 'enable'),
   ).toHaveLength(1)
 })
+
+it('parses structured health report, updates, channel, extensions, cursor themes, and manifest mcpArgs', async () => {
+  const path = join(directory, binary())
+  await writeFile(path, '', { mode: 0o755 })
+  vi.mocked(exec).mockImplementation(async (_command, args) => {
+    const key = args?.join(' ') ?? ''
+    if (key === '--version') return { stdout: 'cua-driver 0.40.2\n', stderr: '' }
+    if (key === 'call health_report') {
+      return {
+        stdout: JSON.stringify({
+          schema_version: '1',
+          platform: 'darwin',
+          driver_version: '0.40.2',
+          overall: 'degraded',
+          checks: [
+            { name: 'daemon', status: 'pass', message: 'Daemon healthy' },
+            {
+              name: 'permissions',
+              status: 'fail',
+              message: 'Screen recording pending',
+              hint: 'Enable Screen Recording in System Settings',
+            },
+          ],
+        }),
+        stderr: '',
+      }
+    }
+    if (key === 'check-update --json') {
+      return {
+        stdout: JSON.stringify({
+          current_version: '0.40.2',
+          latest_version: '0.73.7',
+          update_available: true,
+          current_channel: 'stable',
+          selected_channel: 'stable',
+          release_notes_url: 'https://github.com/trycua/cua/releases/tag/v0.73.7',
+        }),
+        stderr: '',
+      }
+    }
+    if (key === 'channel status --json') {
+      return {
+        stdout: JSON.stringify({
+          current_channel: 'stable',
+          current_version: '0.40.2',
+          selected_channel: 'stable',
+        }),
+        stderr: '',
+      }
+    }
+    if (key === 'extension list --json') {
+      return {
+        stdout: JSON.stringify([
+          {
+            id: 'cua-perception',
+            display_name: 'Cua Perception',
+            description: 'OCR and UI parsing',
+            installed: true,
+            active_version: '0.40.2',
+            healthy: true,
+            detail: 'ready',
+          },
+        ]),
+        stderr: '',
+      }
+    }
+    if (key === 'cursor-theme list --json') {
+      return { stdout: JSON.stringify(['cua.default', 'cua.high-contrast']), stderr: '' }
+    }
+    if (key === 'manifest') {
+      return {
+        stdout: JSON.stringify({
+          mcp: { command: 'cua-driver', args: ['mcp', '--stdio'] },
+        }),
+        stderr: '',
+      }
+    }
+    return { stdout: 'ok', stderr: '' }
+  })
+
+  const check = await checkCua(path)
+  expect(check.available).toBe(true)
+  expect(check.healthReport).toMatchObject({
+    overall: 'degraded',
+    checks: [
+      { name: 'daemon', status: 'pass', message: 'Daemon healthy' },
+      {
+        name: 'permissions',
+        status: 'fail',
+        message: 'Screen recording pending',
+        hint: 'Enable Screen Recording in System Settings',
+      },
+    ],
+  })
+  expect(check.detail).toContain('Health report degraded')
+  expect(check.updateInfo).toMatchObject({
+    current_version: '0.40.2',
+    latest_version: '0.73.7',
+    update_available: true,
+  })
+  expect(check.channel).toMatchObject({ current_channel: 'stable', selected_channel: 'stable' })
+  expect(check.extensions).toHaveLength(1)
+  expect(check.extensions?.[0]?.id).toBe('cua-perception')
+  expect(check.cursorThemes).toEqual(['cua.default', 'cua.high-contrast'])
+  expect(check.mcpArgs).toEqual(['mcp', '--stdio'])
+
+  // Manifest mcpArgs are cached per binary path and reused by cuaAgentServer without calling exec.
+  vi.mocked(exec).mockClear()
+  const enabled = decode(commandsSchema, { cua: path, cuaEnabled: true })
+  expect(await cuaAgentServer(enabled, 'auto')).toMatchObject({
+    name: 'dovo_cua',
+    command: path,
+    args: ['mcp', '--stdio'],
+  })
+  expect(exec).not.toHaveBeenCalled()
+})
+
+it('runs new fixed cuaActions including update, channels, extensions, health, and platform guards', async () => {
+  const path = join(directory, binary())
+  await writeFile(path, '', { mode: 0o755 })
+  vi.mocked(exec).mockImplementation(async (_command, args) => ({
+    stdout: args?.[0] === '--version' ? 'cua-driver 0.40.2' : 'done',
+    stderr: '',
+  }))
+
+  await cuaAction(path, 'health')
+  expect(exec).toHaveBeenCalledWith(path, ['call', 'health_report'], expect.anything())
+
+  await cuaAction(path, 'check-update')
+  expect(exec).toHaveBeenCalledWith(
+    path,
+    ['check-update', '--no-cache', '--json'],
+    expect.anything(),
+  )
+
+  await cuaAction(path, 'update')
+  expect(exec).toHaveBeenCalledWith(
+    path,
+    ['update', '--apply'],
+    expect.objectContaining({ timeout: 120000 }),
+  )
+
+  await cuaAction(path, 'channel-nightly')
+  expect(exec).toHaveBeenCalledWith(
+    path,
+    ['channel', 'set', 'nightly', '--json'],
+    expect.anything(),
+  )
+
+  await cuaAction(path, 'extensions')
+  expect(exec).toHaveBeenCalledWith(path, ['extension', 'list', '--json'], expect.anything())
+})
+
+it.runIf(process.platform !== 'win32')(
+  'rejects Windows-only autostart actions on non-Windows runtimes',
+  async () => {
+    const path = join(directory, binary())
+    await writeFile(path, '', { mode: 0o755 })
+    vi.mocked(exec).mockResolvedValue({ stdout: 'cua-driver 0.40.2', stderr: '' })
+    await expect(cuaAction(path, 'autostart-enable')).rejects.toThrow('Windows')
+  },
+)
+
+it('caches parsed cuaSkillInstructions by file mtime and invalidates on update', async () => {
+  const skill = join(directory, 'cached-skill')
+  await mkdir(skill)
+  const skillFile = join(skill, 'SKILL.md')
+  await writeFile(skillFile, officialSkill)
+  const fakeCommand = join(directory, 'cua-cached-cmd')
+  vi.mocked(exec).mockResolvedValue({ stdout: skill, stderr: '' })
+
+  const first = await cuaSkillInstructions(fakeCommand)
+  const second = await cuaSkillInstructions(fakeCommand)
+  expect(first).toBe(second)
+  expect(first).toContain('Use accessibility targets')
+  // Only one skills path probe + readFile on repeated calls with unchanged mtime.
+  expect(vi.mocked(exec).mock.calls.filter(([cmd]) => cmd === fakeCommand)).toHaveLength(2)
+
+  // Update SKILL.md with distinct content and a newer mtime.
+  const updated = `---\nname: cua-driver\ndescription: Updated\n---\nFresh Cua workflow instructions.\n`
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  await writeFile(skillFile, updated)
+  const third = await cuaSkillInstructions(fakeCommand)
+  expect(third).toContain('Fresh Cua workflow instructions.')
+})

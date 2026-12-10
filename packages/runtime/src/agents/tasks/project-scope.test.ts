@@ -124,3 +124,36 @@ it('prioritizes request-relevant components and marks partial discovery within a
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it('caches repo discovery across prompts and invalidates immediately when the root directory changes', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dovo-scope-cache-')))
+  try {
+    await mkdir(join(root, 'packages/billing'), { recursive: true })
+    await writeFile(join(root, 'package.json'), '{"name":"cached-workspace"}')
+    await writeFile(join(root, 'packages/billing/package.json'), '{"name":"billing-core"}')
+    const first = await projectScopeContext(
+      [{ id: 'app', name: 'Workspace', path: root, branch: 'main' }],
+      new AbortController().signal,
+      'billing',
+    )
+    const second = await projectScopeContext(
+      [{ id: 'app', name: 'Workspace', path: root, branch: 'main' }],
+      new AbortController().signal,
+      'different prompt',
+    )
+    expect(first.projects[0]?.inspection).toMatchObject({ available: true })
+    expect(second.projects[0]?.inspection).toMatchObject({ available: true })
+    // Adding a root entry updates root directory mtime/ctime and invalidates the cache immediately.
+    await mkdir(join(root, 'new-service'))
+    const third = await projectScopeContext(
+      [{ id: 'app', name: 'Workspace', path: root, branch: 'main' }],
+      new AbortController().signal,
+      'new-service',
+    )
+    const inspection = third.projects[0]!.inspection
+    if (!inspection.available) throw new Error(inspection.error)
+    expect(inspection.evidence).toContain('new-service/')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

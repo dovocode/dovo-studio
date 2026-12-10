@@ -1,11 +1,14 @@
 import { Button } from '@dovo/studio-ui'
-import { CheckpointDiff } from './saved-file-diff'
+import { CheckpointDiff, HighlightedCodeExcerpt } from './saved-file-diff'
 import { EditableCsvViewer, InteractiveJupyterViewer } from './rich-data-viewers'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Schema } from 'effect'
 import {
+  AUTO_HIGHLIGHT_DIFF_LIMIT,
+  canAutoHighlightPreview,
   filePreviewLabel,
   filePreviewIdentity,
+  filePreviewMaxSideSize,
   changedFileFingerprint,
   filePreviewSchema,
   fileSizeLabel,
@@ -41,7 +44,9 @@ export function SavedFilePreview({
 }) {
   const { request, activeRuntimeId, connection, connected, readCache, snapshot } = useWorkspace()
   const { repositoryId, terminalId } = workspaceCheckout ?? {}
-  const [fullKey, setFullKey] = useState('')
+  const [manualFullKey, setManualFullKey] = useState('')
+  const [autoUpgradeKey, setAutoUpgradeKey] = useState('')
+  const [compactKey, setCompactKey] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [addedToDraft, setAddedToDraft] = useState(false)
   const [richView, setRichView] = useState(false)
@@ -49,6 +54,7 @@ export function SavedFilePreview({
     setAddedToDraft(false)
     setRichView(false)
   }, [file.path, taskId])
+
   const ownerKey = JSON.stringify([
     activeRuntimeId,
     connection?.address,
@@ -65,13 +71,30 @@ export function SavedFilePreview({
     sideThreadSnapshot?.after,
     file.path,
   ])
-  const full = fullKey === ownerKey
   const { path, before, after } = file
   const checkpointFingerprint = file.preview?.savedCheckpoint?.fingerprint
   const checkpointKey =
     checkpointFingerprint && taskId && turnId
       ? savedCheckpointPreviewKey(taskId, turnId, checkoutId, path, checkpointFingerprint)
       : undefined
+  const supportsFastPatch = snapshot?.fastPatchPreviewSupported === true
+  const metadataAutoEligible = canAutoHighlightPreview(file.preview)
+  const knownMetadataSizes = Boolean(file.preview?.before || file.preview?.after)
+  const forcedCompact = compactKey === ownerKey
+  const manualFull = manualFullKey === ownerKey
+  const autoUpgradedFull = autoUpgradeKey === ownerKey
+  const autoPatchOnly =
+    !forcedCompact && !manualFull && !checkpointKey && supportsFastPatch && metadataAutoEligible
+  const autoLegacyFull =
+    !forcedCompact &&
+    !manualFull &&
+    !checkpointKey &&
+    !supportsFastPatch &&
+    metadataAutoEligible &&
+    knownMetadataSizes
+  const full = manualFull || autoUpgradedFull || autoLegacyFull
+  const patchOnly = autoPatchOnly
+
   // Review progress can recreate equal file objects after a request flushes workspace edits.
   // Track saved content, not those object identities, so the read can settle.
   const contentKey = useMemo(
@@ -84,7 +107,7 @@ export function SavedFilePreview({
     filePreviewIdentity(file.preview),
     file.workingRevision,
   ])
-  const key = JSON.stringify([scope, full, attempt])
+  const key = JSON.stringify([scope, full, patchOnly, attempt])
   const [result, setResult] = useState<{
     key: string
     cache: typeof readCache
@@ -94,13 +117,21 @@ export function SavedFilePreview({
   const [compact, setCompact] = useState<{ scope: string; preview: FilePreview } | null>(null)
   const current =
     result?.key === key && (!checkpointKey || result.cache === readCache) ? result : null
-  const preview = current?.preview ?? (full && compact?.scope === scope ? compact.preview : null)
+  const preview =
+    current?.preview ?? ((full || patchOnly) && compact?.scope === scope ? compact.preview : null)
   const completeText =
     preview &&
     [preview.before, preview.after].every(
       (side) => !side || (side.kind === 'text' && !side.truncated),
     )
-  const diff = useMemo(
+  const hasFullText = Boolean(
+    completeText &&
+    (!preview.before || preview.before.text !== undefined) &&
+    (!preview.after || preview.after.text !== undefined),
+  )
+  const hasPatchDiff = Boolean(completeText && preview.patch !== undefined)
+
+  const diff = useMemo<ChangedFile | null>(
     () =>
       completeText
         ? {
@@ -113,43 +144,121 @@ export function SavedFilePreview({
     [completeText, preview, file.path],
   )
   const error = current?.error ?? ''
-  useEffect(() => {
-    let active = true
-    if (!taskId && !repositoryId) return
-    let endpoint = '/api/tasks/file/preview'
-    let input: object = {
-      id: taskId,
+
+  const buildRequest = useCallback(
+    (mode: { full: boolean; patchOnly: boolean }) => {
+      let endpoint = '/api/tasks/file/preview'
+      let input: object = {
+        id: taskId,
+        path,
+        turnId,
+        checkoutId,
+        working,
+        branchComparison,
+        full: mode.full,
+        ...(mode.patchOnly ? { patchOnly: true } : {}),
+        checkpointFingerprint: checkpointKey ? checkpointFingerprint : undefined,
+      }
+      if (terminalId) {
+        endpoint = '/api/terminals/workspace/changes'
+        input = {
+          id: terminalId,
+          path,
+          full: mode.full,
+          ...(mode.patchOnly ? { patchOnly: true } : {}),
+        }
+      } else if (repositoryId) {
+        endpoint = '/api/scm/file-preview'
+        input = {
+          repositoryId,
+          path,
+          full: mode.full,
+          ...(mode.patchOnly ? { patchOnly: true } : {}),
+          comparison: 'working',
+        }
+      } else if (sideThreadSnapshot) {
+        endpoint = '/api/tasks/side-thread/file-preview'
+        input = {
+          id: taskId,
+          path,
+          ...sideThreadSnapshot,
+          full: mode.full,
+          ...(mode.patchOnly ? { patchOnly: true } : {}),
+        }
+      } else if (commitSha) {
+        endpoint = '/api/tasks/commits/file-preview'
+        input = {
+          id: taskId,
+          path,
+          checkoutId,
+          full: mode.full,
+          ...(mode.patchOnly ? { patchOnly: true } : {}),
+          sha: commitSha,
+        }
+      }
+      return { endpoint, input }
+    },
+    [
+      taskId,
       path,
       turnId,
       checkoutId,
       working,
       branchComparison,
-      full,
-      checkpointFingerprint: checkpointKey ? checkpointFingerprint : undefined,
-    }
-    if (terminalId) {
-      endpoint = '/api/terminals/workspace/changes'
-      input = { id: terminalId, path, full }
-    } else if (repositoryId) {
-      endpoint = '/api/scm/file-preview'
-      input = { repositoryId, path, full, comparison: 'working' }
-    } else if (sideThreadSnapshot) {
-      endpoint = '/api/tasks/side-thread/file-preview'
-      input = { id: taskId, path, ...sideThreadSnapshot, full }
-    } else if (commitSha) {
-      endpoint = '/api/tasks/commits/file-preview'
-      input = { id: taskId, path, checkoutId, full, sha: commitSha }
-    }
+      checkpointKey,
+      checkpointFingerprint,
+      terminalId,
+      repositoryId,
+      sideThreadSnapshot,
+      commitSha,
+    ],
+  )
+
+  const fullFilesCache = useRef<{
+    scope: string
+    promise: Promise<{ before: string; after: string }>
+  } | null>(null)
+  const loadFullFiles = useCallback(() => {
+    if (fullFilesCache.current?.scope === scope) return fullFilesCache.current.promise
+    const { endpoint, input } = buildRequest({ full: true, patchOnly: false })
+    const promise = request(endpoint, input, filePreviewSchema).then((loaded) => ({
+      before: loaded.before?.text ?? '',
+      after: loaded.after?.text ?? '',
+    }))
+    fullFilesCache.current = { scope, promise }
+    void promise.catch(() => {
+      if (fullFilesCache.current?.promise === promise) fullFilesCache.current = null
+    })
+    return promise
+  }, [scope, buildRequest, request])
+
+  useEffect(() => {
+    let active = true
+    if (!taskId && !repositoryId) return
+    const { endpoint, input } = buildRequest({ full, patchOnly })
     const load = () =>
       active ? request(endpoint, input, filePreviewSchema) : Promise.resolve(null)
     const pending = checkpointKey
       ? readSavedCheckpointPreview(readCache, checkpointKey, connected ? load : undefined)
       : load()
     void pending.then(
-      (result) => {
+      (loaded) => {
         if (!active) return
-        if (!full && result && !checkpointKey) setCompact({ scope, preview: result })
-        setResult({ key, cache: readCache, preview: result, error: '' })
+        if (!full && !patchOnly && loaded && !checkpointKey) setCompact({ scope, preview: loaded })
+        // Older runtimes without fastPatchPreviewSupported may not include sizes on `deferred`
+        // metadata; once the compact response reports <= 2 MB per side, auto-load the full diff.
+        if (
+          !forcedCompact &&
+          !full &&
+          !patchOnly &&
+          !checkpointKey &&
+          loaded &&
+          [loaded.before, loaded.after].some((side) => side?.kind === 'text' && side.truncated) &&
+          filePreviewMaxSideSize(loaded) <= AUTO_HIGHLIGHT_DIFF_LIMIT
+        ) {
+          setAutoUpgradeKey(ownerKey)
+        }
+        setResult({ key, cache: readCache, preview: loaded, error: '' })
       },
       (cause: unknown) => {
         if (active)
@@ -165,25 +274,21 @@ export function SavedFilePreview({
       active = false
     }
   }, [
+    buildRequest,
     request,
     readCache,
     connected,
-    checkpointFingerprint,
     checkpointKey,
     taskId,
-    turnId,
-    commitSha,
-    checkoutId,
-    working,
-    file.path,
+    repositoryId,
     key,
     scope,
     full,
-    branchComparison,
-    repositoryId,
-    terminalId,
-    path,
+    patchOnly,
+    forcedCompact,
+    ownerKey,
   ])
+
   const lowerPath = file.path.toLowerCase()
   const isDelimited = lowerPath.endsWith('.csv') || lowerPath.endsWith('.tsv')
   const isNotebook = lowerPath.endsWith('.ipynb')
@@ -191,8 +296,26 @@ export function SavedFilePreview({
     snapshot?.richDataViewersSupported === true &&
     Boolean(diff && current?.preview && (isDelimited || isNotebook))
 
-  if (diff && current?.preview) {
-    if (canRichView && richView) {
+  const draftAction = taskId ? (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="h-6 px-2 text-[0.6875rem]"
+      onClick={() => {
+        window.dispatchEvent(
+          new CustomEvent('dovo:append-draft', {
+            detail: { taskId, text: `@${path}` },
+          }),
+        )
+        setAddedToDraft(true)
+      }}
+    >
+      {addedToDraft ? 'Added to draft' : 'Add to draft'}
+    </Button>
+  ) : null
+
+  if (diff && current?.preview && (hasPatchDiff || hasFullText)) {
+    if (canRichView && richView && hasFullText) {
       return (
         <div className="space-y-3 p-4 text-xs">
           <div className="flex items-center justify-between gap-2">
@@ -234,29 +357,58 @@ export function SavedFilePreview({
         </div>
       )
     }
-    const diffNode =
-      checkpointKey && renderCheckpointDiff ? (
-        renderCheckpointDiff({
-          ...file,
-          before: diff.before,
-          after: diff.after,
-          preview: undefined,
-        })
-      ) : (
-        <CheckpointDiff file={diff} />
-      )
-    if (!canRichView) return diffNode
-    return (
-      <div className="space-y-2">
-        <div className="flex justify-end px-4 pt-2">
-          <Button size="sm" variant="outline" onClick={() => setRichView(true)}>
-            {isNotebook ? 'Open notebook view' : 'Open table view'}
-          </Button>
+
+    const richViewAction = canRichView ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-6 px-2 text-[0.6875rem]"
+        onClick={() => {
+          if (!hasFullText) setManualFullKey(ownerKey)
+          setRichView(true)
+        }}
+      >
+        {isNotebook ? 'Open notebook view' : 'Open table view'}
+      </Button>
+    ) : null
+
+    const headerActions = (
+      <>
+        {richViewAction}
+        {draftAction}
+      </>
+    )
+
+    if (checkpointKey && renderCheckpointDiff && hasFullText) {
+      const diffNode = renderCheckpointDiff({
+        ...file,
+        before: diff.before,
+        after: diff.after,
+        preview: undefined,
+      })
+      if (!canRichView) return diffNode
+      return (
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="flex shrink-0 justify-end border-b bg-muted/20 px-3 py-1.5">
+            {richViewAction}
+          </div>
+          <div className="min-h-0 flex-1">{diffNode}</div>
         </div>
-        {diffNode}
-      </div>
+      )
+    }
+
+    return (
+      <CheckpointDiff
+        file={diff}
+        patch={hasPatchDiff ? current.preview.patch : undefined}
+        beforeSize={current.preview.before?.size ?? file.preview?.before?.size}
+        afterSize={current.preview.after?.size ?? file.preview?.after?.size}
+        loadFullFiles={hasPatchDiff && !hasFullText ? loadFullFiles : undefined}
+        headerActions={headerActions}
+      />
     )
   }
+
   if (checkpointKey) {
     return (
       <div className="space-y-3 p-4 text-xs">
@@ -270,121 +422,138 @@ export function SavedFilePreview({
             </Button>
           </>
         ) : (
-          <p role="status">
+          <p role="status" className="text-muted-foreground">
             {current && !connected ? 'Reconnect to open this file.' : 'Loading full diff…'}
           </p>
         )}
       </div>
     )
   }
+
+  const truncatedText = Boolean(
+    current?.preview &&
+    [current.preview.before, current.preview.after].some(
+      (side) => side?.kind === 'text' && side.truncated,
+    ),
+  )
+  const overAutoLimit = filePreviewMaxSideSize(preview ?? file.preview) > AUTO_HIGHLIGHT_DIFF_LIMIT
+
   return (
-    <div className="space-y-3 p-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground">
-          {filePreviewLabel(file)} ·{' '}
-          {working
-            ? 'Current working checkout · preview only.'
-            : file.preview?.kind === 'submodule' ||
-                preview?.before?.kind === 'submodule' ||
-                preview?.after?.kind === 'submodule'
-              ? 'Submodule commit references saved in Git.'
-              : 'Full contents saved in Git.'}
-        </p>
-        {taskId && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              window.dispatchEvent(
-                new CustomEvent('dovo:append-draft', {
-                  detail: { taskId, text: `@${path}` },
-                }),
-              )
-              setAddedToDraft(true)
-            }}
-          >
-            {addedToDraft ? 'Added to draft' : 'Add to draft'}
-          </Button>
+    <div className="flex h-full min-h-0 flex-col overflow-auto">
+      <div className="space-y-3 p-4 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-muted-foreground">
+            {filePreviewLabel(file)} ·{' '}
+            {working
+              ? 'Current working checkout · preview only.'
+              : file.preview?.kind === 'submodule' ||
+                  preview?.before?.kind === 'submodule' ||
+                  preview?.after?.kind === 'submodule'
+                ? 'Submodule commit references saved in Git.'
+                : 'Full contents saved in Git.'}
+          </p>
+          {draftAction}
+        </div>
+        {error ? (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        ) : !current && (taskId || repositoryId) ? (
+          <p role="status" className="text-muted-foreground">
+            {full ? 'Loading full diff…' : patchOnly ? 'Loading diff…' : 'Loading compact preview…'}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {(truncatedText || error) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setCompactKey('')
+                setManualFullKey(ownerKey)
+                setAttempt((value) => value + 1)
+              }}
+            >
+              {full ? 'Retry full diff' : 'Load full diff'}
+            </Button>
+          )}
+          {full && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setManualFullKey('')
+                setAutoUpgradeKey('')
+                setCompactKey(ownerKey)
+              }}
+            >
+              Show compact preview
+            </Button>
+          )}
+        </div>
+        {full && (current?.preview?.before?.truncated || current?.preview?.after?.truncated) && (
+          <p className="text-muted-foreground">
+            This computer returned only a compact preview. Update it to load larger text diffs.
+          </p>
         )}
-      </div>
-      {error ? (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      ) : !current && (taskId || repositoryId) ? (
-        <p role="status">{full ? 'Loading full diff…' : 'Loading compact preview…'}</p>
-      ) : null}
-      {((current?.preview &&
-        [current.preview.before, current.preview.after].some(
-          (side) => side?.kind === 'text' && side.truncated,
-        )) ||
-        error) && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            setFullKey(ownerKey)
-            setAttempt((value) => value + 1)
-          }}
-        >
-          {full ? 'Retry full diff' : 'Load full diff'}
-        </Button>
-      )}
-      {full && (current?.preview?.before?.truncated || current?.preview?.after?.truncated) && (
-        <p className="text-muted-foreground">
-          This computer returned only a compact preview. Update it to load larger text diffs.
-        </p>
-      )}
-      {full && (
-        <Button size="sm" variant="ghost" onClick={() => setFullKey('')}>
-          Show compact preview
-        </Button>
-      )}
-      {(full || preview?.before?.truncated || preview?.after?.truncated) && (
-        <p className="text-muted-foreground">
-          Text diffs support up to 8 MB per side.{' '}
-          {working ? 'The working file is unchanged.' : 'Full snapshots remain saved.'}
-        </p>
-      )}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {(['before', 'after'] as const).map((name) => {
-          const side = preview?.[name]
-          const metadata = file.preview?.[name]
-          return (
-            <section key={name} className="min-w-0 rounded-md border p-3">
-              <p className="mb-2 font-medium">
-                {name === 'before' ? 'Before' : 'After'}
-                {(side || metadata) && side?.kind !== 'submodule' && metadata?.mode !== '160000'
-                  ? ` · ${fileSizeLabel(side?.size ?? metadata?.size ?? 0)}`
-                  : ''}
-              </p>
-              {side?.image ? (
-                <img
-                  src={side.image}
-                  alt={`${name} preview of ${file.path}`}
-                  className="max-h-96 max-w-full object-contain"
-                />
-              ) : side?.text !== undefined ? (
-                <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all font-mono">
-                  {side.text || '(empty file)'}
-                </pre>
-              ) : side ? (
-                <p className="text-muted-foreground">
-                  {side.notice ?? 'Binary contents saved. No text preview.'}
-                </p>
-              ) : preview ? (
-                <p className="text-muted-foreground">File absent.</p>
-              ) : metadata ? (
-                <p className="break-all font-mono text-muted-foreground">{metadata.hash}</p>
-              ) : null}
-              {side?.truncated && (
-                <p className="mt-2 text-muted-foreground">
-                  First 64 KB shown. Load the full diff to compare changes beyond this preview.
-                </p>
-              )}
-            </section>
-          )
-        })}
+        {(full || truncatedText) && (
+          <p className="text-muted-foreground">
+            {overAutoLimit
+              ? 'Files over 2 MB show a compact preview automatically. Full text diffs support up to 8 MB per side.'
+              : 'Text diffs support up to 8 MB per side.'}{' '}
+            {working ? 'The working file is unchanged.' : 'Full snapshots remain saved.'}
+          </p>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(['before', 'after'] as const).map((name) => {
+            const side = preview?.[name]
+            const metadata = file.preview?.[name]
+            const size = side?.size ?? metadata?.size ?? 0
+            const showSize =
+              (side || metadata) && side?.kind !== 'submodule' && metadata?.mode !== '160000'
+            return (
+              <section key={name} className="min-w-0 overflow-hidden rounded-md border">
+                <div className="flex items-center justify-between gap-2 border-b bg-muted/20 px-3 py-2">
+                  <p className="font-medium">
+                    {name === 'before' ? 'Before' : 'After'}
+                    {showSize ? ` · ${fileSizeLabel(size)}` : ''}
+                  </p>
+                  {side?.truncated && (
+                    <span className="text-[0.6875rem] text-muted-foreground">First 64 KB</span>
+                  )}
+                </div>
+                {side?.image ? (
+                  <div className="p-3">
+                    <img
+                      src={side.image}
+                      alt={`${name} preview of ${file.path}`}
+                      className="max-h-96 max-w-full object-contain"
+                    />
+                  </div>
+                ) : side?.text !== undefined ? (
+                  <HighlightedCodeExcerpt
+                    path={file.path}
+                    contents={side.text}
+                    label={`${name} preview of ${file.path}`}
+                  />
+                ) : side ? (
+                  <p className="p-3 text-muted-foreground">
+                    {side.notice ?? 'Binary contents saved. No text preview.'}
+                  </p>
+                ) : preview ? (
+                  <p className="p-3 text-muted-foreground">File absent.</p>
+                ) : metadata ? (
+                  <p className="break-all p-3 font-mono text-muted-foreground">{metadata.hash}</p>
+                ) : null}
+                {side?.truncated && (
+                  <p className="border-t bg-muted/10 px-3 py-2 text-[0.6875rem] text-muted-foreground">
+                    First 64 KB shown. Load the full diff to compare changes beyond this preview.
+                  </p>
+                )}
+              </section>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

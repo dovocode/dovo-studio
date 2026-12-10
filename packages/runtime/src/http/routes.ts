@@ -4,6 +4,7 @@ import {
   resolveTaskAgent,
   studioExtensionCommandSchema,
   studioSourcePolicyRequestSchema,
+  syncTicketRequestSchema,
   taskCheckpointRequestSchema,
   type UsageRosterEntry,
 } from '@dovo/protocol'
@@ -36,7 +37,11 @@ import { usageHubs } from './endpoints/usage-hubs.js'
 import { peerConfigSchema } from '@dovo/protocol'
 import { sharingWriterConfigSchema } from '@dovo/protocol'
 import { threadReplicaReadSchema } from '@dovo/protocol'
-import { remoteDesktopRequestSchema, remoteDesktopUnlockSchema } from '@dovo/protocol'
+import {
+  remoteDesktopRequestSchema,
+  remoteDesktopStreamTicketSchema,
+  remoteDesktopUnlockSchema,
+} from '@dovo/protocol'
 import { serveRetrieval } from '../retrieval/host.js'
 import { retrievalRequestSchema } from '../retrieval/request.js'
 import { pullPeerScopeSchema } from '../retrieval/pulls.js'
@@ -87,6 +92,7 @@ import {
   linearIssueActionSchema,
 } from '@dovo/protocol'
 import { agentBrowserRequestSchema } from '../previews/agent-browser.js'
+import { runBrowserBatch } from '../previews/agent-browser-batch.js'
 import {
   saveAgentBrowserDownload,
   uploadAgentBrowserFiles,
@@ -419,7 +425,9 @@ export function route(
         throw new HttpError(403, 'Account access requires an authorized Dovo Connect tunnel')
       if (
         method === 'POST' &&
-        (path === '/api/remote-desktop' || path === '/api/remote-desktop/unlock-ticket')
+        (path === '/api/remote-desktop' ||
+          path === '/api/remote-desktop/unlock-ticket' ||
+          path === '/api/remote-desktop/stream-ticket')
       ) {
         if (run || request.headers['x-dovo-agent-access'] === '1')
           throw new HttpError(403, 'Remote desktop is available only to paired human clients.')
@@ -433,9 +441,17 @@ export function route(
           s.remoteDesktop.authorizeUnlock(id, device.id, () => s.devices.authenticate(token))
           return { ticket: s.tickets.issue(token, `remote-desktop-unlock:${id}`) }
         }
+        if (path === '/api/remote-desktop/stream-ticket') {
+          const { id } = decode(
+            remoteDesktopStreamTicketSchema,
+            yield* serviceResult(body(request, 4096)),
+          )
+          s.remoteDesktop.authorizeStream(id, device.id, () => s.devices.authenticate(token))
+          return { ticket: s.tickets.issue(token, `remote-desktop-stream:${id}`) }
+        }
         const input = decode(
           remoteDesktopRequestSchema,
-          yield* serviceResult(body(request, 16 * 1024)),
+          yield* serviceResult(body(request, 128 * 1024)),
         )
         return yield* serviceResult(
           s.remoteDesktop.request(
@@ -2155,6 +2171,14 @@ export function route(
         }
         if (command.action === 'save_download')
           return yield* serviceResult(saveAgentBrowserDownload(s, taskId, command, authorize))
+        if (command.action === 'batch')
+          return yield* serviceResult(
+            runBrowserBatch(
+              command.steps,
+              (step) => s.browsers.agentCommand(taskId, step, authorize),
+              authorize,
+            ),
+          )
         return yield* serviceResult(s.browsers.agentCommand(taskId, command, authorize))
       }
       if (method === 'POST' && path === '/api/previews/browser/local-preview/ticket') {
@@ -2492,7 +2516,7 @@ export function route(
               0,
             ).pipe(Schema.withDecodingDefaultType(Effect.sync(() => 0))),
           }),
-          yield* serviceResult(body(request)),
+          yield* serviceResult(body(request, 8192)),
         )
         const activity = s.activity.list(input.query, input.kind, input.offset, input.scope)
         return yield* serviceResult(
@@ -2539,40 +2563,51 @@ export function route(
           url.searchParams.get('format') === '4' && url.searchParams.get('subscriptions') === 'live'
             ? url.searchParams.get('incremental') === '1'
               ? url.searchParams.get('files') === '1'
-                ? '7'
+                ? url.searchParams.get('collections') === '1'
+                  ? '8'
+                  : '7'
                 : '6'
               : '5'
             : url.searchParams.get('format')
         const tasks =
-          format === '4' || format === '5' || format === '6' || format === '7'
+          format === '4' || format === '5' || format === '6' || format === '7' || format === '8'
             ? syncTasks(url)
             : undefined
+        const autoResume = url.searchParams.get('autoResume') === '1'
+        const initialSync = autoResume
+          ? decode(syncTicketRequestSchema, yield* serviceResult(body(request, 4096)))
+          : undefined
         return {
           runtimeInstanceId: s.instanceId,
           ticket: s.tickets.issue(
             token,
-            format === '7'
-              ? 'runtime-sync-7'
-              : format === '6'
-                ? 'runtime-sync-6'
-                : format === '5'
-                  ? 'runtime-sync-5'
-                  : format === '4'
-                    ? 'runtime-sync-4'
-                    : format === '3'
-                      ? 'runtime-sync-3'
-                      : format === '2'
-                        ? 'runtime-sync-2'
-                        : 'runtime-sync',
+            format === '8'
+              ? 'runtime-sync-8'
+              : format === '7'
+                ? 'runtime-sync-7'
+                : format === '6'
+                  ? 'runtime-sync-6'
+                  : format === '5'
+                    ? 'runtime-sync-5'
+                    : format === '4'
+                      ? 'runtime-sync-4'
+                      : format === '3'
+                        ? 'runtime-sync-3'
+                        : format === '2'
+                          ? 'runtime-sync-2'
+                          : 'runtime-sync',
             undefined,
             tasks,
             url.searchParams.get('history') === 'paged',
             settledLimit(),
             !!tasks && url.searchParams.get('checkpoints') === 'metadata',
+            initialSync,
           ),
           // The initial resume always ends with an ordered heartbeat for its final cursor.
           resumeHeartbeat: true,
-          ...(format === '4' || format === '5' || format === '6' || format === '7'
+          ...(autoResume ? { autoResume: true as const } : {}),
+          identityProbe: true as const,
+          ...(format === '4' || format === '5' || format === '6' || format === '7' || format === '8'
             ? { format: Number(format) }
             : {}),
         }
@@ -2687,7 +2722,7 @@ export function route(
           s.tasks.prepareRestart(
             decode(
               mutableStruct({ resumeInterrupted: Schema.optional(Schema.Boolean) }),
-              yield* serviceResult(body(request)),
+              yield* serviceResult(body(request, 4096)),
             ).resumeInterrupted,
           ),
         )

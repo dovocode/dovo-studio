@@ -1,4 +1,5 @@
 import { useVerifiedRead } from '../../connections/verified-read'
+import { jiraPromiseReader } from '@dovo/studio-core/jira-reads'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useCallback, useEffect, useRef } from 'react'
 import { Effect, Schema } from 'effect'
@@ -78,14 +79,49 @@ export function usePullPipelineRuns({
       setBusy(true)
       setError('')
       try {
-        const options =
-          !refresh && capabilities.current?.key === optionsKey
-            ? capabilities.current.value
-            : await readRequest(
+        const read = jiraPromiseReader(readCache ?? request, ownerKey, (path, input, schema) =>
+          readRequest(path, (input ?? {}) as Record<string, unknown>, schema),
+        )
+        const needsOptions = refresh || capabilities.current?.key !== optionsKey
+        const readPage = (pageCursor?: string) =>
+          read(
+            '/api/scm/work/pipelines/list',
+            {
+              repositoryId,
+              sha,
+              cursor: pageCursor,
+              refresh,
+            },
+            forgePipelinePageSchema,
+          )
+        let options: typeof forgeWorkOptionsSchema.Type
+        let prefetchedPage:
+          | { ok: true; value: typeof forgePipelinePageSchema.Type }
+          | { ok: false; error: unknown }
+          | undefined
+        if (needsOptions && !cursor) {
+          const [loadedOptions, loadedPage] = await Promise.all([
+            read(
+              '/api/scm/work/options',
+              { repositoryId, area: 'pipelines', refresh },
+              forgeWorkOptionsSchema,
+            ),
+            readPage(undefined).then(
+              (value) => ({ ok: true as const, value }),
+              (error: unknown) => ({ ok: false as const, error }),
+            ),
+          ])
+          options = loadedOptions
+          prefetchedPage = loadedPage
+        } else {
+          options = needsOptions
+            ? await read(
                 '/api/scm/work/options',
-                { repositoryId, area: 'pipelines' },
+                { repositoryId, area: 'pipelines', refresh },
                 forgeWorkOptionsSchema,
               )
+            : capabilities.current!.value
+        }
         if (current !== generation.current) return
         capabilities.current = { key: optionsKey, value: options }
         setNotice(options.pipelineNotice ?? '')
@@ -99,27 +135,20 @@ export function usePullPipelineRuns({
           )
           return
         }
-        let page = await readRequest(
-          '/api/scm/work/pipelines/list',
-          {
-            repositoryId,
-            sha,
-            cursor,
-            refresh,
-          },
-          forgePipelinePageSchema,
-        )
+        let page = prefetchedPage
+          ? prefetchedPage.ok
+            ? prefetchedPage.value
+            : (() => {
+                throw prefetchedPage.error
+              })()
+          : await readPage(cursor)
         if (current !== generation.current) return
         const matches = page.items.filter((run) => run.sha.toLowerCase() === sha.toLowerCase())
         let pages = 1
         // Poll all pages the viewer has opened. Replacing the list with page one on every
         // tick makes older runs disappear while someone is choosing one to inspect.
         while (!cursor && page.next && pages < depth.current) {
-          const nextPage = await readRequest(
-            '/api/scm/work/pipelines/list',
-            { repositoryId, sha, cursor: page.next, refresh },
-            forgePipelinePageSchema,
-          )
+          const nextPage = await readPage(page.next)
           if (current !== generation.current) return
           matches.push(
             ...nextPage.items.filter((run) => run.sha.toLowerCase() === sha.toLowerCase()),

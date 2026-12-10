@@ -225,10 +225,7 @@ try {
     }
     if (mobile) {
       assert.equal(await page.evaluate(() => window.listInverted), true)
-      assert.deepEqual(await page.evaluate(() => window.listAnchor), {
-        minIndexForVisible: 0,
-        autoscrollToTopThreshold: 0,
-      })
+      assert.equal(await page.evaluate(() => window.listAnchor), undefined)
       await page.evaluate(
         () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       )
@@ -734,6 +731,52 @@ try {
         await page.getByRole('button', { name: 'Filter Docs: 1 files', exact: true }).count(),
         0,
       )
+      // An active empty turn shows one startup/working indicator without duplicate body prose.
+      await page.evaluate(() => {
+        window.setTask((task) => ({
+          ...task,
+          status: 'running',
+          runPhase: 'provider',
+          activeRunId: 'empty-running',
+          runAttempt: {
+            inputMessageIds: ['req-running'],
+            promptAccepted: false,
+            providerStartup: 'resuming-session',
+          },
+          messages: [
+            { id: 'req-running', turnId: 'empty-running', role: 'user', text: 'Next step' },
+            { id: 'reply-running', turnId: 'empty-running', role: 'assistant', text: '' },
+          ],
+          turns: [
+            {
+              id: 'empty-running',
+              runId: 'empty-running',
+              assistantId: 'reply-running',
+              agentId: 'agent',
+              provider: 'codex',
+              model: '',
+              status: 'running',
+              startedAt: new Date(Date.now() - 5000).toISOString(),
+            },
+          ],
+        }))
+      })
+      await page.getByText('Resuming agent session…', { exact: true }).waitFor()
+      assert.equal(await page.getByText('Working…', { exact: true }).count(), 0)
+      await page.evaluate(() => {
+        window.setTask((task) => ({
+          ...task,
+          runAttempt: {
+            inputMessageIds: ['req-running'],
+            promptAccepted: false,
+            providerStartup: 'sending-prompt',
+          },
+        }))
+      })
+      await page.getByText(/^Working for /).waitFor()
+      assert.equal(await page.getByText('Resuming agent session…', { exact: true }).count(), 0)
+      assert.equal(await page.getByText('Sending message to agent…', { exact: true }).count(), 0)
+      assert.equal(await page.getByText('Working…', { exact: true }).count(), 0)
       // An empty recent window must still allow older history to load after list layout.
       await page.evaluate(() => {
         window.recentLayouts = 0
@@ -900,12 +943,20 @@ try {
       }))
     })
     const heading = page.getByText('Reasoning summary', { exact: true })
+    await page.getByText('Both files checked.', { exact: true }).waitFor()
+    assert.equal(
+      await heading.count(),
+      0,
+      `${mobile ? 'Mobile' : 'Desktop'} reasoning must collapse with the worked section`,
+    )
+    assert.equal(await page.getByText('Inspect the first file.', { exact: true }).count(), 0)
+    await page.getByRole('button', { name: /^Worked for / }).click()
     await page
       .getByText('Inspect the first file.', { exact: true })
       .waitFor()
       .catch(async () => {
         assert.fail(
-          `${mobile ? 'Mobile' : 'Desktop'} reasoning did not render: ${errors.join('; ')}\n${await page.locator('body').innerText()}`,
+          `${mobile ? 'Mobile' : 'Desktop'} reasoning did not render when expanded: ${errors.join('; ')}\n${await page.locator('body').innerText()}`,
         )
       })
     await page.getByText('Check the second file.', { exact: true }).waitFor()

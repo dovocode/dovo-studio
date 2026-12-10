@@ -77,6 +77,15 @@ export class PullCache {
   }
   private stopped = false
   private scopes = new Map<string, string>()
+  private memory = new Map<
+    string,
+    { raw: string; updated: number; schema: unknown; value: unknown; fresh?: unknown }
+  >()
+  private overviewMemo = new WeakMap<object, { key: string; value: typeof pullPageSchema.Type }>()
+  private selectRow: Database.Statement<[string]>
+  private insertRow: Database.Statement<[string, string, number]>
+  private pruneRows: Database.Statement<[]>
+  private deleteRow: Database.Statement<[string]>
   constructor(
     private db: Database.Database,
     private pulls: PullReader & { forDestination?: (destination: string) => PullReader },
@@ -97,6 +106,30 @@ export class PullCache {
           'INSERT OR IGNORE INTO pull_cache_aliases(cwd,scope) SELECT cwd,scope FROM pull_cache_scopes; DROP TABLE pull_cache_scopes',
         )
       })()
+    this.selectRow = db.prepare('SELECT value,updated FROM pull_cache WHERE key=?')
+    this.insertRow = db.prepare(
+      'INSERT OR REPLACE INTO pull_cache(key,value,updated) VALUES(?,?,?)',
+    )
+    this.pruneRows = db.prepare(
+      'DELETE FROM pull_cache WHERE key IN (SELECT key FROM pull_cache ORDER BY updated DESC LIMIT -1 OFFSET 500)',
+    )
+    this.deleteRow = db.prepare('DELETE FROM pull_cache WHERE key=?')
+  }
+  private rememberMemory(
+    key: string,
+    raw: string,
+    updated: number,
+    schema: unknown,
+    value: unknown,
+    fresh?: unknown,
+  ) {
+    this.memory.delete(key)
+    this.memory.set(key, { raw, updated, schema, value, fresh })
+    while (this.memory.size > 128) {
+      const oldest = this.memory.keys().next().value
+      if (oldest === undefined) break
+      this.memory.delete(oldest)
+    }
   }
   private rejectCachedFallback(error: unknown): boolean {
     if (error instanceof RuntimeOperationError) return this.rejectCachedFallback(error.cause)
@@ -131,23 +164,42 @@ export class PullCache {
       if (this.stopped && force)
         return yield* Effect.fail(runtimeFailure(new Error('Pull cache is closed')))
       const row = yield* runtimeOperation(() =>
-        decode(
-          Schema.UndefinedOr(rowSchema),
-          this.db.prepare('SELECT value,updated FROM pull_cache WHERE key=?').get(key),
-        ),
+        decode(Schema.UndefinedOr(rowSchema), this.selectRow.get(key)),
       )
       let cached: T | undefined
+      let cachedFresh: T | undefined
       if (row) {
-        const parsed = yield* Effect.result(
-          runtimeOperation(() => decode(schema, JSON.parse(row.value))),
-        )
-        if (parsed._tag === 'Success') cached = parsed.success
-        else
-          yield* runtimeOperation(() =>
-            this.db.prepare('DELETE FROM pull_cache WHERE key=?').run(key),
+        const mem = this.memory.get(key)
+        if (mem && mem.schema === schema && mem.updated === row.updated && mem.raw === row.value) {
+          this.memory.delete(key)
+          this.memory.set(key, mem)
+          cached = mem.value as T
+          cachedFresh = mem.fresh as T | undefined
+        } else {
+          const parsed = yield* Effect.result(
+            runtimeOperation(() => decode(schema, JSON.parse(row.value))),
           )
+          if (parsed._tag === 'Success') {
+            cached = parsed.success
+            cachedFresh = !cached.stale
+              ? {
+                  ...cached,
+                  cachedAt: cached.cachedAt ?? new Date(row.updated).toISOString(),
+                  stale: false,
+                  refreshError: undefined,
+                }
+              : undefined
+            this.rememberMemory(key, row.value, row.updated, schema, cached, cachedFresh)
+          } else {
+            this.memory.delete(key)
+            yield* runtimeOperation(() => this.deleteRow.run(key))
+          }
+        }
+      } else this.memory.delete(key)
+      if (cached && acceptCached && !acceptCached(cached)) {
+        cached = undefined
+        cachedFresh = undefined
       }
-      if (cached && acceptCached && !acceptCached(cached)) cached = undefined
       const refresh: Effect.Effect<T, RuntimeFailure> = Effect.suspend(() => {
         if (this.stopped) return Effect.fail(runtimeFailure(new Error('Pull cache is closed')))
         const existing = this.pending.get(key)
@@ -171,18 +223,17 @@ export class PullCache {
               cachedAt: fetched.cachedAt ?? new Date(updated).toISOString(),
               stale: this.invalidated.has(key),
             }
-            this.db
-              .prepare('INSERT OR REPLACE INTO pull_cache(key,value,updated) VALUES(?,?,?)')
-              .run(key, JSON.stringify(value), started)
-            this.db
-              .prepare(
-                'DELETE FROM pull_cache WHERE key IN (SELECT key FROM pull_cache ORDER BY updated DESC LIMIT -1 OFFSET 500)',
-              )
-              .run()
+            const raw = JSON.stringify(value)
+            this.insertRow.run(key, raw, started)
+            this.pruneRows.run()
+            const fresh = !value.stale
+              ? { ...value, stale: false, refreshError: undefined }
+              : undefined
+            this.rememberMemory(key, raw, started, schema, value, fresh)
             this.missing.delete(key)
             this.errors.delete(key)
             this.failedAt.delete(key)
-            return value
+            return fresh ?? value
           })
         }).pipe(
           Effect.tapError((error) =>
@@ -243,11 +294,13 @@ export class PullCache {
             ),
           )
         if (canRefresh) this.executor.runFork(refresh.pipe(Effect.ignore)) // Failure is retained for the next cached response.
+        const refreshError = this.errors.get(key)
+        if (!stale && !refreshError && cachedFresh) return cachedFresh
         return {
           ...cached,
           cachedAt: cached.cachedAt ?? new Date(row.updated).toISOString(),
           stale,
-          refreshError: this.errors.get(key),
+          refreshError,
         }
       }
       const failedAt = this.failedAt.get(key)
@@ -354,14 +407,19 @@ export class PullCache {
     return Effect.gen({ self: this }, function* () {
       // Decorate only this page; overview reads must not fetch a stack catalog.
       const result = yield* this.listEffect(cwd, state, page, force, false, expectedScope, source)
+      const memoKey = `${state}:${page}`
+      const memo = this.overviewMemo.get(result)
+      if (memo && memo.key === memoKey) return memo.value
       const pulls = pullOverviewStacks(
         result.pulls,
         state === 'open' && page === 1 && !result.hasMore && !result.stale && !result.refreshError,
       )
-      return {
+      const value = {
         ...result,
         pulls,
       }
+      this.overviewMemo.set(result, { key: memoKey, value })
+      return value
     })
   }
   stackEffect(
@@ -654,37 +712,41 @@ export class PullCache {
         return false // Ignore corrupt cache keys; they are not workspace records.
       }
     }
-    const rows = decode(
-      mutableArray(
-        mutableStruct({
-          key: Schema.String,
-          value: Schema.String,
-        }),
-      ),
-      this.db.prepare('SELECT key,value FROM pull_cache').all(),
+    const keys = decode(
+      mutableArray(mutableStruct({ key: Schema.String })),
+      this.db.prepare('SELECT key FROM pull_cache').all(),
     )
-    for (const row of rows) {
-      if (!matches(row.key)) continue
-      try {
-        const value = decode(
-          Schema.StructWithRest(Schema.Struct(mutableStruct({}).fields), [
-            Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown)),
-          ]),
-          JSON.parse(row.value),
-        )
-        this.db.prepare('UPDATE pull_cache SET value=? WHERE key=?').run(
-          JSON.stringify({
-            ...value,
-            stale: true,
-          }),
-          row.key,
-        )
-      } catch {
-        this.db.prepare('DELETE FROM pull_cache WHERE key=?').run(row.key)
-      }
-      this.errors.delete(row.key)
-      this.failedAt.delete(row.key)
+      .map((row) => row.key)
+      .filter(matches)
+    if (keys.length) {
+      const selectValue = this.db.prepare('SELECT value FROM pull_cache WHERE key=?')
+      const updateValue = this.db.prepare('UPDATE pull_cache SET value=? WHERE key=?')
+      this.db.transaction(() => {
+        for (const key of keys) {
+          this.memory.delete(key)
+          const row = decode(
+            Schema.UndefinedOr(mutableStruct({ value: Schema.String })),
+            selectValue.get(key),
+          )
+          if (row) {
+            try {
+              const value = decode(
+                Schema.StructWithRest(Schema.Struct(mutableStruct({}).fields), [
+                  Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown)),
+                ]),
+                JSON.parse(row.value),
+              )
+              updateValue.run(JSON.stringify({ ...value, stale: true }), key)
+            } catch {
+              this.deleteRow.run(key)
+            }
+          }
+          this.errors.delete(key)
+          this.failedAt.delete(key)
+        }
+      })()
     }
+    for (const key of this.memory.keys()) if (matches(key)) this.memory.delete(key)
     for (const key of this.pending.keys()) if (matches(key)) this.invalidated.add(key)
   }
   disposeEffect() {

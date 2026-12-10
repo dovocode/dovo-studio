@@ -246,6 +246,17 @@ try {
   const desktopCode = page.getByRole('dialog').locator('[data-code-preview]')
   await desktopCode.waitFor()
   assert.equal(await page.getByRole('dialog').locator('iframe').count(), 0)
+  await page.waitForFunction(() => {
+    const preview = document.querySelector('[data-code-preview]')
+    return (
+      preview?.getAttribute('data-code-highlighted') === 'true' &&
+      preview?.getAttribute('data-code-language') === 'ts'
+    )
+  })
+  const coloredTokens = await desktopCode
+    .locator('[data-preview-line="12"] span[style*="color"]')
+    .count()
+  assert.ok(coloredTokens > 0, 'expected TypeScript tokens on line 12 to be syntax highlighted')
   assert.equal(
     await desktopCode.locator('[data-preview-line="12"]').innerText(),
     '12export const line12 = 12',

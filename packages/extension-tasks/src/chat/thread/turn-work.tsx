@@ -8,10 +8,12 @@ import { useTurnDisclosure } from './turn-window'
 /** Keep the answer outside the work disclosure, including older unsplit replies. */
 export function TurnWork({
   turn,
+  startup,
   children,
   reveal = false,
 }: {
   turn?: TaskTurn
+  startup?: string
   reveal?: boolean
   children: (open: boolean, header: ReactNode) => ReactNode
 }) {
@@ -20,7 +22,7 @@ export function TurnWork({
   if (!turn) return children(open, undefined)
   const label =
     turn.status === 'running' || turn.status === 'completed' ? (
-      <TurnLabel turn={turn} />
+      <TurnLabel turn={turn} startup={startup} />
     ) : turn.status === 'failed' ? (
       'Turn failed'
     ) : (

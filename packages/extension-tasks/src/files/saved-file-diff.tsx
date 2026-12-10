@@ -1,15 +1,123 @@
-import { useEffect, useMemo } from 'react'
-import { getFiletypeFromFileName } from '@pierre/diffs'
-import type { FileDiffMetadata } from '@pierre/diffs'
-import { FileDiff } from '@pierre/diffs/react'
+import { useEffect, useMemo, type ReactNode } from 'react'
+import {
+  DEFAULT_VIRTUAL_FILE_METRICS,
+  getFiletypeFromFileName,
+  parsePatchFiles,
+  type FileDiffContentsLoader,
+  type FileDiffMetadata,
+} from '@pierre/diffs'
+import {
+  File as PierreFile,
+  FileDiff,
+  Virtualizer,
+  type FileDiffOptions,
+} from '@pierre/diffs/react'
 import { useApplicationState } from '@dovo/studio-core/state'
-import type { ChangedFile } from '@dovo/protocol'
+import { fileSizeLabel, type ChangedFile } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
 import { preloadStudioHighlighter, useDiffOptions } from '@dovo/studio-ui/code-themes'
 import { DiffAmounts } from './presentation'
 import { parseSavedFileDiff } from './saved-file-diff-job'
 
-export function CheckpointDiff({ file }: { file: ChangedFile }) {
+// Match .studio-code so virtualized unrendered rows match measured row heights.
+const diffMetrics = { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: 22 }
+
+function fastFingerprint(text: string): string {
+  let hash = 2166136261
+  const step = text.length > 8192 ? Math.floor(text.length / 2048) : 1
+  for (let i = 0; i < text.length; i += step) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${text.length}:${(hash >>> 0).toString(36)}`
+}
+
+function sizeSummary(beforeSize?: number, afterSize?: number): string {
+  const max = Math.max(beforeSize ?? 0, afterSize ?? 0)
+  if (max <= 64 * 1024) return ''
+  if (beforeSize !== undefined && afterSize !== undefined) {
+    return `${fileSizeLabel(beforeSize)} → ${fileSizeLabel(afterSize)}`
+  }
+  return fileSizeLabel(afterSize ?? beforeSize ?? 0)
+}
+
+export function HighlightedCodeExcerpt({
+  path,
+  contents,
+  label,
+}: {
+  path: string
+  contents: string
+  label: string
+}) {
+  const diffs = useDiffOptions()
+  const [ready, setReady] = useApplicationState(false)
+  const [error, setError] = useApplicationState('')
+  const file = useMemo(
+    () => ({
+      name: path,
+      contents: contents || '(empty file)',
+      cacheKey: `excerpt:${path}:${fastFingerprint(contents)}`,
+    }),
+    [path, contents],
+  )
+  const options = useMemo(
+    () => ({
+      ...diffs.options,
+      overflow: 'scroll' as const,
+      disableFileHeader: true,
+    }),
+    [diffs.options],
+  )
+  useEffect(() => {
+    let active = true
+    setReady(false)
+    setError('')
+    void preloadStudioHighlighter(getFiletypeFromFileName(path))
+      .then(() => {
+        if (active) setReady(true)
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(String(cause))
+      })
+    return () => {
+      active = false
+    }
+  }, [path])
+  if (error || !ready) {
+    return (
+      <pre
+        aria-label={label}
+        className="max-h-96 overflow-auto whitespace-pre p-3 font-mono text-xs leading-[1.45]"
+      >
+        {contents || '(empty file)'}
+      </pre>
+    )
+  }
+  return (
+    <div aria-label={label} className="studio-code max-h-96 min-w-0 overflow-auto">
+      <PierreFile file={file} options={options} />
+    </div>
+  )
+}
+
+export function CheckpointDiff({
+  file,
+  patch,
+  beforeSize,
+  afterSize,
+  loadFullFiles,
+  headerActions,
+}: {
+  file: ChangedFile
+  /** Precomputed unified patch (fast path — avoids shipping and diffing multi-MB files). */
+  patch?: string
+  beforeSize?: number
+  afterSize?: number
+  /** Lazily loads complete before/after text when a user expands collapsed hunks. */
+  loadFullFiles?: () => Promise<{ before: string; after: string }>
+  headerActions?: ReactNode
+}) {
   const [ready, setReady] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [attempt, setAttempt] = useApplicationState(0)
@@ -23,21 +131,64 @@ export function CheckpointDiff({ file }: { file: ChangedFile }) {
     diff: FileDiffMetadata | null
     error: boolean
   } | null>(null)
+
+  const patchMode = patch !== undefined
+  const patchResult = useMemo<{ diff: FileDiffMetadata | null; error: string } | null>(() => {
+    if (!patchMode) return null
+    if (!patch.trim()) return { diff: null, error: '' }
+    try {
+      const parsedFile = parsePatchFiles(patch, { throwOnError: true })[0]?.files[0]
+      if (!parsedFile) return { diff: null, error: '' }
+      const prevName = parsedFile.type === 'new' ? undefined : file.path
+      return {
+        diff: {
+          ...parsedFile,
+          name: file.path,
+          prevName,
+          cacheKey: `checkpoint-patch:${file.path}:${beforeSize ?? 0}:${afterSize ?? 0}:${fastFingerprint(patch)}`,
+        },
+        error: '',
+      }
+    } catch (cause) {
+      return { diff: null, error: cause instanceof Error ? cause.message : String(cause) }
+    }
+  }, [patchMode, patch, file.path, beforeSize, afterSize])
+
   const current =
-    parsed?.path === file.path && parsed.before === file.before && parsed.after === file.after
+    !patchMode &&
+    parsed?.path === file.path &&
+    parsed.before === file.before &&
+    parsed.after === file.after
       ? parsed
       : null
-  const diff = current?.diff
+
+  const fullDiff = useMemo<FileDiffMetadata | null>(() => {
+    if (!current?.diff) return null
+    return {
+      ...current.diff,
+      cacheKey:
+        current.diff.cacheKey ??
+        `checkpoint-full:${file.path}:${fastFingerprint(file.before)}:${fastFingerprint(file.after)}`,
+    }
+  }, [current?.diff, file.path, file.before, file.after])
+
+  const diff = patchMode ? (patchResult?.diff ?? null) : fullDiff
+  const parseError = patchMode ? Boolean(patchResult?.error) : Boolean(current?.error)
+  const noTextChanges = patchMode ? patch.trim().length === 0 : file.before === file.after
+
   const separator = file.path.lastIndexOf('/')
   const name = file.path.slice(separator + 1)
   const folder = separator > 0 ? file.path.slice(0, separator) : ''
+  const sizes = sizeSummary(beforeSize, afterSize)
+
   useEffect(() => {
-    if (file.before === file.after) return
+    if (patchMode || file.before === file.after) return
     const input = { path: file.path, before: file.before, after: file.after }
     return parseSavedFileDiff(input, (result) =>
       setParsed({ ...input, diff: result, error: !result }),
     )
-  }, [file.path, file.before, file.after])
+  }, [patchMode, file.path, file.before, file.after])
+
   const stats = useMemo(
     () =>
       diff
@@ -49,6 +200,7 @@ export function CheckpointDiff({ file }: { file: ChangedFile }) {
         : undefined,
     [diff, file.path],
   )
+
   useEffect(() => {
     let active = true
     setReady(false)
@@ -57,13 +209,36 @@ export function CheckpointDiff({ file }: { file: ChangedFile }) {
       .then(() => {
         if (active) setReady(true)
       })
-      .catch((error: unknown) => {
-        if (active) setError(String(error))
+      .catch((cause: unknown) => {
+        if (active) setError(String(cause))
       })
     return () => {
       active = false
     }
   }, [file.path, attempt])
+
+  const loadDiffFiles = useMemo<FileDiffContentsLoader | undefined>(() => {
+    if (!loadFullFiles) return undefined
+    return async (fileDiff) => {
+      const loaded = await loadFullFiles()
+      return {
+        oldFile: { name: fileDiff.prevName ?? fileDiff.name, contents: loaded.before },
+        newFile: { name: fileDiff.name, contents: loaded.after },
+      }
+    }
+  }, [loadFullFiles])
+
+  const diffOptions = useMemo<FileDiffOptions<undefined, undefined>>(
+    () => ({
+      ...diffs.options,
+      overflow,
+      diffStyle: split ? 'split' : 'unified',
+      disableFileHeader: true,
+      ...(loadDiffFiles ? { loadDiffFiles } : {}),
+    }),
+    [diffs.options, overflow, split, loadDiffFiles],
+  )
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/20 px-3 py-2">
@@ -78,7 +253,13 @@ export function CheckpointDiff({ file }: { file: ChangedFile }) {
             <span className="min-w-0 shrink-[1000] truncate text-muted-foreground">{folder}</span>
           )}
         </span>
+        {sizes && (
+          <span className="shrink-0 text-[0.6875rem] tabular-nums text-muted-foreground">
+            {sizes}
+          </span>
+        )}
         <DiffAmounts stats={stats} />
+        {headerActions}
         {/* Fixed labels stay inside the accessible names. Pressed toggles use the IconButton style. */}
         <Button
           size="sm"
@@ -102,48 +283,51 @@ export function CheckpointDiff({ file }: { file: ChangedFile }) {
         </Button>
       </div>
       <div
-        className="studio-code min-h-0 min-w-0 flex-1 overflow-auto"
+        role="region"
         aria-label="Saved file diff"
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
       >
-        {error || current?.error ? (
-          <div className="space-y-3 p-3 text-xs">
+        {error || parseError ? (
+          <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3 text-xs">
             <p role="alert" className="break-words text-destructive">
               {error
                 ? `Highlighting unavailable. ${error}`
-                : 'This diff could not be computed within the viewer limit. Complete contents are shown below.'}
+                : patchResult?.error
+                  ? `This diff could not be parsed. ${patchResult.error}`
+                  : 'This diff could not be computed within the viewer limit. Complete contents are shown below.'}
             </p>
             {error && (
               <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
                 Retry highlighting
               </Button>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              {(['before', 'after'] as const).map((side) => (
-                <section key={side} className="min-w-0 rounded-md border">
-                  <h3 className="border-b px-3 py-2 font-medium">
-                    {side === 'before' ? 'Before' : 'After'}
-                  </h3>
-                  <pre className="overflow-auto whitespace-pre-wrap break-words p-3">
-                    {file[side] || '(empty file)'}
-                  </pre>
-                </section>
-              ))}
-            </div>
+            {patchMode && patch ? (
+              <pre className="overflow-auto whitespace-pre rounded-md border p-3 font-mono">
+                {patch}
+              </pre>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(['before', 'after'] as const).map((side) => (
+                  <section key={side} className="min-w-0 rounded-md border">
+                    <h3 className="border-b px-3 py-2 font-medium">
+                      {side === 'before' ? 'Before' : 'After'}
+                    </h3>
+                    <pre className="overflow-auto whitespace-pre p-3 font-mono">
+                      {file[side] || '(empty file)'}
+                    </pre>
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
-        ) : file.before === file.after ? (
+        ) : noTextChanges ? (
           <p className="p-4 text-xs text-muted-foreground">
             No text changes. This file was added, removed, or its file mode changed.
           </p>
         ) : ready && diff ? (
-          <FileDiff
-            fileDiff={diff}
-            options={{
-              ...diffs.options,
-              overflow,
-              diffStyle: split ? 'split' : 'unified',
-              disableFileHeader: true,
-            }}
-          />
+          <Virtualizer className="studio-code min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]">
+            <FileDiff fileDiff={diff} metrics={diffMetrics} options={diffOptions} />
+          </Virtualizer>
         ) : (
           <p role="status" className="p-4 text-xs text-muted-foreground">
             Loading diff…

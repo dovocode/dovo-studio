@@ -34,7 +34,7 @@ const messageSchema = Schema.Union([
     channel: Schema.Literal('dovo-desktop'),
     type: Schema.Literal('request'),
     id: Schema.Number,
-    action: Schema.Literal('unlock'),
+    action: Schema.Literals(['unlock', 'stream']),
     sessionId: uuidSchema,
   }),
 ])
@@ -93,8 +93,13 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
   }, [])
   useEffect(() => {
     if (ready.current)
-      post({ type: 'configure', connected, enabled: snapshot?.remoteDesktopEnabled === true })
-  }, [connected, snapshot?.remoteDesktopEnabled])
+      post({
+        type: 'configure',
+        connected,
+        enabled: snapshot?.remoteDesktopEnabled === true,
+        streamSupported: snapshot?.remoteDesktopStreamSupported === true,
+      })
+  }, [connected, snapshot?.remoteDesktopEnabled, snapshot?.remoteDesktopStreamSupported])
   return (
     <SafeModal visible animationType="slide" onRequestClose={onClose}>
       <View
@@ -157,25 +162,27 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
                 type: 'configure',
                 connected,
                 enabled: snapshot?.remoteDesktopEnabled === true,
+                streamSupported: snapshot?.remoteDesktopStreamSupported === true,
               })
               return
             }
             const version = epoch.current
             const respond = async () => {
-              if (message.action === 'unlock') {
+              if (message.action !== 'desktop') {
                 if (!connection || message.sessionId !== live.current.id)
                   throw new Error('Desktop session ended')
+                const ticketPath =
+                  message.action === 'stream'
+                    ? '/api/remote-desktop/stream-ticket'
+                    : '/api/remote-desktop/unlock-ticket'
+                const socketPath =
+                  message.action === 'stream'
+                    ? '/ws/remote-desktop/stream'
+                    : '/ws/remote-desktop/unlock'
                 const ticket = await runClientEffect(
-                  readEffect(
-                    '/api/remote-desktop/unlock-ticket',
-                    { id: message.sessionId },
-                    responses.ticket,
-                  ),
+                  readEffect(ticketPath, { id: message.sessionId }, responses.ticket),
                 )
-                return createRuntimeClient(connection).socketUrl(
-                  '/ws/remote-desktop/unlock',
-                  ticket,
-                )
+                return createRuntimeClient(connection).socketUrl(socketPath, ticket)
               }
               const input = message.input
               if (input.action === 'start') {

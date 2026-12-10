@@ -572,8 +572,9 @@ try {
   assert.equal(await page.getByRole('alert').count(), 0)
   assert.deepEqual(errors, [])
   await checkSteerScroll(browser, css)
+  await checkSendFollowAndHistoryRetention(browser, css)
   console.log(
-    'Thread following, composer resizing, long turn navigation, steer anchoring, keyboard previews, reduced motion, reading-column action placement and Tune recovery passed.',
+    'Thread following, composer resizing, long turn navigation, steer anchoring, send follow and history retention, keyboard previews, reduced motion, reading-column action placement and Tune recovery passed.',
   )
 } catch (error) {
   if (page && !page.isClosed())
@@ -862,5 +863,421 @@ async function checkSteerScroll(browser, css) {
     assert.deepEqual(steerErrors, [])
   } finally {
     await steerPage.close()
+  }
+}
+
+async function checkSendFollowAndHistoryRetention(browser, css) {
+  const sendMocks = {
+    '../task-creation/task-empty-state': 'export const TaskEmptyState=()=>null;',
+    '../../task-creation/task-empty-state': 'export const TaskEmptyState=()=>null;',
+    './task-pipeline-progress': 'export const TaskPipelineProgress=()=>null;',
+    '../chat/thread-sharing':
+      'export const ThreadSharing=()=>null;export const InlineThreadSuggestions=()=>null;',
+    '../chat/thread/use-task-viewed': 'export const useTaskViewed=()=>({});',
+    '../chat/composer/chat-image-edit':
+      'export const ChatImageEditProvider=({children})=>children;',
+    '../chat/composer/composer-activity': 'export const ComposerActivity=()=>null;',
+    '../chat/thread/task-questions': 'export const TaskQuestions=()=>null;',
+    '../chat/thread/task-secure-inputs': 'export const TaskSecureInputs=()=>null;',
+    '../chat/actions/run-controls': 'export const RunControls=()=>null;',
+    '../chat/thread/plan-approval': 'export const PlanApproval=()=>null;',
+    '../chat/thread/review-findings': 'export const ReviewFindings=()=>null;',
+    '../chat/thread/review-comments-tray': 'export const ReviewCommentsTray=()=>null;',
+    '../review/code-review-card': 'export const CodeReviewCard=()=>null;',
+    '../dialogs/task-pull-link-dialog': 'export const TaskPullLinkDialog=()=>null;',
+    './active-subagents-strip': 'export const ActiveSubagentsStrip=()=>null;',
+    './machine-handoff-notice': 'export const MachineHandoffNotice=()=>null;',
+    './spend-pause-notice': 'export const SpendPauseNotice=()=>null;',
+    './quota-resume-notice': 'export const QuotaResumeNotice=()=>null;',
+    '../chat/thread/preparation-progress': 'export const PreparationProgress=()=>null;',
+    './task-activity':
+      'export const TaskActivity=()=>null;export const useTaskActivity=()=>({tools:[],error:""});',
+    './mcp-sign-in': 'export const ThreadMcpSignIn=()=>null;',
+    './thread-action-card': 'export const ThreadActionCard=()=>null;',
+    './turn-announcer': 'export const TurnAnnouncer=()=>null;',
+    './pull-link-actions': 'export const PullLinkActions=()=>null;',
+    './thread-link-menu': 'export const ThreadLinkMenu=({children})=>children;',
+    './use-thread-search':
+      'export const useThreadSearch=()=>({matches:[],loading:false,hasMore:false,error:"",loadMore:async()=>{}});',
+    './chat-message': `
+      import { memo } from 'react';
+      export const ChatMessage = memo(function ChatMessage({ message, pending }) {
+        return (
+          <article id={'message-send-' + message.id} data-msg-id={message.id} style={{ minHeight: message.role === 'assistant' ? 420 : 64, boxSizing: 'border-box', padding: 12 }}>
+            <div>{message.text}</div>
+            {pending && <p role="status">Sending…</p>}
+          </article>
+        );
+      });
+    `,
+    '../chat/composer/composer': `
+      import { useState } from 'react';
+      export function Composer({ onPending }) {
+        const [height, setHeight] = useState(210);
+        window.animateComposerShrink = () => {
+          const steps = [196, 182, 168, 154, 140, 126, 114, 108];
+          let index = 0;
+          const tick = () => {
+            setHeight(steps[index++]);
+            if (index < steps.length) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        };
+        window.sendMessagePending = (pending) => onPending(pending);
+        return <div style={{ height, flexShrink: 0 }}>Composer ({height}px)</div>;
+      }
+    `,
+    '@dovo/studio-core/interface-language':
+      'export const useInterfaceText=()=>(s)=>s;export const InterfaceText=({children})=>children;',
+    '@dovo/studio-core/state': `export { useState as useApplicationState } from 'react';`,
+    '@dovo/studio-core/scoped-error': `export const useScopedError = () => ['', () => {}];`,
+    '@dovo/studio-ui/clipboard': `export const copyTextToClipboard = async () => {};`,
+    '@dovo/studio-core': `
+      export * from '@dovo/protocol';
+      export const useStudioHost = () => ({ navigate: () => {}, openLink: () => {} });
+      export const reducedMotion = () => false;
+      export const useAppPreferences = () => ({ minimalComposer: false, collapseComposerOnScroll: false });
+      const store = {
+        snapshot: { recentHistorySupported: true },
+        connected: true,
+        connection: { address: 'http://127.0.0.1:1', token: 't', runtimeId: 1 },
+        activeRuntimeId: 1,
+        workspace: { repositories: [], tasks: [] },
+        runtimes: [],
+        request: async (path, body) => {
+          window.sendHistoryRequests.push({ path, body });
+          if (path === '/api/tasks/history') return await window.handleSendHistory(body);
+          return { ok: true };
+        },
+        pendingMessages: () => [],
+      };
+      export const useWorkspace = () => store;
+      export const useWorkspaceSelector = (select) => select(store);
+      export const sameWorkspaceFields = (a, b) =>
+        Object.keys(a).length === Object.keys(b).length &&
+        Object.keys(b).every((k) => Object.is(a[k], b[k]));
+      export const formatDateTime = (v) => v;
+    `,
+    '@dovo/studio-ui': `
+      export * from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';
+      export const Button = ({ children, ...props }) => <button {...props}>{children}</button>;
+      export const IconButton = ({ children, label, ...props }) => <button aria-label={label} {...props}>{children}</button>;
+    `,
+    '@dovo/web-ui/conversation': `export * from '${root}packages/web-ui/src/conversation.tsx';`,
+  }
+  const sendBuilt = await build({
+    stdin: {
+      contents: `
+        import { createRoot } from 'react-dom/client';
+        import { useState } from 'react';
+        import { TaskConversation } from '${root}packages/extension-tasks/src/detail/task-conversation.tsx';
+        window.sendHistoryRequests = [];
+        window.handleSendHistory = async () => ({ messages: [], turns: [], historyRevision: 0 });
+        function makeTurn(i) {
+          return {
+            messages: [
+              { id: 'u' + i, turnId: 't' + i, role: 'user', text: 'Prompt ' + i, createdAt: '2026-01-01T00:00:00Z' },
+              { id: 'a' + i, turnId: 't' + i, role: 'assistant', text: 'Answer ' + i, createdAt: '2026-01-01T00:00:01Z' },
+            ],
+            turn: { id: 't' + i, runId: 'r' + i, assistantId: 'a' + i, status: 'completed', agentId: 'ag', provider: 'codex', model: 'm', startedAt: '2026-01-01T00:00:00Z' },
+          };
+        }
+        window.makeSendTurn = makeTurn;
+        function makeTask(id, from, to, historyBefore) {
+          const messages = [];
+          const turns = [];
+          for (let i = from; i <= to; i++) {
+            const item = makeTurn(i);
+            messages.push(...item.messages);
+            turns.push(item.turn);
+          }
+          return { id, title: id, status: 'review', archived: false, draft: '', files: [], queue: [], messages, turns, historyBefore };
+        }
+        window.makeSendTask = makeTask;
+        function App() {
+          const [task, setTask] = useState(() => makeTask('send', 1, 10, undefined));
+          window.setSendTask = setTask;
+          return <div style={{ height: 700, display: 'flex', flexDirection: 'column' }}><TaskConversation key={task.id} task={task} historyLoaded visible onReview={() => {}} /></div>;
+        }
+        createRoot(document.getElementById('app')).render(<App />);
+      `,
+      resolveDir: root,
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    format: 'iife',
+    platform: 'browser',
+    nodePaths: [root + 'packages/studio-ui/node_modules'],
+    define: { 'process.env.NODE_ENV': '"production"' },
+    plugins: [
+      {
+        name: 'send-follow-fixture',
+        setup(builder) {
+          builder.onResolve({ filter: /.*/ }, ({ path }) =>
+            Object.hasOwn(sendMocks, path) ? { path, namespace: 'mock' } : undefined,
+          )
+          builder.onLoad({ filter: /.*/, namespace: 'mock' }, ({ path }) => ({
+            contents: sendMocks[path],
+            loader: 'tsx',
+            resolveDir: root,
+          }))
+        },
+      },
+    ],
+  })
+  const sendPage = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const sendErrors = []
+  sendPage.on('pageerror', (error) => sendErrors.push(error.message))
+  try {
+    await sendPage.setContent(`<style>${css}</style><div id="app"></div>`)
+    await sendPage.addScriptTag({ content: sendBuilt.outputFiles[0].text })
+    await sendPage.waitForSelector('#message-send-a10')
+    await sendPage.waitForFunction(() => {
+      const root = document.querySelector('[role=log] > div')
+      return root && root.scrollHeight - root.clientHeight - root.scrollTop < 3
+    })
+    // Scroll up first so escapedFromLock is true before sending.
+    await sendPage.locator('[role=log]').hover()
+    await sendPage.mouse.wheel(0, -400)
+    await sendPage.waitForFunction(() => {
+      const root = document.querySelector('[role=log] > div')
+      return (
+        root &&
+        root.scrollHeight - root.clientHeight - root.scrollTop > 300 &&
+        !!document.querySelector('button[aria-label="Scroll to latest message"]')
+      )
+    })
+    // Send 11th message: composer animates smaller over multiple frames, startup banner mounts,
+    // and live window rolls forward from u1..a10 to u2..u11 (historyBefore='u2').
+    await sendPage.evaluate(() => {
+      window.sendMessagePending({
+        taskId: 'send',
+        state: 'sending',
+        destination: 'thread',
+        message: {
+          id: 'u11',
+          role: 'user',
+          text: '11th prompt',
+          createdAt: '2026-01-01T00:11:00Z',
+        },
+      })
+      window.animateComposerShrink()
+    })
+    await sendPage.waitForTimeout(80)
+    await sendPage.evaluate(() => {
+      window.setSendTask(() => {
+        const next = window.makeSendTask('send', 2, 10, 'u2')
+        next.messages.push({
+          id: 'u11',
+          turnId: 't11',
+          role: 'user',
+          text: '11th prompt',
+          createdAt: '2026-01-01T00:11:00Z',
+        })
+        next.status = 'running'
+        next.runPhase = 'provider'
+        return next
+      })
+    })
+    await sendPage.waitForTimeout(220)
+    // Assistant reply streams in and unmounts the startup banner (growing viewport height again).
+    await sendPage.evaluate(() => {
+      window.setSendTask((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages,
+          {
+            id: 'a11',
+            turnId: 't11',
+            role: 'assistant',
+            text: 'Streaming reply\n\n'.repeat(30),
+            createdAt: '2026-01-01T00:11:01Z',
+          },
+        ],
+        turns: [
+          ...prev.turns,
+          {
+            id: 't11',
+            runId: 'r11',
+            assistantId: 'a11',
+            status: 'running',
+            agentId: 'ag',
+            provider: 'codex',
+            model: 'm',
+            startedAt: '2026-01-01T00:11:01Z',
+          },
+        ],
+      }))
+    })
+    await sendPage.waitForSelector('#message-send-a11')
+    await sendPage.waitForTimeout(100)
+    const afterSend = await sendPage.evaluate(() => {
+      const root = document.querySelector('[role=log] > div')
+      return {
+        distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+        hasScrollButton: !!document.querySelector('button[aria-label="Scroll to latest message"]'),
+        historyRequests: window.sendHistoryRequests.filter((r) => r.path === '/api/tasks/history')
+          .length,
+        turnCount: document.querySelectorAll('section.studio-chat-turn').length,
+        hasFirstTurn: !!document.getElementById('turn-send-u1'),
+      }
+    })
+    assert.equal(
+      afterSend.historyRequests,
+      0,
+      'Rolling from 10 to 11 turns retains visible turns without refetching /api/tasks/history',
+    )
+    assert.equal(afterSend.turnCount, 11, 'All 11 turns remain mounted after live window rollout')
+    assert.equal(afterSend.hasFirstTurn, true, 'First turn remains retained in DOM')
+    assert.ok(
+      afterSend.distFromBottom < 3,
+      `Viewport stayed pinned to bottom through composer shrink animation and streaming (dist=${afterSend.distFromBottom})`,
+    )
+    assert.equal(
+      afterSend.hasScrollButton,
+      false,
+      'Scroll-to-latest button stays hidden while pinned at bottom',
+    )
+    // Deliberate manual scroll-up must still detach cleanly after send.
+    await sendPage.locator('[role=log]').hover()
+    await sendPage.mouse.wheel(0, -300)
+    await sendPage.waitForTimeout(100)
+    await sendPage.evaluate(() => {
+      window.setSendTask((prev) => ({
+        ...prev,
+        messages: prev.messages.map((message) =>
+          message.id === 'a11'
+            ? { ...message, text: message.text + '\n\nMore streamed output\n\n'.repeat(20) }
+            : message,
+        ),
+      }))
+    })
+    await sendPage.waitForTimeout(100)
+    const afterDetach = await sendPage.evaluate(() => {
+      const root = document.querySelector('[role=log] > div')
+      return {
+        distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+        hasScrollButton: !!document.querySelector('button[aria-label="Scroll to latest message"]'),
+      }
+    })
+    assert.ok(
+      afterDetach.distFromBottom > 250,
+      `Manual wheel-up remains detached during streaming (dist=${afterDetach.distFromBottom})`,
+    )
+    assert.equal(afterDetach.hasScrollButton, true, 'Scroll-to-latest button appears when detached')
+
+    // Re-attach by sending a 12th message that creates a same-revision gap (e.g. after a >1MB turn);
+    // one bridge history page overlapping a11 must rejoin all 11 retained turns and stay at bottom.
+    await sendPage.evaluate(() => {
+      window.sendHistoryRequests = []
+      window.handleSendHistory = async (body) => {
+        if (body.before === 'u12') {
+          return {
+            messages: [
+              {
+                id: 'u11',
+                turnId: 't11',
+                role: 'user',
+                text: '11th prompt',
+                createdAt: '2026-01-01T00:11:00Z',
+              },
+              {
+                id: 'a11',
+                turnId: 't11',
+                role: 'assistant',
+                text: 'Streaming reply\n\n'.repeat(30),
+                createdAt: '2026-01-01T00:11:01Z',
+              },
+            ],
+            turns: [
+              {
+                id: 't11',
+                runId: 'r11',
+                assistantId: 'a11',
+                status: 'completed',
+                agentId: 'ag',
+                provider: 'codex',
+                model: 'm',
+                startedAt: '2026-01-01T00:11:01Z',
+              },
+            ],
+            before: 'u11',
+            historyRevision: 0,
+          }
+        }
+        throw new Error('Unexpected extra history fetch after bridge closed: ' + body.before)
+      }
+      window.sendMessagePending({
+        taskId: 'send',
+        state: 'sending',
+        destination: 'thread',
+        message: {
+          id: 'u12',
+          role: 'user',
+          text: '12th prompt',
+          createdAt: '2026-01-01T00:12:00Z',
+        },
+      })
+    })
+    await sendPage.waitForTimeout(40)
+    // Move u12 through task.queue before draining it into messages (matching runtime preparation),
+    // so live.messages=[u12] has zero ID overlap with before.live.messages and triggers gap bridging.
+    await sendPage.evaluate(() => {
+      window.setSendTask((prev) => ({
+        ...prev,
+        queue: [
+          {
+            id: 'u12',
+            role: 'user',
+            text: '12th prompt',
+            createdAt: '2026-01-01T00:12:00Z',
+          },
+        ],
+      }))
+    })
+    await sendPage.waitForTimeout(40)
+    await sendPage.evaluate(() => {
+      window.setSendTask((prev) => ({
+        ...prev,
+        queue: [],
+        messages: [
+          {
+            id: 'u12',
+            turnId: 't12',
+            role: 'user',
+            text: '12th prompt',
+            createdAt: '2026-01-01T00:12:00Z',
+          },
+        ],
+        turns: [],
+        historyBefore: 'u12',
+      }))
+    })
+    await sendPage.waitForFunction(
+      () => document.querySelectorAll('section.studio-chat-turn').length === 12,
+    )
+    await sendPage.waitForTimeout(100)
+    const afterBridge = await sendPage.evaluate(() => {
+      const root = document.querySelector('[role=log] > div')
+      return {
+        distFromBottom: Math.round(root.scrollHeight - root.clientHeight - root.scrollTop),
+        hasScrollButton: !!document.querySelector('button[aria-label="Scroll to latest message"]'),
+        historyRequests: window.sendHistoryRequests.filter((r) => r.path === '/api/tasks/history')
+          .length,
+        turnCount: document.querySelectorAll('section.studio-chat-turn').length,
+      }
+    })
+    assert.equal(afterBridge.historyRequests, 1, 'Single bridge page rejoins all retained turns')
+    assert.equal(afterBridge.turnCount, 12, 'All 12 turns are present after bridging')
+    assert.ok(
+      afterBridge.distFromBottom < 3,
+      `Viewport stays pinned to bottom after bridge rejoin (dist=${afterBridge.distFromBottom})`,
+    )
+    assert.equal(afterBridge.hasScrollButton, false)
+    assert.deepEqual(sendErrors, [])
+  } finally {
+    await sendPage.close()
   }
 }

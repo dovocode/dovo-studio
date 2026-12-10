@@ -11,7 +11,7 @@ import {
   type RemoteBrowserInput,
 } from './runtime/previews/remote-browser'
 import { decodeBrowserFrame } from './runtime/previews/browser-frames'
-import { previewPresets } from './runtime/previews/previews'
+import { previewPresetSafeAreaInsets, previewPresets } from './runtime/previews/previews'
 
 declare global {
   interface Window {
@@ -189,7 +189,8 @@ const uploadPicker = createBrowserUploadPicker({
 })
 let width = 1280,
   height = 800,
-  landscape = false
+  landscape = false,
+  safeAreaEnabled = true
 let visible = true
 let visibilityConfigured = false
 let simulator = false
@@ -337,7 +338,10 @@ function fit() {
   const chosen = previewPresets.find((item) => item.id === preset.value) ?? previewPresets[0]
   const w = chosen.width ? (landscape ? chosen.height : chosen.width) : viewport.clientWidth
   const h = chosen.height ? (landscape ? chosen.width : chosen.height) : viewport.clientHeight
-  const size = `${w}:${h}`
+  const safeAreaInsets = safeAreaEnabled
+    ? previewPresetSafeAreaInsets(chosen.id, landscape)
+    : { top: 0, right: 0, bottom: 0, left: 0 }
+  const size = `${w}:${h}:${safeAreaInsets.top}:${safeAreaInsets.right}:${safeAreaInsets.bottom}:${safeAreaInsets.left}`
   rotate.disabled = !online || preset.value === 'fill'
   if (size === requestedSize) return
   requestedSize = size
@@ -345,6 +349,7 @@ function fit() {
     type: 'resize',
     width: Math.round(Math.min(1920, Math.max(240, w))),
     height: Math.round(Math.min(1920, Math.max(240, h))),
+    safeAreaInsets,
   })
   rotate.disabled = !online || preset.value === 'fill'
 }
@@ -845,6 +850,8 @@ window.addEventListener('message', (event) => {
     presetChosen = true
     preset.value = String(message.preset)
     landscape = 'landscape' in message && message.landscape === true
+    if ('safeArea' in message && typeof message.safeArea === 'boolean')
+      safeAreaEnabled = message.safeArea
     fit()
     return
   }

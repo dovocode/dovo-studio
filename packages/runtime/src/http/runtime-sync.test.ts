@@ -583,7 +583,7 @@ it('wakes live sync on a committed thread change instead of waiting for its peri
   const timer = vi.spyOn(globalThis, 'setTimeout')
   cleanup.push(() => timer.mockRestore())
   runtime.services.store.updateTask('task', (task) => ({ ...task, title: 'Immediate commit' }))
-  expect(timer).toHaveBeenCalledWith(expect.any(Function), 20)
+  expect(timer).toHaveBeenCalledWith(expect.any(Function), 0)
   const delta = await client.wait('delta')
   expect(applySnapshotDelta(baseline.snapshot, delta.delta).workspace.tasks[0]?.title).toBe(
     'Immediate commit',
@@ -1790,4 +1790,101 @@ it('streams local changes without exposing stored foreign history', async () => 
   expect(runtime.services.threadArchive.read('foreign', 'task').task.title).toBe(
     'Foreign conversation',
   )
+})
+
+it('streams format 8 keyed collection deltas, minimal message appends, and 0-RTT autoResume over WebSocket', async () => {
+  const { runtime, address } = await setup()
+  runtime.services.store.update((ws) => ({
+    ...ws,
+    repositories: Array.from({ length: 4 }, (_, index) => ({
+      id: `repo-${index}`,
+      name: `Repo ${index}`,
+      path: `/tmp/repo-${index}`,
+      branch: 'main',
+      kind: 'folder' as const,
+    })),
+  }))
+
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  const firstTicketRes = await fetch(
+    `${address}/api/sync/ticket?format=4&subscriptions=live&incremental=1&files=1&collections=1&autoResume=1&task=task`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ scopes: ['task'] }),
+    },
+  )
+  const firstTicket = await firstTicketRes.json()
+  expect(firstTicket.format).toBe(8)
+  expect(firstTicket.autoResume).toBe(true)
+  expect(firstTicket.identityProbe).toBe(true)
+
+  const connect = (ticket: string) => {
+    const socket = new WebSocket(`${address.replace(/^http/, 'ws')}/ws/sync?ticket=${ticket}`)
+    const frames: Array<Record<string, unknown>> = []
+    socket.on('message', (data) => {
+      const text = (
+        Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data)
+      ).toString('utf8')
+      frames.push(JSON.parse(text))
+    })
+    const waitFor = async (predicate: (frame: Record<string, unknown>) => boolean) => {
+      const deadline = Date.now() + 3000
+      while (Date.now() < deadline) {
+        const hit = frames.find(predicate)
+        if (hit) return hit
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      throw new Error(
+        `Timed out waiting for frame; got ${JSON.stringify(frames.map((f) => f.type))}`,
+      )
+    }
+    return { socket, frames, waitFor }
+  }
+
+  // Client sends ZERO frames on open — server immediately pushes baseline snapshot + heartbeat.
+  const first = connect(firstTicket.ticket)
+  const baselineFrame = await first.waitFor((f) => f.type === 'snapshot')
+  const baseline = baselineFrame.snapshot as ReturnType<typeof applySnapshotDelta>
+  const epoch = String(baselineFrame.epoch)
+  const seq1 = Number(baselineFrame.sequence)
+
+  // Mutate 1 of 4 repositories and verify keyed delta omits the 3 unchanged repos.
+  runtime.services.store.update((ws) => ({
+    ...ws,
+    repositories: ws.repositories.map((repo) =>
+      repo.id === 'repo-0' ? { ...repo, branch: 'perf/format-8' } : repo,
+    ),
+  }))
+  const deltaFrame = await first.waitFor((f) => f.type === 'delta')
+  const delta = deltaFrame.delta as {
+    workspace?: { repositories?: unknown; repositoriesDelta?: { changes: Array<{ id: string }> } }
+  }
+  expect(delta.workspace?.repositories).toBeUndefined()
+  expect(delta.workspace?.repositoriesDelta?.changes.map((r) => r.id)).toEqual(['repo-0'])
+  const afterDelta = applySnapshotDelta(baseline, delta as Parameters<typeof applySnapshotDelta>[1])
+  expect(afterDelta.workspace.repositories.find((r) => r.id === 'repo-0')?.branch).toBe(
+    'perf/format-8',
+  )
+  first.socket.close()
+
+  // Reconnect with 0-RTT autoResume passing the baseline cursor (seq1): server immediately replays
+  // only the delta without waiting for a client resume frame or resending the full snapshot.
+  const secondTicketRes = await fetch(
+    `${address}/api/sync/ticket?format=4&subscriptions=live&incremental=1&files=1&collections=1&autoResume=1&task=task`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ resume: { epoch, sequence: seq1 } }),
+    },
+  )
+  const secondTicket = await secondTicketRes.json()
+  const second = connect(secondTicket.ticket)
+  const replay = await second.waitFor((f) => f.type === 'delta')
+  expect(second.frames.some((f) => f.type === 'snapshot')).toBe(false)
+  expect(
+    applySnapshotDelta(baseline, replay.delta as Parameters<typeof applySnapshotDelta>[1]).workspace
+      .repositories[0]?.branch,
+  ).toBe('perf/format-8')
+  second.socket.close()
 })

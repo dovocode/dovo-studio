@@ -21,7 +21,11 @@ import {
   type BrowserElementPoint,
   STUDIO_BROWSER_SCOPE,
   isPrivateBrowserProfile,
+  hasNonZeroSafeAreaInsets,
+  normalizeBrowserThemeColor,
+  BROWSER_THEME_COLOR_SAMPLER_SCRIPT,
   type BrowserProfile,
+  type BrowserSafeAreaInsets,
   browserWebsiteCustomizationScript,
 } from '@dovo/protocol'
 import { redact } from '../storage/activity.js'
@@ -111,9 +115,11 @@ type Session = {
   closing?: boolean
   closeReason?: BrowserEndReason
   cdp: CDPSession
+  safeAreaInsets?: BrowserSafeAreaInsets
   pendingInput?: QueuedInput
   statePending: boolean
   favicon?: string | null
+  themeColor?: string | null
   state: Extract<
     RemoteBrowserMessage,
     {
@@ -1000,9 +1006,31 @@ export class RemoteBrowsers {
             this.report(session, error)
           })
       })
+      const sampleThemeColor = () => {
+        if (session.closing || session.page.isClosed()) return
+        const sampledUrl = session.page.url()
+        if (!/^https?:\/\//i.test(sampledUrl)) return
+        void session.page
+          .evaluate(BROWSER_THEME_COLOR_SAMPLER_SCRIPT)
+          .then((raw: unknown) => {
+            if (session.closing || session.page.isClosed() || session.page.url() !== sampledUrl)
+              return
+            const next = normalizeBrowserThemeColor(raw)
+            if (next !== session.themeColor) {
+              session.themeColor = next
+              this.scheduleState(session)
+            }
+          })
+          .catch(() => {})
+      }
       page.on('framenavigated', (frame) => {
         void session.uploads.navigation().catch((error) => this.report(session, error))
-        if (frame === page.mainFrame()) this.scheduleState(session)
+        if (frame === page.mainFrame()) {
+          session.themeColor = undefined
+          if (hasNonZeroSafeAreaInsets(session.safeAreaInsets))
+            void this.applySafeAreaInsets(session, session.safeAreaInsets)
+          this.scheduleState(session)
+        }
       })
       page.on('framedetached', () => {
         void session.uploads.navigation().catch((error) => this.report(session, error))
@@ -1010,10 +1038,12 @@ export class RemoteBrowsers {
       page.on('domcontentloaded', () => {
         this.scheduleSharpFrame(session)
         session.loading = false
+        sampleThemeColor()
         this.scheduleState(session)
       })
       page.on('load', () => {
         this.scheduleSharpFrame(session)
+        sampleThemeColor()
         this.scheduleState(session)
       })
       page.on('crash', () => {
@@ -1194,6 +1224,7 @@ export class RemoteBrowsers {
           session.failedNavigation ?? (url.startsWith('chrome-error:') ? session.state.url : url),
         title: info.title,
         favicon: session.favicon,
+        ...(session.themeColor !== undefined ? { themeColor: session.themeColor } : {}),
         editable: info.editable,
         back: history.currentIndex > 0,
         navigationHistory: {
@@ -1609,6 +1640,25 @@ export class RemoteBrowsers {
       throw error
     }
   }
+  private async applySafeAreaInsets(session: Session, insets: BrowserSafeAreaInsets) {
+    if (session.closing || session.page.isClosed()) return
+    await session.cdp
+      .send('Emulation.setSafeAreaInsetsOverride', {
+        insets: hasNonZeroSafeAreaInsets(insets)
+          ? {
+              top: insets.top,
+              topMax: insets.top,
+              right: insets.right,
+              rightMax: insets.right,
+              bottom: insets.bottom,
+              bottomMax: insets.bottom,
+              left: insets.left,
+              leftMax: insets.left,
+            }
+          : {},
+      })
+      .catch(() => {})
+  }
   async input(
     taskId: string,
     input: RemoteBrowserInput,
@@ -1641,12 +1691,20 @@ export class RemoteBrowsers {
         }
         return previous.operation
       }
+      if (input.type === 'resize' && previous.input.type === 'resize') {
+        previous.input = {
+          ...input,
+          ...(input.safeAreaInsets || previous.input.safeAreaInsets
+            ? { safeAreaInsets: input.safeAreaInsets ?? previous.input.safeAreaInsets }
+            : {}),
+        }
+        return previous.operation
+      }
       if (
-        (input.type === 'resize' && previous.input.type === 'resize') ||
-        (input.type === 'pointer' &&
-          input.phase === 'move' &&
-          previous.input.type === 'pointer' &&
-          previous.input.phase === 'move')
+        input.type === 'pointer' &&
+        input.phase === 'move' &&
+        previous.input.type === 'pointer' &&
+        previous.input.phase === 'move'
       ) {
         previous.input = input
         return previous.operation
@@ -1730,15 +1788,29 @@ export class RemoteBrowsers {
         this.scheduleState(session)
       } else if (input.type === 'resize') {
         const size = page.viewportSize()
-        if (size?.width === input.width && size.height === input.height) return
-        await page.setViewportSize({
-          width: input.width,
-          height: input.height,
-        })
+        const sizeChanged = size?.width !== input.width || size.height !== input.height
+        const insets = input.safeAreaInsets
+        const insetsChanged =
+          insets !== undefined &&
+          (session.safeAreaInsets?.top !== insets.top ||
+            session.safeAreaInsets?.right !== insets.right ||
+            session.safeAreaInsets?.bottom !== insets.bottom ||
+            session.safeAreaInsets?.left !== insets.left)
+        if (!sizeChanged && !insetsChanged) return
+        if (sizeChanged) {
+          await page.setViewportSize({
+            width: input.width,
+            height: input.height,
+          })
+        }
+        if (insetsChanged && insets) {
+          session.safeAreaInsets = insets
+          await this.applySafeAreaInsets(session, insets)
+        }
         // Chromium can stop delivering screencast frames after changing device
         // metrics. Re-arm capture for the new surface rather than leaving the
         // viewer dependent on still screenshots after each input.
-        await this.syncStream(session, true)
+        if (sizeChanged) await this.syncStream(session, true)
         // The optional detail capture must not block clicks/typing behind resize.
         // A zero-delay sharp frame also covers identical screencast pixels, which
         // Chromium may suppress after resizing a blank or scrolled page.

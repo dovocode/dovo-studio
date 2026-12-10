@@ -257,6 +257,45 @@ try {
     await toolsShoulder.evaluate((shoulder) => getComputedStyle(shoulder).borderTopLeftRadius),
     'Terminal and Files use the same corner radius',
   )
+  // Verify webpage theme-color tinting flows into the right-pane concave shoulder and flips toolbar ink contrast.
+  const tinted = await page.evaluate(() => {
+    const panel = document.querySelector('.studio-thread-tools-panel')
+    const toolbar = document.createElement('div')
+    toolbar.className = 'studio-browser-toolbar'
+    panel.querySelector('[role="tabpanel"]').appendChild(toolbar)
+    panel.style.setProperty('--studio-browser-theme-color', '#1e3a8a')
+    panel.dataset.browserThemeTone = 'dark'
+    const darkShoulder = getComputedStyle(
+      panel.querySelector('.studio-pane-shoulder'),
+    ).backgroundColor
+    const darkToolbar = getComputedStyle(toolbar).backgroundColor
+    const darkInk = getComputedStyle(toolbar).color
+    panel.style.setProperty('--studio-browser-theme-color', '#f5f7fa')
+    panel.dataset.browserThemeTone = 'light'
+    const lightShoulder = getComputedStyle(
+      panel.querySelector('.studio-pane-shoulder'),
+    ).backgroundColor
+    const lightInk = getComputedStyle(toolbar).color
+    document.documentElement.dataset.highContrast = 'true'
+    const highContrastShoulder = getComputedStyle(
+      panel.querySelector('.studio-pane-shoulder'),
+    ).backgroundColor
+    delete document.documentElement.dataset.highContrast
+    return { darkShoulder, darkToolbar, darkInk, lightShoulder, lightInk, highContrastShoulder }
+  })
+  assert.equal(tinted.darkShoulder, 'rgb(30, 58, 138)', 'Shoulder adopts dark page theme color')
+  assert.equal(tinted.darkToolbar, 'rgb(30, 58, 138)', 'Toolbar matches shoulder seamlessly')
+  assert.equal(tinted.lightShoulder, 'rgb(245, 247, 250)', 'Shoulder adopts light page theme color')
+  assert.notEqual(
+    tinted.darkInk,
+    tinted.lightInk,
+    'Toolbar ink flips contrast between dark and light page themes',
+  )
+  assert.notEqual(
+    tinted.highContrastShoulder,
+    'rgb(245, 247, 250)',
+    'High-contrast mode preserves shell colors instead of tinting from untrusted pages',
+  )
   console.log(
     'Detail transitions: opening, switching, closing, rapid selection, retained drafts, immediate unmount, reduced motion, unsupported-browser fallback, light/dark header corners, theme rail clearances and fixed header brands passed.',
   )

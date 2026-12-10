@@ -412,7 +412,15 @@ export class Activity {
       .run(scope, artifactId ? `artifact:${artifactId}:*` : 'artifact:*').changes
     if (changes) this.changed(scope)
   }
-  list(query: string, kind: string, offset: number, scope = '', toolPayloadsOnly = false) {
+  list(
+    query: string,
+    kind: string,
+    offset: number,
+    scope = '',
+    toolPayloadsOnly = false,
+    limit = 100,
+  ) {
+    const pageLimit = Math.min(100, Math.max(1, Math.trunc(limit)))
     const filters: string[] = []
     const values: (string | number)[] = []
     if (scope) {
@@ -432,7 +440,7 @@ export class Activity {
     const columns = toolPayloadsOnly
       ? "id,time,kind,scope,summary,CASE WHEN kind='tool' THEN payload ELSE '' END AS payload"
       : '*'
-    const page = `SELECT ${columns} FROM activity${filters.length ? ` WHERE ${filters.join(' AND ')}` : ''} ORDER BY time DESC,id DESC LIMIT 100 OFFSET ?`
+    const page = `SELECT ${columns} FROM activity${filters.length ? ` WHERE ${filters.join(' AND ')}` : ''} ORDER BY time DESC,id DESC LIMIT ? OFFSET ?`
     // Thread outputs must survive newer tool calls in both polling and live sync.
     const includeArtifacts = kind === 'task-activity' && !!scope && !query && offset === 0
     return {
@@ -444,7 +452,7 @@ export class Activity {
               ? `SELECT * FROM (${page}) UNION SELECT * FROM activity WHERE scope=? AND kind='tool' AND id GLOB 'artifact:*' ORDER BY time DESC,id DESC`
               : page,
           )
-          .all(...values, offset, ...(includeArtifacts ? [scope] : [])),
+          .all(...values, pageLimit, offset, ...(includeArtifacts ? [scope] : [])),
       ),
     }
   }
@@ -457,13 +465,21 @@ export class Activity {
     )
   }
   /** Page by saved events so collapsed tool calls do not make the next page skip a record. */
-  overview(offset: number, scope = '', toolsOnly = false) {
-    const page = this.list('', toolsOnly ? 'tool' : '', offset, scope, true).events
+  overview(
+    offset: number,
+    scope = '',
+    toolsOnly = false,
+    options: { kind?: string; errorsOnly?: boolean; limit?: number } = {},
+  ) {
+    const requestedLimit = Math.min(100, Math.max(1, Math.trunc(options.limit ?? 100)))
+    const scanLimit = options.errorsOnly ? 100 : requestedLimit
+    const effectiveKind = toolsOnly ? 'tool' : (options.kind ?? '')
+    const page = this.list('', effectiveKind, offset, scope, true, scanLimit).events
     const rawTools = page.filter((event) => event.kind === 'tool')
     const pageIds = new Set(rawTools.map((event) => event.id))
     const calls = recentTools(rawTools)
     // Even a completed call with input on this page may have an earlier start.
-    const paginated = offset > 0 || page.length === 100
+    const paginated = offset > 0 || page.length === scanLimit
     const callKeys = paginated
       ? calls.flatMap((tool) =>
           tool.turnId !== undefined && tool.toolId ? [[tool.scope, tool.turnId, tool.toolId]] : [],
@@ -566,14 +582,24 @@ export class Activity {
           preview: view.output ? view.output.slice(-300) : undefined,
         }
       })
+    const combined = [
+      ...page.flatMap(({ id, time, kind, scope, summary }) =>
+        kind === 'tool' ? [] : [{ id, time, kind, scope, summary: summary.slice(0, 200) }],
+      ),
+      ...tools,
+    ].sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id))
+    const filtered = options.errorsOnly
+      ? combined.filter((entry) =>
+          'status' in entry
+            ? entry.status === 'failed' || entry.status === 'error'
+            : /\b(?:fail(?:ed|ure)?|error|timed?\s*out|crash(?:ed)?|exception)\b/i.test(
+                entry.summary,
+              ),
+        )
+      : combined
     return {
-      events: [
-        ...page.flatMap(({ id, time, kind, scope, summary }) =>
-          kind === 'tool' ? [] : [{ id, time, kind, scope, summary: summary.slice(0, 200) }],
-        ),
-        ...tools,
-      ].sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id)),
-      before: page.length === 100 ? String(offset + page.length) : undefined,
+      events: filtered.slice(0, requestedLimit),
+      before: page.length === scanLimit ? String(offset + page.length) : undefined,
     }
   }
   *toolPayloads(scope: string) {

@@ -2179,3 +2179,109 @@ it('rejects Studio pairing grants and grant-setting changes from device-backed a
     expect(await response.text()).toContain('human clients')
   }
 })
+
+it('supports thread list filters, read limit, batch snapshots, diagnostic filters, and compact discover', async () => {
+  const { s, post } = await setup()
+  const completed = s.tasks.create({
+    title: 'Completed alpha',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+  })
+  const archived = s.tasks.create({
+    title: 'Archived beta',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+  })
+  s.store.updateTask(completed.id, (task) => ({
+    ...task,
+    status: 'done',
+  }))
+  s.store.updateTaskHistory(completed.id, (task) => ({
+    ...task,
+    messages: [
+      { id: 'm1', role: 'user', text: 'First question', createdAt: '2026-01-01T00:00:01Z' },
+      { id: 'm2', role: 'assistant', text: 'First answer', createdAt: '2026-01-01T00:00:02Z' },
+      { id: 'm3', role: 'user', text: 'Second question', createdAt: '2026-01-01T00:00:03Z' },
+      { id: 'm4', role: 'assistant', text: 'Final answer', createdAt: '2026-01-01T00:00:04Z' },
+    ],
+  }))
+  s.store.updateTask(archived.id, (task) => ({
+    ...task,
+    archived: true,
+    archivedAt: '2026-01-02T00:00:00Z',
+  }))
+
+  // List filters: repositoryId, status (including completed->done alias), archived, limit
+  const listRes = await post('threads', {
+    action: 'list',
+    repositoryId: 'repo',
+    status: 'completed',
+    archived: false,
+    limit: 5,
+  })
+  expect(listRes.status).toBe(200)
+  const listed = (await listRes.json()) as {
+    threads: Array<{ id: string; messageCount: number; running: boolean }>
+    total: number
+  }
+  expect(listed.threads.map((t) => t.id)).toEqual([completed.id])
+  expect(listed.threads[0]).toMatchObject({ messageCount: 4, running: false })
+  expect(listed.total).toBe(1)
+
+  // Read with limit returns only last N messages and keeps before cursor
+  const readRes = await post('threads', { action: 'read', id: completed.id, limit: 2 })
+  expect(readRes.status).toBe(200)
+  const readData = (await readRes.json()) as {
+    history: { messages: Array<{ id: string }>; before?: string }
+  }
+  expect(readData.history.messages.map((m) => m.id)).toEqual(['m3', 'm4'])
+  expect(readData.history.before).toBe('m3')
+
+  // Multi-thread snapshots in one call handles both valid and missing IDs
+  const snapRes = await post('threads', {
+    action: 'snapshots',
+    ids: [completed.id, 'missing-thread-id'],
+  })
+  expect(snapRes.status).toBe(200)
+  const snapData = (await snapRes.json()) as {
+    snapshots: Array<{ id: string; ok: boolean; error?: string }>
+  }
+  expect(snapData.snapshots).toHaveLength(2)
+  expect(snapData.snapshots[0]).toMatchObject({ id: completed.id, ok: true })
+  expect(snapData.snapshots[1]).toMatchObject({ id: 'missing-thread-id', ok: false })
+
+  // Diagnostics activity filters: taskId alias, kind, errorsOnly, limit
+  s.activity.add('task', completed.id, 'Normal task info', {})
+  s.activity.add('task', completed.id, 'Build failed unexpectedly', {})
+  const diagRes = await post('diagnostics', {
+    action: 'activity',
+    taskId: completed.id,
+    kind: 'task',
+    errorsOnly: true,
+    limit: 5,
+  })
+  expect(diagRes.status).toBe(200)
+  const diagData = (await diagRes.json()) as { events: Array<{ summary: string }> }
+  expect(diagData.events).toHaveLength(1)
+  expect(diagData.events[0]?.summary).toContain('Build failed')
+
+  // Compact discover with include=['projects']
+  const discRes = await post('discover', { include: ['projects'] })
+  expect(discRes.status).toBe(200)
+  const discData = (await discRes.json()) as Record<string, unknown>
+  expect(Array.isArray(discData.projects)).toBe(true)
+  expect(discData.agents).toBeUndefined()
+  expect(discData.computers).toBeUndefined()
+  expect(discData.capabilities).toBeUndefined()
+
+  // Read-only agent cannot run mutating browser batch
+  const reader = await setup(undefined, true)
+  const deniedBatch = await reader.post('browsers', {
+    action: 'batch',
+    id: 'tab-1',
+    steps: [{ action: 'click', selector: 'button' }],
+  })
+  expect(deniedBatch.status).toBe(403)
+})

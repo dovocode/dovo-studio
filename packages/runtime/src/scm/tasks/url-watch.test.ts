@@ -580,6 +580,8 @@ it('cancels registration during slow account discovery for both watcher tools', 
 })
 it.each([
   ['https://github.com/team/project/actions/runs/8/job/9?check=1', '8'],
+  ['https://github.com/team/project/actions/runs/47431574727/attempts/2', '47431574727'],
+  ['https://github.com/team/project/actions/runs/47431574727/attempts/2/jobs/99', '47431574727'],
   ['https://gitlab.com/group/subgroup/project/-/pipelines/27', '27'],
   ['http://git.example/team/project/actions/runs/9', '9'],
   ['https://user:secret@github.com/team/project/actions/runs/8', undefined],

@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import {
   decode,
+  decodeRemoteDesktopFrame,
   remoteDesktopRequestSchema,
   runtimePreferencesSchema,
   taskSchema,
@@ -504,4 +505,372 @@ it('retains authenticated unlock while the first unlocked capture is slow or fai
   expect(resumed.frame).toBeDefined()
   expect(close).toHaveBeenCalledOnce()
   expect(resumed.session?.unlocking).not.toBe(true)
+})
+
+it('configures zero-glide human motion, deduplicates unchanged HTTP polls, and supports deep cua-driver tools', async () => {
+  const pngA = await sharp({
+    create: { width: 200, height: 100, channels: 3, background: '#112233' },
+  })
+    .png()
+    .toBuffer()
+  const pngB = await sharp({
+    create: { width: 200, height: 100, channels: 3, background: '#445566' },
+  })
+    .png()
+    .toBuffer()
+  let currentPng = pngA
+  let clipboardText = 'secret host clipboard text'
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+  const tools = new Set([
+    'get_desktop_state',
+    'start_session',
+    'end_session',
+    'set_agent_cursor_enabled',
+    'click',
+    'hotkey',
+    'clipboard_read',
+    'clipboard_write',
+    'list_windows',
+    'bring_to_front',
+    'list_apps',
+    'launch_app',
+  ])
+  const call = vi.fn<DesktopDriver['call']>(
+    async (name: string, args: Record<string, unknown>): Promise<CallToolResult> => {
+      calls.push({ name, args })
+      if (name === 'get_desktop_state') {
+        return {
+          content: [{ type: 'image', mimeType: 'image/png', data: currentPng.toString('base64') }],
+          structuredContent: { capture_id: 'cap-deep' },
+        }
+      }
+      if (name === 'clipboard_read') {
+        return {
+          content: [],
+          structuredContent: { text: clipboardText, types: ['public.utf8-plain-text'] },
+        }
+      }
+      if (name === 'clipboard_write') {
+        clipboardText = typeof args.text === 'string' ? args.text : ''
+        return { content: [] }
+      }
+      if (name === 'list_windows') {
+        return {
+          content: [],
+          structuredContent: {
+            windows: [
+              {
+                window_id: 2,
+                pid: 200,
+                app: 'Safari',
+                title: 'Docs',
+                z_index: 5,
+                minimized: false,
+              },
+              { window_id: 1, pid: 100, app: 'Code', title: 'main.ts', z_index: 1, focused: true },
+            ],
+          },
+        }
+      }
+      if (name === 'list_apps') {
+        return {
+          content: [],
+          structuredContent: {
+            apps: [
+              { name: 'Terminal', bundle_id: 'com.apple.Terminal', running: true },
+              { name: 'Notes', bundle_id: 'com.apple.Notes', running: false },
+            ],
+          },
+        }
+      }
+      return { content: [] }
+    },
+  )
+  const close = vi.fn<DesktopDriver['close']>(async () => {})
+  const desktop = new RemoteDesktop(
+    () => true,
+    () => '',
+    () => {},
+    () => {},
+    async () => ({ call, close, tools }),
+    async () => false,
+  )
+  cleanup.push(() => desktop.dispose())
+  const id = randomUUID()
+  const req = (value: unknown) =>
+    desktop.request(decode(remoteDesktopRequestSchema, value), 'device', 'Mac', () => {})
+
+  const started = await req({ action: 'start', id, format: 'webp', quality: 'sharp' })
+  expect(started.frame?.image).toMatch(/^data:image\/webp;base64,/)
+  expect(started.session?.capabilities).toEqual({
+    clipboard: true,
+    windows: true,
+    apps: true,
+    hotkey: true,
+    platform: process.platform,
+  })
+  expect(calls.find((c) => c.name === 'start_session')?.args).toMatchObject({
+    cursor_motion: { timing: 'fixed', glide_duration_ms: 0, dwell_after_click_ms: 0 },
+  })
+  expect(calls.find((c) => c.name === 'set_agent_cursor_enabled')?.args).toMatchObject({
+    enabled: false,
+    session: id,
+  })
+
+  // Conditional poll with knownFrameId skips re-encoding and omits frame payload when PNG is unchanged.
+  const same = await req({
+    action: 'frame',
+    id,
+    format: 'webp',
+    knownFrameId: started.frame!.id,
+  })
+  expect(same.unchanged).toBe(true)
+  expect(same.frame).toBeUndefined()
+
+  // Changing the PNG yields a new frame immediately.
+  currentPng = pngB
+  const changed = await req({
+    action: 'frame',
+    id,
+    knownFrameId: started.frame!.id,
+    format: 'webp',
+  })
+  expect(changed.unchanged).not.toBe(true)
+  expect(changed.frame?.id).not.toBe(started.frame!.id)
+
+  // Clipboard read and windows/apps listing work while view-only; write/focus/launch require control.
+  const clip = await req({ action: 'clipboard-read', id })
+  expect(clip.clipboardText).toBe('secret host clipboard text')
+  expect(clip.clipboardTypes).toEqual(['public.utf8-plain-text'])
+  await expect(req({ action: 'clipboard-write', id, text: 'blocked' })).rejects.toThrow(
+    'Enable control',
+  )
+  // Higher z_index is frontmost in cua-driver list_windows.
+  const winList = await req({ action: 'windows', id })
+  expect(winList.windows?.map((w) => w.app)).toEqual(['Safari', 'Code'])
+  const appList = await req({ action: 'apps', id })
+  expect(appList.apps?.map((a) => a.name)).toEqual(['Terminal', 'Notes'])
+
+  await req({ action: 'control', id, enabled: true })
+  await req({ action: 'clipboard-write', id, text: 'updated text' })
+  expect(clipboardText).toBe('updated text')
+  await req({ action: 'focus-window', id, pid: 200, windowId: 2 })
+  expect(calls.find((c) => c.name === 'bring_to_front')?.args).toMatchObject({
+    pid: 200,
+    window_id: 2,
+  })
+  const launched = await req({
+    action: 'launch-app',
+    id,
+    name: 'Notes',
+    bundleId: 'com.apple.Notes',
+  })
+  expect(calls.find((c) => c.name === 'launch_app')?.args).toMatchObject({
+    name: 'Notes',
+    bundle_id: 'com.apple.Notes',
+  })
+  await req({
+    action: 'input',
+    id,
+    requestId: randomUUID(),
+    frameId: launched.frame!.id,
+    input: { type: 'hotkey', keys: ['cmd', 'shift', 'p'] },
+  })
+  expect(calls.find((c) => c.name === 'hotkey')?.args).toMatchObject({
+    keys: ['cmd', 'shift', 'p'],
+  })
+
+  await req({ action: 'stop', id })
+  expect(calls.some((c) => c.name === 'end_session')).toBe(true)
+})
+
+it('streams raw binary WebP frames over /ws/remote-desktop/stream, deduplicates idle frames, and enforces auth', async () => {
+  const token = 'remote-desktop-stream-owner-token-at-least-32-chars'
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  cleanup.push(runtime.close)
+
+  const pngA = await sharp({
+    create: { width: 320, height: 200, channels: 3, background: '#1e293b' },
+  })
+    .png()
+    .toBuffer()
+  const pngB = await sharp({
+    create: { width: 320, height: 200, channels: 3, background: '#0f766e' },
+  })
+    .png()
+    .toBuffer()
+  let currentPng = pngA
+  const tools = new Set(['get_desktop_state', 'clipboard_read', 'hotkey', 'list_windows'])
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+  const call = vi.fn<DesktopDriver['call']>(
+    async (name: string, args: Record<string, unknown>): Promise<CallToolResult> => {
+      calls.push({ name, args })
+      if (name === 'get_desktop_state') {
+        return {
+          content: [{ type: 'image', mimeType: 'image/png', data: currentPng.toString('base64') }],
+          structuredContent: { capture_id: 'stream-cap' },
+        }
+      }
+      if (name === 'clipboard_read') {
+        return {
+          content: [],
+          structuredContent: { text: 'top-secret-stream-clipboard', types: ['text/plain'] },
+        }
+      }
+      if (name === 'list_windows') {
+        return {
+          content: [],
+          structuredContent: {
+            windows: [{ window_id: 10, pid: 55, app: 'Ghostty', title: 'zsh', z_index: 0 }],
+          },
+        }
+      }
+      return { content: [] }
+    },
+  )
+  const close = vi.fn<DesktopDriver['close']>(async () => {})
+  await runtime.services.remoteDesktop.dispose()
+  runtime.services.remoteDesktop = new RemoteDesktop(
+    () => runtime.services.preferences.get().enableRemoteDesktop,
+    () => '',
+    () => {},
+    () => {},
+    async () => ({ call, close, tools }),
+    async () => false,
+  )
+
+  const post = (body: unknown, path: string, credential = token, extra?: Record<string, string>) =>
+    fetch(`http://127.0.0.1:${runtime.port}${path}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${credential}`,
+        'content-type': 'application/json',
+        ...extra,
+      },
+      body: JSON.stringify(body),
+    })
+
+  // Runtime snapshot advertises binary stream capability.
+  const snapRes = await fetch(`http://127.0.0.1:${runtime.port}/api/snapshot`, {
+    headers: { authorization: `Bearer ${token}` },
+  })
+  const snapshot = await snapRes.json()
+  expect(snapshot.remoteDesktopStreamSupported).toBe(true)
+
+  await post({ enableRemoteDesktop: true }, '/api/runtime/preferences/save')
+  const id = randomUUID()
+  expect((await post({ action: 'start', id }, '/api/remote-desktop')).status).toBe(200)
+
+  // Stream ticket rejects invalid token and agent-access header.
+  expect((await post({ id }, '/api/remote-desktop/stream-ticket', 'bad-token')).status).toBe(401)
+  expect(
+    (
+      await post({ id }, '/api/remote-desktop/stream-ticket', token, {
+        'x-dovo-agent-access': '1',
+      })
+    ).status,
+  ).toBe(403)
+
+  const ticketRes = await post({ id }, '/api/remote-desktop/stream-ticket')
+  expect(ticketRes.status).toBe(200)
+  const { ticket } = (await ticketRes.json()) as { ticket: string }
+
+  const ws = new WebSocket(
+    `ws://127.0.0.1:${runtime.port}/ws/remote-desktop/stream?ticket=${encodeURIComponent(ticket)}`,
+  )
+  cleanup.push(async () => {
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) ws.close()
+  })
+
+  const frames: Array<ReturnType<typeof decodeRemoteDesktopFrame>> = []
+  const messages: Array<Record<string, unknown>> = []
+  ws.on('message', (data, isBinary) => {
+    if (isBinary) {
+      const buf = Array.isArray(data)
+        ? Buffer.concat(data)
+        : Buffer.isBuffer(data)
+          ? data
+          : Buffer.from(data)
+      const decoded = decodeRemoteDesktopFrame(buf)
+      frames.push(decoded)
+      ws.send(JSON.stringify({ type: 'ack', sequence: decoded.sequence, decodeMs: 1 }))
+    } else {
+      const text = Array.isArray(data)
+        ? Buffer.concat(data).toString('utf8')
+        : Buffer.isBuffer(data)
+          ? data.toString('utf8')
+          : Buffer.from(data).toString('utf8')
+      messages.push(JSON.parse(text) as Record<string, unknown>)
+    }
+  })
+
+  await once(ws, 'open')
+  await vi.waitFor(() => expect(frames.length).toBeGreaterThanOrEqual(1))
+  expect(frames[0]!.mimeType).toBe('image/webp')
+  expect(frames[0]!.width).toBe(320)
+  expect(frames[0]!.height).toBe(200)
+
+  // Wait briefly while screen is idle; unchanged frames are NOT pushed again.
+  const countAfterInitial = frames.length
+  await new Promise((resolve) => setTimeout(resolve, 260))
+  expect(frames.length).toBe(countAfterInitial)
+
+  // Mutate the screen PNG and verify a fresh binary WebP frame arrives quickly.
+  currentPng = pngB
+  await vi.waitFor(() => expect(frames.length).toBeGreaterThan(countAfterInitial), {
+    timeout: 2000,
+  })
+  expect(frames.at(-1)!.frameId).not.toBe(frames[0]!.frameId)
+
+  // Execute clipboard-read, windows, control, and hotkey over the stream socket.
+  const clipReq = randomUUID()
+  const winReq = randomUUID()
+  const controlReq = randomUUID()
+  const hotkeyReq = randomUUID()
+  ws.send(JSON.stringify({ type: 'clipboard-read', requestId: clipReq }))
+  ws.send(JSON.stringify({ type: 'windows', requestId: winReq }))
+  ws.send(JSON.stringify({ type: 'control', requestId: controlReq, enabled: true }))
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.type === 'clipboard' && m.requestId === clipReq)).toBe(true),
+  )
+  await vi.waitFor(() =>
+    expect(messages.some((m) => m.type === 'windows' && m.requestId === winReq)).toBe(true),
+  )
+  await vi.waitFor(() =>
+    expect(
+      messages.some(
+        (m) =>
+          m.type === 'session' && (m.session as { control?: boolean } | null)?.control === true,
+      ),
+    ).toBe(true),
+  )
+  expect(messages.find((m) => m.requestId === clipReq)).toMatchObject({
+    type: 'clipboard',
+    text: 'top-secret-stream-clipboard',
+  })
+  // Clipboard content is NEVER recorded in runtime activity logs.
+  expect(JSON.stringify(runtime.services.activity.list('', '', 0))).not.toContain(
+    'top-secret-stream-clipboard',
+  )
+
+  ws.send(
+    JSON.stringify({
+      type: 'input',
+      requestId: hotkeyReq,
+      frameId: frames.at(-1)!.frameId,
+      input: { type: 'hotkey', keys: ['ctrl', 'c'] },
+    }),
+  )
+  await vi.waitFor(() =>
+    expect(
+      messages.some((m) => m.type === 'action-result' && m.requestId === hotkeyReq && m.ok),
+    ).toBe(true),
+  )
+  expect(calls.find((c) => c.name === 'hotkey')?.args).toMatchObject({ keys: ['ctrl', 'c'] })
+
+  // Disabling Remote Desktop closes the stream immediately.
+  const closedPromise = once(ws, 'close')
+  await post({ enableRemoteDesktop: false }, '/api/runtime/preferences/save')
+  await closedPromise
+  expect(runtime.services.remoteDesktop.status()).toBeNull()
 })

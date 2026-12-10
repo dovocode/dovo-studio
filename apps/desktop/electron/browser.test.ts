@@ -98,8 +98,14 @@ const mocks = vi.hoisted(() => {
     getTitle: () => 'Example',
     insertCSS: vi.fn<(...args: unknown[]) => Promise<string>>().mockResolvedValue('drag-guard'),
     executeJavaScriptInIsolatedWorld: vi
-      .fn<(...args: unknown[]) => Promise<void>>()
-      .mockResolvedValue(),
+      .fn<(...args: unknown[]) => Promise<unknown>>()
+      .mockResolvedValue(undefined),
+    debugger: {
+      isAttached: vi.fn<() => boolean>(() => false),
+      attach: vi.fn<(version?: string) => void>(),
+      detach: vi.fn<() => void>(),
+      sendCommand: vi.fn<(method: string, params?: unknown) => Promise<unknown>>(async () => ({})),
+    },
     executeJavaScript: vi.fn<(script: string) => Promise<unknown>>(async () => 'Selected text'),
     capturePage: vi.fn<
       (...args: unknown[]) => Promise<{ isEmpty: () => boolean; toDataURL: () => string }>
@@ -114,6 +120,7 @@ const mocks = vi.hoisted(() => {
     getBounds: vi.fn<() => Electron.Rectangle>(() => ({ x: 0, y: 40, width: 900, height: 660 })),
     setVisible: vi.fn<(...args: unknown[]) => void>(),
     setBounds: vi.fn<(...args: unknown[]) => void>(),
+    setBorderRadius: vi.fn<(radius: number) => void>(),
   }
   const window = {
     id: 1,
@@ -237,7 +244,13 @@ vi.mock('./browser-extensions.js', async () => {
     },
   }
 })
-vi.mock('./browser-cdp.js', () => ({ createBrowserCdp: mocks.cdpCreate }))
+vi.mock('./browser-cdp.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./browser-cdp.js')>()
+  return {
+    createBrowserCdp: mocks.cdpCreate,
+    retainBrowserDebugger: actual.retainBrowserDebugger,
+  }
+})
 vi.mock('./browser-extension-browser-apis.js', () => ({
   clearLocalBrowserHistory: mocks.clearLocalBrowserHistory,
 }))
@@ -288,6 +301,15 @@ beforeEach(() => {
   mocks.raiseOverlay.mockReturnValue(false)
   mocks.automaticPip = false
   mocks.contents.isDestroyed.mockReturnValue(false)
+  mocks.contents.debugger.isAttached.mockReturnValue(false)
+  mocks.contents.debugger.attach.mockImplementation(() => {
+    mocks.contents.debugger.isAttached.mockReturnValue(true)
+  })
+  mocks.contents.debugger.detach.mockImplementation(() => {
+    mocks.contents.debugger.isAttached.mockReturnValue(false)
+  })
+  mocks.contents.debugger.sendCommand.mockResolvedValue({})
+  mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValue(undefined)
   mocks.contents.isCurrentlyAudible.mockReturnValue(false)
   mocks.contents.isAudioMuted.mockReturnValue(false)
   mocks.contents.setAudioMuted.mockImplementation((muted) =>
@@ -2285,6 +2307,15 @@ it('reports an unexpected native view loss without closing the workspace tab', a
   } finally {
     Object.defineProperty(mocks.view, 'webContents', { value: mocks.contents, configurable: true })
     mocks.contents.isDestroyed.mockReturnValue(false)
+    mocks.contents.debugger.isAttached.mockReturnValue(false)
+    mocks.contents.debugger.attach.mockImplementation(() => {
+      mocks.contents.debugger.isAttached.mockReturnValue(true)
+    })
+    mocks.contents.debugger.detach.mockImplementation(() => {
+      mocks.contents.debugger.isAttached.mockReturnValue(false)
+    })
+    mocks.contents.debugger.sendCommand.mockResolvedValue({})
+    mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValue(undefined)
   }
   await call(event, workspaceShow)
   expect(mocks.create).toHaveBeenCalledTimes(2)
@@ -3312,6 +3343,15 @@ it.each(['window', 'page'] as const)(
     expect(state).not.toHaveProperty('closedTabs')
     expect(mocks.contents.close).toHaveBeenCalledTimes(close === 'page' ? 0 : 1)
     mocks.contents.isDestroyed.mockReturnValue(false)
+    mocks.contents.debugger.isAttached.mockReturnValue(false)
+    mocks.contents.debugger.attach.mockImplementation(() => {
+      mocks.contents.debugger.isAttached.mockReturnValue(true)
+    })
+    mocks.contents.debugger.detach.mockImplementation(() => {
+      mocks.contents.debugger.isAttached.mockReturnValue(false)
+    })
+    mocks.contents.debugger.sendCommand.mockResolvedValue({})
+    mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValue(undefined)
   },
 )
 
@@ -4516,4 +4556,122 @@ it('skips unchanged bounds and repeated throttling work during occluded drag mov
   })
   expect(mocks.view.setBounds).toHaveBeenCalledTimes(1)
   expect(mocks.view.setBounds).toHaveBeenLastCalledWith(resizedOpener)
+})
+
+it('applies safe-area insets and border radius, reapplies across navigation, and resets during fullscreen', async () => {
+  const call = handler()
+  await call(event, { ...workspaceShow, borderRadius: 12 })
+  expect(mocks.view.setBorderRadius).toHaveBeenCalledWith(12)
+  expect(mocks.contents.debugger.attach).not.toHaveBeenCalled()
+
+  await call(event, {
+    ...workspaceShow,
+    viewport: { width: 390, height: 844 },
+    safeAreaInsets: { top: 59, right: 0, bottom: 34, left: 0 },
+    borderRadius: 12,
+  })
+  expect(mocks.contents.debugger.attach).toHaveBeenCalledWith('1.3')
+  expect(mocks.contents.debugger.sendCommand).toHaveBeenCalledWith(
+    'Emulation.setSafeAreaInsetsOverride',
+    {
+      insets: {
+        top: 59,
+        topMax: 59,
+        right: 0,
+        rightMax: 0,
+        bottom: 34,
+        bottomMax: 34,
+        left: 0,
+        leftMax: 0,
+      },
+    },
+  )
+  expect(mocks.contents.debugger.detach).toHaveBeenCalledOnce()
+
+  // Cross-origin navigation reapplies the active safe-area override.
+  mocks.contents.debugger.sendCommand.mockClear()
+  const emitContents = (name: string, ...args: unknown[]) => {
+    for (const [eventName, listener] of mocks.contents.on.mock.calls) {
+      if (eventName === name && typeof listener === 'function') listener(...args)
+    }
+  }
+  emitContents('did-navigate', {}, 'https://other.example/')
+  await vi.waitFor(() =>
+    expect(mocks.contents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.setSafeAreaInsetsOverride',
+      expect.objectContaining({
+        insets: expect.objectContaining({ top: 59, bottom: 34 }),
+      }),
+    ),
+  )
+
+  // HTML fullscreen clears border radius and safe-area insets, then restores both on exit.
+  mocks.contents.debugger.sendCommand.mockClear()
+  mocks.view.setBorderRadius.mockClear()
+  emitContents('enter-html-full-screen')
+  expect(mocks.view.setBorderRadius).toHaveBeenCalledWith(0)
+  await vi.waitFor(() =>
+    expect(mocks.contents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.setSafeAreaInsetsOverride',
+      { insets: {} },
+    ),
+  )
+
+  mocks.contents.debugger.sendCommand.mockClear()
+  mocks.view.setBorderRadius.mockClear()
+  emitContents('leave-html-full-screen')
+  expect(mocks.view.setBorderRadius).toHaveBeenCalledWith(12)
+  await vi.waitFor(() =>
+    expect(mocks.contents.debugger.sendCommand).toHaveBeenCalledWith(
+      'Emulation.setSafeAreaInsetsOverride',
+      expect.objectContaining({
+        insets: expect.objectContaining({ top: 59, bottom: 34 }),
+      }),
+    ),
+  )
+
+  // Returning to fill clears the CDP override cleanly.
+  mocks.contents.debugger.sendCommand.mockClear()
+  await call(event, { ...workspaceShow, borderRadius: 12 })
+  expect(mocks.contents.debugger.sendCommand).toHaveBeenCalledWith(
+    'Emulation.setSafeAreaInsetsOverride',
+    { insets: {} },
+  )
+})
+
+it('reports validated page theme colors through status and clears them across navigations', async () => {
+  const call = handler()
+  await call(event, workspaceShow)
+  const emitContents = (name: string, ...args: unknown[]) => {
+    for (const [eventName, listener] of mocks.contents.on.mock.calls) {
+      if (eventName === name && typeof listener === 'function') listener(...args)
+    }
+  }
+
+  emitContents('did-change-theme-color', {}, '#1E3A8A')
+  expect(await call(event, { action: 'status', key: workspaceShow.key })).toMatchObject({
+    themeColor: '#1e3a8a',
+  })
+
+  // Malicious CSS values are rejected; isolated-world surface sampling provides the safe fallback.
+  mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce('rgb(245, 247, 250)')
+  emitContents('did-change-theme-color', {}, 'url(https://evil.example)')
+  await vi.waitFor(async () => {
+    expect(await call(event, { action: 'status', key: workspaceShow.key })).toMatchObject({
+      themeColor: '#f5f7fa',
+    })
+  })
+
+  // Main-frame navigation clears stale theme color until the next page reports one.
+  emitContents('did-start-navigation', {}, 'https://next.example/', false, true)
+  const afterStart = await call(event, { action: 'status', key: workspaceShow.key })
+  expect(afterStart).not.toHaveProperty('themeColor')
+
+  mocks.contents.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce('#0d1117')
+  emitContents('dom-ready')
+  await vi.waitFor(async () => {
+    expect(await call(event, { action: 'status', key: workspaceShow.key })).toMatchObject({
+      themeColor: '#0d1117',
+    })
+  })
 })

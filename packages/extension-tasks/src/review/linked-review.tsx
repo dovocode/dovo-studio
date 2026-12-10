@@ -271,7 +271,7 @@ export function LinkedReview({ task, checkoutId }: { task: Task; checkoutId: str
             onSelect={setPath}
           />
         </aside>
-        <div className="studio-code min-h-0 flex-1 overflow-auto rounded-md border">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
           {file ? (
             file.preview ? (
               <SavedFilePreview

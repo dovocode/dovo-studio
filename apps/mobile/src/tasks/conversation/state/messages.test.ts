@@ -193,7 +193,7 @@ describe('Dovo conversation adapter', () => {
       },
       [],
     )[0]
-    expect(result.content).toEqual([{ type: 'text', text: 'Working…' }])
+    expect(result.content).toEqual([])
   })
   it('deduplicates tool updates without changing the invocation identity', () => {
     const before = conversationMessages(task, [event('start', 't2', 'running')])[2]

@@ -44,11 +44,14 @@ import { patchWorkspace } from '../http/endpoints/workspace-patch.js'
 import { taskLifecycle } from '../http/endpoints/agents-routes.js'
 import { runtimeDiagnostics } from '../http/diagnostics.js'
 import {
+  agentBrowserBatchSchema,
   agentBrowserCommandSchema,
   agentBrowserSaveSchema,
   agentBrowserUploadSchema,
   readBrowserActions,
 } from '../previews/agent-browser.js'
+import { browserBatchNeedsWrite, runBrowserBatch } from '../previews/agent-browser-batch.js'
+import { formatStudioValidationError, normalizeStudioCommand } from './tool-definitions.js'
 import {
   DESKTOP_BROWSER_PREFIX,
   desktopBrowserCommand,
@@ -174,7 +177,7 @@ function threadMessage(message: Task['messages'][number], offset = 0, limit = 80
   }
 }
 
-function threadHistory(s: Services, id: string, before?: string) {
+function threadHistory(s: Services, id: string, before?: string, limit?: number) {
   const page = s.store.historyPage(id, before, false)
   if (!page) throw new HttpError(409, 'This history cursor no longer exists. Read the latest page.')
   const messages: ReturnType<typeof threadMessage>[] = []
@@ -182,6 +185,7 @@ function threadHistory(s: Services, id: string, before?: string) {
   for (let index = page.messages.length - 1; index >= 0; index--) {
     const message = page.messages[index]!
     if (remaining <= 0) break
+    if (limit !== undefined && messages.length >= limit) break
     const preview = threadMessage(message, 0, Math.min(remaining, 8000))
     messages.push(preview)
     remaining -= preview.text.length
@@ -206,7 +210,20 @@ export function requireStudioPart(s: Services, part: string, policy?: StudioPoli
   if (!allowed)
     throw new HttpError(403, `Studio Tools: ${part} is disabled for this run or runtime`)
 }
-export function studioReadAction(part: string, action: unknown) {
+export function studioReadAction(part: string, action: unknown, input?: Record<string, unknown>) {
+  if (part === 'browsers' && String(action) === 'batch') {
+    const steps = input?.steps
+    if (!Array.isArray(steps) || !steps.length) return false
+    return steps.every(
+      (step) =>
+        step &&
+        typeof step === 'object' &&
+        'action' in step &&
+        readBrowserActions
+          .filter((entry) => entry !== 'close')
+          .includes(String((step as { action?: unknown }).action) as never),
+    )
+  }
   return (
     part === 'discover' ||
     (part === 'threads' &&
@@ -217,6 +234,7 @@ export function studioReadAction(part: string, action: unknown) {
         'search',
         'wait',
         'snapshot',
+        'snapshots',
         'watches',
         'answer-child-question',
       ].includes(String(action))) ||
@@ -284,16 +302,45 @@ async function waitFor<T>(
   timeoutMs: number,
   authorize: () => void,
   signal?: AbortSignal,
+  subscribe?: (wake: () => void) => () => void,
 ) {
   const until = Date.now() + timeoutMs
   let result = await read()
   while (working(result) && Date.now() < until) {
-    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(250, until - Date.now())))
+    const remaining = Math.max(0, until - Date.now())
+    await new Promise<void>((resolve) => {
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        unsubscribe?.()
+        signal?.removeEventListener('abort', done)
+        resolve()
+      }
+      const unsubscribe = subscribe?.(done)
+      const timer = setTimeout(done, Math.min(subscribe ? 1000 : 250, remaining))
+      timer.unref?.()
+      signal?.addEventListener('abort', done, { once: true })
+    })
     signal?.throwIfAborted()
     authorize()
     result = await read()
   }
   return result
+}
+
+function decodeStudioPart<S extends Schema.Codec<unknown, unknown, never, never>>(
+  part: string,
+  schema: S,
+  value: unknown,
+): S['Type'] {
+  const normalized = normalizeStudioCommand(part, value)
+  try {
+    return decode(schema, normalized)
+  } catch (cause) {
+    throw new HttpError(400, formatStudioValidationError(part, normalized, cause))
+  }
 }
 export async function studioTool(
   s: Services,
@@ -319,15 +366,18 @@ export async function studioTool(
   const input =
     stripped !== undefined && stripped !== decoded.id ? { ...decoded, id: stripped } : decoded
   if (input !== decoded) value = input
-  if (policy?.readOnly && !studioReadAction(part, input.action))
+  if (policy?.readOnly && !studioReadAction(part, input.action, input))
     throw new HttpError(403, 'This agent has read-only Studio Tools access')
   const workspace = s.store.get()
   if (part === 'discover') {
     const enabled = enabledStudioTools(s.preferences.get())
-    const { repositoryId, agentId } = decode(
+    const { repositoryId, agentId, include } = decode(
       mutableStruct({
         repositoryId: Schema.optional(Schema.String),
         agentId: Schema.optional(Schema.String),
+        include: Schema.optional(
+          Schema.Array(Schema.Literals(['computers', 'projects', 'agents', 'capabilities'])),
+        ),
       }),
       value,
     )
@@ -342,6 +392,8 @@ export async function studioTool(
       check()
       return { agentId, catalog }
     }
+    const wants = (section: 'computers' | 'projects' | 'agents' | 'capabilities') =>
+      !include?.length || include.includes(section)
     const toolAvailability = Object.fromEntries(
       studioToolSettings.map(({ part }) => {
         const reason = !enabled[part]
@@ -361,16 +413,23 @@ export async function studioTool(
     )
     return {
       toolAvailability,
-      capabilities: {
-        targetedSubagents: 1,
-        compactToolResults: 1,
-        desktopReadiness: 1,
-        browserActions: 1,
-        automationConcurrency: 1,
-        automationStepPools: 1,
-        automationPause: 1,
-        automationReviewPrompt: 1,
-      },
+      ...(wants('capabilities')
+        ? {
+            capabilities: {
+              targetedSubagents: 1,
+              compactToolResults: 1,
+              desktopReadiness: 1,
+              browserActions: 1,
+              batchBrowserActions: 1,
+              threadFilters: 1,
+              activityFilters: 1,
+              automationConcurrency: 1,
+              automationStepPools: 1,
+              automationPause: 1,
+              automationReviewPrompt: 1,
+            },
+          }
+        : {}),
       enabled: Object.fromEntries(
         Object.entries(enabled).map(([key, value]) => [
           key,
@@ -381,48 +440,88 @@ export async function studioTool(
               )),
         ]),
       ),
-      projects: workspace.repositories.map(({ id, name }) => ({
-        id,
-        name,
-        defaults: s.store.publicValue(s.store.taskDefaults(id)),
-      })),
-      agents: agents.map(({ id, name, provider, model, permission }) => ({
-        id,
-        name,
-        provider,
-        model,
-        permission,
-      })),
+      ...(wants('projects')
+        ? {
+            projects: workspace.repositories.map(({ id, name }) => ({
+              id,
+              name,
+              defaults: s.store.publicValue(s.store.taskDefaults(id)),
+            })),
+          }
+        : {}),
+      ...(wants('agents')
+        ? {
+            agents: agents.map(({ id, name, provider, model, permission }) => ({
+              id,
+              name,
+              provider,
+              model,
+              permission,
+            })),
+          }
+        : {}),
       note: 'IDs are local to this runtime. UI sessions are live desktop/web sessions. Native mobile UI uses Device Hub.',
     }
   }
   if (part === 'threads') {
-    const command = decode(studioThreadsCommandSchema, value)
+    const command = decodeStudioPart('threads', studioThreadsCommandSchema, value)
     if (
       forwardedCaller &&
       forwardedThreadScope(forwardedCaller.runtimeId, forwardedCaller.threadId) !== taskId
     )
       throw new HttpError(403, 'The forwarded caller does not match the thread scope')
     if (command.action === 'list') {
-      const rows = workspace.tasks.filter(
-        (task) => !command.query || task.title.toLowerCase().includes(command.query.toLowerCase()),
-      )
+      const needle = command.query?.toLowerCase()
+      const rows = workspace.tasks.filter((task) => {
+        if (needle && !task.title.toLowerCase().includes(needle)) return false
+        if (command.repositoryId && task.repositoryId !== command.repositoryId) return false
+        if (command.status && task.status !== command.status) return false
+        if (command.bot !== undefined && Boolean(task.bot) !== command.bot) return false
+        if (
+          command.archived !== undefined &&
+          Boolean(task.archivedAt || task.archived) !== command.archived
+        )
+          return false
+        return true
+      })
       const index = command.before ? rows.findIndex((task) => task.id === command.before) : -1
       if (command.before && index < 0) throw new HttpError(400, 'Unknown thread cursor')
+      const limit = command.limit ?? 50
       const items = rows
-        .slice(index + 1, index + 51)
-        .map(({ id, title, status, repositoryId, agentId, archivedAt, error, bot }) => ({
-          id,
-          reference: safeReference(s, 'thread', id),
-          title,
-          status,
-          repositoryId,
-          agentId,
-          archivedAt,
-          error,
-          bot: bot ? true : undefined,
-        }))
-      return { threads: items, before: rows.length > index + 51 ? items.at(-1)?.id : undefined }
+        .slice(index + 1, index + 1 + limit)
+        .map(
+          ({
+            id,
+            title,
+            status,
+            repositoryId,
+            agentId,
+            archivedAt,
+            updatedAt,
+            activeRunId,
+            history,
+            error,
+            bot,
+          }) => ({
+            id,
+            reference: safeReference(s, 'thread', id),
+            title,
+            status,
+            running: Boolean(activeRunId),
+            repositoryId,
+            agentId,
+            updatedAt,
+            messageCount: history.messages,
+            archivedAt,
+            error: error?.slice(0, 500),
+            bot: bot ? true : undefined,
+          }),
+        )
+      return {
+        threads: items,
+        total: rows.length,
+        before: rows.length > index + 1 + limit ? items.at(-1)?.id : undefined,
+      }
     }
     if (command.action === 'watches' || command.action === 'watch' || command.action === 'unwatch')
       throw new HttpError(400, 'Manage thread watches on the originating runtime')
@@ -440,6 +539,22 @@ export async function studioTool(
       return { ok: true }
     }
     if (command.action === 'snapshot') return threadSnapshot(s, command.id)
+    if (command.action === 'snapshots') {
+      return {
+        snapshots: command.ids.map((rawId) => {
+          const resolvedId = studioReferenceId(rawId, 'thread') ?? rawId
+          try {
+            return { id: resolvedId, ok: true as const, snapshot: threadSnapshot(s, resolvedId) }
+          } catch (error) {
+            return {
+              id: resolvedId,
+              ok: false as const,
+              error: error instanceof Error ? error.message : 'Thread not found',
+            }
+          }
+        }),
+      }
+    }
     if (command.action === 'search') return s.store.searchHistory(command.query, command.id)
     if (command.action === 'create') {
       if (command.repositoryId === SCRATCH_PROJECT_ID) await s.scratch.ensure()
@@ -567,7 +682,7 @@ export async function studioTool(
         return { thread, history: s.store.historyPage(command.id, command.before) }
       return {
         thread,
-        history: threadHistory(s, command.id, command.before),
+        history: threadHistory(s, command.id, command.before, command.limit),
       }
     }
     if (command.action === 'message') {
@@ -583,6 +698,15 @@ export async function studioTool(
         working,
         command.timeoutMs ?? 20000,
         check,
+        undefined,
+        (wake) => {
+          const offStore = s.store.onCommitted(wake)
+          const offWatch = s.threadWatch.onChanged(() => wake())
+          return () => {
+            offStore()
+            offWatch()
+          }
+        },
       )
       const running = working(thread)
       return {
@@ -701,7 +825,7 @@ export async function studioTool(
     )
   }
   if (part === 'automations') {
-    const command = decode(studioAutomationsCommandSchema, value)
+    const command = decodeStudioPart('automations', studioAutomationsCommandSchema, value)
     if (command.action === 'list')
       return {
         automations: workspace.automations.map(({ id, name, enabled }) => ({
@@ -921,6 +1045,7 @@ export async function studioTool(
         'elements',
         'screenshot',
         'wait',
+        'batch',
         ...(selected.certificateSupported ? ['certificate'] : []),
         ...(desktop ? [] : ['logs', 'network']),
         ...(!policy?.readOnly ? interactive : []),
@@ -976,6 +1101,20 @@ export async function studioTool(
         )
       return result
     }
+    if (command.action === 'batch') {
+      const batch = decode(agentBrowserBatchSchema, value)
+      if (policy?.readOnly && browserBatchNeedsWrite(batch.steps, false))
+        throw new HttpError(403, 'This agent has read-only Studio Tools access')
+      const sessionId = command.id
+      return runBrowserBatch(
+        batch.steps,
+        (step) =>
+          desktop
+            ? desktopBrowserCommand(sessionId, step, check)
+            : s.browsers.agentCommand(taskId, step, check, sessionId),
+        check,
+      )
+    }
     if (command.id.startsWith(DESKTOP_BROWSER_PREFIX)) {
       if (command.action === 'logs')
         return { entries: [], note: 'Console logs are not captured for desktop browser tabs.' }
@@ -990,13 +1129,13 @@ export async function studioTool(
     )
   }
   if (part === 'ui') {
-    const command = decode(studioUICommandSchema, value)
+    const command = decodeStudioPart('ui', studioUICommandSchema, value)
     const sessions = studioSessions(s)
     if (command.action === 'list') return { sessions: sessions.list() }
     return sessions.command(command.sessionId, command, check)
   }
   if (part === 'diagnostics') {
-    const command = decode(studioDiagnosticsCommandSchema, value)
+    const command = decodeStudioPart('diagnostics', studioDiagnosticsCommandSchema, value)
     if (command.action === 'health') return runtimeDiagnostics(s)
     if (command.action === 'desktop_readiness') {
       const result = await desktopReadiness()
@@ -1029,7 +1168,11 @@ export async function studioTool(
     const offset = command.before === undefined ? 0 : Number(command.before)
     if (!Number.isSafeInteger(offset) || offset < 0)
       throw new HttpError(400, 'Invalid activity cursor')
-    return s.activity.overview(offset, command.scope, command.toolsOnly)
+    return s.activity.overview(offset, command.scope, command.toolsOnly, {
+      kind: command.kind,
+      errorsOnly: command.errorsOnly,
+      limit: command.limit,
+    })
   }
   throw new HttpError(400, 'Unknown Studio Tools part')
 }

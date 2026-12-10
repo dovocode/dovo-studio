@@ -102,6 +102,24 @@ export class Attachments {
       data: row.data.toString('base64'),
     }
   }
+  /** Resolve a materialized attachment path strictly owned by `taskId`. */
+  readByMaterializedPath(taskId: string, candidatePath: string) {
+    const root = resolve(this.root)
+    const target = resolve(candidatePath)
+    if (!target.startsWith(`${root}/`) && !target.startsWith(`${root}\\`)) return undefined
+    const rel = target.slice(root.length + 1).replaceAll('\\', '/')
+    const slash = rel.indexOf('/')
+    if (slash <= 0 || rel.indexOf('/', slash + 1) !== -1) return undefined
+    const id = rel.slice(0, slash)
+    const fileName = rel.slice(slash + 1)
+    const value = this.db.prepare('SELECT task,metadata,data FROM attachments WHERE id=?').get(id)
+    if (!value) return undefined
+    const row = decode(rowSchema, value)
+    if (row.task !== taskId) return undefined
+    const attachment = decode(attachmentSchema, JSON.parse(row.metadata))
+    if (attachment.name !== fileName) return undefined
+    return { attachment, data: row.data.toString('base64') }
+  }
   /** Check availability without returning file bytes. Renew pending edit/answer uploads. */
   prepare(value: unknown) {
     const { taskId, ids } = decode(attachmentPrepareSchema, value)

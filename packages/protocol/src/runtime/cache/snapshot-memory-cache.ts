@@ -49,6 +49,49 @@ export function clearRuntimeRequestCache(connection?: RuntimeConnection) {
   scheduleExpiry()
 }
 
+/** Seed the HTTP ETag cache from a live WebSocket snapshot/delta so fallback reads get 304. */
+export function seedRuntimeSnapshotCache(
+  origin: string,
+  token: string,
+  path: string,
+  tag: string | null | undefined,
+  value: object,
+) {
+  if (!tag || tag.length > 200 || typeof WeakRef !== 'function') return
+  expire()
+  const key = keyFor(origin, token, path)
+  const existing = entries.get(key)?.value?.deref()
+  const existingRevision =
+    existing && typeof (existing as { revision?: unknown }).revision === 'number'
+      ? (existing as { revision: number }).revision
+      : undefined
+  const nextRevision =
+    typeof (value as { revision?: unknown }).revision === 'number'
+      ? (value as { revision: number }).revision
+      : undefined
+  if (
+    existingRevision !== undefined &&
+    nextRevision !== undefined &&
+    nextRevision < existingRevision
+  )
+    return
+  const request = ++requestSequence
+  entries.delete(key)
+  entries.set(key, {
+    request,
+    origin,
+    token,
+    tag,
+    value: new WeakRef(value),
+    expires: Date.now() + lifetime,
+  })
+  for (const [oldKey] of entries) {
+    if (entries.size <= 16) break
+    entries.delete(oldKey)
+  }
+  scheduleExpiry()
+}
+
 export function snapshotResponseCache(origin: string, token: string, path = '/api/snapshot') {
   expire()
   const key = keyFor(origin, token, path)

@@ -15,8 +15,6 @@ import {
 import { recheckSourceReader, sourceReadGuard } from '../connections/source-readers'
 import type { WorkSource } from './work-sources'
 
-type ForgeIssuePage = typeof forgeIssuePageSchema.Type
-
 export type WorkItemsPage = {
   items: Array<ForgeIssue | ForgePipeline>
   next?: string
@@ -28,7 +26,7 @@ export type WorkSourcePage = WorkItemsPage & {
   source: WorkSource
   reader: WorkSource
   loadedPages?: number
-  liveFirstPage?: ForgeIssuePage
+  liveFirstPage?: WorkItemsPage
   prefixCheckedAt?: number
   optionsMode?: 'issues' | 'pipelines'
   optionsFetchedAt?: number
@@ -176,7 +174,30 @@ export function loadWorkSourcePage(
       jira ? 300_000 : 60_000,
     )
     const reusedOptions = options
-    if (!jira && !options) options = yield* readOptions
+    let prefetchedFirstPipeline:
+      | { ok: true; value: typeof forgePipelinePageSchema.Type }
+      | { ok: false; error: Error }
+      | undefined
+    if (!jira && !options) {
+      if (mode === 'pipelines') {
+        const [loadedOptions, loadedPage] = yield* Effect.all(
+          [
+            readOptions,
+            request(
+              '/api/scm/work/pipelines/list',
+              { ...reader.input, ...readGuard, cursor: undefined, refresh },
+              forgePipelinePageSchema,
+            ).pipe(
+              Effect.map((value) => ({ ok: true as const, value })),
+              Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+            ),
+          ],
+          { concurrency: 2 },
+        )
+        options = loadedOptions
+        prefetchedFirstPipeline = loadedPage
+      } else options = yield* readOptions
+    }
     const query =
       mode === 'issues' &&
       (jira || options?.issueSearch) &&
@@ -188,7 +209,7 @@ export function loadWorkSourcePage(
     const count = Math.max(1, previous?.loadedPages ?? 1)
     let response: WorkItemsPage = { items: [] }
     let loadedPages = 0
-    let liveFirstPage: ForgeIssuePage | undefined
+    let liveFirstPage: WorkItemsPage | undefined
     let retained = false
     if (supported)
       for (let number = 0; number < count; number++) {
@@ -207,12 +228,16 @@ export function loadWorkSourcePage(
                 },
                 forgeIssuePageSchema,
               )
-            : yield* request(
-                '/api/scm/work/pipelines/list',
-                { ...reader.input, ...readGuard, cursor: response.next, refresh },
-                forgePipelinePageSchema,
-              )
-        if (jira && number === 0 && Schema.is(forgeIssuePageSchema)(next)) {
+            : number === 0 && prefetchedFirstPipeline
+              ? prefetchedFirstPipeline.ok
+                ? prefetchedFirstPipeline.value
+                : yield* Effect.fail(prefetchedFirstPipeline.error)
+              : yield* request(
+                  '/api/scm/work/pipelines/list',
+                  { ...reader.input, ...readGuard, cursor: response.next, refresh },
+                  forgePipelinePageSchema,
+                )
+        if (number === 0) {
           liveFirstPage = next
           if (
             !refresh &&
@@ -236,9 +261,8 @@ export function loadWorkSourcePage(
       }
     const content = {
       ...response,
-      ...(jira
-        ? { liveFirstPage, prefixCheckedAt: retained ? previous?.prefixCheckedAt : Date.now() }
-        : {}),
+      liveFirstPage,
+      prefixCheckedAt: retained ? previous?.prefixCheckedAt : Date.now(),
       loadedPages: Math.max(1, loadedPages),
       query,
       error: response.refreshError,

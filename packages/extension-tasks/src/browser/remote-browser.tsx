@@ -33,7 +33,7 @@ export type RemoteBrowserControls = {
   keyboard: () => void
   screenshot: () => void
   capture: () => Promise<string | undefined>
-  viewport: (preset: string, landscape: boolean) => void
+  viewport: (preset: string, landscape: boolean, safeArea?: boolean) => void
   reconnect: () => void
   certificate: () => void
   performance: () => void
@@ -137,7 +137,13 @@ export function RemoteBrowser({
       reconnect: () => post({ type: 'reconnect' }),
       certificate: () => post({ type: 'certificate' }),
       performance: () => post({ type: 'performance' }),
-      viewport: (preset, landscape) => post({ type: 'viewport', preset, landscape }),
+      viewport: (preset, landscape, safeArea) =>
+        post({
+          type: 'viewport',
+          preset,
+          landscape,
+          ...(safeArea === undefined ? {} : { safeArea }),
+        }),
     }),
     [post],
   )

@@ -13,6 +13,7 @@ import {
   sharedCheckoutCheckpointNotice,
   formatTurnDuration,
   providerRetryLabel,
+  providerStartupLabel,
   conversationHarnessHandoffs,
   providerDisplayName,
   type HarnessHandoffMarker,
@@ -39,11 +40,7 @@ import {
   type ReactNode,
   type ComponentRef,
 } from 'react'
-import {
-  createReadingPositionCache,
-  readingPositionOffset,
-  type ConversationReadingPosition,
-} from '@dovo/protocol'
+import { readingPositionOffset, type ConversationReadingPosition } from '@dovo/protocol'
 import {
   ActivityIndicator,
   FlatList,
@@ -87,7 +84,6 @@ import { createNotificationViewport } from '../../notifications/viewport'
 import { NotificationViewportContext } from '../../notifications/viewport-view'
 import {
   foldedTurnPartRanges,
-  isReasoningPart,
   toolPartArtifacts,
   toolPartHasImages,
   toolPartGroupEnd,
@@ -306,8 +302,9 @@ function WorkGroup(props: Parameters<typeof ConversationWorkGroup>[0]) {
   return useCarMode() ? null : <ConversationWorkGroup {...props} />
 }
 function WorkingIndicator({ turn }: { turn: TaskTurn }) {
+  const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-
+  const startupLabel = useConversationSelector((value) => providerStartupLabel(value.task))
   const [now, setNow] = useApplicationState(Date.now())
   useForegroundInterval(() => setNow(Date.now()), 1000)
   const duration = formatTurnDuration(now - Date.parse(turn.startedAt))
@@ -315,7 +312,11 @@ function WorkingIndicator({ turn }: { turn: TaskTurn }) {
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
       <ActivityIndicator size="small" color={colors.muted} />
       <Text accessibilityRole="text" style={[styles.muted, { fontSize: 13 }]}>
-        <InterfaceText values={{ value0: duration }}>{'Working for {value0}'}</InterfaceText>
+        {startupLabel ? (
+          uiText(startupLabel)
+        ) : (
+          <InterfaceText values={{ value0: duration }}>{'Working for {value0}'}</InterfaceText>
+        )}
       </Text>
     </View>
   )
@@ -372,9 +373,15 @@ function AssistantParts({ footer = false }: { footer?: boolean }) {
   if (!turn || car)
     return (
       <>
-        {content.slice(0, end).map((_, index) => (
-          <MessagePrimitive.PartByIndex key={index} index={index} components={parts} />
-        ))}
+        {car && turn?.status === 'running' && !content.length ? (
+          <WorkingIndicator turn={turn} />
+        ) : (
+          content
+            .slice(0, end)
+            .map((_, index) => (
+              <MessagePrimitive.PartByIndex key={index} index={index} components={parts} />
+            ))
+        )}
       </>
     )
   const renderRange = (start: number, end: number) => {
@@ -434,7 +441,9 @@ function AssistantParts({ footer = false }: { footer?: boolean }) {
           onPress={() => toggleTurn(turnId)}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 }}
         >
-          <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
+          {(turn.status !== 'running' || content.length > 0 || !open) && (
+            <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
+          )}
           {turn.status === 'running' ? (
             <WorkingIndicator turn={turn} />
           ) : (
@@ -482,8 +491,7 @@ function Message() {
   )
   const hasRichResults = useAuiState((state) =>
     state.message.content.some(
-      (part) =>
-        isReasoningPart(part) || toolPartArtifacts(part).length > 0 || toolPartHasImages(part),
+      (part) => toolPartArtifacts(part).length > 0 || toolPartHasImages(part),
     ),
   )
   const showContent =
@@ -513,7 +521,7 @@ function Message() {
         alignItems: user && !watch ? 'flex-end' : 'stretch',
       }}
     >
-      {user && source && source.kind !== 'user' && (
+      {user && !watch && source && source.kind !== 'user' && (
         <MessageSource source={source} taskId={taskId} />
       )}
       {watch ? (
@@ -592,11 +600,10 @@ const renderConversationMessage = ({ item }: { item: string }) => (
   <ThreadPrimitive.Unstable_MessageById messageId={item} components={messageComponents} />
 )
 const messageKey = (id: string) => id
-// Inverted lists start at the latest reply. Native anchoring runs in the same
-// layout pass as older cells, before those measurements can move a visible row.
-const followLatestPosition = { minIndexForVisible: 0, autoscrollToTopThreshold: 0 }
+// Inverted lists anchor naturally at offset 0 (the visual bottom) when following.
+// Keep native MVCP only while reading earlier messages so new replies or header
+// growth on reopen never push the viewport upward away from the latest message.
 const preserveReadingPosition = { minIndexForVisible: 0 }
-const readingPositions = createReadingPositionCache()
 
 function HarnessHandoffDivider({ provider, previousProvider }: HarnessHandoffMarker) {
   const { colors } = useTheme()
@@ -687,11 +694,7 @@ export function Conversation({
       }),
     [],
   )
-  const scroll = useMemo(() => {
-    const value = createConversationScroll({ inverted: true })
-    if (readingPositions.read(positionKey)?.atEnd === false) value.pause()
-    return value
-  }, [positionKey])
+  const scroll = useMemo(() => createConversationScroll({ inverted: true }), [positionKey])
   const [following, setFollowing] = useApplicationState(true)
   const [revealStatus, setRevealStatus] = useApplicationState({
     key: '',
@@ -715,11 +718,11 @@ export function Conversation({
     | undefined
   >(undefined)
   const historyInteraction = useRef(false)
+  const hadMessages = useRef({ key: positionKey, value: messageCount > 0 })
   const offset = useRef(0)
   const offsetScope = useRef(positionKey)
   const cellViews = useRef(new Map<string, ComponentRef<typeof View>>())
   const visibleIds = useRef<string[]>([])
-  const capturePending = useRef<object | undefined>(undefined)
   const currentScope = useRef({ key: positionKey, visible })
   currentScope.current = { key: positionKey, visible }
   const retryTrim = useRef<() => void>(() => {})
@@ -758,11 +761,9 @@ export function Conversation({
   }, [])
   const latest = useCallback(() => {
     cancelRestore()
-    // A request at offset zero may produce no native scroll event. Save the new intention now.
-    readingPositions.remember(positionKey, { anchorOffset: 0, scrollOffset: 0, atEnd: true })
     move(scroll.latest())
     setFollowing(true)
-  }, [move, scroll, cancelRestore, positionKey])
+  }, [move, scroll, cancelRestore])
   const previousFollow = useRef({ key: positionKey, value: followRequest })
   useEffect(() => {
     const before = previousFollow.current
@@ -773,22 +774,30 @@ export function Conversation({
   useLayoutEffect(() => {
     cancelRestore()
     cancelMove()
-    capturePending.current = undefined
     historyInteraction.current = false
     if (offsetScope.current !== positionKey) {
       offsetScope.current = positionKey
       offset.current = 0
+      hadMessages.current = { key: positionKey, value: false }
     }
     if (!visible) return
-    const position = readingPositions.read(positionKey)
-    if (position && !position.atEnd) {
-      scroll.pause()
-      setFollowing(false)
-      restoration.current = { key: positionKey, position, started: false, attempts: 0, stable: 0 }
-      scheduleRestore()
-    } else latest()
+    latest()
     return cancelRestore
-  }, [positionKey, visible, scroll, latest, cancelMove, cancelRestore, scheduleRestore])
+  }, [positionKey, visible, latest, cancelMove, cancelRestore])
+  useLayoutEffect(() => {
+    const hasMessages = messageCount > 0
+    const previous = hadMessages.current
+    hadMessages.current = { key: positionKey, value: hasMessages }
+    if (
+      visible &&
+      hasMessages &&
+      (previous.key !== positionKey || !previous.value) &&
+      scroll.following &&
+      !historyInteraction.current &&
+      !restoration.current
+    )
+      move(0)
+  }, [positionKey, visible, messageCount, scroll, move])
   useEffect(() => {
     if (!visible || !recentReady || reveal?.scope !== positionKey) return
     cancelRestore()
@@ -801,7 +810,6 @@ export function Conversation({
       scrollOffset: offset.current,
       atEnd: false,
     }
-    readingPositions.remember(positionKey, position)
     restoration.current = { key: positionKey, position, started: false, attempts: 0, stable: 0 }
     restoration.current.search = true
     setRevealStatus({
@@ -913,37 +921,6 @@ export function Conversation({
     connected,
     scheduleRestore,
   ])
-  const capture = useCallback(() => {
-    if (restoration.current || !visible || !viewportView.current) return
-    if (scroll.following) {
-      readingPositions.remember(positionKey, { anchorOffset: 0, scrollOffset: 0, atEnd: true })
-      return
-    }
-    if (capturePending.current) return
-    const id = visibleIds.current.at(-1)
-    const cell = id ? cellViews.current.get(id) : undefined
-    if (!cell) return
-    const pending = {}
-    capturePending.current = pending
-    viewportView.current.measureInWindow((_x, viewportY) =>
-      cell.measureInWindow((_cx, cellY) => {
-        if (capturePending.current !== pending) return
-        capturePending.current = undefined
-        if (
-          currentScope.current.key !== positionKey ||
-          !currentScope.current.visible ||
-          restoration.current
-        )
-          return
-        readingPositions.remember(positionKey, {
-          anchorId: id,
-          anchorOffset: cellY - viewportY,
-          scrollOffset: offset.current,
-          atEnd: scroll.following,
-        })
-      }),
-    )
-  }, [positionKey, visible, scroll])
   const retention = useRef({ history, newestFirst })
   retention.current = { history, newestFirst }
   const trimTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -985,7 +962,6 @@ export function Conversation({
           }}
           onLayout={() => {
             scheduleRestore()
-            capture()
           }}
         >
           {handoff && <HarnessHandoffDivider {...handoff} />}
@@ -994,20 +970,26 @@ export function Conversation({
         </View>
       )
     },
-    [scheduleRestore, capture, handoffs.before],
+    [scheduleRestore, handoffs.before],
   )
   const recordScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     viewport.refresh()
     offset.current = nativeEvent.contentOffset.y
     scroll.scroll(nativeEvent.contentOffset.y)
     setFollowing(scroll.following)
-    capture()
+    if (
+      visible &&
+      !historyInteraction.current &&
+      scroll.following &&
+      !restoration.current &&
+      nativeEvent.contentOffset.y > 1
+    )
+      move(0)
   }
   const endInteraction = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = nativeEvent.contentOffset.y
     scroll.endInteraction(nativeEvent.contentOffset.y)
     setFollowing(scroll.following)
-    capture()
   }
   const conversation = (
     <ThreadPrimitive.Root
@@ -1039,6 +1021,7 @@ export function Conversation({
                 value0: position + 1,
               })}
               onPress={() => {
+                historyInteraction.current = true
                 cancelRestore()
                 cancelMove()
                 scroll.pause()
@@ -1092,9 +1075,7 @@ export function Conversation({
             renderItem={renderMessage}
             onViewableItemsChanged={viewability.current}
             keyExtractor={messageKey}
-            maintainVisibleContentPosition={
-              following ? followLatestPosition : preserveReadingPosition
-            }
+            maintainVisibleContentPosition={following ? undefined : preserveReadingPosition}
             initialNumToRender={8}
             maxToRenderPerBatch={6}
             windowSize={7}
@@ -1166,7 +1147,6 @@ export function Conversation({
                 nativeEvent.targetContentOffset?.y,
               )
               setFollowing(scroll.following)
-              capture()
             }}
             onMomentumScrollEnd={endInteraction}
             scrollEventThrottle={16}

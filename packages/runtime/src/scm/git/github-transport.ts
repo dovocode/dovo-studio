@@ -17,6 +17,7 @@ export type GithubApiRequest = {
   query: [string, string][]
   fields: Record<string, unknown>
   body?: string
+  accept?: string
   paginate: boolean
   slurp: boolean
 }
@@ -77,6 +78,16 @@ export function parseGithubApiArgs(args: readonly string[], input?: string): Git
       const key = pair.slice(0, separator)
       const value = pair.slice(separator + 1)
       assign(request.fields, key, arg === '-F' || arg === '--field' ? typed(value) : value)
+    } else if (arg === '-H' || arg === '--header') {
+      const pair = next()
+      const separator = pair.indexOf(':')
+      if (separator <= 0) throw new Error(`gh api header needs Name: value: ${pair}`)
+      const name = pair.slice(0, separator).trim()
+      const value = pair.slice(separator + 1).trim()
+      if (!value || /[\r\n]/.test(name) || /[\r\n]/.test(value))
+        throw new Error(`Invalid gh api header: ${name}`)
+      if (name.toLowerCase() !== 'accept') throw new Error(`Unsupported gh api header: ${name}`)
+      request.accept = value
     } else if (arg === '--input') {
       if (next() !== '-') throw new Error('gh api --input only supports stdin')
       request.body = input ?? ''
@@ -155,6 +166,15 @@ export class GithubTransport {
     string,
     { etag: string; body: string; link: string | null; bytes: number }
   >()
+  private inFlight = new Map<
+    string,
+    {
+      limit: number
+      promise: Promise<string>
+      responses: GithubResponseInfo[]
+      unauthorized: boolean
+    }
+  >()
   private cachedBytes = 0
   constructor(private fetcher: typeof fetch = fetch) {}
   async send(
@@ -166,127 +186,175 @@ export class GithubTransport {
       onResponse?: (info: GithubResponseInfo) => void
     } = {},
   ): Promise<string> {
-    const pages: string[] = []
-    let total = 0
     const limit = options.maxBytes ?? RESPONSE_BYTES
     const apiUrl = githubApiUrl(request.host, request.path)
-    let url: URL | undefined = apiUrl
-    for (const [key, value] of request.query) url.searchParams.append(key, value)
-    const body =
-      request.body ??
-      (request.graphql
-        ? JSON.stringify({
-            query: request.fields.query,
-            variables: Object.fromEntries(
-              Object.entries(request.fields).filter(([key]) => key !== 'query'),
-            ),
-          })
-        : request.method !== 'GET' && Object.keys(request.fields).length
-          ? JSON.stringify(request.fields)
-          : undefined)
+    for (const [key, value] of request.query) apiUrl.searchParams.append(key, value)
+    const accept = request.accept ?? 'application/vnd.github+json'
     const credential = createHash('sha256').update(token).digest('hex').slice(0, 16)
-    for (let page = 0; url && page < 100; page++) {
-      const cacheKey: string = `${credential} ${url.href}`
-      const cached = request.method === 'GET' ? this.etags.get(cacheKey) : undefined
-      let response: Response
-      try {
-        response = await this.fetcher(url, {
-          method: request.method,
-          redirect: 'manual',
-          signal: AbortSignal.timeout(30000),
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'dovo-studio',
-            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-            ...(cached ? { 'If-None-Match': cached.etag } : {}),
-          },
-          ...(body === undefined ? {} : { body }),
-        })
-      } catch (error) {
+    const coalesceKey =
+      request.method === 'GET' && !request.graphql
+        ? `${credential} ${accept} ${request.paginate ? '1' : '0'} ${request.slurp ? '1' : '0'} ${apiUrl.href}`
+        : undefined
+    if (coalesceKey) {
+      const existing = this.inFlight.get(coalesceKey)
+      if (existing && existing.limit >= limit) {
+        try {
+          const text = await existing.promise
+          for (const info of existing.responses) options.onResponse?.(info)
+          if (Buffer.byteLength(text) > limit)
+            throw new GithubApiError(502, 'GitHub response exceeded its byte limit')
+          return text
+        } catch (error) {
+          for (const info of existing.responses) options.onResponse?.(info)
+          if (existing.unauthorized) options.onUnauthorized?.()
+          throw error
+        }
+      }
+    }
+    const flight = coalesceKey
+      ? {
+          limit,
+          responses: [] as GithubResponseInfo[],
+          unauthorized: false,
+          promise: Promise.resolve(''),
+        }
+      : undefined
+    const execute = async (): Promise<string> => {
+      const pages: string[] = []
+      let total = 0
+      let url: URL | undefined = apiUrl
+      const body =
+        request.body ??
+        (request.graphql
+          ? JSON.stringify({
+              query: request.fields.query,
+              variables: Object.fromEntries(
+                Object.entries(request.fields).filter(([key]) => key !== 'query'),
+              ),
+            })
+          : request.method !== 'GET' && Object.keys(request.fields).length
+            ? JSON.stringify(request.fields)
+            : undefined)
+      const emitResponse = (info: GithubResponseInfo) => {
+        flight?.responses.push(info)
+        options.onResponse?.(info)
+      }
+      const emitUnauthorized = () => {
+        if (flight) flight.unauthorized = true
+        options.onUnauthorized?.()
+      }
+      for (let page = 0; url && page < 100; page++) {
+        const cacheKey: string = `${credential} ${accept} ${url.href}`
+        const cached = request.method === 'GET' ? this.etags.get(cacheKey) : undefined
+        let response: Response
+        try {
+          response = await this.fetcher(url, {
+            method: request.method,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(30000),
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: accept,
+              'X-GitHub-Api-Version': '2022-11-28',
+              'User-Agent': 'dovo-studio',
+              ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+              ...(cached ? { 'If-None-Match': cached.etag } : {}),
+            },
+            ...(body === undefined ? {} : { body }),
+          })
+        } catch (error) {
+          throw new GithubApiError(
+            502,
+            `Could not reach ${request.host}: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
+        const info = githubResponseInfo(response, request.graphql)
+        if (response.status === 401) emitUnauthorized()
+        let text: string
+        try {
+          text = await responseText(response, Math.min(RESPONSE_BYTES, limit - total))
+        } catch (error) {
+          emitResponse(info)
+          // Authentication/permission rejection remains authoritative even when its
+          // body is interrupted. A 502 here would incorrectly permit private cache fallback.
+          if (!response.ok) throw githubError(response, '')
+          throw error
+        }
+        const graphql = request.graphql ? githubGraphqlInfo(text) : undefined
+        if (graphql?.quota) info.quota = graphql.quota
+        if (graphql?.cost !== undefined) info.cost = graphql.cost
+        emitResponse(info)
+        if (response.ok && graphql?.limited)
+          throw new GithubApiError(429, 'GitHub GraphQL rate limit reached', undefined, {
+            resource: 'graphql',
+            secondary: graphql.secondary,
+            resetAt: graphql.secondary ? undefined : info.quota?.resetAt,
+          })
+        if (response.ok && graphql?.accessStatus) {
+          if (graphql.accessStatus === 401) emitUnauthorized()
+          throw new GithubApiError(
+            graphql.accessStatus,
+            `GitHub GraphQL access failure (HTTP ${graphql.accessStatus})`,
+          )
+        }
+        const linkHeader: string | null =
+          response.status === 304 && cached
+            ? (response.headers.get('link') ?? cached.link)
+            : response.headers.get('link')
+        const bytes = Buffer.byteLength(response.status === 304 && cached ? cached.body : text)
+        total += bytes
+        if (total > limit)
+          throw new GithubApiError(502, 'GitHub paginated response exceeded its byte limit')
+        if (response.status === 304 && cached) {
+          cached.link = linkHeader
+          cached.etag = response.headers.get('etag') ?? cached.etag
+          this.etags.delete(cacheKey)
+          this.etags.set(cacheKey, cached)
+          pages.push(cached.body)
+        } else if (response.ok) {
+          const etag = response.headers.get('etag')
+          if (request.method === 'GET' && cached) {
+            this.etags.delete(cacheKey)
+            this.cachedBytes -= cached.bytes
+          }
+          if (etag && request.method === 'GET') {
+            this.etags.set(cacheKey, { etag, body: text, link: linkHeader, bytes })
+            this.cachedBytes += bytes
+            while (this.etags.size > ETAG_ENTRIES || this.cachedBytes > CACHE_BYTES) {
+              const oldest = this.etags.keys().next().value
+              if (oldest === undefined) break
+              this.cachedBytes -= this.etags.get(oldest)!.bytes
+              this.etags.delete(oldest)
+            }
+          }
+          pages.push(text)
+        } else {
+          throw githubError(response, text)
+        }
+        const link = request.paginate ? nextLink(linkHeader) : undefined
+        url = link ? new URL(link) : undefined
+        if (url && (url.origin !== apiUrl.origin || url.username || url.password))
+          throw new GithubApiError(502, 'GitHub pagination returned an unsafe API URL')
+      }
+      if (url)
         throw new GithubApiError(
           502,
-          `Could not reach ${request.host}: ${error instanceof Error ? error.message : String(error)}`,
+          'GitHub pagination exceeded 100 pages; the result is incomplete',
         )
-      }
-      const info = githubResponseInfo(response, request.graphql)
-      if (response.status === 401) options.onUnauthorized?.()
-      let text: string
-      try {
-        text = await responseText(response, Math.min(RESPONSE_BYTES, limit - total))
-      } catch (error) {
-        options.onResponse?.(info)
-        // Authentication/permission rejection remains authoritative even when its
-        // body is interrupted. A 502 here would incorrectly permit private cache fallback.
-        if (!response.ok) throw githubError(response, '')
-        throw error
-      }
-      const graphql = request.graphql ? githubGraphqlInfo(text) : undefined
-      if (graphql?.quota) info.quota = graphql.quota
-      if (graphql?.cost !== undefined) info.cost = graphql.cost
-      options.onResponse?.(info)
-      if (response.ok && graphql?.limited)
-        throw new GithubApiError(429, 'GitHub GraphQL rate limit reached', undefined, {
-          resource: 'graphql',
-          secondary: graphql.secondary,
-          resetAt: graphql.secondary ? undefined : info.quota?.resetAt,
-        })
-      if (response.ok && graphql?.accessStatus) {
-        if (graphql.accessStatus === 401) options.onUnauthorized?.()
-        throw new GithubApiError(
-          graphql.accessStatus,
-          `GitHub GraphQL access failure (HTTP ${graphql.accessStatus})`,
-        )
-      }
-      const linkHeader: string | null =
-        response.status === 304 && cached
-          ? (response.headers.get('link') ?? cached.link)
-          : response.headers.get('link')
-      const bytes = Buffer.byteLength(response.status === 304 && cached ? cached.body : text)
-      total += bytes
-      if (total > limit)
-        throw new GithubApiError(502, 'GitHub paginated response exceeded its byte limit')
-      if (response.status === 304 && cached) {
-        cached.link = linkHeader
-        cached.etag = response.headers.get('etag') ?? cached.etag
-        this.etags.delete(cacheKey)
-        this.etags.set(cacheKey, cached)
-        pages.push(cached.body)
-      } else if (response.ok) {
-        const etag = response.headers.get('etag')
-        if (request.method === 'GET' && cached) {
-          this.etags.delete(cacheKey)
-          this.cachedBytes -= cached.bytes
-        }
-        if (etag && request.method === 'GET') {
-          this.etags.set(cacheKey, { etag, body: text, link: linkHeader, bytes })
-          this.cachedBytes += bytes
-          while (this.etags.size > ETAG_ENTRIES || this.cachedBytes > CACHE_BYTES) {
-            const oldest = this.etags.keys().next().value
-            if (oldest === undefined) break
-            this.cachedBytes -= this.etags.get(oldest)!.bytes
-            this.etags.delete(oldest)
-          }
-        }
-        pages.push(text)
-      } else {
-        throw githubError(response, text)
-      }
-      const link = request.paginate ? nextLink(linkHeader) : undefined
-      url = link ? new URL(link) : undefined
-      if (url && (url.origin !== apiUrl.origin || url.username || url.password))
-        throw new GithubApiError(502, 'GitHub pagination returned an unsafe API URL')
+      if (!request.paginate) return pages[0] ?? ''
+      if (request.slurp) return `[${pages.join(',')}]`
+      // Without --slurp, gh concatenates array pages; the runtime only uses --slurp.
+      return pages.join('\n')
     }
-    if (url)
-      throw new GithubApiError(
-        502,
-        'GitHub pagination exceeded 100 pages; the result is incomplete',
-      )
-    if (!request.paginate) return pages[0] ?? ''
-    if (request.slurp) return `[${pages.join(',')}]`
-    // Without --slurp, gh concatenates array pages; the runtime only uses --slurp.
-    return pages.join('\n')
+    if (!coalesceKey || !flight) return execute()
+    const promise = execute()
+    flight.promise = promise
+    this.inFlight.set(coalesceKey, flight)
+    try {
+      return await promise
+    } finally {
+      if (this.inFlight.get(coalesceKey) === flight) this.inFlight.delete(coalesceKey)
+    }
   }
 }
 function githubError(response: Response, text: string) {

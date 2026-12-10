@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { ConditionalReadCache, runClientEffect } from '@dovo/client-runtime'
-import { conditionalReadSchema } from '@dovo/protocol'
+import { conditionalReadSchema, decodeResult } from '@dovo/protocol'
 const shared = new WeakMap<object, ConditionalReadCache<unknown>>()
 type Read = <T extends Schema.Codec<unknown, unknown>>(
   path: string,
@@ -10,6 +10,8 @@ type Read = <T extends Schema.Codec<unknown, unknown>>(
 const operations = new Set([
   '/api/scm/work/issues/list',
   '/api/scm/work/issues/detail',
+  '/api/scm/work/pipelines/list',
+  '/api/scm/work/pipelines/detail',
   '/api/scm/work/options',
   '/api/scm/work/jira/boards',
   '/api/scm/work/jira/sprints',
@@ -22,8 +24,8 @@ export function jiraReader(owner: object, scope: string, request: Read): Read {
       !operations.has(path) ||
       !input ||
       typeof input !== 'object' ||
-      !('jiraSourceId' in input) ||
-      !input.jiraSourceId
+      (!('jiraSourceId' in input && input.jiraSourceId) &&
+        !('repositoryId' in input && input.repositoryId))
     )
       return request(path, input, schema)
     const refresh = 'refresh' in input && input.refresh === true
@@ -69,9 +71,22 @@ export function jiraReader(owner: object, scope: string, request: Read): Read {
                 'value' in reply &&
                 'readVersion' in reply &&
                 typeof reply.readVersion === 'string'
-              )
-                return { value: reply.value, version: reply.readVersion }
-              return { value: reply }
+              ) {
+                const decoded = Schema.is(schema)(reply.value)
+                  ? reply.value
+                  : (() => {
+                      const parsed = decodeResult(schema, reply.value)
+                      return parsed.success ? parsed.data : reply.value
+                    })()
+                return { value: decoded, version: reply.readVersion }
+              }
+              const decoded = Schema.is(schema)(reply)
+                ? reply
+                : (() => {
+                    const parsed = decodeResult(schema, reply)
+                    return parsed.success ? parsed.data : reply
+                  })()
+              return { value: decoded }
             }),
           refresh === true,
         ),

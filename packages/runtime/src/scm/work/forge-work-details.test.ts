@@ -516,7 +516,7 @@ it('reads the exact GitHub attempt and does not accept a newer attempt', async (
     status: 'completed',
     conclusion: 'success',
   })
-  const provider = new GitForgeWork({ json }, 'github', 'me/app')
+  const provider = new GitForgeWork({ json }, 'github', 'me/app', false, new Map<string, string>())
   await expect(provider.githubAttempt('42', 2)).resolves.toBe('success')
   expect(json.mock.calls[0]?.[0]).toBe('repos/me/app/actions/runs/42/attempts/2')
   await expect(provider.githubAttempt('42', 1)).rejects.toThrow('requested run attempt')
@@ -536,7 +536,7 @@ it('loads overview, attempt-pinned jobs and commit-pinned dependencies independe
     if (path.includes('/jobs?')) return { jobs: [gitJob] }
     return { ...gitRun, run_attempt: 2, path: '.github/workflows/ci.yml' }
   })
-  const provider = new GitForgeWork({ json }, 'github', 'me/app')
+  const provider = new GitForgeWork({ json }, 'github', 'me/app', false, new Map<string, string>())
   const overview = decode(
     forgePipelineDetailSchema,
     await provider.pipeline('42', undefined, 'overview'),
@@ -549,7 +549,7 @@ it('loads overview, attempt-pinned jobs and commit-pinned dependencies independe
   expect(jobs.graph).toBeUndefined()
   expect(json.mock.calls.map(([path]) => path)).toEqual([
     'repos/me/app/actions/runs/42',
-    'repos/me/app/actions/runs/42/attempts/2/jobs?per_page=50&page=2',
+    'repos/me/app/actions/runs/42/attempts/2/jobs?per_page=100&page=2',
   ])
   json.mockClear()
   const graph = decode(forgePipelineDetailSchema, await provider.pipeline('42', undefined, 'graph'))
@@ -562,6 +562,14 @@ it('loads overview, attempt-pinned jobs and commit-pinned dependencies independe
     'repos/me/app/actions/runs/42',
     `repos/me/app/contents/.github/workflows/ci.yml?ref=${gitRun.head_sha}`,
   ])
+  // Subsequent runs sharing the same immutable commit SHA reuse the cached workflow YAML.
+  json.mockClear()
+  const secondGraph = decode(
+    forgePipelineDetailSchema,
+    await provider.pipeline('43', undefined, 'graph'),
+  )
+  expect(secondGraph.graph).toEqual(graph.graph)
+  expect(json.mock.calls.map(([path]) => path)).toEqual(['repos/me/app/actions/runs/43'])
 })
 
 it('compares the failed attempt with the previous successful run on the same branch and fork', async () => {

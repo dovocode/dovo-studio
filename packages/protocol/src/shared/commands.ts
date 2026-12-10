@@ -45,6 +45,42 @@ export const cuaHistoryStateSchema = mutableStruct({
   paused: Schema.Boolean,
   supported: Schema.Boolean,
 })
+export const cuaHealthCheckItemSchema = mutableStruct({
+  name: Schema.String,
+  status: Schema.Literals(['pass', 'fail', 'skip']),
+  message: Schema.String,
+  hint: Schema.optional(Schema.NullOr(Schema.String)),
+})
+export const cuaHealthReportSchema = mutableStruct({
+  schema_version: Schema.String,
+  platform: Schema.String,
+  driver_version: Schema.String,
+  overall: Schema.Literals(['ok', 'degraded', 'failed']),
+  checks: mutableArray(cuaHealthCheckItemSchema),
+})
+export const cuaUpdateInfoSchema = mutableStruct({
+  current_version: Schema.String,
+  latest_version: Schema.NullOr(Schema.String),
+  update_available: Schema.Boolean,
+  current_channel: Schema.optional(Schema.String),
+  selected_channel: Schema.optional(Schema.String),
+  release_notes_url: Schema.optional(Schema.NullOr(Schema.String)),
+  error: Schema.optional(Schema.NullOr(Schema.String)),
+})
+export const cuaChannelSchema = mutableStruct({
+  current_channel: Schema.String,
+  selected_channel: Schema.String,
+  current_version: Schema.optional(Schema.String),
+})
+export const cuaExtensionSchema = mutableStruct({
+  id: Schema.String,
+  display_name: Schema.String,
+  description: Schema.optional(Schema.String),
+  installed: Schema.Boolean,
+  active_version: Schema.NullOr(Schema.String),
+  healthy: Schema.Boolean,
+  detail: Schema.optional(Schema.String),
+})
 export const cuaCheckResponse = mutableStruct({
   path: Schema.NullOr(Schema.String),
   available: Schema.Boolean,
@@ -60,6 +96,24 @@ export const cuaCheckResponse = mutableStruct({
     Schema.withDecodingDefaultType(Effect.sync(() => null)),
   ),
   skills: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
+  healthReport: Schema.NullOr(cuaHealthReportSchema).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
+  updateInfo: Schema.NullOr(cuaUpdateInfoSchema).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
+  channel: Schema.NullOr(cuaChannelSchema).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
+  extensions: Schema.NullOr(mutableArray(cuaExtensionSchema)).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
+  cursorThemes: Schema.NullOr(mutableArray(Schema.String)).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
+  mcpArgs: Schema.NullOr(mutableArray(Schema.String)).pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => null)),
   ),
 })
@@ -155,8 +209,17 @@ export const cuaActions = [
   { id: 'start', label: 'Start CuaDriver', group: 'setup' },
   { id: 'stop', label: 'Stop daemon', group: 'setup' },
   { id: 'permissions', label: 'Request macOS permissions', group: 'setup' },
+  { id: 'health', label: 'Run health report', group: 'setup' },
   { id: 'doctor', label: 'Run diagnostics', group: 'setup' },
   { id: 'test-desktop', label: 'Test desktop access', group: 'setup' },
+  { id: 'sessions', label: 'List active sessions', group: 'setup' },
+  { id: 'check-update', label: 'Check for updates', group: 'setup' },
+  { id: 'update', label: 'Update Cua Driver', group: 'setup' },
+  { id: 'channel-stable', label: 'Use stable channel', group: 'setup' },
+  { id: 'channel-nightly', label: 'Use nightly channel', group: 'setup' },
+  { id: 'extensions', label: 'Check extensions', group: 'setup' },
+  { id: 'autostart-enable', label: 'Enable logon autostart', group: 'setup' },
+  { id: 'autostart-disable', label: 'Disable logon autostart', group: 'setup' },
   { id: 'skills-install', label: 'Install agent skills', group: 'skills' },
   { id: 'skills-update', label: 'Update agent skills', group: 'skills' },
   { id: 'history-enable', label: 'Enable Computer History', group: 'history' },

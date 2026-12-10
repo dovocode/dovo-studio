@@ -175,3 +175,27 @@ it('bounds output and wall time independently of tool waits', async () => {
     vi.useRealTimers()
   }
 })
+
+it('recovers cleanly from async QuickJS out-of-memory without crashing JS_FreeRuntime', async () => {
+  await expect(
+    runToolCode({
+      signal,
+      code: `
+        const chunks = [];
+        for (let i = 0; i < 40; i++) {
+          await Promise.resolve();
+          chunks.push({ data: 'X'.repeat(2 * 1024 * 1024), i });
+        }
+        return JSON.stringify(chunks).length;
+      `,
+      call: async () => ({}),
+    }),
+  ).rejects.toThrow(/64 MB memory limit/)
+  // Subsequent code executions must continue working cleanly on a fresh WASM module.
+  const recovered = await runToolCode({
+    signal,
+    code: `return 6 * 7`,
+    call: async () => ({}),
+  })
+  expect(recovered.result).toBe(42)
+})

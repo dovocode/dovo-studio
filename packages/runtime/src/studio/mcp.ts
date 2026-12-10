@@ -7,7 +7,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { fromJSONSchema } from 'zod'
 import { decode, enabledStudioTools, runtimePreferencesSchema } from '@dovo/protocol'
-import { studioToolDefinitions } from './tool-definitions.js'
+import { studioToolCommand, studioToolDefinitions } from './tool-definitions.js'
 
 /** External-agent stdio transport. HTTP is only the existing authenticated runtime API. */
 export async function startStudioMcp() {
@@ -66,16 +66,23 @@ export async function startStudioMcp() {
       const definition = (await definitions()).find((tool) => tool.name === params.name)
       if (!definition)
         throw new Error('Studio Tools part is disabled or unavailable on this connection')
-      const parsed = fromJSONSchema(definition.inputSchema).parse(params.arguments ?? {})
-      // The generated root schema is always an object; runtime schemas validate the command again.
-      if (!parsed || typeof parsed !== 'object') throw new Error('Invalid Studio Tools arguments')
+      const rawArgs =
+        params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
+          ? (params.arguments as Record<string, unknown>)
+          : {}
       const part =
         params.name === 'studio_discover' ? 'discover' : params.name.slice('studio_'.length)
+      const validatedCommand =
+        part === 'discover'
+          ? fromJSONSchema(definition.inputSchema).parse(rawArgs)
+          : studioToolCommand(params.name, rawArgs)
+      const runtimeId =
+        typeof rawArgs.runtimeId === 'string' && rawArgs.runtimeId ? rawArgs.runtimeId : undefined
       const result = await post('/api/studio/tools', {
         taskId: 'studio-integration',
         part,
-        runtimeId: 'runtimeId' in parsed ? parsed.runtimeId : undefined,
-        command: part === 'discover' ? parsed : 'command' in parsed ? parsed.command : undefined,
+        runtimeId,
+        command: validatedCommand,
       })
       if (
         result &&
@@ -100,7 +107,7 @@ export async function startStudioMcp() {
             type: 'text',
             text:
               error instanceof Error && error.name === 'ZodError'
-                ? 'Invalid Studio Tools arguments'
+                ? `Invalid Studio Tools arguments: ${error.message.slice(0, 400)}`
                 : error instanceof Error
                   ? error.message
                   : 'Studio Tools failed',

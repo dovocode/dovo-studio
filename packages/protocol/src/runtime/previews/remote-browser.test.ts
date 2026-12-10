@@ -158,4 +158,20 @@ it('accepts optional remote tab IDs and validates stream visibility', () => {
   expect(
     decodeResult(remoteBrowserInputSchema, { type: 'visibility', visible: 'false' }).success,
   ).toBe(false)
+  expect(
+    decodeResult(remoteBrowserInputSchema, {
+      type: 'resize',
+      width: 390,
+      height: 844,
+      safeAreaInsets: { top: 59, right: 0, bottom: 34, left: 0 },
+    }).success,
+  ).toBe(true)
+  expect(
+    decodeResult(remoteBrowserInputSchema, {
+      type: 'resize',
+      width: 390,
+      height: 844,
+      safeAreaInsets: { top: 59, right: 0, bottom: -5, left: 0 },
+    }).success,
+  ).toBe(false)
 })

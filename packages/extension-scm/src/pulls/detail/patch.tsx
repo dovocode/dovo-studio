@@ -15,17 +15,34 @@ import { preloadStudioHighlighter, useDiffOptions } from '@dovo/studio-ui/code-t
 import { selectedPatchCode } from './selected-code'
 import { reviewPatch } from './review-patch'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { getFiletypeFromFileName, parsePatchFiles } from '@pierre/diffs'
-import { FileDiff } from '@pierre/diffs/react'
+import {
+  DEFAULT_VIRTUAL_FILE_METRICS,
+  getFiletypeFromFileName,
+  parsePatchFiles,
+} from '@pierre/diffs'
+import { FileDiff, Virtualizer } from '@pierre/diffs/react'
 import type { PullDetail } from '@dovo/studio-core'
 import { forgeLabels, pullFilePatch, type ForgeProvider } from '@dovo/studio-core'
 import { githubWithheldPatch } from '@dovo/protocol'
 import type { PullCommentStatus } from '@dovo/protocol'
 import { emptyPullLineDraft, type PullLineDraft, type PullLineSelection } from './line-drafts'
 
+const diffMetrics = { ...DEFAULT_VIRTUAL_FILE_METRICS, lineHeight: 22 }
+
+function patchCacheKey(path: string, patch: string) {
+  let hash = 2166136261
+  const step = patch.length > 8192 ? Math.floor(patch.length / 2048) : 1
+  for (let i = 0; i < patch.length; i += step) {
+    hash ^= patch.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `pull-patch:${path}:${patch.length}:${(hash >>> 0).toString(36)}`
+}
+
 export function PullPatch({
   file,
   split,
+  virtualized = false,
   reviewContext = false,
   focusedLine,
   onComment,
@@ -44,6 +61,7 @@ export function PullPatch({
 }: {
   file: PullDetail['files'][number]
   split: boolean
+  virtualized?: boolean
   reviewContext?: boolean
   focusedLine?: { number: number; side: 'additions' | 'deletions' }
   onComment?: (
@@ -213,6 +231,7 @@ export function PullPatch({
               name: draftFile.path,
               // Discard the synthetic old filename; unchanged paths use name on both sides.
               prevName: draftFile.previousPath,
+              cacheKey: patchCacheKey(draftFile.path, draftFile.patch ?? ''),
             }
           : undefined,
         error: '',
@@ -314,7 +333,11 @@ export function PullPatch({
     )
   return (
     <div
-      className="min-w-0 overflow-auto"
+      className={
+        virtualized
+          ? 'flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+          : 'min-w-0 overflow-auto'
+      }
       title={
         onComment
           ? 'Drag line numbers or Shift-click for a range. Click + for a single line.'
@@ -411,145 +434,157 @@ export function PullPatch({
         </details>
       )}
       {ready ? (
-        <FileDiff
-          fileDiff={parsed.diff}
-          selectedLines={
-            focusedLine && {
-              start: focusedLine.number,
-              end: focusedLine.number,
-              side: focusedLine.side,
-            }
-          }
-          lineAnnotations={
-            focusedLine
-              ? [{ lineNumber: focusedLine.number, side: focusedLine.side }]
-              : selection
-                ? [
-                    {
-                      lineNumber: selection.end,
-                      side: selection.side,
-                    },
-                  ]
-                : []
-          }
-          renderAnnotation={() =>
-            focusedLine ? (
-              <span ref={scrollToFocusedLine} />
-            ) : (
-              selection && (
-                <LineCommentForm
-                  key={`${selection.side}:${selection.start}:${selection.end}`}
-                  selectedCode={
-                    selection.side === 'additions'
-                      ? selectedPatchCode(parsed.diff, selection.start, selection.end)
-                      : undefined
-                  }
-                  label={`${file.path}:${selection.start}–${selection.end}`}
-                  commentRef={focusKeyboardComment}
-                  draft={draft}
-                  onDraft={(value) => onDraft?.((current) => ({ ...current, ...value }))}
-                  disabled={commentDisabled || !onComment}
-                  submitDisabled={confirmPending}
-                  submitLabel={
-                    destination === 'github'
-                      ? `Post to ${forgeLabels[provider]}`
-                      : (agentAction?.submit ?? 'Start agent thread')
-                  }
-                  onCancel={closeComment}
-                  onSubmit={async (body) => {
-                    if (!onComment || commentDisabled || confirmPending) return
-                    if (
-                      destination === 'github' &&
-                      !allowInlineRange &&
-                      selection.start !== selection.end
-                    )
-                      throw new Error(
-                        'This provider accepts one line per comment. Select a single line or send the range to an agent thread.',
-                      )
-                    posting.current = true
-                    try {
-                      await onComment(
-                        body,
-                        { start: selection.start, end: selection.end, side: selection.side },
-                        destination,
+        (() => {
+          const diffNode = (
+            <FileDiff
+              fileDiff={parsed.diff}
+              metrics={virtualized ? diffMetrics : undefined}
+              selectedLines={
+                focusedLine && {
+                  start: focusedLine.number,
+                  end: focusedLine.number,
+                  side: focusedLine.side,
+                }
+              }
+              lineAnnotations={
+                focusedLine
+                  ? [{ lineNumber: focusedLine.number, side: focusedLine.side }]
+                  : selection
+                    ? [
                         {
-                          headSha: selection.headSha,
-                          baseSha: selection.baseSha,
-                          expectedDestination: selection.expectedDestination,
-                          path: selection.file.path,
-                          patch: selection.file.patch ?? '',
-                          code:
-                            selection.side === 'additions'
-                              ? selectedPatchCode(parsed.diff, selection.start, selection.end)
-                              : undefined,
+                          lineNumber: selection.end,
+                          side: selection.side,
                         },
-                      )
-                    } finally {
-                      posting.current = false
-                      setCheck((value) => value + 1)
-                    }
-                    if (
-                      (destination === 'github' && !readSubmission) ||
-                      (destination === 'agent' && agentAction?.clears)
-                    )
-                      closeComment()
-                  }}
-                >
-                  <ChoicePicker
-                    aria-label="Comment destination"
-                    className="rounded border bg-background p-1"
-                    value={destination}
-                    onValueChange={(selection) =>
-                      setDestination(selection === 'github' ? 'github' : 'agent')
-                    }
-                  >
-                    {allowAgent && (
-                      <option value="agent">{agentAction?.option ?? 'Agent thread'}</option>
-                    )}
-                    {allowInlineComment && (
-                      <option value="github">{forgeLabels[provider]} PR</option>
-                    )}
-                  </ChoicePicker>
-                </LineCommentForm>
-              )
-            )
-          }
-          options={{
-            ...diffs.options,
-            diffStyle: split ? 'split' : 'unified',
-            disableFileHeader: true,
-            enableLineSelection: !!onComment,
-            enableGutterUtility: !!onComment,
-            onLineSelectionEnd: (range) => {
-              if (
-                range &&
-                range.start !== range.end &&
-                (!range.endSide || range.endSide === range.side)
-              )
-                setSelection({
-                  start: Math.min(range.start, range.end),
-                  end: Math.max(range.start, range.end),
-                  side: range.side ?? 'additions',
-                  file: draftFile,
-                  headSha: selection?.headSha ?? headSha,
-                  baseSha: selection?.baseSha ?? baseSha,
-                  expectedDestination: selection?.expectedDestination ?? expectedDestination,
-                })
-            },
-            onGutterUtilityClick: (range) => {
-              if (!range.endSide || range.endSide === range.side)
-                setSelection({
-                  start: Math.min(range.start, range.end),
-                  end: Math.max(range.start, range.end),
-                  side: range.side ?? 'additions',
-                  file: draftFile,
-                  headSha: selection?.headSha ?? headSha,
-                  baseSha: selection?.baseSha ?? baseSha,
-                  expectedDestination: selection?.expectedDestination ?? expectedDestination,
-                })
-            },
-          }}
-        />
+                      ]
+                    : []
+              }
+              renderAnnotation={() =>
+                focusedLine ? (
+                  <span ref={scrollToFocusedLine} />
+                ) : (
+                  selection && (
+                    <LineCommentForm
+                      key={`${selection.side}:${selection.start}:${selection.end}`}
+                      selectedCode={
+                        selection.side === 'additions'
+                          ? selectedPatchCode(parsed.diff, selection.start, selection.end)
+                          : undefined
+                      }
+                      label={`${file.path}:${selection.start}–${selection.end}`}
+                      commentRef={focusKeyboardComment}
+                      draft={draft}
+                      onDraft={(value) => onDraft?.((current) => ({ ...current, ...value }))}
+                      disabled={commentDisabled || !onComment}
+                      submitDisabled={confirmPending}
+                      submitLabel={
+                        destination === 'github'
+                          ? `Post to ${forgeLabels[provider]}`
+                          : (agentAction?.submit ?? 'Start agent thread')
+                      }
+                      onCancel={closeComment}
+                      onSubmit={async (body) => {
+                        if (!onComment || commentDisabled || confirmPending) return
+                        if (
+                          destination === 'github' &&
+                          !allowInlineRange &&
+                          selection.start !== selection.end
+                        )
+                          throw new Error(
+                            'This provider accepts one line per comment. Select a single line or send the range to an agent thread.',
+                          )
+                        posting.current = true
+                        try {
+                          await onComment(
+                            body,
+                            { start: selection.start, end: selection.end, side: selection.side },
+                            destination,
+                            {
+                              headSha: selection.headSha,
+                              baseSha: selection.baseSha,
+                              expectedDestination: selection.expectedDestination,
+                              path: selection.file.path,
+                              patch: selection.file.patch ?? '',
+                              code:
+                                selection.side === 'additions'
+                                  ? selectedPatchCode(parsed.diff, selection.start, selection.end)
+                                  : undefined,
+                            },
+                          )
+                        } finally {
+                          posting.current = false
+                          setCheck((value) => value + 1)
+                        }
+                        if (
+                          (destination === 'github' && !readSubmission) ||
+                          (destination === 'agent' && agentAction?.clears)
+                        )
+                          closeComment()
+                      }}
+                    >
+                      <ChoicePicker
+                        aria-label="Comment destination"
+                        className="rounded border bg-background p-1"
+                        value={destination}
+                        onValueChange={(selection) =>
+                          setDestination(selection === 'github' ? 'github' : 'agent')
+                        }
+                      >
+                        {allowAgent && (
+                          <option value="agent">{agentAction?.option ?? 'Agent thread'}</option>
+                        )}
+                        {allowInlineComment && (
+                          <option value="github">{forgeLabels[provider]} PR</option>
+                        )}
+                      </ChoicePicker>
+                    </LineCommentForm>
+                  )
+                )
+              }
+              options={{
+                ...diffs.options,
+                diffStyle: split ? 'split' : 'unified',
+                disableFileHeader: true,
+                enableLineSelection: !!onComment,
+                enableGutterUtility: !!onComment,
+                onLineSelectionEnd: (range) => {
+                  if (
+                    range &&
+                    range.start !== range.end &&
+                    (!range.endSide || range.endSide === range.side)
+                  )
+                    setSelection({
+                      start: Math.min(range.start, range.end),
+                      end: Math.max(range.start, range.end),
+                      side: range.side ?? 'additions',
+                      file: draftFile,
+                      headSha: selection?.headSha ?? headSha,
+                      baseSha: selection?.baseSha ?? baseSha,
+                      expectedDestination: selection?.expectedDestination ?? expectedDestination,
+                    })
+                },
+                onGutterUtilityClick: (range) => {
+                  if (!range.endSide || range.endSide === range.side)
+                    setSelection({
+                      start: Math.min(range.start, range.end),
+                      end: Math.max(range.start, range.end),
+                      side: range.side ?? 'additions',
+                      file: draftFile,
+                      headSha: selection?.headSha ?? headSha,
+                      baseSha: selection?.baseSha ?? baseSha,
+                      expectedDestination: selection?.expectedDestination ?? expectedDestination,
+                    })
+                },
+              }}
+            />
+          )
+          return virtualized ? (
+            <Virtualizer className="studio-code h-full min-h-0 min-w-0 flex-1 overflow-auto [overflow-anchor:none]">
+              {diffNode}
+            </Virtualizer>
+          ) : (
+            diffNode
+          )
+        })()
       ) : (
         <p className="p-4 text-xs text-muted-foreground">Preparing code highlighting…</p>
       )}

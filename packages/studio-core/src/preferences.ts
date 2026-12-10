@@ -586,6 +586,8 @@ export function useDiffOptions() {
           themeType: code.type,
           overflow: diffOverflow,
           lineDiffType: diffHighlight,
+          tokenizeMaxLineLength: 2000,
+          maxLineDiffLength: 1000,
           disableLineNumbers: !diffLineNumbers,
           diffIndicators: 'classic',
           // Code themes can have a different light/dark mode from the app.

@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
-import { Platform, Pressable, ScrollView, View } from 'react-native'
+import type { ThemedToken } from '@shikijs/types'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FlatList, Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useTheme } from '../theme'
 import { fileLanguage, syntaxLanguage, type SyntaxTokenize } from './syntax-highlighter'
 import { useSyntax } from './use-syntax'
@@ -8,8 +9,34 @@ import { SyntaxText } from './syntax-text'
 import { Text } from './text'
 
 const CODE_LINE_HEIGHT = 20
+/** Single-Text blocks stay well under iOS CALayer texture limits; larger files render per-line rows. */
+const MAX_SINGLE_TEXT_LINES = 80
 
-/** Inline source viewer: one native selectable paragraph keeps copied code intact. */
+type CodeRow = {
+  lineNumber: number
+  text: string
+  tokens?: readonly ThemedToken[]
+}
+
+function codeContentWidth(
+  lines: readonly string[],
+  minWidth: number,
+  fontScale: number,
+  gutterWidth: number,
+) {
+  let columns = 0
+  for (const line of lines) {
+    let width = 0
+    for (const character of line) {
+      if (character === '\t') width += 8 - (width % 8)
+      else width += (character.codePointAt(0) ?? 0) > 0xff ? 2 : 1
+    }
+    if (width > columns) columns = width
+  }
+  return Math.max(minWidth, Math.ceil((columns * 8.5 + 36) * fontScale) + gutterWidth)
+}
+
+/** Inline source viewer: short blocks keep one selectable paragraph; numbered or long files use per-line rows. */
 export function CodeBlock({
   content,
   language,
@@ -32,8 +59,9 @@ export function CodeBlock({
   const uiText = useInterfaceText()
 
   const { colors, highContrast, syntaxTheme, typography } = useTheme()
+  const { width: windowWidth, fontScale } = useWindowDimensions()
   const [wrap, setWrap] = useState(false)
-  const verticalScroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const listRef = useRef<FlatList<CodeRow>>(null)
   const resolvedLanguage = language ?? fileLanguage(path)
   const lang = syntaxLanguage(resolvedLanguage)
   const highlight = useCallback(
@@ -42,8 +70,10 @@ export function CodeBlock({
   )
   const syntax = useSyntax([lang], highlight)
   const lines = syntax?.value
+  const rawLines = useMemo(() => content.split(/\r\n|\r|\n/), [content])
   const breaks = useMemo(() => content.match(/\r\n|\r|\n/g) ?? [], [content])
-  const lineCount = breaks.length + 1
+  const lineCount = rawLines.length
+  const lineMode = showLineNumbers || lineCount > MAX_SINGLE_TEXT_LINES
   const borderColor = colors.border ?? colors.surface
   const hairline = highContrast ? 1 : 0.5
   const monoFont =
@@ -52,95 +82,198 @@ export function CodeBlock({
     highlightLine !== undefined && highlightLine >= 1 && highlightLine <= lineCount
       ? highlightLine
       : undefined
-  useEffect(() => {
-    if (!validHighlight || !maxHeight || wrap) return
-    const timer = setTimeout(() => {
-      verticalScroll.current?.scrollTo({
-        y: Math.max(0, (validHighlight - 4) * CODE_LINE_HEIGHT),
-        animated: false,
-      })
-    }, 30)
-    return () => clearTimeout(timer)
-  }, [validHighlight, maxHeight, wrap, content])
-  const lineNumbers = useMemo(
+  const rows = useMemo<CodeRow[]>(
     () =>
-      showLineNumbers && !wrap
-        ? Array.from({ length: lineCount }, (_, index) => index + 1)
-        : undefined,
-    [showLineNumbers, wrap, lineCount],
+      lineMode
+        ? rawLines.map((text, index) => ({
+            lineNumber: index + 1,
+            text,
+            tokens: lines?.[index],
+          }))
+        : [],
+    [lineMode, rawLines, lines],
   )
-  const code = (
-    <View style={{ position: 'relative', flexShrink: 0 }}>
-      {validHighlight !== undefined && !wrap && (
+  const gutterWidth = showLineNumbers
+    ? Math.ceil((Math.max(2, String(lineCount).length) * 7.5 + 22) * fontScale)
+    : 0
+  const contentWidth = useMemo(
+    () =>
+      lineMode && !wrap
+        ? codeContentWidth(rawLines, Math.max(260, windowWidth - 48), fontScale, gutterWidth)
+        : 0,
+    [lineMode, wrap, rawLines, windowWidth, fontScale, gutterWidth],
+  )
+  useEffect(() => {
+    if (!lineMode || !maxHeight || validHighlight === undefined) return
+    const index = validHighlight - 1
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToIndex({ index, viewPosition: 0.3, animated: false })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [lineMode, maxHeight, validHighlight, wrap, content])
+  const renderRow = useCallback(
+    ({ item }: { item: CodeRow }) => {
+      const highlighted = item.lineNumber === validHighlight
+      return (
         <View
-          pointerEvents="none"
           style={{
-            position: 'absolute',
-            top: (validHighlight - 1) * CODE_LINE_HEIGHT,
-            left: -12,
-            right: -12,
-            height: CODE_LINE_HEIGHT,
-            backgroundColor: colors.selection ?? colors.surface,
-            borderRadius: 4,
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            minHeight: CODE_LINE_HEIGHT,
+            paddingRight: 14,
+            backgroundColor: highlighted ? (colors.selection ?? colors.surface) : 'transparent',
           }}
-        />
-      )}
-      <Text
-        selectable
-        style={{
-          color: syntaxTheme.fg,
-          fontFamily: monoFont,
-          fontSize: 13,
-          lineHeight: CODE_LINE_HEIGHT,
-          includeFontPadding: false,
-          flexShrink: 0,
-          ...(wrap ? {} : { alignSelf: 'flex-start' as const }),
-        }}
-      >
-        {lines
-          ? lines.map((tokens, index) => (
-              <Text key={index}>
-                {index > 0 ? breaks[index - 1] : ''}
-                <SyntaxText tokens={tokens} />
+        >
+          {showLineNumbers && (
+            <View
+              pointerEvents="none"
+              style={{
+                width: gutterWidth,
+                paddingLeft: 8,
+                paddingRight: 10,
+                borderRightWidth: hairline,
+                borderRightColor: borderColor,
+                alignItems: 'flex-end',
+                alignSelf: 'stretch',
+                flexShrink: 0,
+              }}
+            >
+              <Text
+                style={{
+                  color: highlighted ? (colors.accent ?? syntaxTheme.fg) : colors.muted,
+                  fontFamily: monoFont,
+                  fontSize: 11.5,
+                  lineHeight: CODE_LINE_HEIGHT,
+                  fontWeight: highlighted ? '700' : '400',
+                  fontVariant: ['tabular-nums'],
+                  includeFontPadding: false,
+                }}
+              >
+                {item.lineNumber}
               </Text>
-            ))
-          : content || ' '}
-      </Text>
-    </View>
-  )
-  const body = wrap ? (
-    <View style={{ padding: 14 }}>{code}</View>
-  ) : lineNumbers ? (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-      <View
-        pointerEvents="none"
-        style={{
-          paddingVertical: 14,
-          paddingLeft: 10,
-          paddingRight: 10,
-          borderRightWidth: hairline,
-          borderRightColor: borderColor,
-          alignItems: 'flex-end',
-          flexShrink: 0,
-        }}
-      >
-        {lineNumbers.map((number) => (
+            </View>
+          )}
           <Text
-            key={number}
+            selectable
             style={{
-              color: number === validHighlight ? (colors.accent ?? syntaxTheme.fg) : colors.muted,
+              flex: 1,
+              minWidth: 0,
+              paddingLeft: showLineNumbers ? 12 : 14,
+              color: syntaxTheme.fg,
               fontFamily: monoFont,
-              fontSize: 11.5,
+              fontSize: 13,
               lineHeight: CODE_LINE_HEIGHT,
-              fontWeight: number === validHighlight ? '700' : '400',
-              fontVariant: ['tabular-nums'],
               includeFontPadding: false,
             }}
           >
-            {number}
+            {item.tokens?.length ? <SyntaxText tokens={item.tokens} /> : item.text || ' '}
           </Text>
+        </View>
+      )
+    },
+    [
+      validHighlight,
+      colors.selection,
+      colors.surface,
+      colors.accent,
+      colors.muted,
+      showLineNumbers,
+      gutterWidth,
+      hairline,
+      borderColor,
+      syntaxTheme.fg,
+      monoFont,
+    ],
+  )
+  const listHeight = maxHeight
+    ? wrap && lineCount > 8
+      ? maxHeight
+      : Math.min(maxHeight, Math.max(CODE_LINE_HEIGHT * 2, lineCount * CODE_LINE_HEIGHT) + 20)
+    : undefined
+  const inlineCode = (
+    <Text
+      selectable
+      style={{
+        color: syntaxTheme.fg,
+        fontFamily: monoFont,
+        fontSize: 13,
+        lineHeight: CODE_LINE_HEIGHT,
+        includeFontPadding: false,
+        flexShrink: 0,
+        ...(wrap ? {} : { alignSelf: 'flex-start' as const }),
+      }}
+    >
+      {lines
+        ? lines.map((tokens, index) => (
+            <Text key={index}>
+              {index > 0 ? breaks[index - 1] : ''}
+              <SyntaxText tokens={tokens} />
+            </Text>
+          ))
+        : content || ' '}
+    </Text>
+  )
+  const virtualizedList =
+    lineMode && listHeight !== undefined ? (
+      <FlatList
+        ref={listRef}
+        key={wrap ? 'wrap' : 'scroll'}
+        data={rows}
+        keyExtractor={(item) => String(item.lineNumber)}
+        renderItem={renderRow}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator
+        initialNumToRender={35}
+        maxToRenderPerBatch={35}
+        windowSize={7}
+        getItemLayout={
+          !wrap
+            ? (_, index) => ({
+                length: CODE_LINE_HEIGHT,
+                offset: index * CODE_LINE_HEIGHT,
+                index,
+              })
+            : undefined
+        }
+        initialScrollIndex={
+          !wrap && validHighlight !== undefined ? Math.max(0, validHighlight - 5) : undefined
+        }
+        onScrollToIndexFailed={(info) => {
+          listRef.current?.scrollToOffset({
+            offset: Math.max(0, info.averageItemLength * info.index - 80),
+            animated: false,
+          })
+        }}
+        style={{ height: listHeight, width: wrap ? '100%' : contentWidth }}
+        contentContainerStyle={{ paddingTop: 10, paddingBottom: 10 }}
+        scrollIndicatorInsets={{ bottom: 0 }}
+      />
+    ) : null
+  const body = lineMode ? (
+    virtualizedList ? (
+      wrap ? (
+        virtualizedList
+      ) : (
+        <ScrollView
+          horizontal
+          directionalLockEnabled
+          nestedScrollEnabled
+          alwaysBounceHorizontal={false}
+          alwaysBounceVertical={false}
+          showsHorizontalScrollIndicator
+          style={{ height: listHeight }}
+          contentContainerStyle={{ width: contentWidth }}
+        >
+          {virtualizedList}
+        </ScrollView>
+      )
+    ) : wrap ? (
+      <View style={{ paddingVertical: 10 }}>
+        {rows.map((item) => (
+          <View key={item.lineNumber}>{renderRow({ item })}</View>
         ))}
       </View>
+    ) : (
       <ScrollView
         horizontal
         directionalLockEnabled
@@ -148,12 +281,18 @@ export function CodeBlock({
         alwaysBounceHorizontal={false}
         alwaysBounceVertical={false}
         showsHorizontalScrollIndicator
-        style={{ flex: 1, minWidth: 0 }}
-        contentContainerStyle={{ padding: 14, minWidth: '100%' }}
+        style={{ maxWidth: '100%', flexGrow: 0 }}
+        contentContainerStyle={{ paddingVertical: 10, width: contentWidth }}
       >
-        {code}
+        <View style={{ width: contentWidth }}>
+          {rows.map((item) => (
+            <View key={item.lineNumber}>{renderRow({ item })}</View>
+          ))}
+        </View>
       </ScrollView>
-    </View>
+    )
+  ) : wrap ? (
+    <View style={{ padding: 14 }}>{inlineCode}</View>
   ) : (
     <ScrollView
       horizontal
@@ -165,7 +304,7 @@ export function CodeBlock({
       style={{ maxWidth: '100%', flexGrow: 0 }}
       contentContainerStyle={{ padding: 14, minWidth: '100%' }}
     >
-      {code}
+      {inlineCode}
     </ScrollView>
   )
   return (
@@ -267,13 +406,8 @@ export function CodeBlock({
           </Pressable>
         </View>
       </View>
-      {maxHeight ? (
-        <ScrollView
-          ref={validHighlight !== undefined ? verticalScroll : undefined}
-          nestedScrollEnabled
-          showsVerticalScrollIndicator
-          style={{ maxHeight }}
-        >
+      {maxHeight && !virtualizedList ? (
+        <ScrollView nestedScrollEnabled showsVerticalScrollIndicator style={{ maxHeight }}>
           {body}
         </ScrollView>
       ) : (

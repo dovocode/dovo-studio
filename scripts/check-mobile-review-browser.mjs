@@ -31,6 +31,7 @@ const built = await bundleBrowser(
           return Promise.resolve({before:{kind:'text',size:9,text:'old saved',truncated:false},after:{kind:'text',size:9,text:'new saved',truncated:false},patch:'--- a/large.txt\\n+++ b/large.txt\\n@@ -1 +1 @@\\n-old saved\\n+new saved\\n'});
         };
         window.renderCode=()=>root.render(<CodeBlock content={window.source} language={window.language}/>);
+        window.renderNumberedCode=()=>root.render(<CodeBlock content={window.source} path={window.codePath} showLineNumbers highlightLine={window.highlightLine} maxHeight={480}/>);
         window.diffOptions={path:'Card.tsx',patch:'--- a/file\\n+++ b/file\\n@@ -1,2 +1,2 @@\\n-export const old = <span title="old" />;\\n+export const next = <span title="new" />;\\n context\\n',focusedLine:1,onLinePress:(line,side)=>window.comment={line,side},annotations:[{line:1,side:'additions',text:'Check persistence'}]};
         window.renderDiff();`,
     },
@@ -314,6 +315,39 @@ try {
   })
   await page.getByRole('alert').waitFor()
   assert.equal(await page.getByText('const readable = true;', { exact: true }).isVisible(), true)
+
+  // Large numbered files must render per-line rows so iOS never drops tall Text layers or drifts line highlights.
+  await page.evaluate(() => {
+    window.failSyntax = false
+    window.scrollTarget = undefined
+    window.codePath = 'apps/mobile/src/browser/browser-screen.tsx'
+    window.highlightLine = 1574
+    window.source = Array.from({ length: 1600 }, (_, index) =>
+      index + 1 === 1574
+        ? '      const floatingLocalBar = fullBleed && active.kind === "local"'
+        : `      const line_${index + 1} = "${'x'.repeat(42)}";`,
+    ).join('\n')
+    window.renderNumberedCode()
+  })
+  await page.getByText('L1574', { exact: true }).waitFor()
+  const targetLine = page.getByText(
+    '      const floatingLocalBar = fullBleed && active.kind === "local"',
+    { exact: true },
+  )
+  await targetLine.waitFor()
+  const rowText = await targetLine.evaluate((element) => element.parentElement.textContent)
+  assert.ok(
+    rowText.startsWith('1574') && rowText.includes('floatingLocalBar'),
+    `Expected line 1574 gutter and code in the same row, got: ${rowText}`,
+  )
+  await page.waitForFunction(() => window.scrollTarget?.index === 1573)
+  await page.getByRole('button', { name: 'Wrap code lines', exact: true }).click()
+  await targetLine.waitFor()
+  assert.equal(
+    await targetLine.evaluate((element) => element.parentElement.textContent.startsWith('1574')),
+    true,
+    'Wrap mode keeps line numbers aligned with highlighted code rows',
+  )
   await page.evaluate(() => {
     window.failSyntax = false
     window.failFull = true

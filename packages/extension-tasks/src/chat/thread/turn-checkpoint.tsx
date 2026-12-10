@@ -237,7 +237,7 @@ export function TurnCheckpoint({
               {file ? (
                 <ErrorBoundary key={file.path}>
                   {file.preview ? (
-                    <div className="h-full overflow-auto">
+                    <div className="flex h-full min-h-0 flex-col overflow-hidden">
                       <SavedFilePreview
                         key={file.path}
                         file={file}

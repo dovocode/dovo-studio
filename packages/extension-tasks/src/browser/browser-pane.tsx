@@ -64,6 +64,9 @@ import {
   studioReference,
   browserTabActivitySchema,
   remoteBrowserCloseResultSchema,
+  previewPresetSafeAreaInsets,
+  normalizeBrowserThemeColor,
+  browserThemeColorTone,
   type BrowserTabState,
   type BrowserWebsiteCustomization,
 } from '@dovo/protocol'
@@ -77,6 +80,7 @@ import {
   useRef,
   useId,
   useState,
+  type CSSProperties,
   type Dispatch,
   type DragEvent,
   type FormHTMLAttributes,
@@ -512,6 +516,7 @@ function BrowserContent({
   const [history, setHistory] = useApplicationState<{
     url: string
     title: string
+    themeColor?: string | null
     cdp: string | undefined
     back: boolean
     forward: boolean
@@ -1069,7 +1074,8 @@ function BrowserContent({
     onLinkOpened?.()
   }, [openLink?.id, browser, onLinkOpened, tabs.length])
   const [preset, setPreset] = useApplicationState('fill'),
-    [landscape, setLandscape] = useApplicationState(false)
+    [landscape, setLandscape] = useApplicationState(false),
+    [safeArea, setSafeArea] = useApplicationState(true)
   const [error, setError] = useApplicationState(restored.error ?? library.error ?? ''),
     [reload, setReload] = useApplicationState(0)
   const loadTarget = JSON.stringify([browserKey, profileId, url])
@@ -1885,6 +1891,21 @@ function BrowserContent({
               },
             }
           : undefined
+      const borderRadius = (() => {
+        if (!slot.current) return 0
+        const frame =
+          slot.current.closest<HTMLElement>('[data-preview-overlay="true"]') ??
+          slot.current.closest<HTMLElement>('.studio-browser-work-pane')
+        if (!frame) return 0
+        const parsed = Number.parseFloat(getComputedStyle(frame).borderTopLeftRadius)
+        return Number.isFinite(parsed) && parsed > 0 ? Math.min(64, Math.round(parsed)) : 0
+      })()
+      const safeAreaInsets =
+        preset === 'fill'
+          ? undefined
+          : safeArea
+            ? previewPresetSafeAreaInsets(preset, landscape)
+            : { top: 0, right: 0, bottom: 0, left: 0 }
       const command =
         rect && !obscured
           ? {
@@ -1906,6 +1927,8 @@ function BrowserContent({
                       width: landscape ? size.height : size.width,
                       height: landscape ? size.width : size.height,
                     },
+              ...(safeAreaInsets ? { safeAreaInsets } : {}),
+              ...(borderRadius > 0 ? { borderRadius } : {}),
               bounds: {
                 x: Math.max(0, Math.round(rect.x)),
                 y: Math.max(0, Math.round(rect.y)),
@@ -1984,6 +2007,7 @@ function BrowserContent({
     nativePageLost,
     preset,
     landscape,
+    safeArea,
     size,
     profileId,
     taskId,
@@ -2864,8 +2888,8 @@ function BrowserContent({
       }, source)
     })
   useEffect(() => {
-    if (mode === 'remote' && remoteOnline) remote.current?.viewport(preset, landscape)
-  }, [mode, activeTab, preset, landscape, remoteOnline])
+    if (mode === 'remote' && remoteOnline) remote.current?.viewport(preset, landscape, safeArea)
+  }, [mode, activeTab, preset, landscape, safeArea, remoteOnline])
   const browserOptions = (pageActions?: ReactNode, compactActions?: ReactNode) => (
     <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
       <Popover.Trigger asChild>
@@ -3220,6 +3244,16 @@ function BrowserContent({
                     <Rotate3D size={17} /> Rotate
                   </Button>
                 </div>
+                {(preset === 'phone' || preset === 'tablet') && (
+                  <div className="studio-browser-activity-toggle">
+                    <span>Device safe area</span>
+                    <Toggle
+                      label="Simulate device safe area"
+                      checked={safeArea}
+                      onChange={setSafeArea}
+                    />
+                  </div>
+                )}
               </div>
 
               {!browser && url && (
@@ -3875,11 +3909,20 @@ function BrowserContent({
         />
       </section>
     )
+  const hasPage = mode !== 'devices' && !!url && !selectedTab.detached
+  const activeThemeColor =
+    hasPage && paneVisible ? normalizeBrowserThemeColor(history.themeColor) : null
+  const activeThemeTone = activeThemeColor ? browserThemeColorTone(activeThemeColor) : undefined
+  const activeHeaderThemeStyle = activeThemeColor
+    ? ({ '--studio-browser-theme-color': activeThemeColor } as CSSProperties)
+    : undefined
   return (
     <BrowserLayout
       standalone={shared && !workspaceControl && !browserPageOnly}
       devices={initialMode === 'devices'}
-      hasPage={mode !== 'devices' && !!url && !selectedTab.detached}
+      hasPage={hasPage}
+      themeColor={activeThemeColor}
+      themeTone={activeThemeTone}
       header={
         <>
           {!shared && !workspaceControl && initialMode !== 'devices' && regularTabs.length > 1 && (
@@ -3971,6 +4014,8 @@ function BrowserContent({
                       className="studio-browser-header @container/browser"
                       data-window-edge
                       data-window-right-edge
+                      data-browser-theme-tone={activeThemeTone}
+                      style={activeHeaderThemeStyle}
                     >
                       {navigation(selectedTab.previewOf ? previewSource : undefined)}
                     </header>

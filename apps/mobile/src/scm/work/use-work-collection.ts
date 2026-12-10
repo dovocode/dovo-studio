@@ -191,13 +191,44 @@ export function useWorkCollection(
           forgeWorkOptionsSchema,
         )
         const reuseOptions =
-          jira &&
           !force &&
           !page.optionsError &&
-          Date.now() - (page.optionsFetchedAt ?? 0) < 300_000
+          Date.now() - (page.optionsFetchedAt ?? 0) < (jira ? 300_000 : 60_000)
             ? page.options
             : undefined
-        let options = knownOptions ?? reuseOptions ?? (jira ? undefined : yield* readOptions)
+        const readPipelines = () =>
+          read(
+            source.profile,
+            '/api/scm/work/pipelines/list',
+            {
+              ...workSourceInput(source),
+              sha,
+              cursor,
+              refresh: force,
+            },
+            forgePipelinePageSchema,
+          )
+        let options = knownOptions ?? reuseOptions
+        let prefetchedPipelines:
+          | { ok: true; value: typeof forgePipelinePageSchema.Type }
+          | { ok: false; error: Error }
+          | undefined
+        if (!jira && !options) {
+          if (mode === 'pipelines' && !cursor) {
+            const [loadedOptions, loadedPipelines] = yield* Effect.all(
+              [
+                readOptions,
+                readPipelines().pipe(
+                  Effect.map((value) => ({ ok: true as const, value })),
+                  Effect.catch((error) => Effect.succeed({ ok: false as const, error })),
+                ),
+              ],
+              { concurrency: 2 },
+            )
+            options = loadedOptions
+            prefetchedPipelines = loadedPipelines
+          } else options = yield* readOptions
+        }
         let optionsFetchedAt =
           knownOptions || reuseOptions ? page.optionsFetchedAt : options ? Date.now() : undefined
         if (generation.current !== current) return
@@ -251,21 +282,15 @@ export function useWorkCollection(
                 },
                 forgeIssuePageSchema,
               )
-            : yield* read(
-                source.profile,
-                '/api/scm/work/pipelines/list',
-                {
-                  ...workSourceInput(source),
-                  sha,
-                  cursor,
-                  refresh: force,
-                },
-                forgePipelinePageSchema,
-              )
+            : prefetchedPipelines
+              ? prefetchedPipelines.ok
+                ? prefetchedPipelines.value
+                : yield* Effect.fail(prefetchedPipelines.error)
+              : yield* readPipelines()
         if (generation.current !== current) return
         liveFinished = true
         liveLoaded = true
-        const unchanged = jira && !cursor && !force && page.liveFirstPage === data && !page.error
+        const unchanged = !cursor && !force && page.liveFirstPage === data && !page.error
         const retaining = !cursor && !force && page.paginated && page.firstPageIds && data.next
         const next: WorkPage = {
           source,

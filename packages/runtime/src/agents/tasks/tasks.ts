@@ -43,6 +43,7 @@ import {
   delegatedResultId,
   stoppedChildVersion,
   permissionPolicyWithinCeiling,
+  permissionPolicyCapabilities,
   permissionPolicyIssue,
   resolveProviderAccess,
   supportsAccess,
@@ -838,6 +839,7 @@ export class Tasks {
     full = false,
     includePatch = false,
     checkpointFingerprint?: string,
+    patchOnly = false,
   ): Promise<FilePreview> {
     const saved = turnId ? this.store.taskTurn(id, turnId)?.checkpoint : undefined
     const linked = checkoutId
@@ -854,7 +856,7 @@ export class Tasks {
       const { before, after } = file
       return {
         ...savedCheckpointTextPreview(file),
-        ...(includePatch ? { patch: await previewPatch(path, before, after) } : {}),
+        ...(includePatch || patchOnly ? { patch: await previewPatch(path, before, after) } : {}),
       }
     }
     const cwd = linked
@@ -874,11 +876,29 @@ export class Tasks {
         path,
         full,
         includePatch,
+        patchOnly,
       )
     }
-    if (working) return this.git.workingFilePreview(cwd, path, undefined, full, includePatch)
+    if (working)
+      return this.git.workingFilePreview(
+        cwd,
+        path,
+        undefined,
+        full,
+        includePatch,
+        undefined,
+        patchOnly,
+      )
     const trees = await this.git.branchTrees(cwd, this.checkouts.branchBase(id, checkoutId))
-    return this.git.checkpointFilePreview(cwd, trees.before, trees.after, path, full, includePatch)
+    return this.git.checkpointFilePreview(
+      cwd,
+      trees.before,
+      trees.after,
+      path,
+      full,
+      includePatch,
+      patchOnly,
+    )
   }
   /** Runs the latest turn's request again, optionally with another model of the same
    * provider using the current files. */
@@ -1546,7 +1566,15 @@ export class Tasks {
     }
   }
 
-  async sideThreadFile(id: string, before: string, after: string, path: string, full = false) {
+  async sideThreadFile(
+    id: string,
+    before: string,
+    after: string,
+    path: string,
+    full = false,
+    includePatch = false,
+    patchOnly = false,
+  ) {
     const cwd = await this.checkouts.fileDirectory(id)
     if ((await this.sideThreadBaseline(id, cwd)) !== before || !/^[a-f0-9]{40,64}$/.test(after))
       throw new HttpError(409, 'The side thread review is no longer available.')
@@ -1567,7 +1595,7 @@ export class Tasks {
     const changes = await this.git.checkpointChanges(cwd, before, after)
     if (!changes.files.some((file) => file.path === path) && !changes.omitted.includes(path))
       throw new HttpError(404, 'This file is not in the side thread changes.')
-    return this.git.checkpointFilePreview(cwd, before, after, path, full)
+    return this.git.checkpointFilePreview(cwd, before, after, path, full, includePatch, patchOnly)
   }
 
   /** Empty conversation in this checkout, or an independent snapshot of its current files. */
@@ -4715,17 +4743,15 @@ export class Tasks {
       return this.subagentResult(parent.id, existing.id, false)
     }
     const maxActiveChildren = this.maxActiveChildAgents()
-    if (
-      this.store
-        .get()
-        .tasks.filter(
-          (child) =>
-            child.delegation?.parentTaskId === parent.id && this.hasWorkingFamily(child.id),
-        ).length >= maxActiveChildren
-    )
+    const activeChildren = this.store
+      .get()
+      .tasks.filter(
+        (child) => child.delegation?.parentTaskId === parent.id && this.hasWorkingFamily(child.id),
+      )
+    if (activeChildren.length >= maxActiveChildren)
       throw new HttpError(
         409,
-        `Wait for a child to finish before launching another (maximum ${maxActiveChildren} active children)`,
+        `Wait for a child to finish before launching another (maximum ${maxActiveChildren} active children: ${activeChildren.map((child) => child.id).join(', ')})`,
       )
     const agents = this.store.agentsFor(parent.repositoryId)
     const parentAgent = this.delegationCeiling(parent)
@@ -4783,19 +4809,49 @@ export class Tasks {
         400,
         `${base.provider} has no access mode within the parent's ${ceiling} access`,
       )
-    const harness = decode(taskHarnessSchema, {
+    const sameProvider = base.provider === parentAgent.provider
+    const childCapabilities = permissionPolicyCapabilities(base.provider)
+    const strippedApproval =
+      sameProvider ||
+      (parentAgent.approvalPolicy &&
+        childCapabilities.approvalPolicies.includes(parentAgent.approvalPolicy))
+        ? parentAgent.approvalPolicy
+        : undefined
+    const strippedSandbox =
+      sameProvider ||
+      (parentAgent.sandboxMode && childCapabilities.sandboxModes.includes(parentAgent.sandboxMode))
+        ? parentAgent.sandboxMode
+        : undefined
+    const readOnlyCheckout = selectedCheckout?.access === 'read-only'
+    const candidateStripped = decode(taskHarnessSchema, {
       ...base,
       model: input.model ?? base.model,
       reasoning: input.reasoning ?? base.reasoning,
       permission,
-      approvalPolicy: input.approvalPolicy ?? parentAgent.approvalPolicy,
-      sandboxMode: input.sandboxMode ?? parentAgent.sandboxMode,
+      approvalPolicy: input.approvalPolicy ?? strippedApproval,
+      sandboxMode: input.sandboxMode ?? strippedSandbox,
     })
+    // Only drop provider-specific parent controls when the child's resolved policy still stays
+    // within the parent's ceiling; otherwise keep them so permissionPolicyIssue reports the
+    // exact unsupported-control reason instead of silently masking it as an escalation error.
+    const canDropUnsupportedControls =
+      !sameProvider &&
+      !input.approvalPolicy &&
+      !input.sandboxMode &&
+      permissionPolicyWithinCeiling(parentAgent, candidateStripped, readOnlyCheckout)
+    const harness = canDropUnsupportedControls
+      ? candidateStripped
+      : decode(taskHarnessSchema, {
+          ...base,
+          model: input.model ?? base.model,
+          reasoning: input.reasoning ?? base.reasoning,
+          permission,
+          approvalPolicy: input.approvalPolicy ?? parentAgent.approvalPolicy,
+          sandboxMode: input.sandboxMode ?? parentAgent.sandboxMode,
+        })
     const policyIssue = permissionPolicyIssue(harness)
     if (policyIssue) throw new HttpError(400, policyIssue)
-    if (
-      !permissionPolicyWithinCeiling(parentAgent, harness, selectedCheckout?.access === 'read-only')
-    )
+    if (!permissionPolicyWithinCeiling(parentAgent, harness, readOnlyCheckout))
       throw new HttpError(403, 'Child permissions cannot exceed their parent or checkout access')
     const isolatedWorktree = input.execution === 'worktree'
     if (isolatedWorktree) {
@@ -4885,17 +4941,15 @@ export class Tasks {
     depth += ancestor.coordinationDepth ?? 0
     if (depth >= 3) throw new HttpError(409, 'Maximum child agent nesting reached')
     const maxActiveChildren = this.maxActiveChildAgents()
-    if (
-      this.store
-        .get()
-        .tasks.filter(
-          (child) =>
-            child.delegation?.parentTaskId === parent.id && this.hasWorkingFamily(child.id),
-        ).length >= maxActiveChildren
-    )
+    const activeChildren = this.store
+      .get()
+      .tasks.filter(
+        (child) => child.delegation?.parentTaskId === parent.id && this.hasWorkingFamily(child.id),
+      )
+    if (activeChildren.length >= maxActiveChildren)
       throw new HttpError(
         409,
-        `Wait for a child to finish before launching another (maximum ${maxActiveChildren} active children)`,
+        `Wait for a child to finish before launching another (maximum ${maxActiveChildren} active children: ${activeChildren.map((child) => child.id).join(', ')})`,
       )
     const agents = this.store.agentsFor(parent.repositoryId)
     const parentAgent = this.delegationCeiling(parent)

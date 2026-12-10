@@ -26,7 +26,7 @@ export const visionSchema = z
             .string()
             .min(1)
             .max(8 * 1024 * 1024),
-          mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+          mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']).optional(),
         })
         .strict(),
     ]),

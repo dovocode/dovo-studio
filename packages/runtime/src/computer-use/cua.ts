@@ -1,24 +1,41 @@
 import {
   decode,
   decodeResult,
+  cuaChannelSchema,
+  cuaExtensionSchema,
+  cuaHealthReportSchema,
   cuaHistoryStateSchema,
+  cuaUpdateInfoSchema,
   mcpServerSchema,
+  mutableArray,
+  mutableStruct,
   type Agent,
   type CommandSettings,
   type CuaCheck,
   type CuaAction,
 } from '@dovo/protocol'
+import { spawn } from 'node:child_process'
 import { access, stat } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
+import { Schema } from 'effect'
 import { exec, processEnvironment, ProcessError } from '../process.js'
 import { HttpError } from '../errors.js'
 import { importSkill } from '../agents/configuration/resources.js'
 
 export const CUA_SERVER_NAME = 'dovo_cua'
-export const cuaInstructions = `This computer has opted in to desktop computer use through the dovo_cua MCP server. Use Cua Driver as the only desktop computer-use integration for this turn, following its official skill below or its bundled MCP skill resources. Do not load or use the OpenAI/ChatGPT bundled computer-use skill, @oai/sky, or another desktop control bridge. Inspect apps and windows before acting; prefer accessibility element targets and background delivery. Verify changes from a fresh snapshot. Unsupported background actions must not silently fall back to foreground input. Do not blindly replay an action after a timeout. The desktop and app state are shared with the user and other agents. Use existing task browser CDP and simulator tools for those surfaces. Do not target the Dovo application UI. End your Cua session when finished.`
+export const cuaInstructions = `This computer has opted in to desktop computer use through the dovo_cua MCP server. Use Cua Driver as the only desktop computer-use integration for this turn, following its official skill below or its bundled get_guide / MCP skill resources. Do not load or use the OpenAI/ChatGPT bundled computer-use skill, @oai/sky, or another desktop control bridge. Inspect apps and windows with list_apps, list_windows, and get_window_state before acting; prefer accessibility element_token targets, invoke_menu, hotkey, and background delivery. Batch predictable sequences with run_steps and confirm outcomes with verify_state or a fresh snapshot. Use parse_visual_regions when the Perception extension is installed. Unsupported background actions must not silently fall back to foreground input. Do not blindly replay an action after a timeout. The desktop and app state are shared with the user and other agents. Use existing task browser CDP and simulator tools for those surfaces. Do not target the Dovo application UI. Reuse one explicit session label and call end_session when finished.`
+
+const manifestMcpSchema = mutableStruct({
+  mcp: Schema.optional(
+    mutableStruct({
+      args: Schema.optional(mutableArray(Schema.String)),
+    }),
+  ),
+})
+const discoveredMcpArgs = new Map<string, string[]>()
 
 export async function cuaAgentServer(settings: CommandSettings, permission: Agent['permission']) {
   if (!settings.cuaEnabled || permission === 'read-only') return undefined
@@ -27,12 +44,13 @@ export async function cuaAgentServer(settings: CommandSettings, permission: Agen
     throw new Error(
       'Computer use is enabled, but Cua Driver was not found. Configure its path in this computer’s Computer use settings, or disable computer use.',
     )
+  const cachedArgs = discoveredMcpArgs.get(command)
   return decode(mcpServerSchema, {
     name: CUA_SERVER_NAME,
     enabled: true,
     transport: 'stdio',
     command,
-    args: ['mcp'],
+    args: cachedArgs && cachedArgs.length > 0 ? cachedArgs : ['mcp'],
   })
 }
 
@@ -73,6 +91,17 @@ export async function detectCua(command: string) {
   return null
 }
 
+function parseJsonField<T, I>(raw: string | null, schema: Schema.Codec<T, I>): T | null {
+  if (!raw) return null
+  try {
+    const decoded = decodeResult(schema, JSON.parse(raw))
+    return decoded.success ? decoded.data : null
+  } catch (error) {
+    if (error instanceof SyntaxError) return null
+    throw error
+  }
+}
+
 export async function checkCua(command: string): Promise<CuaCheck> {
   const path = await detectCua(command)
   const result: CuaCheck = {
@@ -85,24 +114,30 @@ export async function checkCua(command: string): Promise<CuaCheck> {
     history: null,
     historyState: null,
     skills: null,
+    healthReport: null,
+    updateInfo: null,
+    channel: null,
+    extensions: null,
+    cursorThemes: null,
+    mcpArgs: null,
     detail: command
       ? 'The configured Cua Driver executable was not found or is not executable.'
       : 'Cua Driver was not found on this runtime. Install it or enter its full executable path.',
   }
   if (!path) return result
-  const run = async (args: string[]) => {
+  const run = async (args: string[], maxBuffer = 64 * 1024) => {
     const output = await exec(path, args, {
       timeout: 5000,
-      maxBuffer: 64 * 1024,
+      maxBuffer,
       env: processEnvironment(),
       windowsHide: true,
     })
     return stripVTControlCharacters(output.stdout || output.stderr)
       .trim()
-      .slice(0, 4000)
+      .slice(0, maxBuffer)
   }
   try {
-    result.version = await run(['--version'])
+    result.version = (await run(['--version'])).slice(0, 4000)
     if (!/\bcua[-_ ]driver\b/i.test(result.version)) {
       result.detail =
         'The configured executable did not identify itself as Cua Driver. Check its path.'
@@ -116,33 +151,96 @@ export async function checkCua(command: string): Promise<CuaCheck> {
   }
   const report = async (args: string[]) => {
     try {
-      return await run(args)
+      return (await run(args)).slice(0, 4000)
     } catch (error) {
       return `Check failed: ${String(error)}`
     }
   }
-  const [daemon, permissions, history, skills] = await Promise.all([
+  const optionalJson = async (args: string[], maxBuffer = 128 * 1024) => {
+    try {
+      return await run(args, maxBuffer)
+    } catch {
+      return null
+    }
+  }
+  const [
+    daemon,
+    permissions,
+    history,
+    skills,
+    healthRaw,
+    updateRaw,
+    channelRaw,
+    extensionsRaw,
+    themesRaw,
+    manifestRaw,
+  ] = await Promise.all([
     report(['status']),
     process.platform === 'darwin' ? report(['permissions', 'status']) : Promise.resolve(null),
     report(['history', 'status', '--json']),
     report(['skills', 'status']),
+    optionalJson(['call', 'health_report']),
+    optionalJson(['check-update', '--json']),
+    optionalJson(['channel', 'status', '--json']),
+    optionalJson(['extension', 'list', '--json']),
+    optionalJson(['cursor-theme', 'list', '--json']),
+    optionalJson(['manifest'], 256 * 1024),
   ])
-  let historyState: CuaCheck['historyState'] = null
-  try {
-    const decoded = decodeResult(cuaHistoryStateSchema, JSON.parse(history))
-    if (decoded.success) historyState = decoded.data
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
-    // Unsupported releases and unavailable daemons report text. Preserve that diagnostic.
+  const historyState = parseJsonField(history, cuaHistoryStateSchema)
+  const healthReport = parseJsonField(healthRaw, cuaHealthReportSchema)
+  const updateInfo = parseJsonField(updateRaw, cuaUpdateInfoSchema)
+  const channel = parseJsonField(channelRaw, cuaChannelSchema)
+  const extensions = parseJsonField(extensionsRaw, mutableArray(cuaExtensionSchema))
+  const cursorThemes = parseJsonField(themesRaw, mutableArray(Schema.String))
+  const manifest = parseJsonField(manifestRaw, manifestMcpSchema)
+  const mcpArgs =
+    manifest?.mcp?.args &&
+    manifest.mcp.args.length > 0 &&
+    manifest.mcp.args.every((arg) => arg.length > 0 && !/[\0\r\n]/.test(arg))
+      ? manifest.mcp.args
+      : null
+  if (mcpArgs) discoveredMcpArgs.set(path, mcpArgs)
+  const detail = healthReport
+    ? healthReport.overall === 'ok'
+      ? `Health report passed (${healthReport.checks.filter((check) => check.status === 'pass').length} checks ok).`
+      : `Health report ${healthReport.overall}: ${
+          healthReport.checks
+            .filter((check) => check.status === 'fail')
+            .map((check) => check.message)
+            .join('; ') || 'see diagnostics'
+        }.`
+    : result.detail
+  return {
+    ...result,
+    detail,
+    daemon,
+    permissions,
+    history,
+    historyState,
+    skills,
+    healthReport,
+    updateInfo,
+    channel,
+    extensions,
+    cursorThemes,
+    mcpArgs,
   }
-  return { ...result, daemon, permissions, history, historyState, skills }
 }
 
 const actionArguments: Record<Exclude<CuaAction, 'start'>, string[]> = {
   stop: ['stop'],
   permissions: ['permissions', 'grant'],
+  health: ['call', 'health_report'],
   doctor: ['doctor'],
   'test-desktop': ['call', 'list_apps'],
+  sessions: ['sessions'],
+  'check-update': ['check-update', '--no-cache', '--json'],
+  update: ['update', '--apply'],
+  'channel-stable': ['channel', 'set', 'stable', '--json'],
+  'channel-nightly': ['channel', 'set', 'nightly', '--json'],
+  extensions: ['extension', 'list', '--json'],
+  'autostart-enable': ['autostart', 'enable'],
+  'autostart-disable': ['autostart', 'disable'],
   'skills-install': ['skills', 'install'],
   'skills-update': ['skills', 'update'],
   'history-enable': ['history', 'enable'],
@@ -164,10 +262,31 @@ export async function cuaAction(command: string, action: CuaAction) {
     if (!check.available || !check.path) throw new HttpError(400, check.detail)
     if (action === 'permissions' && process.platform !== 'darwin')
       throw new Error('Permission grants are managed by this command only on macOS.')
-    if (action === 'start' && process.platform === 'linux')
-      throw new Error(
-        'Start cua-driver serve in a terminal inside the Linux desktop session and leave it open.',
-      )
+    if (
+      (action === 'autostart-enable' || action === 'autostart-disable') &&
+      process.platform !== 'win32'
+    )
+      throw new Error('Logon autostart is managed by this command only on Windows.')
+    if (action === 'start' && process.platform === 'linux') {
+      const env = processEnvironment()
+      if (!env.DISPLAY && !env.WAYLAND_DISPLAY)
+        throw new Error(
+          'Start cua-driver serve in a terminal inside the Linux desktop session and leave it open.',
+        )
+      const child = spawn(check.path, ['serve'], {
+        detached: true,
+        stdio: 'ignore',
+        env,
+        windowsHide: true,
+      })
+      child.unref()
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 600))
+      const fresh = await checkCua(command)
+      return {
+        output: fresh.daemon || 'Started cua-driver serve in the current Linux desktop session.',
+        check: fresh,
+      }
+    }
     const executable =
       action === 'start' && process.platform === 'darwin' ? '/usr/bin/open' : check.path
     const args =
@@ -177,7 +296,7 @@ export async function cuaAction(command: string, action: CuaAction) {
           : ['autostart', 'kick']
         : actionArguments[action]
     const result = await exec(executable, args, {
-      timeout: 60000,
+      timeout: action === 'update' ? 120000 : 60000,
       maxBuffer: 256 * 1024,
       env: processEnvironment(),
       windowsHide: true,
@@ -208,6 +327,10 @@ export async function cuaAction(command: string, action: CuaAction) {
 }
 
 const skillInstalls = new Map<string, Promise<void>>()
+const skillCache = new Map<
+  string,
+  { mtimeMs: number; skill: Awaited<ReturnType<typeof importSkill>> }
+>()
 
 /** Load the official skill for every harness, including isolated configurations. */
 export async function cuaSkillInstructions(command: string) {
@@ -222,7 +345,18 @@ export async function cuaSkillInstructions(command: string) {
       const directory = stripVTControlCharacters(result.stdout).trim()
       if (!isAbsolute(directory) || /[\r\n\0]/.test(directory))
         throw new Error('The installed Cua skill path could not be resolved')
-      return importSkill({ path: join(directory, 'SKILL.md') })
+      const skillPath = join(directory, 'SKILL.md')
+      const fileStat = await stat(skillPath)
+      const cached = skillCache.get(skillPath)
+      if (cached && cached.mtimeMs === fileStat.mtimeMs) return cached.skill
+      const loaded = await importSkill({ path: skillPath })
+      skillCache.set(skillPath, { mtimeMs: fileStat.mtimeMs, skill: loaded })
+      while (skillCache.size > 16) {
+        const oldest = skillCache.keys().next().value
+        if (oldest === undefined) break
+        skillCache.delete(oldest)
+      }
+      return loaded
     }
     let skill: Awaited<ReturnType<typeof load>>
     try {

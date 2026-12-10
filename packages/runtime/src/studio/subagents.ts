@@ -24,7 +24,7 @@ import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { routedStudioTool, studioComputer, studioComputerName } from './peers.js'
 import { requireStudioPart, type StudioPolicy } from './tools.js'
-import { targetedChildId } from './subagent-target.js'
+import { matchesTargetedChild, targetedChildId } from './subagent-target.js'
 
 const launches = new WeakMap<Services, Map<string, number>>()
 const targetSchema = Schema.Struct({
@@ -36,7 +36,7 @@ const targetSchema = Schema.Struct({
 function ownedTarget(s: Services, parentId: string, id: string) {
   return s.threadWatch
     .list(parentId)
-    .find((watch) => watch.delegated && targetedChildId(watch) === id)
+    .find((watch) => watch.delegated && matchesTargetedChild(s.runtimeId, watch, id))
 }
 function parentPolicy(s: Services, taskId: string, supplied?: StudioPolicy): StudioPolicy {
   // Targeted children follow the same plan-turn ceiling as local children.
@@ -88,20 +88,25 @@ function targetResult(
 }
 function admit(s: Services, taskId: string) {
   const uncertain = s.mutations.uncertainCount(`subagent-target:${taskId}`)
+  const activeLocal = s.tasks.subagentList(taskId).filter((child) => child.running)
+  const activeTargeted = s.threadWatch
+    .list(taskId)
+    .filter((watch) => watch.delegated && targetResult(watch).running)
   const count =
-    s.tasks.subagentList(taskId).filter((child) => child.running).length +
-    s.threadWatch.list(taskId).filter((watch) => watch.delegated && targetResult(watch).running)
-      .length +
-    uncertain +
-    (launches.get(s)?.get(taskId) ?? 0)
+    activeLocal.length + activeTargeted.length + uncertain + (launches.get(s)?.get(taskId) ?? 0)
   const maximum = s.preferences.get().maxActiveChildAgents
-  if (count >= maximum)
+  if (count >= maximum) {
+    const activeIds = [
+      ...activeLocal.map((child) => child.id),
+      ...activeTargeted.map((watch) => targetedChildId(watch)),
+    ]
     throw new HttpError(
       409,
       uncertain
         ? 'A previous child launch is unconfirmed. Retry its original key and arguments before launching more work.'
-        : `Wait for a child to finish before launching another (maximum ${maximum} active children)`,
+        : `Wait for a child to finish before launching another (maximum ${maximum} active children${activeIds.length ? `: ${activeIds.join(', ')}` : ''})`,
     )
+  }
 }
 
 /** Existing in-checkout children remain ordinary Dovo children. Explicit targets own their scope. */
@@ -112,8 +117,14 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
     studioComputer(s, input.runtimeId, input.taskId)?.id ?? input.runtimeId ?? 'local'
   const targeted = !!input.repositoryId || runtimeId !== 'local'
   if (!targeted) {
-    if (input.execution && input.execution !== 'worktree')
-      throw new HttpError(400, 'Set repositoryId to create a child in a separate checkout')
+    if (input.execution && input.execution !== 'worktree') {
+      const parentExecution = s.store.taskSummary(input.taskId).execution
+      if (input.execution !== 'main' || parentExecution !== 'main')
+        throw new HttpError(
+          400,
+          'Set repositoryId to create a child in a separate checkout (or omit execution to reuse this thread checkout, or use execution: "worktree" for an isolated worktree)',
+        )
+    }
     if (input.execution === 'worktree' && input.checkoutId)
       throw new HttpError(400, 'Choose either an inherited checkoutId or execution: "worktree"')
     const retry = s.store

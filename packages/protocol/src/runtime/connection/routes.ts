@@ -272,6 +272,7 @@ async function resolveDirectRoute(
   connection: RuntimeConnection,
   signal: AbortSignal,
   purpose: RoutePurpose = 'http',
+  timeoutMs = 3000,
 ) {
   if (signal.aborted) throw signal.reason
   if (isPeerAddress(connection.address))
@@ -303,7 +304,14 @@ async function resolveDirectRoute(
     probe = {
       controller,
       readers: 0,
-      result: probeDirectRoutes(connection, saved, selection, controller.signal, purpose),
+      result: probeDirectRoutes(
+        connection,
+        saved,
+        selection,
+        controller.signal,
+        purpose,
+        timeoutMs,
+      ),
     }
     selection.probe = probe
   }
@@ -332,6 +340,7 @@ async function probeDirectRoutes(
   selection: Selection,
   signal: AbortSignal,
   purpose: RoutePurpose,
+  timeoutMs = 3000,
 ) {
   const candidates = [...new Set([connection.address, ...saved.addresses])].slice(0, 17)
   // Probe in parallel within one deadline: several stale interfaces must not consume
@@ -346,7 +355,7 @@ async function probeDirectRoutes(
       const response = await fetch(new URL('/health', candidate), {
         method: 'GET',
         redirect: 'error',
-        signal: AbortSignal.any([signal, probes.signal, AbortSignal.timeout(3000)]),
+        signal: AbortSignal.any([signal, probes.signal, AbortSignal.timeout(timeoutMs)]),
       })
       if (!response.ok) return undefined
       const descriptor: unknown = await response.json()
@@ -499,16 +508,37 @@ export async function resolveRuntimeEndpoint(
       }
       return { address, token: internet.token }
     }
+    // Overlap Dovo Connect tunnel negotiation with slow/blackholed LAN probes after a 250ms
+    // head start while strictly preferring LAN/VPN whenever direct succeeds.
+    const peerAbort = new AbortController()
+    let peerAttempt: Promise<string> | undefined
+    const staggerTimer = setTimeout(() => {
+      if (signal.aborted || peerAbort.signal.aborted) return
+      peerAttempt = resolvePeerTransport(
+        internet.address,
+        internet.peer,
+        AbortSignal.any([signal, peerAbort.signal]),
+      )
+      // Prevent unhandled rejection if direct succeeds and aborts the speculative attempt.
+      void peerAttempt.catch(() => {})
+    }, 250)
     try {
-      const address = await resolveDirectRoute(connection, signal, purpose)
+      const address = await resolveDirectRoute(connection, signal, purpose, 1500)
+      clearTimeout(staggerTimer)
+      peerAbort.abort(new Error('Direct runtime route succeeded'))
       checkGeneration()
       if (internetRoutes.delete(id)) publishRuntimeRouteChange()
       return { address, token: connection.token }
     } catch (error) {
-      if (signal.aborted || error instanceof RouteChangedError) throw error
+      clearTimeout(staggerTimer)
+      if (signal.aborted || error instanceof RouteChangedError) {
+        peerAbort.abort(error)
+        throw error
+      }
       checkGeneration()
     }
-    const address = await resolvePeerTransport(internet.address, internet.peer, signal)
+    const address = await (peerAttempt ??
+      resolvePeerTransport(internet.address, internet.peer, signal))
     checkGeneration()
     const reason =
       purpose === 'stream' && routes.get(routeKey)?.streamCooldowns?.size

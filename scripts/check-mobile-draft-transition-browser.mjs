@@ -885,7 +885,9 @@ try {
   await page.getByText('Persistent reply', { exact: true }).waitFor()
   const reads = await page.evaluate(() => window.cacheReads)
   assert.equal(reads - readsBeforeCold, 1, 'Cold history needs one aggregate cache read')
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const summary = await window.seedCache('b', 'Persistent reply', true)
+    window.publish('b', summary, false)
     window.holdCacheRead = true
     window.openRoute({ pathname: '/thread', params: { runtimeId: 'b', taskId: 'cached' } })
   })

@@ -458,3 +458,83 @@ it('pins a ticket to its issuing tunnel when LAN recovers while the response is 
     'Bearer ' + internet.token,
   )
 })
+
+it('overlaps Dovo Connect tunnel setup with slow/blackholed LAN probes while strictly preferring LAN when it succeeds', async () => {
+  vi.useFakeTimers()
+  // Case 1: Blackholed LAN times out at 1500ms while peer tunnel (started at 250ms stagger) is already ready.
+  const away = mergeAccountInternetConnection(
+    { ...direct, token: 'stagger-away-primary' },
+    { ...internet, token: 'stagger-away-token' },
+  )
+  let peerStartedAt: number | undefined
+  registerPeerTransport({
+    address: () => undefined,
+    resolve: async (_addr, _cfg, signal) => {
+      peerStartedAt = Date.now()
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 400)
+        signal.addEventListener('abort', () => {
+          clearTimeout(timer)
+          reject(signal.reason)
+        })
+      })
+      return 'http://127.0.0.1:4555'
+    },
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((_url, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      })
+    }),
+  )
+  const startAway = Date.now()
+  const awayPromise = resolveRuntimeEndpoint(away, new AbortController().signal)
+  // After 250ms stagger, peer negotiation starts in parallel with the hanging LAN probe.
+  await vi.advanceTimersByTimeAsync(260)
+  expect(peerStartedAt).toBeDefined()
+  expect(peerStartedAt! - startAway).toBeLessThanOrEqual(260)
+  // At 1500ms, LAN times out and the already-ready peer tunnel resolves immediately (vs 3400ms+ serial).
+  await vi.advanceTimersByTimeAsync(1260)
+  expect(await awayPromise).toEqual({
+    address: 'http://127.0.0.1:4555',
+    token: 'stagger-away-token',
+  })
+
+  // Case 2: Slow LAN (600ms) still strictly beats speculative peer and aborts it.
+  const slowLan = mergeAccountInternetConnection(
+    { ...direct, token: 'stagger-slow-lan-primary' },
+    { ...internet, token: 'stagger-slow-lan-token' },
+  )
+  let peerAborted = false
+  registerPeerTransport({
+    address: () => undefined,
+    resolve: async (_addr, _cfg, signal) =>
+      new Promise<string>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          peerAborted = true
+          reject(signal.reason)
+        })
+      }),
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(
+      () =>
+        new Promise<Response>((resolve) => {
+          setTimeout(
+            () => resolve(Response.json({ service: 'dovo-runtime', runtimeId: 'runtime' })),
+            600,
+          )
+        }),
+    ),
+  )
+  const slowLanPromise = resolveRuntimeEndpoint(slowLan, new AbortController().signal)
+  await vi.advanceTimersByTimeAsync(610)
+  expect(await slowLanPromise).toEqual({
+    address: direct.address,
+    token: 'stagger-slow-lan-primary',
+  })
+  expect(peerAborted).toBe(true)
+})

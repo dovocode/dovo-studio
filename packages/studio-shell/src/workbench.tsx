@@ -35,6 +35,7 @@ import { useLinkChooser } from './link-chooser'
 const PipelineLinkDialog = lazy(() =>
   import('./pipeline-link-dialog').then((module) => ({ default: module.PipelineLinkDialog })),
 )
+import { StudioDiffWorkerProvider } from '@dovo/studio-ui/diff-worker'
 import { ApplicationStateProvider, useApplicationState } from '@dovo/studio-core/state'
 import {
   lazy,
@@ -232,9 +233,11 @@ export function Workbench(props: WorkbenchProps) {
             <SettingsTargetProvider>
               <TooltipProvider delayDuration={350}>
                 <WorkbenchErrorBoundary appInfo={props.appInfo}>
-                  <AppInterfaceLanguage>
-                    <WorkbenchContent {...props} />
-                  </AppInterfaceLanguage>
+                  <StudioDiffWorkerProvider>
+                    <AppInterfaceLanguage>
+                      <WorkbenchContent {...props} />
+                    </AppInterfaceLanguage>
+                  </StudioDiffWorkerProvider>
                 </WorkbenchErrorBoundary>
               </TooltipProvider>
             </SettingsTargetProvider>

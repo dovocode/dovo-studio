@@ -1,6 +1,6 @@
 import { readBrowserActions } from '../previews/agent-browser.js'
 import { requireStudioPart, studioReadAction } from '../studio/tools.js'
-import { targetedChildId } from '../studio/subagent-target.js'
+import { matchesTargetedChild } from '../studio/subagent-target.js'
 import { decode, permissionPolicyWithinCeiling } from '@dovo/protocol'
 import { activeTurnAgent } from '../agent-tools/code-access.js'
 import { Schema } from 'effect'
@@ -204,7 +204,8 @@ export function authorizeRunRoute(
     if (!ownsRun) denied()
     const part = typeof input.part === 'string' ? input.part : ''
     requireStudioPart(s, part, grant)
-    if (grant.readOnly && !studioReadAction(part, record(input.command).action)) denied()
+    const command = record(input.command)
+    if (grant.readOnly && !studioReadAction(part, command.action, command)) denied()
     return grant
   }
   if (path === '/api/linked-projects') {
@@ -236,7 +237,7 @@ export function authorizeRunRoute(
         if (typeof targetId !== 'string' || !targetId) denied()
         const child = tasks.find((task) => task.id === targetId)
         const targeted = watches.some(
-          (watch) => watch.delegated && targetedChildId(watch) === targetId,
+          (watch) => watch.delegated && matchesTargetedChild(s.runtimeId, watch, targetId),
         )
         const native =
           path !== '/api/subagents/send' &&
@@ -279,7 +280,19 @@ export function authorizeRunRoute(
       denied()
   } else if (path === '/api/previews/browser/agent') {
     const command = record(input.command)
-    if (grant.readOnly && !readBrowserActions.some((action) => action === command.action)) denied()
+    const isReadOnlyBrowser =
+      command.action === 'batch'
+        ? Array.isArray(command.steps) &&
+          command.steps.length > 0 &&
+          command.steps.every(
+            (step) =>
+              step &&
+              typeof step === 'object' &&
+              'action' in step &&
+              readBrowserActions.some((action) => action === (step as { action?: unknown }).action),
+          )
+        : readBrowserActions.some((action) => action === command.action)
+    if (grant.readOnly && !isReadOnlyBrowser) denied()
   } else if (path === '/api/terminals/run') {
     if (
       grant.readOnly ||

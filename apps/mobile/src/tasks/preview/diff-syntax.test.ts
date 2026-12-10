@@ -1,7 +1,7 @@
 import { beforeAll, expect, it } from 'vite-plus/test'
 import { createOnigurumaEngine } from '@shikijs/engine-oniguruma'
 import { createTwoFilesPatch } from 'diff'
-import { highlightedDiffRows, diffLanguages } from './diff-syntax'
+import { highlightedDiffRows, highlightDiffRowSlice, diffLanguages } from './diff-syntax'
 import { diffRows } from './diff-lines'
 import { createSyntaxHighlighter, type SyntaxTokenize } from '../../ui/content/syntax-highlighter'
 import { syntaxTestTheme } from '../../ui/content/syntax-test-fixture'
@@ -140,4 +140,21 @@ it('keeps CRLF file patches and Unicode contents aligned with complete-file toke
   for (const row of rows.filter((row) => row.kind !== 'header')) {
     expect(row.spans?.map((span) => span.content).join('')).toBe(row.text)
   }
+})
+
+it('highlights viewport slices of large diffs up to 2 MB without starving lines around oversized minified lines', () => {
+  const lines = Array.from({ length: 120 }, (_, i) => `+export const item_${i} = ${i};\n`)
+  lines[10] = `+const minified = "${'x'.repeat(10_000)}";\n`
+  const patch = `--- /dev/null\n+++ b/large.ts\n@@ -0,0 +1,${lines.length} @@\n${lines.join('')}`
+  const rows = diffRows(patch)
+  const slice = highlightDiffRowSlice(rows, 1, 101, 'typescript', 'typescript', tokenize)
+  expect(slice).toHaveLength(100)
+  // Row at slice index 0 (item_0) and index 11 (item_11, right after minified line) are both highlighted.
+  expect(slice[0]).toEqual(
+    expect.arrayContaining([expect.objectContaining({ content: 'export', color: '#CC66FF' })]),
+  )
+  expect(slice[10]).toBeUndefined()
+  expect(slice[11]).toEqual(
+    expect.arrayContaining([expect.objectContaining({ content: 'export', color: '#CC66FF' })]),
+  )
 })

@@ -16,7 +16,6 @@ import {
   artifactReferences,
   watchMessage,
   hasToolImages,
-  toolPresentation,
   turnSummary,
   type ConversationTurn,
   type PendingMessage,
@@ -38,10 +37,6 @@ import { TaskActivity } from './task-activity'
 import { ProofReceiptCard } from './proof-receipt-card'
 import { QuoteSelection } from './quote-selection'
 
-const hasReasoning = (tool: ReturnType<typeof recentTools>[number]) => {
-  const presentation = toolPresentation(tool.payload, tool.summary, tool.inputPayload)
-  return presentation.kind === 'reasoning' && !!presentation.output.trim()
-}
 const streamingPreferenceKeys = ['responseStreaming'] as const
 
 export const ChatMessage = memo(function ChatMessage({
@@ -171,8 +166,7 @@ export const ChatMessage = memo(function ChatMessage({
     !final &&
     !footer &&
     !hasFailure &&
-    !hasRichResults &&
-    !tools.some(hasReasoning)
+    !hasRichResults
   )
     return null
   const watch = message.role === 'user' ? watchMessage(message) : null
@@ -220,7 +214,7 @@ export const ChatMessage = memo(function ChatMessage({
             <InterfaceText>{'Working'}</InterfaceText>
           </span>
         )}
-        {message.role === 'user' && message.source && message.source.kind !== 'user' && (
+        {!watch && message.role === 'user' && message.source && message.source.kind !== 'user' && (
           <MessageSource source={message.source} />
         )}
         {watch ? (
@@ -255,7 +249,6 @@ export const ChatMessage = memo(function ChatMessage({
                 block.tools.some(
                   (tool) =>
                     ['failed', 'error', 'cancelled', 'interrupted'].includes(tool.status) ||
-                    hasReasoning(tool) ||
                     artifactReferences(tool.payload).length > 0 ||
                     hasToolImages(tool.payload),
                 )
@@ -264,6 +257,7 @@ export const ChatMessage = memo(function ChatMessage({
                   key={block.key}
                   status={turn?.status}
                   tools={block.tools}
+                  showReasoning={workOpen}
                   artifactsOnly={
                     !workOpen &&
                     !block.tools.some((tool) =>

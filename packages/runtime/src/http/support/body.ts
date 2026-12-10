@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { promisify } from 'node:util'
-import { gzip } from 'node:zlib'
+import { brotliCompress, constants as zlibConstants, gzip, zstdCompress } from 'node:zlib'
 import { createHash } from 'node:crypto'
 import { HttpError } from '../../errors.js'
-const compress = promisify(gzip)
+const compressGzip = promisify(gzip)
+const compressBrotli = promisify(brotliCompress)
+const compressZstd = promisify(zstdCompress)
 const cachedBodies = new WeakMap<IncomingMessage, { size: number; value: unknown }>()
 const observers = new WeakMap<IncomingMessage, (value: unknown) => void>()
 // WorkspaceStore replaces changed objects. Weak keys reuse large task fields and workspace
@@ -187,20 +189,52 @@ export async function body(request: IncomingMessage, limit = 8 * 1024 * 1024): P
   observers.get(request)?.(value)
   return value
 }
-function acceptsGzip(header: string | undefined) {
-  const encodings = (header ?? '').split(',').map((entry) => {
-    const [encoding, ...parameters] = entry.trim().toLowerCase().split(';')
-    const quality = parameters.find((parameter) => parameter.trim().startsWith('q='))
-    return {
-      encoding,
-      quality: quality ? Number(quality.trim().slice(2)) : 1,
-    }
-  })
-  const encoding =
-    encodings.find((entry) => entry.encoding === 'gzip') ??
-    encodings.find((entry) => entry.encoding === '*')
-  return !!encoding && encoding.quality > 0 && encoding.quality <= 1
+type ContentEncoding = 'br' | 'zstd' | 'gzip'
+
+function negotiateEncoding(header: string | undefined): ContentEncoding | undefined {
+  if (!header) return undefined
+  const weights = new Map<string, number>()
+  for (const entry of header.split(',')) {
+    const [rawEncoding, ...parameters] = entry.trim().toLowerCase().split(';')
+    const encoding = rawEncoding?.trim()
+    if (!encoding) continue
+    const qualityParam = parameters.find((parameter) => parameter.trim().startsWith('q='))
+    const quality = qualityParam ? Number(qualityParam.trim().slice(2)) : 1
+    if (!Number.isFinite(quality) || quality < 0 || quality > 1) continue
+    const existing = weights.get(encoding)
+    if (existing === undefined || quality > existing) weights.set(encoding, quality)
+  }
+  const wildcard = weights.get('*') ?? 0
+  // Only emit br or zstd when explicitly advertised by the client; wildcard falls back to gzip.
+  const candidates: Array<{ encoding: ContentEncoding; quality: number }> = [
+    { encoding: 'br', quality: weights.get('br') ?? 0 },
+    { encoding: 'zstd', quality: weights.get('zstd') ?? 0 },
+    { encoding: 'gzip', quality: weights.has('gzip') ? (weights.get('gzip') ?? 0) : wildcard },
+  ]
+  let best: { encoding: ContentEncoding; quality: number } | undefined
+  for (const candidate of candidates) {
+    if (candidate.quality <= 0) continue
+    if (!best || candidate.quality > best.quality) best = candidate
+  }
+  return best?.encoding
 }
+
+async function compressPayload(plain: Buffer, encoding: ContentEncoding): Promise<Buffer> {
+  if (encoding === 'br')
+    return compressBrotli(plain, {
+      params: {
+        [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 4,
+        [zlibConstants.BROTLI_PARAM_SIZE_HINT]: plain.length,
+      },
+    })
+  if (encoding === 'zstd')
+    return compressZstd(plain, {
+      params: { [zlibConstants.ZSTD_c_compressionLevel]: 3 },
+    })
+  return compressGzip(plain, { level: 4 })
+}
+
 export async function json(
   request: IncomingMessage,
   response: ServerResponse,
@@ -213,8 +247,14 @@ export async function json(
     new URL(request.url ?? '/', 'http://runtime.local').pathname === '/api/snapshot'
       ? snapshotTag(data)
       : undefined
+  const securityHeaders = {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+  }
   if (tag && matchesTag(request.headers['if-none-match'], tag)) {
     response.writeHead(304, {
+      ...securityHeaders,
       etag: tag,
       'cache-control': 'no-store',
       vary: 'Accept-Encoding',
@@ -223,15 +263,15 @@ export async function json(
     return
   }
   const plain = Buffer.from(JSON.stringify(data))
-  // Native fetch and browsers decode gzip automatically. Large thread histories otherwise
-  // consume megabytes on every refresh, especially painful over a phone's VPN connection.
-  const compressed = plain.length >= 2048 && acceptsGzip(request.headers['accept-encoding'])
-  const payload = compressed
-    ? await compress(plain, {
-        level: 4,
-      })
-    : plain
+  // Native fetch and browsers decode br, zstd, and gzip automatically. Compressing above
+  // 256 bytes shrinks routine snapshots, histories, diffs, and small API reads on VPN/cellular.
+  const negotiated =
+    plain.length >= 256 ? negotiateEncoding(request.headers['accept-encoding']) : undefined
+  const compressed = negotiated ? await compressPayload(plain, negotiated) : undefined
+  const useCompressed = !!compressed && compressed.length < plain.length
+  const payload = useCompressed ? compressed : plain
   response.writeHead(status, {
+    ...securityHeaders,
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     vary: 'Accept-Encoding',
@@ -241,9 +281,9 @@ export async function json(
           etag: tag,
         }
       : {}),
-    ...(compressed
+    ...(useCompressed && negotiated
       ? {
-          'content-encoding': 'gzip',
+          'content-encoding': negotiated,
         }
       : {}),
   })

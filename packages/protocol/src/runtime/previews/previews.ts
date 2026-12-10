@@ -77,6 +77,147 @@ export const previewPresets = [
     height: 900,
   },
 ] as const
+
+const safeAreaEdge = maxValue(
+  minValue(Schema.Number.pipe(Schema.check(Schema.isFinite()), Schema.check(Schema.isInt())), 0),
+  256,
+)
+export const browserSafeAreaInsetsSchema = mutableStruct({
+  top: safeAreaEdge,
+  right: safeAreaEdge,
+  bottom: safeAreaEdge,
+  left: safeAreaEdge,
+})
+export type BrowserSafeAreaInsets = Schema.Schema.Type<typeof browserSafeAreaInsetsSchema>
+
+/** Realistic device safe-area insets for mobile/tablet viewport presets. */
+export function previewPresetSafeAreaInsets(
+  presetId: string,
+  landscape = false,
+): BrowserSafeAreaInsets {
+  if (presetId === 'phone') {
+    return landscape
+      ? { top: 0, right: 59, bottom: 21, left: 59 }
+      : { top: 59, right: 0, bottom: 34, left: 0 }
+  }
+  if (presetId === 'tablet') {
+    return { top: 24, right: 0, bottom: 20, left: 0 }
+  }
+  return { top: 0, right: 0, bottom: 0, left: 0 }
+}
+
+export function hasNonZeroSafeAreaInsets(
+  insets: BrowserSafeAreaInsets | undefined,
+): insets is BrowserSafeAreaInsets {
+  return !!insets && (insets.top > 0 || insets.right > 0 || insets.bottom > 0 || insets.left > 0)
+}
+
+const clampByte = (value: number) => Math.max(0, Math.min(255, Math.round(value)))
+const toHexByte = (value: number) => clampByte(value).toString(16).padStart(2, '0')
+const linearChannel = (channel: number) => {
+  const srgb = channel / 255
+  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+}
+
+/** Validate and canonicalize an opaque webpage theme color to `#rrggbb` so untrusted page CSS never enters shell styles. */
+export function normalizeBrowserThemeColor(color: unknown): string | null {
+  if (typeof color !== 'string') return null
+  const value = color.trim().toLowerCase()
+  if (!value) return null
+  const shortHex = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(value)
+  if (shortHex) {
+    return `#${shortHex[1]}${shortHex[1]}${shortHex[2]}${shortHex[2]}${shortHex[3]}${shortHex[3]}`
+  }
+  const fullHex = /^#([0-9a-f]{6})([0-9a-f]{2})?$/.exec(value)
+  if (fullHex) {
+    if (fullHex[2] !== undefined && Number.parseInt(fullHex[2], 16) / 255 < 0.85) return null
+    return `#${fullHex[1]}`
+  }
+  const rgb =
+    /^rgba?\(\s*(\d{1,3}(?:\.\d+)?)\s*(?:,|\s)\s*(\d{1,3}(?:\.\d+)?)\s*(?:,|\s)\s*(\d{1,3}(?:\.\d+)?)(?:\s*(?:,|\/)\s*(\d*(?:\.\d+)?%?))?\s*\)$/.exec(
+      value,
+    )
+  if (rgb) {
+    const r = Number(rgb[1])
+    const g = Number(rgb[2])
+    const b = Number(rgb[3])
+    if (r > 255 || g > 255 || b > 255) return null
+    if (rgb[4] !== undefined) {
+      const alpha = rgb[4].endsWith('%') ? Number(rgb[4].slice(0, -1)) / 100 : Number(rgb[4])
+      if (!Number.isFinite(alpha) || alpha < 0.85) return null
+    }
+    return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`
+  }
+  return null
+}
+
+/** Pick the higher-contrast ink tone (`'light'` surface -> dark ink, `'dark'` surface -> light ink) for a canonical `#rrggbb` color. */
+export function browserThemeColorTone(hex: string): 'light' | 'dark' {
+  const normalized = normalizeBrowserThemeColor(hex)
+  if (!normalized) return 'dark'
+  const r = Number.parseInt(normalized.slice(1, 3), 16)
+  const g = Number.parseInt(normalized.slice(3, 5), 16)
+  const b = Number.parseInt(normalized.slice(5, 7), 16)
+  const luminance =
+    0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b)
+  return luminance > 0.179 ? 'light' : 'dark'
+}
+
+/** Read-only script run in an isolated world to sample `<meta name="theme-color">` or the top-edge opaque surface color. */
+export const BROWSER_THEME_COLOR_SAMPLER_SCRIPT = `(() => {
+  const toOpaqueColor = (raw) => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'transparent') return null;
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(trimmed)) return trimmed;
+    const rgba = /^rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*(?:,|\\s)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:,|\\s)\\s*(\\d+(?:\\.\\d+)?)(?:\\s*(?:,|\\/)\\s*(\\d*(?:\\.\\d+)?%?))?\\s*\\)$/i.exec(trimmed);
+    if (rgba) {
+      if (rgba[4] !== undefined) {
+        const a = rgba[4].endsWith('%') ? Number(rgba[4].slice(0, -1)) / 100 : Number(rgba[4]);
+        if (!Number.isFinite(a) || a < 0.85) return null;
+      }
+      return trimmed;
+    }
+    try {
+      if (typeof OffscreenCanvas !== 'undefined') {
+        const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#010203';
+          ctx.fillStyle = trimmed;
+          const first = ctx.fillStyle;
+          ctx.fillStyle = '#040506';
+          ctx.fillStyle = trimmed;
+          if (first === ctx.fillStyle) return first;
+        }
+      }
+    } catch {}
+    return null;
+  };
+  for (const meta of document.querySelectorAll('meta[name="theme-color" i]')) {
+    const media = meta.getAttribute('media');
+    if (media && !window.matchMedia(media).matches) continue;
+    const color = toOpaqueColor(meta.getAttribute('content'));
+    if (color) return color;
+  }
+  const width = window.innerWidth || 0;
+  if (width > 0 && typeof document.elementsFromPoint === 'function') {
+    for (const element of document.elementsFromPoint(Math.round(width / 2), 6)) {
+      if (!(element instanceof Element)) continue;
+      if (element !== document.body && element !== document.documentElement) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width < width * 0.45) continue;
+      }
+      const color = toOpaqueColor(getComputedStyle(element).backgroundColor);
+      if (color) return color;
+    }
+  }
+  for (const node of [document.body, document.documentElement]) {
+    if (!node) continue;
+    const color = toOpaqueColor(getComputedStyle(node).backgroundColor);
+    if (color) return color;
+  }
+  return null;
+})()`
 export const previewDeviceSchema = mutableStruct({
   id: Schema.String,
   name: Schema.String,
@@ -507,6 +648,18 @@ export const browserCommandSchema = Schema.Union([
       }),
     ),
     bounds: browserBoundsSchema,
+    /** Simulated or chrome-obscured safe-area insets exposed via CSS env(safe-area-inset-*). */
+    safeAreaInsets: Schema.optional(browserSafeAreaInsetsSchema),
+    /** Corner radius matching the enclosing Studio pane or floating preview card. */
+    borderRadius: Schema.optional(
+      maxValue(
+        minValue(
+          Schema.Number.pipe(Schema.check(Schema.isFinite()), Schema.check(Schema.isInt())),
+          0,
+        ),
+        64,
+      ),
+    ),
     /** Retain an existing opener behind a link preview, without capturing its pixels. */
     background: Schema.optional(browserPreviewBackgroundSchema),
   }),
@@ -721,6 +874,7 @@ export type BrowserBridge = (command: BrowserCommand) => Promise<
       element?: BrowserElement
       selection?: string
       favicon?: string | null
+      themeColor?: string | null
       faviconUpdates?: { key: string; url: string; favicon: string | null }[]
       tabStates?: BrowserTabState[]
       zoomFactor?: number

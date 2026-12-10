@@ -862,6 +862,7 @@ export function createServices(
     threadArchive: new LegacyThreadArchive(new ThreadReplicationJournal(db, runtimeId)),
     db,
     titles,
+    modelSelection,
     botAvatars,
     botMemoryReview,
     botWakeups,
@@ -1049,6 +1050,7 @@ export interface Services {
   forges: ForgeConnections
   defaults: RuntimeDefaults
   titles: TitleGeneration
+  modelSelection: ModelSelection
   botMemoryReview: BotMemoryReview
   botWakeups: BotWakeups
   botItems: BotItemStore

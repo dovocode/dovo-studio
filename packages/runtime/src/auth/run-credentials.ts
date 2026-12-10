@@ -1,7 +1,7 @@
 import { type StudioTools, nativeAgentWorking } from '@dovo/protocol'
 import type { MemoryScope, SandboxMode, PermissionPolicy } from '@dovo/protocol'
 import { mkdirSync, mkdtempSync, writeFileSync, renameSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import type { WorkspaceStore } from '../storage/workspace.js'
@@ -107,6 +107,7 @@ export class RunCredentials {
       file = join(this.directory, `${randomUUID()}.json`)
       this.files.set(grant.taskId, file)
     }
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     const temporary = `${file}.${randomUUID()}`
     try {
       writeFileSync(temporary, JSON.stringify({ token, runId: grant.bindingId ?? grant.runId }), {

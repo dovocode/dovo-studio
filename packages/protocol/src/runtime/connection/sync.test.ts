@@ -669,3 +669,102 @@ it('streams a computer icon change even when the workspace revision is unchanged
   expect(updated.runtimeIcon).toBe('server')
   expect(updated).toEqual(next)
 })
+
+it('sends keyed collection deltas and minimal message appends in format 8 while preserving format 7', () => {
+  const previous = snapshot()
+  previous.workspace.repositories = Array.from({ length: 10 }, (_, index) => ({
+    id: `repo-${index}`,
+    name: `Project ${index}`,
+    path: `/work/project-${index}`,
+    branch: 'main',
+    discoveredIcon: `data:image/png;base64,${'A'.repeat(2000)}`,
+  }))
+  previous.terminals = Array.from({ length: 8 }, (_, index) => ({
+    id: `term-${index}`,
+    taskId: 'one',
+    title: `Shell ${index}`,
+    directory: `/work/project-${index}`,
+    exited: false,
+    recoverySetup: `Setup command ${index}\n`.repeat(100),
+  }))
+  const next = {
+    ...previous,
+    revision: 2,
+    terminals: previous.terminals.map((terminal, index) =>
+      index === 0 ? { ...terminal, title: 'Updated shell' } : terminal,
+    ),
+    workspace: {
+      ...previous.workspace,
+      repositories: previous.workspace.repositories.map((repo, index) =>
+        index === 0 ? { ...repo, branch: 'feat/fast-sync' } : repo,
+      ),
+      tasks: previous.workspace.tasks.map((task, index) =>
+        index === 0
+          ? {
+              ...task,
+              messages: task.messages.map((message) => ({
+                ...message,
+                text: `${message.text} chunk`,
+              })),
+            }
+          : task,
+      ),
+    },
+  }
+  const format8 = decode(
+    snapshotDeltaSchema,
+    JSON.parse(JSON.stringify(snapshotDelta(previous, next, true, true, true, true, true))),
+  )
+  expect(format8.workspace.repositories).toBeUndefined()
+  expect(format8.workspace.repositoriesDelta?.changes).toEqual([
+    { id: 'repo-0', fieldDelta: { values: { branch: 'feat/fast-sync' }, removed: [] } },
+  ])
+  expect(format8.workspace.repositoriesDelta?.order).toBeUndefined()
+  expect(format8.stateDelta).toBeUndefined()
+  expect(format8.stateCollections?.terminals?.changes).toEqual([
+    { id: 'term-0', fieldDelta: { values: { title: 'Updated shell' }, removed: [] } },
+  ])
+  expect(format8.workspace.tasks?.changes[0]?.messages?.changes).toEqual([
+    {
+      id: 'one-reply',
+      text: { length: previous.workspace.tasks[0]!.messages[0]!.text.length, append: ' chunk' },
+    },
+  ])
+  const restored = applySnapshotDelta(previous, format8)
+  expect(restored).toEqual(next)
+  expect(restored.workspace.repositories[1]).toBe(previous.workspace.repositories[1])
+  expect(restored.terminals[1]).toBe(previous.terminals[1])
+
+  // Format 7 (collectionUpdates = false) stays compatible and emits full collection arrays & message fields.
+  const format7 = decode(
+    snapshotDeltaSchema,
+    JSON.parse(JSON.stringify(snapshotDelta(previous, next, true, true, true, true, false))),
+  )
+  expect(format7.workspace.repositoriesDelta).toBeUndefined()
+  expect(format7.workspace.repositories).toHaveLength(10)
+  expect(format7.stateCollections).toBeUndefined()
+  expect(format7.stateDelta?.values.terminals).toHaveLength(8)
+  expect(format7.workspace.tasks?.changes[0]?.messages?.changes[0]).toHaveProperty('fields')
+  expect(applySnapshotDelta(previous, format7)).toEqual(next)
+  expect(JSON.stringify(format8).length).toBeLessThan(JSON.stringify(format7).length / 4)
+
+  // Duplicate IDs safely fall back to full array replacement instead of corrupting keyed state.
+  const withDupes = {
+    ...next,
+    revision: 3,
+    workspace: {
+      ...next.workspace,
+      repositories: [
+        next.workspace.repositories[0]!,
+        { ...next.workspace.repositories[0]!, name: 'Duplicate' },
+      ],
+    },
+  }
+  const dupeDelta = decode(
+    snapshotDeltaSchema,
+    JSON.parse(JSON.stringify(snapshotDelta(next, withDupes, true, true, true, true, true))),
+  )
+  expect(dupeDelta.workspace.repositoriesDelta).toBeUndefined()
+  expect(dupeDelta.workspace.repositories).toEqual(withDupes.workspace.repositories)
+  expect(applySnapshotDelta(next, dupeDelta)).toEqual(withDupes)
+})

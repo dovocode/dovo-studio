@@ -1,5 +1,5 @@
 import { selectConversationConnection } from './workspace-selection'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   conversationPageSchema,
   compactConversationPages,
@@ -13,6 +13,7 @@ import {
   conversationHistoryBudget,
   conversationPagesSize,
   holdConversationPages,
+  mergeConversationBridgePage,
   recentMessageCount,
   rememberConversationPages,
   restoreConversationPages,
@@ -63,11 +64,16 @@ export function useConversationHistory<
   const latest = useRef(live)
   latest.current = live
   const refill = useRef(recentMessageCount)
+  const prefetchEnabled = useRef(prefetchRecent)
+  prefetchEnabled.current = prefetchRecent
+  const bridge = useRef<{ scope: string; revision: number; pages: ConversationPage[] } | null>(null)
+  const retaining = useRef<{ live: T; loaded: typeof loaded } | null>(null)
   const shown = useRef({ live, loaded })
 
   useEffect(() => {
     generation.current++
     pending.current = null
+    bridge.current = null
     setDelivery({ scope, busy: false, error: '' })
     // Returning to a conversation reuses its remembered pages instead of refetching them.
     if (loaded.scope !== scope) {
@@ -83,6 +89,7 @@ export function useConversationHistory<
       generation.current++
       pending.current?.controller.abort()
       pending.current = null
+      bridge.current = null
       release(shown.current.live)
     }
   }, [scope])
@@ -91,17 +98,39 @@ export function useConversationHistory<
     if (loaded.scope === scope) rememberConversationPages(scope, loaded.revision, loaded.pages)
   }, [scope, live, loaded])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = scope
     const before = previous.current
-    if (before.scope !== scope) refill.current = recentMessageCount
+    if (before.scope !== scope) {
+      refill.current = recentMessageCount
+      bridge.current = null
+    }
     previous.current = { scope, live }
     const beforeIds = new Set(before.live.messages.map((message) => message.id))
     const gap =
       !!before.live.messages.length &&
       !!live.historyBefore &&
       !live.messages.some((message) => beforeIds.has(message.id))
-    if (before.scope === scope && ((before.live.historyRevision ?? 0) !== revision || gap)) {
+    const revisionChanged = (before.live.historyRevision ?? 0) !== revision
+    if (before.scope === scope && (revisionChanged || gap)) {
+      if (revisionChanged) {
+        bridge.current = null
+      } else {
+        // Keep same-revision pages off-screen until a bridge page proves continuity.
+        const retained = compactConversationPages([
+          ...(bridge.current?.scope === scope && bridge.current.revision === revision
+            ? bridge.current.pages
+            : []),
+          ...(loaded.scope === scope && loaded.revision === revision ? loaded.pages : []),
+          {
+            messages: before.live.messages,
+            turns: before.live.turns ?? [],
+            historyRevision: revision,
+            before: before.live.historyBefore,
+          },
+        ])
+        bridge.current = retained.length ? { scope, revision, pages: retained } : null
+      }
       refill.current = Math.max(
         recentMessageCount,
         new Set(
@@ -118,10 +147,25 @@ export function useConversationHistory<
       setDelivery({ scope, busy: false, error: '' })
       return
     }
-    // Only retain a live window when it rolls out of a conversation the reader expanded.
-    if (before.scope === scope && before.live.messages[0]?.id !== live.messages[0]?.id)
+    // Retain a live window when it rolls out of an expanded or prefetched conversation
+    // instead of dropping visible turns only to refetch them from history.
+    if (
+      before.scope === scope &&
+      !!before.live.messages.length &&
+      !!live.historyBefore &&
+      before.live.messages[0]?.id !== live.messages[0]?.id
+    ) {
+      const shouldRetain =
+        loaded.scope === scope &&
+        (loaded.pages.length > 0 ||
+          pending.current?.scope === scope ||
+          (prefetchEnabled.current && refill.current > live.messages.length))
+      if (shouldRetain) retaining.current = { live, loaded }
       setLoaded((value) =>
-        value.scope === scope && (value.pages.length || pending.current?.scope === scope)
+        value.scope === scope &&
+        (value.pages.length ||
+          pending.current?.scope === scope ||
+          (prefetchEnabled.current && refill.current > live.messages.length))
           ? {
               scope,
               revision,
@@ -137,6 +181,7 @@ export function useConversationHistory<
             }
           : value,
       )
+    }
   }, [scope, live])
   const pages = loaded.scope === scope && loaded.revision === revision ? loaded.pages : emptyPages
   const { messages, turns, historyBefore, historyRevision, historyTotals } = live
@@ -191,16 +236,34 @@ export function useConversationHistory<
         active.current === scope &&
         (latest.current.historyRevision ?? 0) === revision &&
         (page.historyRevision ?? 0) === revision
-      )
-        setLoaded((value) => ({
-          scope,
-          revision,
-          pages: compactConversationPages([
-            page,
-            ...(value.scope === scope ? value.pages : []),
-            { messages: live.messages, turns: live.turns ?? [], historyRevision: revision },
-          ]),
-        }))
+      ) {
+        const bridged =
+          bridge.current?.scope === scope && bridge.current.revision === revision
+            ? bridge.current
+            : null
+        const pageIds = bridged ? new Set(page.messages.map((message) => message.id)) : null
+        const joinsBridge =
+          !!pageIds &&
+          !!bridged?.pages.some((entry) =>
+            entry.messages.some((message) => pageIds.has(message.id)),
+          )
+        if (joinsBridge || !page.before) bridge.current = null
+        const livePage = {
+          messages: live.messages,
+          turns: live.turns ?? [],
+          historyRevision: revision,
+        }
+        setLoaded((value) => {
+          const existing = value.scope === scope ? value.pages : []
+          return {
+            scope,
+            revision,
+            pages: bridged
+              ? mergeConversationBridgePage(bridged.pages, page, existing, livePage).pages
+              : compactConversationPages([page, ...existing, livePage]),
+          }
+        })
+      }
     } catch (cause) {
       if (
         active.current === scope &&
@@ -219,6 +282,7 @@ export function useConversationHistory<
     }
   })
   useEffect(() => {
+    if (retaining.current?.live === live && retaining.current.loaded === loaded) return
     if (
       prefetchRecent &&
       loaded.scope === scope &&
@@ -231,6 +295,7 @@ export function useConversationHistory<
       void load(refill.current - task.messages.length)
     // Each successful page advances the cursor while the loader retains its identity.
   }, [
+    live,
     task.messages.length,
     cursor,
     connected,

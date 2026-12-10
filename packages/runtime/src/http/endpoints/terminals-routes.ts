@@ -39,7 +39,7 @@ import { resolveTerminalShell, terminalShells } from '../../terminal/shell.js'
 import { workspaceTerminalCheckout } from '../../terminal/workspace-checkout.js'
 import { terminalWaitStateSchema, waitForTerminalActivity } from '../../terminal/activity-wait.js'
 const idSchema = maxValue(minValue(Schema.String, 1), 200)
-const waitTime = Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20000 })))
+const waitTime = Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60000 })))
 async function withTerminalRequest<T>(
   request: IncomingMessage,
   read: (signal: AbortSignal) => Promise<T>,
@@ -124,6 +124,8 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
             metadataOnly: Schema.optional(Schema.Boolean),
             revisionOnly: Schema.optional(Schema.Boolean),
             full: Schema.optional(Schema.Boolean),
+            patch: Schema.optional(Schema.Boolean),
+            patchOnly: Schema.optional(Schema.Boolean),
           }),
           yield* serviceResult(body(request, 16384)),
         )
@@ -146,7 +148,15 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
             return { revision: yield* serviceResult(s.git.checkoutChangesRevision(root)) }
           if (input.path)
             return yield* serviceResult(
-              s.git.workingFilePreview(root, input.path, undefined, input.full),
+              s.git.workingFilePreview(
+                root,
+                input.path,
+                undefined,
+                input.full,
+                input.patch,
+                undefined,
+                input.patchOnly,
+              ),
             )
           return { files: yield* serviceResult(s.git.changes(root, !input.metadataOnly)) }
         }
@@ -454,7 +464,16 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
       if (method === 'POST' && path === '/api/terminals/run') {
         // Chat code blocks reuse an open terminal. Agent tools request a fresh one so a
         // foreground program in the user's terminal never receives a shell command as input.
-        const { taskId, command, newTerminal, checkoutId, title, codeMode, check, waitMs } = decode(
+        const {
+          taskId,
+          command,
+          newTerminal,
+          checkoutId,
+          title,
+          codeMode,
+          check: requestedCheck,
+          waitMs,
+        } = decode(
           mutableStruct({
             taskId: idSchema,
             checkoutId: Schema.optional(idSchema),
@@ -467,6 +486,8 @@ export function terminalsRoute(request: IncomingMessage, path: string, token: st
           }),
           yield* serviceResult(body(request)),
         )
+        const check =
+          requestedCheck ?? (newTerminal === true && waitMs !== undefined ? true : undefined)
         if ((check && !newTerminal) || (waitMs !== undefined && !check))
           throw new HttpError(400, 'A command check uses a new terminal')
         enforceLookAroundCommandBoundary(s, taskId, command)

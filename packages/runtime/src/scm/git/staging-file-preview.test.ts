@@ -66,6 +66,15 @@ it('handles unborn HEAD, literal paths, additions, deletions, symlinks, binary a
     expect(large.after).toMatchObject({ truncated: true, size: 80 * 1024 })
     expect(large.after?.text?.length).toBe(64 * 1024)
     expect(large.patch).toBeUndefined()
+    const largePatchOnly = await git.stagingFilePreview(
+      f.directory,
+      'large.txt',
+      'staged',
+      false,
+      true,
+    )
+    expect(largePatchOnly.after).toMatchObject({ truncated: false, size: 80 * 1024 })
+    expect(largePatchOnly.patch).toContain('@@ -0,0 +1,1 @@')
     expect(await readFile(join(f.directory, '.git/index'))).toEqual(index)
     await expect(git.stagingFilePreview(f.directory, '../escape', 'staged')).rejects.toMatchObject({
       status: 400,

@@ -5548,8 +5548,14 @@ try {
     false,
     'Viewport reconfiguration must not leave the page',
   )
-  const portrait = await orderPage.evaluate(
-    () => window.calls.findLast((call) => call.action === 'show').viewport,
+  const portraitShow = await orderPage.evaluate(() =>
+    window.calls.findLast((call) => call.action === 'show'),
+  )
+  const portrait = portraitShow.viewport
+  assert.deepEqual(
+    portraitShow.safeAreaInsets,
+    { top: 59, right: 0, bottom: 34, left: 0 },
+    'Phone viewport preset applies portrait safe-area insets by default',
   )
   await orderPage.getByRole('button', { name: 'Browser options', exact: true }).click()
   await orderPage.getByRole('button', { name: 'Rotate', exact: true }).click()
@@ -5557,13 +5563,33 @@ try {
     const last = window.calls.findLast((call) => call.action === 'show')
     return last?.viewport?.width === height && last?.viewport?.height === width
   }, portrait)
+  assert.deepEqual(
+    await orderPage.evaluate(
+      () => window.calls.findLast((call) => call.action === 'show').safeAreaInsets,
+    ),
+    { top: 0, right: 59, bottom: 21, left: 59 },
+    'Rotated Phone viewport preset switches to landscape safe-area insets',
+  )
   await orderPage.getByRole('button', { name: 'Browser options', exact: true }).click()
+  await orderPage.getByRole('switch', { name: 'Simulate device safe area', exact: true }).click()
+  await orderPage.keyboard.press('Escape')
+  await orderPage.waitForFunction(() => {
+    const last = window.calls.findLast((call) => call.action === 'show')
+    return (
+      last?.safeAreaInsets?.top === 0 &&
+      last?.safeAreaInsets?.right === 0 &&
+      last?.safeAreaInsets?.bottom === 0 &&
+      last?.safeAreaInsets?.left === 0
+    )
+  })
+  await orderPage.getByRole('button', { name: 'Browser options', exact: true }).click()
+  await orderPage.getByRole('switch', { name: 'Simulate device safe area', exact: true }).click()
   await orderPage.getByRole('combobox', { name: 'Viewport', exact: true }).click()
   await orderPage.getByRole('option', { name: 'Fit window', exact: true }).click()
   await orderPage.keyboard.press('Escape')
   await orderPage.waitForFunction(() => {
     const last = window.calls.findLast((call) => ['show', 'hide'].includes(call.action))
-    return last?.action === 'show' && !last.viewport
+    return last?.action === 'show' && !last.viewport && !last.safeAreaInsets
   })
   const beforeLeave = await orderPage.evaluate(() => window.calls.length)
   await orderPage.evaluate(() => {

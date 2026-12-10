@@ -1,7 +1,13 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Alert, Pressable, View } from 'react-native'
-import { pipelineSignal, type WatchMessage } from '@dovo/protocol'
+import {
+  parsePipelineDetailBlocks,
+  parsePipelineJobHighlight,
+  pipelineSignal,
+  type PipelineSignal,
+  type WatchMessage,
+} from '@dovo/protocol'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { openAppLink } from '../../../ui/content/open-link'
@@ -10,142 +16,422 @@ import { useLinkOrigin } from '../../../ui/content/link-origin'
 export function WatchMessageCard({ update, taskId }: { update: WatchMessage; taskId: string }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast, typography } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
   const [expanded, setExpanded] = useState(false)
   const origin = useLinkOrigin(taskId)
-  const tone = update.status ? pipelineSignal(update.status).tone : 'neutral'
+  const tone: PipelineSignal['tone'] = update.status
+    ? pipelineSignal(update.status).tone
+    : 'neutral'
+  const toneColor = (value: PipelineSignal['tone']) =>
+    value === 'danger'
+      ? colors.error
+      : value === 'warning'
+        ? (colors.warning ?? colors.error)
+        : value === 'success'
+          ? (colors.success ?? colors.accent)
+          : value === 'info'
+            ? colors.accent
+            : colors.muted
   const open = (url: string) => {
     void openAppLink(url, false, origin).catch((cause: unknown) =>
       Alert.alert(uiText('Could not open link'), String(cause)),
     )
   }
   const failedStep = update.failedStep
+  const visibleHighlights = update.highlights.slice(0, 4)
+  const parsedJobs =
+    update.kind === 'pipeline'
+      ? visibleHighlights.map((item) => parsePipelineJobHighlight(item))
+      : []
+  const showJobList =
+    update.kind === 'pipeline' && parsedJobs.length > 0 && parsedJobs.every(Boolean)
+  const detailBlocks =
+    expanded && update.details && update.kind === 'pipeline'
+      ? parsePipelineDetailBlocks(update.details, update.title)
+      : []
+  const insetBg = colors.elevated ?? colors.background ?? colors.surface
+  const headerTone = toneColor(tone)
   return (
     <View
       accessibilityLabel={update.label}
       style={{
-        gap: 8,
-        padding: 12,
-        borderRadius: 12,
-        borderWidth: 1,
+        borderRadius: 14,
+        borderWidth: hairline,
         borderColor: colors.border,
         backgroundColor: colors.surface,
+        overflow: 'hidden',
       }}
     >
-      <View
-        style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}
-      >
-        <Text
-          style={[
-            styles.muted,
-            {
-              fontSize: 12,
-              fontWeight: tone === 'danger' ? '600' : '400',
-              color:
-                tone === 'danger'
-                  ? colors.error
-                  : tone === 'warning'
-                    ? colors.warning
-                    : colors.muted,
-            },
-          ]}
+      <View style={{ paddingHorizontal: 14, paddingTop: 11, paddingBottom: 10, gap: 8 }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
         >
-          {update.label}
-        </Text>
-        <Text style={[styles.muted, { fontSize: 12 }]}>
-          {update.watching ? uiText('Watching') : uiText('Watch ended')}
-        </Text>
-      </View>
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={uiText('Open {value0}', { value0: update.title })}
-        onPress={() => open(update.url)}
-        style={{ minHeight: 44, justifyContent: 'center' }}
-      >
-        <Text
-          style={[
-            styles.text,
-            {
-              fontWeight: failedStep ? '400' : '600',
-              color: failedStep ? colors.muted : colors.accent,
-            },
-          ]}
-        >
-          {update.title} ↗
-        </Text>
-      </Pressable>
-      {(update.commit || update.attempt) && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
-          {update.commit && (
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              {update.kind === 'pipeline'
-                ? uiText('Commit {value0}', { value0: update.commit.slice(0, 8) })
-                : update.commit.slice(0, 8)}
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 }}
+          >
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 4,
+                backgroundColor: headerTone,
+                flexShrink: 0,
+              }}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.muted,
+                {
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: tone === 'danger' || tone === 'warning' ? headerTone : colors.muted,
+                },
+              ]}
+            >
+              {update.label}
             </Text>
-          )}
-          {update.attempt && (
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              {uiText('Attempt {value0}', { value0: update.attempt })}
+          </View>
+          <View
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 2,
+              borderRadius: 999,
+              borderWidth: hairline,
+              borderColor: update.watching ? colors.accent : colors.border,
+              backgroundColor: update.watching ? (colors.selection ?? insetBg) : insetBg,
+              flexShrink: 0,
+            }}
+          >
+            <Text
+              style={[
+                styles.muted,
+                {
+                  fontSize: 11,
+                  fontWeight: '500',
+                  color: update.watching ? colors.accent : colors.muted,
+                },
+              ]}
+            >
+              {update.watching ? uiText('Watching') : uiText('Watch ended')}
             </Text>
-          )}
+          </View>
         </View>
-      )}
-      {failedStep && (
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={uiText('Open failed step: {value0}', { value0: failedStep.name })}
-          onPress={() => open(failedStep.url)}
-          style={{ minHeight: 44, justifyContent: 'center' }}
+          accessibilityLabel={uiText('Open {value0}', { value0: update.title })}
+          onPress={() => open(update.url)}
+          style={({ pressed }) => ({
+            minHeight: 36,
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 8,
+            opacity: pressed ? 0.65 : 1,
+          })}
         >
           <Text
+            numberOfLines={2}
             style={[
               styles.text,
-              { color: colors.accent, fontWeight: '600', textDecorationLine: 'underline' },
+              {
+                flex: 1,
+                fontSize: 14,
+                lineHeight: 19,
+                fontWeight: '600',
+                color: colors.text ?? colors.accent,
+              },
             ]}
           >
-            {uiText('Open failed step: {value0}', { value0: failedStep.name })} ↗
+            {update.title}
+          </Text>
+          <Text
+            style={[
+              styles.muted,
+              { fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 0 },
+            ]}
+          >
+            ↗
           </Text>
         </Pressable>
-      )}
-      {update.highlights.slice(0, 4).map((item, index) => (
-        <Text key={index} style={[styles.text, { fontSize: 12 }]}>
-          {item}
-        </Text>
-      ))}
-      {update.highlights.length > 4 && (
-        <Text style={styles.muted}>
-          <InterfaceText values={{ value0: update.highlights.length - 4 }}>
-            {'+{value0} more'}
-          </InterfaceText>
-        </Text>
-      )}
+        {(update.commit || update.attempt) && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+            {update.commit && (
+              <View
+                style={{
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: 6,
+                  backgroundColor: insetBg,
+                  borderWidth: hairline,
+                  borderColor: colors.border,
+                }}
+              >
+                <Text
+                  style={[
+                    styles.muted,
+                    {
+                      fontSize: 11,
+                      fontFamily: typography?.monospaceFontFamily,
+                      fontVariant: ['tabular-nums'],
+                    },
+                  ]}
+                >
+                  {update.kind === 'pipeline'
+                    ? uiText('Commit {value0}', { value0: update.commit.slice(0, 8) })
+                    : update.commit.slice(0, 8)}
+                </Text>
+              </View>
+            )}
+            {update.attempt && (
+              <Text style={[styles.muted, { fontSize: 11.5, fontVariant: ['tabular-nums'] }]}>
+                {uiText('Attempt {value0}', { value0: update.attempt })}
+              </Text>
+            )}
+          </View>
+        )}
+        {failedStep && (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={uiText('Open failed step: {value0}', { value0: failedStep.name })}
+            onPress={() => open(failedStep.url)}
+            style={({ pressed }) => ({
+              minHeight: 40,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              borderRadius: 10,
+              borderWidth: hairline,
+              borderColor: colors.error,
+              backgroundColor: insetBg,
+              opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: colors.error,
+                flexShrink: 0,
+              }}
+            />
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.text,
+                { flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.error },
+              ]}
+            >
+              {uiText('Open failed step: {value0}', { value0: failedStep.name })}
+            </Text>
+            <Text style={[styles.muted, { fontSize: 12, color: colors.error, flexShrink: 0 }]}>
+              ↗
+            </Text>
+          </Pressable>
+        )}
+        {showJobList ? (
+          <View
+            style={{
+              borderRadius: 10,
+              borderWidth: hairline,
+              borderColor: colors.border,
+              backgroundColor: insetBg,
+              overflow: 'hidden',
+            }}
+          >
+            {parsedJobs.map((job, index) => {
+              if (!job) return null
+              const color = toneColor(job.signal.tone)
+              return (
+                <View
+                  key={`${job.name}-${index}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderTopWidth: index > 0 ? hairline : 0,
+                    borderTopColor: colors.border,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 3,
+                      backgroundColor: color,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.text, { flex: 1, fontSize: 12.5, fontWeight: '500' }]}
+                  >
+                    {job.name}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.muted,
+                      {
+                        fontSize: 11.5,
+                        fontWeight: '600',
+                        color,
+                        flexShrink: 0,
+                      },
+                    ]}
+                  >
+                    {job.signal.label}
+                  </Text>
+                </View>
+              )
+            })}
+          </View>
+        ) : visibleHighlights.length > 0 ? (
+          <View
+            style={{
+              borderRadius: 10,
+              borderWidth: hairline,
+              borderColor: colors.border,
+              backgroundColor: insetBg,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              gap: 5,
+            }}
+          >
+            {visibleHighlights.map((item, index) => (
+              <Text key={index} style={[styles.text, { fontSize: 12.5, lineHeight: 17 }]}>
+                {item}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+        {update.highlights.length > 4 && (
+          <Text style={[styles.muted, { fontSize: 11.5 }]}>
+            <InterfaceText values={{ value0: update.highlights.length - 4 }}>
+              {'+{value0} more'}
+            </InterfaceText>
+          </Text>
+        )}
+      </View>
       {!!update.details && (
-        <>
+        <View style={{ borderTopWidth: hairline, borderTopColor: colors.border }}>
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded }}
             onPress={() => setExpanded(!expanded)}
-            style={{
-              minHeight: 44,
-              justifyContent: 'center',
-              borderTopWidth: 1,
-              borderColor: colors.border,
-            }}
+            style={({ pressed }) => ({
+              minHeight: 40,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 14,
+              opacity: pressed ? 0.65 : 1,
+            })}
           >
-            <Text style={[styles.muted, { fontSize: 12 }]}>
+            <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
               {expanded
                 ? uiText('Hide details')
                 : uiText('View {value0}', {
                     value0: update.kind === 'pipeline' ? 'job results' : 'feedback',
                   })}
             </Text>
+            <Text style={[styles.muted, { fontSize: 11 }]}>{expanded ? '▾' : '▸'}</Text>
           </Pressable>
           {expanded && (
-            <Text selectable style={[styles.text, { fontSize: 13 }]}>
-              {update.details}
-            </Text>
+            <View
+              style={{
+                paddingHorizontal: 14,
+                paddingBottom: 12,
+                gap: 8,
+              }}
+            >
+              {update.kind === 'pipeline' && detailBlocks.length > 0 ? (
+                detailBlocks.map((block, index) =>
+                  block.kind === 'job' ? (
+                    <View
+                      key={index}
+                      style={{
+                        borderRadius: 10,
+                        borderWidth: hairline,
+                        borderColor: colors.border,
+                        backgroundColor: insetBg,
+                        paddingHorizontal: 10,
+                        paddingVertical: 8,
+                        gap: 4,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        <View
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: 3,
+                            backgroundColor: toneColor(block.job.signal.tone),
+                            flexShrink: 0,
+                          }}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.text, { flex: 1, fontSize: 12, fontWeight: '600' }]}
+                        >
+                          {block.job.name}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.muted,
+                            {
+                              fontSize: 11,
+                              fontWeight: '600',
+                              color: toneColor(block.job.signal.tone),
+                            },
+                          ]}
+                        >
+                          {block.job.signal.label}
+                        </Text>
+                      </View>
+                      {block.notes.map((note, noteIndex) => (
+                        <Text
+                          key={noteIndex}
+                          selectable
+                          style={[
+                            styles.muted,
+                            {
+                              fontSize: 12,
+                              lineHeight: 17,
+                              color: colors.text ?? colors.muted,
+                              fontFamily: typography?.monospaceFontFamily,
+                            },
+                          ]}
+                        >
+                          {note}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text key={index} selectable style={[styles.text, { fontSize: 12.5 }]}>
+                      {block.text}
+                    </Text>
+                  ),
+                )
+              ) : (
+                <Text selectable style={[styles.text, { fontSize: 13, lineHeight: 18 }]}>
+                  {update.details}
+                </Text>
+              )}
+            </View>
           )}
-        </>
+        </View>
       )}
     </View>
   )

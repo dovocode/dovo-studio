@@ -151,7 +151,7 @@ export function SideThreadChanges({ taskId, onClose }: { taskId: string; onClose
                   defaultExpandedDepth={1}
                 />
               </aside>
-              <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <ErrorBoundary key={JSON.stringify([scope, current.value.after, file.path])}>
                   <SavedFilePreview
                     file={file}

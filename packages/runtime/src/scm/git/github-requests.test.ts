@@ -235,3 +235,94 @@ it('keeps an account rejection bound to the credential source captured before a 
   await git.githubCredential('/repo', 'github.com', {})
   expect(cli).toHaveBeenCalledTimes(3)
 })
+
+it('serves pr view statusCheckRollup in-process over GraphQL without spawning gh', async () => {
+  const { git, cli } = setup()
+  const transport = vi.spyOn(GithubTransport.prototype, 'send').mockResolvedValueOnce(
+    JSON.stringify({
+      data: {
+        repository: {
+          pullRequest: {
+            commits: {
+              nodes: [
+                {
+                  commit: {
+                    statusCheckRollup: {
+                      contexts: {
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [
+                          {
+                            __typename: 'CheckRun',
+                            name: 'ci',
+                            status: 'COMPLETED',
+                            conclusion: 'SUCCESS',
+                            detailsUrl: 'https://github.com/team/app/actions/runs/1',
+                          },
+                          {
+                            __typename: 'StatusContext',
+                            context: 'deploy',
+                            state: 'PENDING',
+                            targetUrl: 'https://deploy.example.com/1',
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    }),
+  )
+  const raw = await git.github('/repo', [
+    'pr',
+    'view',
+    '42',
+    '--repo',
+    'github.com/team/app',
+    '--json',
+    'statusCheckRollup',
+  ])
+  expect(cli).not.toHaveBeenCalled()
+  expect(transport).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(raw)).toEqual({
+    statusCheckRollup: [
+      {
+        name: 'ci',
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        detailsUrl: 'https://github.com/team/app/actions/runs/1',
+      },
+      {
+        context: 'deploy',
+        state: 'PENDING',
+        targetUrl: 'https://deploy.example.com/1',
+      },
+    ],
+  })
+})
+
+it('coalesces concurrent identical PR GET requests before consuming duplicate budget slots', async () => {
+  const { git } = setup()
+  let resolve!: (value: string) => void
+  const pending = new Promise<string>((done) => {
+    resolve = done
+  })
+  const transport = vi.spyOn(GithubTransport.prototype, 'send').mockImplementation(() => pending)
+  const checks = [vi.fn<() => void>(), vi.fn<() => void>(), vi.fn<() => void>()]
+  const requests = checks.map((beforeDispatch) =>
+    git.githubAccount(
+      ['api', '--hostname', 'github.com', 'repos/team/app/pulls/42'],
+      undefined,
+      '/repo',
+      { host: 'github.com', token: 'fixture-secret', beforeDispatch },
+    ),
+  )
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1))
+  resolve('{"number":42}')
+  expect(await Promise.all(requests)).toEqual(['{"number":42}', '{"number":42}', '{"number":42}'])
+  expect(transport).toHaveBeenCalledTimes(1)
+  for (const check of checks) expect(check).toHaveBeenCalled()
+})

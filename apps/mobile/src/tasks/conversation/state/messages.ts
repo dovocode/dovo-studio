@@ -302,13 +302,10 @@ function messageProjector(
       }
       if (message.role === 'user' && message.text)
         content.push({ type: 'text', text: message.text })
-      if (!content.length)
+      if (!content.length && !(turn?.id === activeTurnId && turn?.status === 'running'))
         content.push({
           type: 'text',
-          text:
-            turn?.id === activeTurnId && turn?.status === 'running'
-              ? 'Working…'
-              : 'No response text',
+          text: 'No response text',
         })
       return {
         id: message.id,

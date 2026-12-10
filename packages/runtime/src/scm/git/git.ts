@@ -110,6 +110,36 @@ function changesRepositoryIdentity(args: readonly string[]) {
     )
   )
 }
+function parseStatusCheckRollupArgs(args: readonly string[], defaultHost: string) {
+  if (args[0] !== 'pr' || args[1] !== 'view' || !args[2] || !/^[1-9]\d*$/.test(args[2]))
+    return undefined
+  let repo: string | undefined
+  let jsonFields: string | undefined
+  for (let index = 3; index < args.length; index++) {
+    const flag = args[index]
+    if (flag === '--repo' && index + 1 < args.length) repo = args[++index]
+    else if (flag === '--json' && index + 1 < args.length) jsonFields = args[++index]
+    else return undefined
+  }
+  if (!repo || jsonFields !== 'statusCheckRollup') return undefined
+  const parts = repo.split('/')
+  const [host, owner, name] =
+    parts.length === 3 ? parts : parts.length === 2 ? [defaultHost, parts[0]!, parts[1]!] : []
+  if (
+    !host ||
+    !owner ||
+    !name ||
+    !/^[a-zA-Z0-9.-]+(?::[0-9]+)?$/.test(host) ||
+    !/^[A-Za-z0-9_.-]+$/.test(owner) ||
+    !/^[A-Za-z0-9_.-]+$/.test(name) ||
+    owner === '.' ||
+    owner === '..' ||
+    name === '.' ||
+    name === '..'
+  )
+    return undefined
+  return { host, owner, name, number: Number(args[2]) }
+}
 export class GitService {
   retrieval?: RetrievalHook
   private pendingChangeMetadata = new Map<string, Promise<ChangedFile[]>>()
@@ -162,8 +192,18 @@ export class GitService {
   private githubBudget = new GithubBudget()
   private githubCredentials = new GithubCredentials(() => this.settings().gh)
   private githubTransport = new GithubTransport()
+  private githubInFlight = new Map<
+    string,
+    {
+      background: boolean
+      maxBytes?: number
+      promise: Promise<string>
+      responses: GithubResponseInfo[]
+      unauthorized: boolean
+    }
+  >()
   /** `gh api` requests go to GitHub's API with a token gh mints per host and checkout; the
-   * other gh commands (repo view, pr view, auth status, repo create) still run the CLI. */
+   * other gh commands (repo view, auth status, repo create) still run the CLI. */
   private async githubApiRequest(
     cwd: string,
     args: string[],
@@ -202,6 +242,56 @@ export class GitService {
       const key = createHash('sha256')
         .update(JSON.stringify([request.host, token]))
         .digest('hex')
+      const useRetrieval =
+        Boolean(this.retrieval?.active()) &&
+        !retrievalContext()?.local &&
+        request.path !== 'user' &&
+        request.path !== 'rate_limit'
+      const coalesceKey =
+        !useRetrieval &&
+        request.method === 'GET' &&
+        !request.graphql &&
+        request.path !== 'user' &&
+        request.path !== 'rate_limit'
+          ? `${key} ${request.host} ${request.path} ${JSON.stringify(request.query)} ${request.accept ?? ''} ${request.paginate ? '1' : '0'} ${request.slurp ? '1' : '0'}`
+          : undefined
+      if (coalesceKey) {
+        const existing = this.githubInFlight.get(coalesceKey)
+        if (
+          existing &&
+          (!existing.background || background) &&
+          (existing.maxBytes === undefined ||
+            (maxBytes !== undefined && existing.maxBytes >= maxBytes))
+        ) {
+          beforeDispatch?.()
+          let joined: string
+          try {
+            joined = await existing.promise
+          } catch (error) {
+            responses.push(...existing.responses)
+            if (existing.unauthorized) {
+              credential.onUnauthorized()
+              onUnauthorized?.()
+            }
+            throw error
+          }
+          responses.push(...existing.responses)
+          beforeDispatch?.()
+          if (maxBytes !== undefined && Buffer.byteLength(joined) > maxBytes)
+            throw new GithubApiError(502, 'GitHub response exceeded its byte limit')
+          this.audit?.(cwd, audited, { github: diagnostics })
+          return joined
+        }
+      }
+      const flight = coalesceKey
+        ? {
+            background,
+            maxBytes,
+            responses: [] as GithubResponseInfo[],
+            unauthorized: false,
+            promise: Promise.resolve(''),
+          }
+        : undefined
       const load = () =>
         this.githubBudget.run(
           key,
@@ -211,9 +301,11 @@ export class GitService {
               maxBytes,
               onResponse: (info) => {
                 responses.push(info)
+                flight?.responses.push(info)
                 if (info.quota) this.githubBudget.observe(key, info.quota, info.resource)
               },
               onUnauthorized: () => {
+                if (flight) flight.unauthorized = true
                 credential.onUnauthorized()
                 onUnauthorized?.()
               },
@@ -228,12 +320,7 @@ export class GitService {
           { background, resource: request.graphql ? 'graphql' : 'core' },
         )
       let result: string
-      if (
-        this.retrieval?.active() &&
-        !retrievalContext()?.local &&
-        request.path !== 'user' &&
-        request.path !== 'rate_limit'
-      ) {
+      if (useRetrieval && this.retrieval) {
         const reader = await this.retrievalReader({ host: request.host, token })
         beforeDispatch?.()
         if (githubRead(args, input)) {
@@ -250,6 +337,16 @@ export class GitService {
           }
         }
         beforeDispatch?.()
+      } else if (coalesceKey && flight) {
+        const promise = load()
+        flight.promise = promise
+        this.githubInFlight.set(coalesceKey, flight)
+        try {
+          result = await promise
+        } finally {
+          if (this.githubInFlight.get(coalesceKey) === flight)
+            this.githubInFlight.delete(coalesceKey)
+        }
       } else result = await load()
       if (maxBytes !== undefined && Buffer.byteLength(result) > maxBytes)
         throw new GithubApiError(502, 'GitHub response exceeded its byte limit')
@@ -260,6 +357,153 @@ export class GitService {
       this.audit?.(cwd, audited, { error: errorMessage(failure), github: diagnostics })
       throw failure
     }
+  }
+  private async githubStatusCheckRollup(
+    cwd: string,
+    target: { host: string; owner: string; name: string; number: number },
+    env: NodeJS.ProcessEnv,
+    background: boolean,
+    maxBuffer: number,
+    onUnauthorized?: () => void,
+    beforeDispatch?: () => void,
+    access?: GithubAccessContext,
+  ) {
+    const query =
+      'query($owner:String!,$name:String!,$number:Int!,$after:String){rateLimit{cost limit remaining resetAt} repository(owner:$owner,name:$name){pullRequest(number:$number){commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}'
+    const schema = mutableStruct({
+      data: Schema.optional(
+        Schema.NullOr(
+          mutableStruct({
+            repository: Schema.optional(
+              Schema.NullOr(
+                mutableStruct({
+                  pullRequest: Schema.optional(
+                    Schema.NullOr(
+                      mutableStruct({
+                        commits: mutableStruct({
+                          nodes: mutableArray(
+                            Schema.NullOr(
+                              mutableStruct({
+                                commit: mutableStruct({
+                                  statusCheckRollup: Schema.optional(
+                                    Schema.NullOr(
+                                      mutableStruct({
+                                        contexts: mutableStruct({
+                                          pageInfo: Schema.optional(
+                                            mutableStruct({
+                                              hasNextPage: Schema.Boolean,
+                                              endCursor: Schema.NullOr(Schema.String),
+                                            }),
+                                          ),
+                                          nodes: mutableArray(
+                                            Schema.NullOr(
+                                              mutableStruct({
+                                                __typename: Schema.optional(Schema.String),
+                                                name: Schema.optional(Schema.String),
+                                                context: Schema.optional(Schema.String),
+                                                status: Schema.optional(Schema.String),
+                                                conclusion: Schema.optional(
+                                                  Schema.NullOr(Schema.String),
+                                                ),
+                                                state: Schema.optional(Schema.String),
+                                                detailsUrl: Schema.optional(
+                                                  Schema.NullOr(Schema.String),
+                                                ),
+                                                targetUrl: Schema.optional(
+                                                  Schema.NullOr(Schema.String),
+                                                ),
+                                              }),
+                                            ),
+                                          ),
+                                        }),
+                                      }),
+                                    ),
+                                  ),
+                                }),
+                              }),
+                            ),
+                          ),
+                        }),
+                      }),
+                    ),
+                  ),
+                }),
+              ),
+            ),
+          }),
+        ),
+      ),
+    })
+    const repository = `${target.owner}/${target.name}`
+    const accessContext: GithubAccessContext = {
+      ...access,
+      host: target.host,
+      repository,
+      source: access
+        ? access.source
+        : GithubCredentials.environmentToken(target.host, env)
+          ? 'environment'
+          : 'gh',
+    }
+    const items: Array<{
+      name?: string
+      context?: string
+      status?: string
+      conclusion?: string | null
+      state?: string
+      detailsUrl?: string | null
+      targetUrl?: string | null
+    }> = []
+    let after: string | null = null
+    for (let page = 0; page < 10; page++) {
+      const graphqlArgs = [
+        'api',
+        '--hostname',
+        target.host,
+        'graphql',
+        '-f',
+        `query=${query}`,
+        '-f',
+        `owner=${target.owner}`,
+        '-f',
+        `name=${target.name}`,
+        '-F',
+        `number=${target.number}`,
+        ...(after ? ['-f', `after=${after}`] : []),
+      ]
+      const raw = await this.githubApiRequest(
+        cwd,
+        graphqlArgs,
+        env,
+        background,
+        undefined,
+        maxBuffer,
+        onUnauthorized,
+        beforeDispatch,
+        accessContext,
+      )
+      const parsed = decode(schema, JSON.parse(raw))
+      const pullRequest = parsed.data?.repository?.pullRequest
+      if (!pullRequest)
+        throw githubAccessError(new GithubApiError(404, 'GitHub API HTTP 404'), accessContext)
+      const contexts = pullRequest.commits.nodes[0]?.commit.statusCheckRollup?.contexts
+      if (!contexts) break
+      for (const node of contexts.nodes) {
+        if (!node) continue
+        items.push({
+          ...(node.name !== undefined ? { name: node.name } : {}),
+          ...(node.context !== undefined ? { context: node.context } : {}),
+          ...(node.status !== undefined ? { status: node.status } : {}),
+          ...(node.conclusion !== undefined ? { conclusion: node.conclusion } : {}),
+          ...(node.state !== undefined ? { state: node.state } : {}),
+          ...(node.detailsUrl !== undefined ? { detailsUrl: node.detailsUrl } : {}),
+          ...(node.targetUrl !== undefined ? { targetUrl: node.targetUrl } : {}),
+        })
+      }
+      if (!contexts.pageInfo?.hasNextPage || !contexts.pageInfo.endCursor) break
+      after = contexts.pageInfo.endCursor
+    }
+    return JSON.stringify({ statusCheckRollup: items })
   }
   private async githubRequest(
     cwd: string,
@@ -298,6 +542,18 @@ export class GitService {
       discoveredHost ??
       env.GH_HOST ??
       'github.com'
+    const rollup = parseStatusCheckRollupArgs(args, host)
+    if (rollup)
+      return this.githubStatusCheckRollup(
+        cwd,
+        rollup,
+        env,
+        background,
+        maxBuffer,
+        onUnauthorized,
+        beforeDispatch,
+        access,
+      )
     // Local authentication commands must remain usable even while an API bucket is exhausted.
     if (args[0] === 'auth') {
       beforeDispatch?.()
@@ -1961,6 +2217,7 @@ export class GitService {
     includePatch = false,
     readBlob: (hash: string, limit: number) => Promise<Buffer> = (hash, limit) =>
       this.blobPrefix(root, hash, limit),
+    patchOnly = false,
   ) {
     // Validate the requested working path before passing it to any Git command.
     const after = metadata ? undefined : await this.workingFile(root, name)
@@ -2013,11 +2270,21 @@ export class GitService {
       },
       full,
       includePatch,
+      {
+        patchOnly,
+        nativePatch: (beforeHash, afterHash) => this.nativeBlobPatch(root, beforeHash, afterHash),
+      },
     )
   }
 
   /** Read commit-dialog comparisons without writing an index, tree, or working file. */
-  async stagingFilePreview(cwd: string, name: string, comparison: 'staged' | 'unstaged') {
+  async stagingFilePreview(
+    cwd: string,
+    name: string,
+    comparison: 'staged' | 'unstaged',
+    full = false,
+    patchOnly = false,
+  ) {
     const { path: root } = await this.inspect(cwd)
     await safeFile(root, name, { followFinalSymlink: false })
     if (name.includes('\\') || name.split('/').some((part) => part === '..' || part === '.'))
@@ -2064,8 +2331,10 @@ export class GitService {
                 : undefined,
               after: indexed,
             },
-            false,
+            full,
             true,
+            undefined,
+            patchOnly,
           )
         : await this.workingFilePreview(
             root,
@@ -2074,8 +2343,10 @@ export class GitService {
               before: indexed,
               after: await this.workingFile(root, name),
             },
-            false,
+            full,
             true,
+            undefined,
+            patchOnly,
           )
     const [currentEntries, currentHead] = await Promise.all([indexEntries(), head()])
     if (entries !== currentEntries || revision !== currentHead)
@@ -2602,6 +2873,7 @@ export class GitService {
     path: string,
     full = false,
     includePatch = false,
+    patchOnly = false,
   ) {
     const sides = await Promise.all(
       [before, after].map(async (tree) =>
@@ -2619,7 +2891,33 @@ export class GitService {
       (hash, limit) => this.blobPrefix(cwd, hash, limit),
       full,
       includePatch,
+      {
+        patchOnly,
+        nativePatch: (beforeHash, afterHash) => this.nativeBlobPatch(cwd, beforeHash, afterHash),
+      },
     )
+  }
+  private async nativeBlobPatch(
+    cwd: string,
+    beforeHash: string,
+    afterHash: string,
+  ): Promise<string | undefined> {
+    if (beforeHash === afterHash) return ''
+    return this.readCommand(
+      cwd,
+      [
+        'diff',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--text',
+        '--histogram',
+        '-U4',
+        beforeHash,
+        afterHash,
+      ],
+      { timeout: 5_000, maxBuffer: 12 * 1024 * 1024 },
+    ).catch(() => undefined)
   }
   /** Read a bounded prefix without buffering the rest of a potentially huge saved blob. */
   private async blobPrefix(cwd: string, hash: string, limit: number): Promise<Buffer> {
@@ -2734,6 +3032,7 @@ export class GitService {
     path: string,
     full: boolean,
     patch: boolean,
+    patchOnly = false,
   ) {
     const saved = this.branchComparisons.get(comparison)
     const expected =
@@ -2745,7 +3044,7 @@ export class GitService {
       throw new HttpError(409, 'This branch comparison expired. Reload its changes.')
     if (!saved.paths.has(path))
       throw new HttpError(404, 'This file is not in the branch comparison.')
-    return this.checkpointFilePreview(cwd, saved.before, saved.after, path, full, patch)
+    return this.checkpointFilePreview(cwd, saved.before, saved.after, path, full, patch, patchOnly)
   }
   /** A recorded base applies only while its branch is checked out: its ref first, then the
    * commit the branch started from once that ref is deleted. Otherwise the default branch is

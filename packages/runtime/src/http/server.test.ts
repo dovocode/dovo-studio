@@ -428,7 +428,7 @@ describe('authenticated runtime', () => {
     }))
     const url = `http://127.0.0.1:${runtime.port}/api/snapshot`
     let plainLength = 0
-    for (const encoding of ['identity', '*;q=1, gzip;q=0', 'gzip;q=0.0']) {
+    for (const encoding of ['identity', '*;q=1, gzip;q=0', 'gzip;q=0.0', 'br;q=0, gzip;q=0']) {
       const response = await fetch(url, {
         headers: {
           Authorization: `Bearer ${token}`,
@@ -436,18 +436,27 @@ describe('authenticated runtime', () => {
         },
       })
       expect(response.headers.get('content-encoding')).toBeNull()
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+      expect(response.headers.get('x-frame-options')).toBe('DENY')
       const value = decode(snapshotSchema, await response.json())
       expect(value.workspace.agents[0].instructions).toHaveLength(30000)
       plainLength = Number(response.headers.get('content-length'))
     }
-    for (const encoding of ['gzip', 'br, GZip;q=0.5', '*;q=0.5']) {
+    for (const [encoding, expected] of [
+      ['gzip', 'gzip'],
+      ['br, GZip;q=0.5', 'br'],
+      ['zstd, gzip;q=0.5', 'zstd'],
+      ['gzip;q=0.9, br;q=0.5', 'gzip'],
+      ['*;q=0.5', 'gzip'],
+    ] as const) {
       const response = await fetch(url, {
         headers: {
           Authorization: `Bearer ${token}`,
           'Accept-Encoding': encoding,
         },
       })
-      expect(response.headers.get('content-encoding')).toBe('gzip')
+      expect(response.headers.get('content-encoding')).toBe(expected)
       expect(response.headers.get('vary')).toBe('Accept-Encoding')
       expect(response.headers.get('cache-control')).toBe('no-store')
       expect(Number(response.headers.get('content-length'))).toBeLessThan(plainLength / 2)

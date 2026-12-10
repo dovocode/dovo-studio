@@ -47,7 +47,7 @@ export function TaskActivity({
         paddingVertical: 4,
       }}
     >
-      <ReasoningActivity events={reasoning} />
+      {open && <ReasoningActivity events={reasoning} />}
       {tools.length > 0 && (
         <Pressable
           accessibilityRole="button"

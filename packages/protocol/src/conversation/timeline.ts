@@ -2,6 +2,7 @@ import type { Task, TaskTurn } from '../workspace.js'
 import type { recentTools } from '../automation/activity.js'
 import { artifactReferences } from './artifacts.js'
 import { hasToolImages } from './tool-images.js'
+import { toolPresentation } from './presentation/tool-presentation.js'
 
 type Conversation = Pick<Task, 'messages' | 'turns'>
 type Tool = ReturnType<typeof recentTools>[number]
@@ -253,7 +254,7 @@ export function conversationToolsByMessage(
   return result
 }
 
-/** Rich results belong only to their producing message, including when history is not loaded yet. */
+/** Rich results and reasoning belong only to their producing message, including when history is not loaded yet. */
 export function unassignedConversationTools(
   task: Conversation,
   tools: Tool[],
@@ -265,7 +266,9 @@ export function unassignedConversationTools(
     (tool) =>
       !assigned.has(tool) &&
       !artifactReferences(tool.payload).length &&
-      !hasToolImages(tool.payload),
+      !hasToolImages(tool.payload) &&
+      tool.kind !== 'reasoning' &&
+      toolPresentation(tool.payload, tool.summary, tool.inputPayload).kind !== 'reasoning',
   )
 }
 

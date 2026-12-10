@@ -369,6 +369,34 @@
       margin-block-start: 0;
       border-color: transparent;
     }
+    /* Webpage theme-color bleed into the right-pane shoulder and desktop browser header. */
+    :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+      .studio
+      .studio-thread-tools-panel[data-browser-theme-tone]
+      > .studio-pane-header {
+      --studio-pane-shoulder-fill: var(--studio-browser-theme-color);
+    }
+    :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+      .studio
+      .studio-thread-tools-panel[data-browser-theme-tone]
+      > [role='tabpanel'],
+    :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+      .studio
+      .studio-thread-tools-panel[data-browser-theme-tone]
+      .studio-browser-toolbar,
+    :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+      .studio
+      .studio-browser-work-pane[data-browser-page][data-browser-theme-tone] {
+      background-color: var(--studio-browser-theme-color);
+      background-image: none;
+    }
+    :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+      .studio:has([data-browser-workspace])
+      .studio-browser-header[data-browser-theme-tone]
+      .studio-pane-header {
+      background: var(--studio-browser-theme-color);
+      border-start-start-radius: var(--studio-work-pane-radius);
+    }
     .studio
       [data-browser-workspace]
       .studio-browser-work-pane

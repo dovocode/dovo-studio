@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Image, Pressable, ScrollView, View } from 'react-native'
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
 import {
+  AUTO_HIGHLIGHT_DIFF_LIMIT,
+  canAutoHighlightPreview,
   changedFileFingerprint,
   filePreviewIdentity,
   filePreviewLabel,
+  filePreviewMaxSideSize,
   filePreviewSchema,
   fileSizeLabel,
   parseDelimitedTable,
@@ -51,7 +54,9 @@ export function SavedFilePreview({
   const { styles } = useTheme()
 
   const { read, connection, connected, readCache, snapshot } = useRuntime()
-  const [fullKey, setFullKey] = useState('')
+  const [manualFullKey, setManualFullKey] = useState('')
+  const [autoUpgradeKey, setAutoUpgradeKey] = useState('')
+  const [compactKey, setCompactKey] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [richView, setRichView] = useState(false)
   const ownerKey = JSON.stringify([
@@ -67,13 +72,30 @@ export function SavedFilePreview({
     sideThreadSnapshot?.after,
     file.path,
   ])
-  const full = fullKey === ownerKey
   const { path, before, after } = file
   const checkpointFingerprint = file.preview?.savedCheckpoint?.fingerprint
   const checkpointKey =
     checkpointFingerprint && turnId
       ? savedCheckpointPreviewKey(taskId, turnId, checkoutId, path, checkpointFingerprint)
       : undefined
+  const supportsFastPatch = snapshot?.fastPatchPreviewSupported === true
+  const metadataAutoEligible = canAutoHighlightPreview(file.preview)
+  const knownMetadataSizes = Boolean(file.preview?.before || file.preview?.after)
+  const forcedCompact = compactKey === ownerKey
+  const manualFull = manualFullKey === ownerKey
+  const autoUpgradedFull = autoUpgradeKey === ownerKey
+  const autoPatchOnly =
+    !forcedCompact && !manualFull && !checkpointKey && supportsFastPatch && metadataAutoEligible
+  const autoLegacyFull =
+    !forcedCompact &&
+    !manualFull &&
+    !checkpointKey &&
+    !supportsFastPatch &&
+    metadataAutoEligible &&
+    knownMetadataSizes
+  const full = manualFull || autoUpgradedFull || autoLegacyFull
+  const patchOnly = autoPatchOnly
+
   const contentKey = useMemo(
     () => changedFileFingerprint({ path, before, after, viewed: false }),
     [path, before, after],
@@ -84,7 +106,7 @@ export function SavedFilePreview({
     filePreviewIdentity(file.preview),
     file.workingRevision,
   ])
-  const key = JSON.stringify([scope, full, attempt])
+  const key = JSON.stringify([scope, full, patchOnly, attempt])
   const [result, setResult] = useState<{
     key: string
     cache: typeof readCache
@@ -94,12 +116,18 @@ export function SavedFilePreview({
   const [compact, setCompact] = useState<{ scope: string; preview: FilePreview } | null>(null)
   const current =
     result?.key === key && (!checkpointKey || result.cache === readCache) ? result : null
-  const preview = current?.preview ?? (full && compact?.scope === scope ? compact.preview : null)
+  const preview =
+    current?.preview ?? ((full || patchOnly) && compact?.scope === scope ? compact.preview : null)
   const completeText =
     preview &&
     [preview.before, preview.after].every(
       (side) => !side || (side.kind === 'text' && !side.truncated),
     )
+  const hasFullText = Boolean(
+    completeText &&
+    (!preview.before || preview.before.text !== undefined) &&
+    (!preview.after || preview.after.text !== undefined),
+  )
   const diff = useMemo(
     () =>
       completeText
@@ -129,6 +157,8 @@ export function SavedFilePreview({
               path,
               ...sideThreadSnapshot,
               full,
+              ...(supportsFastPatch ? { patch: true } : {}),
+              ...(patchOnly ? { patchOnly: true } : {}),
             }
           : {
               id: taskId,
@@ -139,6 +169,7 @@ export function SavedFilePreview({
               branchComparison,
               full,
               patch: true,
+              ...(patchOnly ? { patchOnly: true } : {}),
               sha: commitSha,
               checkpointFingerprint: checkpointKey ? checkpointFingerprint : undefined,
             },
@@ -149,10 +180,21 @@ export function SavedFilePreview({
       ? readSavedCheckpointPreview(readCache, checkpointKey, connected ? load : undefined)
       : load()
     void pending.then(
-      (result) => {
+      (loaded) => {
         if (!active) return
-        if (!full && result && !checkpointKey) setCompact({ scope, preview: result })
-        setResult({ key, cache: readCache, preview: result, error: '' })
+        if (!full && !patchOnly && loaded && !checkpointKey) setCompact({ scope, preview: loaded })
+        if (
+          !forcedCompact &&
+          !full &&
+          !patchOnly &&
+          !checkpointKey &&
+          loaded &&
+          [loaded.before, loaded.after].some((side) => side?.kind === 'text' && side.truncated) &&
+          filePreviewMaxSideSize(loaded) <= AUTO_HIGHLIGHT_DIFF_LIMIT
+        ) {
+          setAutoUpgradeKey(ownerKey)
+        }
+        setResult({ key, cache: readCache, preview: loaded, error: '' })
       },
       (cause: unknown) => {
         if (active)
@@ -182,11 +224,17 @@ export function SavedFilePreview({
     key,
     scope,
     full,
+    patchOnly,
+    supportsFastPatch,
+    forcedCompact,
+    ownerKey,
     branchComparison,
   ])
   const patch = useMemo(() => {
-    if (preview?.patch || !checkpointKey || !diff) return preview?.patch
-    // Older cached checkpoints have both text sides but never stored a patch.
+    if (preview?.patch !== undefined) return preview.patch
+    if (!hasFullText || !diff) return undefined
+    if (!checkpointKey && !sideThreadSnapshot) return undefined
+    // Older cached checkpoints or older side-thread endpoints have both text sides without a patch.
     return createTwoFilesPatch(
       diff.path,
       diff.path,
@@ -196,19 +244,41 @@ export function SavedFilePreview({
       undefined,
       {
         headerOptions: FILE_HEADERS_ONLY,
-        timeout: 100,
+        timeout: 250,
       },
     )
-  }, [preview?.patch, checkpointKey, diff])
+  }, [preview?.patch, hasFullText, checkpointKey, sideThreadSnapshot, diff])
   const lowerPath = file.path.toLowerCase()
   const isDelimited = lowerPath.endsWith('.csv') || lowerPath.endsWith('.tsv')
   const isNotebook = lowerPath.endsWith('.ipynb')
   const canRichView =
     snapshot?.richDataViewersSupported === true && Boolean(diff && (isDelimited || isNotebook))
 
-  const displayDiff = current?.preview && diff && patch && patch.length <= 512 * 1024
+  const noTextChanges = Boolean(
+    current?.preview &&
+    completeText &&
+    ((patch !== undefined && patch.trim().length === 0) ||
+      (hasFullText && diff && diff.before === diff.after)),
+  )
+  const displayDiff =
+    current?.preview &&
+    diff &&
+    patch !== undefined &&
+    patch.trim().length > 0 &&
+    patch.length <= AUTO_HIGHLIGHT_DIFF_LIMIT
+  if (noTextChanges) {
+    return (
+      <View style={styles.content}>
+        <Text style={styles.muted}>
+          <InterfaceText>
+            {'No text changes. This file was added, removed, or its file mode changed.'}
+          </InterfaceText>
+        </Text>
+      </View>
+    )
+  }
   if (displayDiff) {
-    if (canRichView && richView) {
+    if (canRichView && richView && hasFullText) {
       return (
         <ScrollView contentContainerStyle={{ padding: 12, gap: 10 }}>
           <Action secondary label={uiText('Show diff view')} onPress={() => setRichView(false)} />
@@ -261,14 +331,17 @@ export function SavedFilePreview({
             <Action
               secondary
               label={isNotebook ? uiText('Open notebook view') : uiText('Open table view')}
-              onPress={() => setRichView(true)}
+              onPress={() => {
+                if (!hasFullText) setManualFullKey(ownerKey)
+                setRichView(true)
+              }}
             />
           </View>
         )}
         <DiffView
           path={diff.path}
-          before={diff.before}
-          after={diff.after}
+          before={hasFullText ? diff.before : undefined}
+          after={hasFullText ? diff.after : undefined}
           patch={patch}
           wrapLines={wrapLines}
           focusedLine={focusedLine}
@@ -329,7 +402,7 @@ export function SavedFilePreview({
         </Text>
       ) : !current ? (
         <Text accessibilityLiveRegion="polite" style={styles.muted}>
-          {full ? uiText('Loading full diff…') : uiText('Loading compact preview…')}
+          {full || patchOnly ? uiText('Loading full diff…') : uiText('Loading compact preview…')}
         </Text>
       ) : null}
       {((current?.preview &&
@@ -342,7 +415,8 @@ export function SavedFilePreview({
           accessibilityRole="button"
           accessibilityLabel={full ? uiText('Retry full diff') : uiText('Load full diff')}
           onPress={() => {
-            setFullKey(ownerKey)
+            setCompactKey('')
+            setManualFullKey(ownerKey)
             setAttempt((value) => value + 1)
           }}
           style={styles.card}
@@ -361,7 +435,11 @@ export function SavedFilePreview({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uiText('Show compact preview')}
-          onPress={() => setFullKey('')}
+          onPress={() => {
+            setManualFullKey('')
+            setAutoUpgradeKey('')
+            setCompactKey(ownerKey)
+          }}
           style={styles.card}
         >
           <Text>

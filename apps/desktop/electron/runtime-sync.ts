@@ -1,4 +1,4 @@
-import { ipcMain, type WebContents } from 'electron'
+import { ipcMain, powerMonitor, type WebContents } from 'electron'
 import {
   decode,
   desktopSyncSubscriptionSchema,
@@ -56,8 +56,13 @@ export function registerRuntimeSync(
       cursor === undefined ? undefined : decode(desktopSyncCursorSchema, cursor),
     )
   })
+  const onResume = () => {
+    connections.retryAll()
+  }
+  powerMonitor.on('resume', onResume)
   return {
     dispose: () => {
+      powerMonitor.off('resume', onResume)
       connections.dispose()
       owners.clear()
     },

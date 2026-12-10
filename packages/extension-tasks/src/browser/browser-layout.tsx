@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
 import type { BrowserTabCategory } from '@dovo/protocol'
 import {
@@ -91,6 +91,8 @@ export function BrowserLayout({
   sidebar,
   devices,
   hasPage,
+  themeColor,
+  themeTone,
   children,
   preview,
   threadPanel,
@@ -103,6 +105,8 @@ export function BrowserLayout({
   editor?: ReactNode
   devices: boolean
   hasPage: boolean
+  themeColor?: string | null
+  themeTone?: 'light' | 'dark'
   children: ReactNode
   preview?: {
     key: string
@@ -119,6 +123,22 @@ export function BrowserLayout({
 }) {
   const sidebarState = useNavigationSidebar()
   const { onBrowserPreviewInput } = useStudioHost()
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const panel = sectionRef.current?.closest<HTMLElement>('.studio-thread-tools-panel')
+    if (!panel) return
+    if (themeColor && themeTone) {
+      panel.style.setProperty('--studio-browser-theme-color', themeColor)
+      panel.dataset.browserThemeTone = themeTone
+    } else {
+      panel.style.removeProperty('--studio-browser-theme-color')
+      delete panel.dataset.browserThemeTone
+    }
+    return () => {
+      panel.style.removeProperty('--studio-browser-theme-color')
+      delete panel.dataset.browserThemeTone
+    }
+  }, [themeColor, themeTone])
   const currentPreview = useRef(preview)
   currentPreview.current = preview
   const previewKey = preview?.key
@@ -134,8 +154,13 @@ export function BrowserLayout({
         onBrowserPreviewInput,
       )
   }, [previewKey, onBrowserPreviewInput])
+  const themeStyle =
+    themeColor && themeTone
+      ? ({ '--studio-browser-theme-color': themeColor } as CSSProperties)
+      : undefined
   return (
     <section
+      ref={sectionRef}
       className="@container/browser relative flex h-full min-h-0 min-w-0"
       data-browser-workspace={standalone || undefined}
       aria-label={devices ? 'Device previews' : 'Browser previews'}
@@ -150,6 +175,8 @@ export function BrowserLayout({
           className="studio-browser-work-pane @container/browser relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
           data-browser-viewport
           data-browser-page={hasPage || undefined}
+          data-browser-theme-tone={themeStyle ? themeTone : undefined}
+          style={themeStyle}
         >
           {preview && (
             <button

@@ -731,3 +731,12 @@ it('does not revert current metadata when a new window subscribes with an older 
     alternateAddresses: ['http://current.vpn'],
   })
 })
+
+it('retries every active pool immediately on system resume via retryAll', () => {
+  const f = fixture()
+  f.manager.subscribe('main', f.input('main'), () => {})
+  const retry = f.start.mock.results[0]!.value.retry as ReturnType<typeof vi.fn>
+  retry.mockClear()
+  f.manager.retryAll()
+  expect(retry).toHaveBeenCalledOnce()
+})

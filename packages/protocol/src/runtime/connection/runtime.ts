@@ -379,6 +379,7 @@ export const snapshotSchema = mutableStruct({
   peerUpgradeSupported: Schema.optional(Schema.Boolean),
   remoteDesktopEnabled: Schema.optional(Schema.Boolean),
   remoteDesktopSession: Schema.optional(Schema.NullOr(remoteDesktopSessionSchema)),
+  remoteDesktopStreamSupported: Schema.optional(Schema.Literal(true)),
   /** Computer-wide web approval rule, derived from its persisted preferences. */
   allowWebRequests: Schema.optional(Schema.Boolean),
   studioTools: Schema.optional(studioToolsSchema),
@@ -396,6 +397,8 @@ export const snapshotSchema = mutableStruct({
   selectedWorkingChangeSupported: Schema.optional(Schema.Literal(true)),
   selectedCheckoutDiffSupported: Schema.optional(Schema.Literal(true)),
   savedCheckpointPreviewSupported: Schema.optional(Schema.Literal(true)),
+  /** File preview endpoints accept `patchOnly: true` for fast unified patches up to 2 MB per side. */
+  fastPatchPreviewSupported: Schema.optional(Schema.Literal(true)),
   checkoutChangesRevisionSupported: Schema.optional(Schema.Literal(true)),
   secretReferenceCheckSupported: Schema.optional(Schema.Literal(true)),
   workspaceReconciliationSupported: Schema.optional(Schema.Boolean),

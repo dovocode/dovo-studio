@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import { defaultTaskHarness } from '../workspace.js'
-import { preparationElapsed, taskPreparation } from './task-preparation.js'
+import { preparationElapsed, providerStartupLabel, taskPreparation } from './task-preparation.js'
 import type { Task } from '../workspace.js'
 
 const task = (changes: Partial<Task>): Task => ({
@@ -111,4 +111,44 @@ it('shows Scope steps on an automatic draft and hides them after selection', () 
     ['Scope is choosing projects', 'active'],
   ])
   expect(taskPreparation({ ...draft, autoProject: undefined })).toBeUndefined()
+})
+
+it('reports provider cold-start steps but omits sending-prompt once the message is handed off', () => {
+  expect(providerStartupLabel(task({ runPhase: 'preparing' }))).toBe('Starting agent…')
+  expect(
+    providerStartupLabel(
+      task({
+        runPhase: 'provider',
+        runAttempt: {
+          inputMessageIds: [],
+          promptAccepted: false,
+          providerStartup: 'resuming-session',
+        },
+      }),
+    ),
+  ).toBe('Resuming agent session…')
+  expect(
+    providerStartupLabel(
+      task({
+        runPhase: 'provider',
+        runAttempt: {
+          inputMessageIds: [],
+          promptAccepted: false,
+          providerStartup: 'sending-prompt',
+        },
+      }),
+    ),
+  ).toBeUndefined()
+  expect(
+    providerStartupLabel(
+      task({
+        runPhase: 'provider',
+        runAttempt: {
+          inputMessageIds: [],
+          promptAccepted: true,
+          providerStartup: 'resuming-session',
+        },
+      }),
+    ),
+  ).toBeUndefined()
 })

@@ -2,35 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   cachedThread,
   cachedRuntimeThread,
+  recentRuntimeThread,
+  rememberRecentRuntimeThread,
   runtimeSnapshotCacheSchema,
   retryRuntimeSync,
   type Task,
 } from '@dovo/protocol'
 import { type WorkspaceContextValue } from './context'
 import { sameWorkspaceFields, useWorkspaceSelector } from './selector'
-
-const MAX_RECENT_TASKS = 32
-const recentTasksByCache = new WeakMap<object, Map<string, Task>>()
-
-function rememberRecentTask(cache: object | undefined, task: Task) {
-  if (!cache) return
-  let map = recentTasksByCache.get(cache)
-  if (!map) {
-    map = new Map()
-    recentTasksByCache.set(cache, map)
-  }
-  map.delete(task.id)
-  map.set(task.id, task)
-  if (map.size > MAX_RECENT_TASKS) {
-    const oldest = map.keys().next().value
-    if (oldest !== undefined) map.delete(oldest)
-  }
-}
-
-function readRecentTask(cache: object | undefined, id: string | undefined): Task | undefined {
-  if (!cache || !id) return undefined
-  return recentTasksByCache.get(cache)?.get(id)
-}
 
 export function useCachedTask(summary: Task | undefined) {
   const id = summary?.id
@@ -76,12 +55,12 @@ export function useCachedTask(summary: Task | undefined) {
   // Populate synchronous in-memory LRU while live so returning to recent threads paints on frame 0.
   useEffect(() => {
     if (live && summary && readCache && !readCache.closed) {
-      rememberRecentTask(readCache, summary)
+      rememberRecentRuntimeThread(readCache, summary)
     }
   }, [live, summary, readCache])
   const replica =
     id && readCache && !readCache.closed
-      ? (cachedRuntimeThread(readCache, id) ?? readRecentTask(readCache, id))
+      ? (cachedRuntimeThread(readCache, id) ?? recentRuntimeThread(readCache, id))
       : undefined
   const retained = useMemo(
     () => (!live && summary && replica ? cachedThread(summary, replica) : summary),
@@ -97,7 +76,7 @@ export function useCachedTask(summary: Task | undefined) {
         const snapshot = entry?.value.snapshot
         const task = snapshot?.workspace.tasks.find((task) => task.id === id)
         if (!stopped && task && (!snapshot?.detailTaskIds || snapshot.detailTaskIds.includes(id))) {
-          rememberRecentTask(readCache, task)
+          rememberRecentRuntimeThread(readCache, task)
           setCached({ cache: readCache, task })
         }
       })

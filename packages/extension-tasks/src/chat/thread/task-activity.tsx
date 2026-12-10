@@ -199,6 +199,7 @@ export function TaskActivity({
   turn,
   status,
   artifactsOnly = false,
+  showReasoning = true,
   working = false,
 }: {
   tools: ReturnType<typeof recentTools>
@@ -206,6 +207,7 @@ export function TaskActivity({
   turn?: TaskTurn
   status?: TaskTurn['status']
   artifactsOnly?: boolean
+  showReasoning?: boolean
   /** Fallback while the running task has no current assistant message. */
   working?: boolean
 }) {
@@ -259,23 +261,24 @@ export function TaskActivity({
       group.push(entry)
     }
   }
-  const reasoning = reasoningGroups.map((group) => (
-    <div key={group[0]?.tool.id} className="space-y-1 py-1 text-muted-foreground">
-      <p className="flex items-center gap-2 font-medium">
-        <BrainCircuit aria-hidden className="size-3.5 shrink-0" />
-        {uiText('Reasoning summary')}
-      </p>
-      {group.map(({ tool, presentation, state }) => (
-        <MessageResponse key={tool.id} isStreaming={state === 'running'}>
-          {presentation.output}
-        </MessageResponse>
-      ))}
-    </div>
-  ))
+  const reasoning = showReasoning
+    ? reasoningGroups.map((group) => (
+        <div key={group[0]?.tool.id} className="space-y-1 py-1 text-muted-foreground">
+          <p className="flex items-center gap-2 font-medium">
+            <BrainCircuit aria-hidden className="size-3.5 shrink-0" />
+            {uiText('Reasoning summary')}
+          </p>
+          {group.map(({ tool, presentation, state }) => (
+            <MessageResponse key={tool.id} isStreaming={state === 'running'}>
+              {presentation.output}
+            </MessageResponse>
+          ))}
+        </div>
+      ))
+    : []
   if (artifactsOnly)
     return (
       <>
-        {reasoning}
         {cards}
         <ToolResultImages tools={images} />
       </>

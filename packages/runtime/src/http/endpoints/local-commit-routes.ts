@@ -26,6 +26,7 @@ export function localCommitRoute(request: IncomingMessage, path: string) {
           path: Schema.optional(maxValue(minValue(Schema.String, 1), 4000)),
           full: Schema.optional(Schema.Boolean),
           patch: Schema.optional(Schema.Boolean),
+          patchOnly: Schema.optional(Schema.Boolean),
         }),
         yield* serviceResult(body(request, 16_000)),
       )
@@ -40,7 +41,7 @@ export function localCommitRoute(request: IncomingMessage, path: string) {
         return yield* serviceResult(commits.changes(cwd, input.sha))
       if (path === '/api/tasks/commits/file-preview' && input.path)
         return yield* serviceResult(
-          commits.preview(cwd, input.sha, input.path, input.full, input.patch),
+          commits.preview(cwd, input.sha, input.path, input.full, input.patch, input.patchOnly),
         )
       throw new HttpError(404, 'Unknown commit read')
     }),

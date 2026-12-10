@@ -5,6 +5,9 @@
   :root:has(.studio:is([data-platform='win32'], [data-platform='linux'])) {
     --studio-window-top-inset: env(titlebar-area-height, 52px);
   }
+  :root:has(.studio[data-platform='darwin']) {
+    --studio-window-top-inset: var(--studio-header-height, 52px);
+  }
   .studio-preview-expanded {
     top: calc(var(--studio-window-top-inset, 0px) + var(--space-2));
   }
@@ -170,6 +173,51 @@
     flex: 1;
     display: flex;
     flex-direction: column;
+  }
+
+  /* Browser screen/tab sharing banner at the top of .studio-main */
+  .studio-media-sharing-banner {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--studio-header-height, 52px);
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--border-hairline);
+    background-color: var(--surface-module-effective);
+  }
+  .studio-header-layout[data-inline-header='true']
+    .studio:not(:has(> .studio-titlebar))
+    .studio-media-sharing-banner {
+    -webkit-app-region: drag;
+  }
+  .studio-header-layout[data-inline-header='true']
+    .studio:not(:has(> .studio-titlebar))
+    .studio-media-sharing-banner
+    :is(button, a) {
+    -webkit-app-region: no-drag;
+  }
+  /* Clear macOS traffic lights when inline headers place the sharing banner at the top edge. */
+  .studio-header-layout[data-inline-header='true']
+    .studio[data-platform='darwin']:not(:has(> .studio-titlebar))
+    .studio-media-sharing-banner {
+    padding-left: calc(var(--studio-brand-inset, 52px) + var(--space-2));
+  }
+  /* Also clear the collapsed sidebar toggle when it floats in the top-left titlebar corner. */
+  .studio-header-layout[data-inline-header='true'][data-compact='false']
+    .studio:has(> .studio-sidebar-toggle[data-fallback]):not(:has(> .studio-titlebar))
+    .studio-media-sharing-banner {
+    padding-left: calc(var(--studio-brand-inset, 16px) + var(--touch-target) + var(--space-2));
+  }
+  /* Clear Windows/Linux caption controls on the top-right when inline headers are active. */
+  .studio-header-layout[data-inline-header='true']
+    .studio:is([data-platform='win32'], [data-platform='linux']):not(:has(> .studio-titlebar))
+    .studio-media-sharing-banner {
+    padding-right: max(
+      var(--space-4),
+      calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 144px)) + 12px)
+    );
   }
 
   /* Navigation rail (L1 shell surface) */

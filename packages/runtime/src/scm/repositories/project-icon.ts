@@ -45,18 +45,32 @@ export async function discoverProjectIcon(path: string): Promise<string | undefi
   let sourceIdentity: string | undefined
   try {
     const root = await realpath(path)
-    for (const candidate of candidates) {
-      try {
-        const file = await realpath(join(root, candidate))
-        if (!file.startsWith(root + sep)) continue
-        const info = await stat(file, { bigint: true })
-        if (!info.isFile() || info.size > 2n * 1024n * 1024n) continue
-        const identity = [file, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':')
-        if (cached?.icon && cached.source === identity) {
-          icon = cached.icon
-          sourceIdentity = identity
-          break
+    // Probe all candidate icon locations concurrently while preserving canonical priority order.
+    const matches = await Promise.all(
+      candidates.map(async (candidate) => {
+        try {
+          const file = await realpath(join(root, candidate))
+          if (!file.startsWith(root + sep)) return undefined
+          const info = await stat(file, { bigint: true })
+          if (!info.isFile() || info.size > 2n * 1024n * 1024n) return undefined
+          return {
+            file,
+            identity: [file, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':'),
+          }
+        } catch {
+          return undefined
         }
+      }),
+    )
+    for (const match of matches) {
+      if (!match) continue
+      const { file, identity } = match
+      if (cached?.icon && cached.source === identity) {
+        icon = cached.icon
+        sourceIdentity = identity
+        break
+      }
+      try {
         const source = file.endsWith('.ico')
           ? Buffer.from(
               (await decodeIco(await readFile(file), 'image/png')).sort(

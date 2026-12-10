@@ -105,7 +105,14 @@ export class LocalCommits {
       parent: commit.parent,
     }
   }
-  async preview(cwd: string, sha: string, path: string, full = false, includePatch = false) {
+  async preview(
+    cwd: string,
+    sha: string,
+    path: string,
+    full = false,
+    includePatch = false,
+    patchOnly = false,
+  ) {
     const commit = await this.resolve(cwd, sha)
     if (
       !path ||
@@ -115,6 +122,14 @@ export class LocalCommits {
       path.split('/').some((part) => part === '..' || part === '.git')
     )
       throw new HttpError(400, 'Invalid file path')
-    return this.git.checkpointFilePreview(cwd, commit.parent, commit.sha, path, full, includePatch)
+    return this.git.checkpointFilePreview(
+      cwd,
+      commit.parent,
+      commit.sha,
+      path,
+      full,
+      includePatch,
+      patchOnly,
+    )
   }
 }

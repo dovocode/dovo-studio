@@ -442,9 +442,19 @@ export async function previewDeviceAction(
     throw new HttpError(409, 'This device already has an operation in progress.')
   pending.add(input.id)
   try {
-    const device = (await previewDevices()).devices.find((d) => d.id === input.id)
+    const discovered = await previewDevices()
+    const device = discovered.devices.find((d) => d.id === input.id)
     assertCurrent()
-    if (!device) throw new HttpError(404, 'Device is no longer available. Refresh the device list.')
+    if (!device) {
+      const available = discovered.devices
+        .slice(0, 8)
+        .map((d) => `${d.id} (${d.name}, ${d.state})`)
+        .join('; ')
+      throw new HttpError(
+        404,
+        `Device is no longer available. Refresh the device list.${available ? ` Available: ${available}` : ''}`,
+      )
+    }
     if (input.action === 'readiness')
       return { ok: true as const, readiness: await deviceReadiness(device, signal, assertCurrent) }
     if (input.action === 'capabilities') {
@@ -496,19 +506,26 @@ export async function previewDeviceAction(
       else {
         if (!input.bundleId)
           throw new HttpError(400, 'Deep links on physical iOS require the destination bundleId.')
-        await command('xcrun', [
-          'devicectl',
-          'device',
-          'process',
-          'launch',
-          '--device',
-          device.runtime,
-          '--timeout',
-          '15',
-          '--payload-url',
-          url,
-          input.bundleId,
-        ])
+        try {
+          await command('xcrun', [
+            'devicectl',
+            'device',
+            'process',
+            'launch',
+            '--device',
+            device.runtime,
+            '--timeout',
+            '30',
+            '--payload-url',
+            url,
+            input.bundleId,
+          ])
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error)
+          if (/0xFB0|locked|passcode/i.test(msg))
+            throw new HttpError(409, `Device appears locked. Unlock the iPhone and retry. (${msg})`)
+          throw error
+        }
       }
       return { ok: true as const }
     }
@@ -528,7 +545,14 @@ export async function previewDeviceAction(
         ok: true as const,
       }
     }
-    if (device.kind === 'physical' && ['boot', 'shutdown'].includes(input.action))
+    if (device.kind === 'physical' && input.action === 'boot') {
+      if (device.state === 'booted') return { ok: true as const }
+      throw new HttpError(
+        409,
+        'Physical device is disconnected. Reconnect it via USB or Wi-Fi; start and stop are only available for simulators.',
+      )
+    }
+    if (device.kind === 'physical' && input.action === 'shutdown')
       throw new HttpError(409, 'Start and stop are only available for simulators.')
     if (
       ['apps', 'launch', 'relaunch'].includes(input.action) &&
@@ -547,7 +571,7 @@ export async function previewDeviceAction(
     }
     if (device.kind === 'physical' && device.platform === 'ios') {
       const native = ['devicectl', 'device']
-      const target = ['--device', device.runtime, '--timeout', '15']
+      const target = ['--device', device.runtime, '--timeout', '30']
       if (input.action === 'apps') {
         const output = await command('xcrun', [
           ...native,
@@ -583,15 +607,22 @@ export async function previewDeviceAction(
       if (['launch', 'relaunch', 'open'].includes(input.action)) {
         if (input.action !== 'open' && !input.bundleId)
           throw new HttpError(400, 'Select an app to launch.')
-        await command('xcrun', [
-          ...native,
-          'process',
-          'launch',
-          ...target,
-          ...(input.action === 'relaunch' ? ['--terminate-existing'] : []),
-          ...(input.action === 'open' ? ['--payload-url', previewUrl(input.url ?? '')] : []),
-          input.action === 'open' ? 'com.apple.mobilesafari' : input.bundleId!,
-        ])
+        try {
+          await command('xcrun', [
+            ...native,
+            'process',
+            'launch',
+            ...target,
+            ...(input.action === 'relaunch' ? ['--terminate-existing'] : []),
+            ...(input.action === 'open' ? ['--payload-url', previewUrl(input.url ?? '')] : []),
+            input.action === 'open' ? 'com.apple.mobilesafari' : input.bundleId!,
+          ])
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error)
+          if (/0xFB0|locked|passcode/i.test(msg))
+            throw new HttpError(409, `Device appears locked. Unlock the iPhone and retry. (${msg})`)
+          throw error
+        }
         return {
           ok: true as const,
         }

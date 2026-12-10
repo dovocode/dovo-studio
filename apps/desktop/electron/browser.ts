@@ -32,12 +32,16 @@ import {
   browserDefaultKeepAwake,
   browserTabBadge,
   isPrivateBrowserProfile,
+  BROWSER_THEME_COLOR_SAMPLER_SCRIPT,
+  hasNonZeroSafeAreaInsets,
+  normalizeBrowserThemeColor,
+  type BrowserSafeAreaInsets,
   type BrowserWorkspaceTab,
   type BrowserWorkspaceState,
   type BrowserTabState,
 } from '@dovo/protocol'
 import { observeBrowserCertificate } from './browser-certificate.js'
-import { createBrowserCdp } from './browser-cdp.js'
+import { createBrowserCdp, retainBrowserDebugger } from './browser-cdp.js'
 import { decode } from '@dovo/protocol'
 import {
   app,
@@ -87,6 +91,10 @@ type Entry = {
   openedLinks: string[]
   openedTabLinks: { url: string; profileId: string }[]
   favicon?: string | null
+  /** Active page theme color (canonical `#rrggbb`) from `<meta name="theme-color">` or top surface. */
+  themeColor?: string | null
+  /** Explicit `<meta name="theme-color">` reported by Chromium's `did-change-theme-color`. */
+  metaThemeColor?: string | null
   /** Reported once by the next `status`; native POST loads have no other channel to the UI. */
   navigationError?: string
   rendererLost?: boolean
@@ -119,6 +127,12 @@ type Entry = {
   stopFrames?: () => void
   /** Applied device metrics; ordinary layout changes must not reset Chromium's input viewport. */
   emulation?: string
+  /** Applied CDP safe-area inset override; re-applied across cross-origin navigations. */
+  safeAreaInsets?: BrowserSafeAreaInsets
+  safeAreaSignature?: string
+  /** Requested and applied corner radius on the native WebContentsView (`0` in HTML fullscreen). */
+  borderRadius?: number
+  appliedBorderRadius?: number
   /** Restore page focus after a passive tooltip, unless Studio receives deliberate input. */
   restoreFocus?: boolean
   keepAwake?: boolean
@@ -142,6 +156,64 @@ function setBoundsIfChanged(view: WebContentsView, bounds: Electron.Rectangle) {
     previous.height !== bounds.height
   )
     view.setBounds(bounds)
+}
+function setBorderRadiusIfChanged(entry: Entry, radius: number) {
+  const next = Math.max(0, Math.min(64, Math.round(radius)))
+  if (entry.appliedBorderRadius === next) return
+  entry.appliedBorderRadius = next
+  if (typeof entry.view.setBorderRadius === 'function') entry.view.setBorderRadius(next)
+}
+async function applySafeAreaInsets(entry: Entry, insets: BrowserSafeAreaInsets | undefined) {
+  if (entry.contents.isDestroyed()) return
+  const debuggerApi = entry.contents.debugger
+  if (!debuggerApi || typeof debuggerApi.sendCommand !== 'function') return
+  let release: (() => void) | undefined
+  try {
+    release = retainBrowserDebugger(debuggerApi)
+    await debuggerApi.sendCommand('Emulation.setSafeAreaInsetsOverride', {
+      insets: hasNonZeroSafeAreaInsets(insets)
+        ? {
+            top: insets.top,
+            topMax: insets.top,
+            right: insets.right,
+            rightMax: insets.right,
+            bottom: insets.bottom,
+            bottomMax: insets.bottom,
+            left: insets.left,
+            leftMax: insets.left,
+          }
+        : {},
+    })
+  } catch {
+    // Ignore transient detach/destruction races or test stubs without CDP support.
+  } finally {
+    release?.()
+  }
+}
+function samplePageThemeColor(
+  entry: Entry,
+  expectedRevision: number,
+  currentRevision: () => number,
+) {
+  if (
+    entry.contents.isDestroyed() ||
+    entry.metaThemeColor ||
+    typeof entry.contents.executeJavaScriptInIsolatedWorld !== 'function' ||
+    !/^https?:\/\//i.test(entry.contents.getURL())
+  )
+    return
+  void entry.contents
+    .executeJavaScriptInIsolatedWorld(1002, [{ code: BROWSER_THEME_COLOR_SAMPLER_SCRIPT }])
+    .then((raw: unknown) => {
+      if (
+        entry.contents.isDestroyed() ||
+        currentRevision() !== expectedRevision ||
+        entry.metaThemeColor
+      )
+        return
+      entry.themeColor = normalizeBrowserThemeColor(raw)
+    })
+    .catch(() => {})
 }
 /** A live renderer can be shown while images or other subresources are still loading. */
 async function loadUntilReady(entry: Entry, url: string) {
@@ -429,6 +501,8 @@ export function registerBrowser(
   const fitFullscreen = (entry: Entry) => {
     if (!entry.fullscreenBounds || entry.window.isDestroyed()) return
     const { width, height } = entry.window.contentView.getBounds()
+    setBorderRadiusIfChanged(entry, 0)
+    if (hasNonZeroSafeAreaInsets(entry.safeAreaInsets)) void applySafeAreaInsets(entry, undefined)
     entry.view.setBounds({ x: 0, y: 0, width, height })
   }
   const exitFullscreen = (entry: Entry, closing = false) => {
@@ -979,6 +1053,9 @@ export function registerBrowser(
       view.setBounds(created.fullscreenBounds)
       created.fullscreenBounds = undefined
       created.fullscreenWindowWasFullscreen = undefined
+      setBorderRadiusIfChanged(created, created.borderRadius ?? 0)
+      if (hasNonZeroSafeAreaInsets(created.safeAreaInsets))
+        void applySafeAreaInsets(created, created.safeAreaInsets)
     })
     view.webContents.on('audio-state-changed', () => syncBackgroundThrottling(created))
     view.webContents.on('did-navigate', () => {
@@ -992,6 +1069,8 @@ export function registerBrowser(
       if (created.documentPip) dismissDocumentPipWindow(created.documentPip)
       created.videoPictureInPicture = false
       syncBackgroundThrottling(created)
+      if (hasNonZeroSafeAreaInsets(created.safeAreaInsets) && !created.fullscreenBounds)
+        void applySafeAreaInsets(created, created.safeAreaInsets)
     })
     view.webContents.on('did-navigate-in-page', () => syncBackgroundThrottling(created))
     // Service-worker clients.focus() and Chromium's native notification focus follow this path.
@@ -1022,6 +1101,9 @@ export function registerBrowser(
             console.error('Could not disable website drag regions', error)
         })
       if (!/^https?:\/\//i.test(contents.getURL())) return
+      if (hasNonZeroSafeAreaInsets(created.safeAreaInsets) && !created.fullscreenBounds)
+        void applySafeAreaInsets(created, created.safeAreaInsets)
+      samplePageThemeColor(created, navigationRevision, () => navigationRevision)
       void contents
         .executeJavaScriptInIsolatedWorld(1001, [
           { code: websiteCustomization(profileId, contents.getURL()) },
@@ -1031,6 +1113,15 @@ export function registerBrowser(
     let faviconCandidates: string[] = []
     let declaredFavicons: readonly string[] | undefined
     let navigationRevision = 0
+    view.webContents.on('did-change-theme-color', (_event, color) => {
+      const normalized = normalizeBrowserThemeColor(color)
+      created.metaThemeColor = normalized
+      if (normalized) created.themeColor = normalized
+      else {
+        created.themeColor = null
+        samplePageThemeColor(created, navigationRevision, () => navigationRevision)
+      }
+    })
     const faviconLoader = createBrowserFaviconLoader(
       (url, signal) => view.webContents.session.fetch(url, { signal, credentials: 'include' }),
       (favicon) => {
@@ -1050,6 +1141,8 @@ export function registerBrowser(
       faviconCandidates = []
       declaredFavicons = undefined
       created.favicon = undefined
+      created.metaThemeColor = undefined
+      created.themeColor = undefined
     })
     view.webContents.on('page-favicon-updated', (_event, icons) => {
       faviconCandidates = icons
@@ -1061,6 +1154,7 @@ export function registerBrowser(
     })
     created.contents.on('did-finish-load', () => {
       void faviconLoader.load(created.contents.getURL(), declaredFavicons ?? faviconCandidates)
+      samplePageThemeColor(created, navigationRevision, () => navigationRevision)
       void renderBrowserJson(created.contents)
         .catch((error: unknown) => {
           if (!created.contents.isDestroyed()) console.error('Could not format browser JSON', error)
@@ -2414,8 +2508,12 @@ export function registerBrowser(
         setVisible(entry, false)
         return
       }
+      entry.borderRadius = command.borderRadius ?? 0
       if (entry.fullscreenBounds) entry.fullscreenBounds = bounds
-      else setBoundsIfChanged(entry.view, bounds)
+      else {
+        setBoundsIfChanged(entry.view, bounds)
+        setBorderRadiusIfChanged(entry, entry.borderRadius)
+      }
       const retrying = entry.failedLoadUrl === url
       if (entry.url !== url || retrying) {
         entry.failedLoadUrl = undefined
@@ -2476,6 +2574,15 @@ export function registerBrowser(
       } else if (entry.emulation !== undefined) {
         entry.view.webContents.disableDeviceEmulation()
         entry.emulation = undefined
+      }
+      const nextInsets = hasNonZeroSafeAreaInsets(command.safeAreaInsets)
+        ? command.safeAreaInsets
+        : undefined
+      const safeAreaSignature = nextInsets ? JSON.stringify(nextInsets) : ''
+      if ((entry.safeAreaSignature ?? '') !== safeAreaSignature) {
+        entry.safeAreaInsets = nextInsets
+        entry.safeAreaSignature = safeAreaSignature
+        if (!entry.fullscreenBounds) await applySafeAreaInsets(entry, nextInsets)
       }
       // Keep the selected page above retained siblings without reattaching it on every resize.
       entry.overlayRaised = false
@@ -2812,6 +2919,7 @@ export function registerBrowser(
         url: entry.view.webContents.getURL() || entry.url,
         title: entry.view.webContents.getTitle(),
         favicon: entry.favicon,
+        ...(entry.themeColor !== undefined ? { themeColor: entry.themeColor } : {}),
         documentRevision: entry.documentRevision,
         zoomFactor: entry.contents.getZoomFactor(),
         cdp: entry.cdp,

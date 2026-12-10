@@ -243,10 +243,13 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       // Abort the old sync ticket and reconnect now, rather than refreshing an
       // OPEN socket or waiting for a ticket issued on the previous network.
       if (selected && !entryRef.current[selected.id]?.unauthorized) {
+        if (selected.connection.peer && isPeerAddress(selected.connection.address)) {
+          void preconnectPeerConnection(selected.connection.address).catch(() => {})
+        }
         retryRuntimeSync(selected.connection)
         sharedStateSync.current?.retry()
       }
-      mutationRecoveryWorker.current?.refresh()
+      mutationRecoveryWorker.current?.refresh(selected?.connection)
     }
     const network = Network.addNetworkStateListener((state) => {
       if (disposed) return
@@ -1555,26 +1558,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     )
     wakeFallback = polling.refresh
     wakeSelectedFallback.current = wakeFallback
-    // Wi-Fi to cellular, a VPN toggle or captive portal: ask the runtime at once instead of
-    // waiting for the socket watchdog or the next failed poll.
-    let lastConnected = networkAvailable.current
-    let lastNetworkType: Network.NetworkState['type']
-    const network = Network.addNetworkStateListener((state) => {
-      const changed =
-        (state.isConnected !== undefined && state.isConnected !== lastConnected) ||
-        (state.type !== undefined && state.type !== lastNetworkType)
-      lastConnected = state.isConnected ?? lastConnected
-      lastNetworkType = state.type ?? lastNetworkType
-      if (state.isConnected && changed) {
-        mutationRecoveryWorker.current?.refresh(profile.connection)
-        live.refresh()
-        polling.refresh()
-      }
-    })
     return () => {
       stopped = true
       if (wakeSelectedFallback.current === wakeFallback) wakeSelectedFallback.current = undefined
-      network.remove()
       live.stop()
       void polling.stop()
     }

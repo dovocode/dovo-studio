@@ -24,7 +24,7 @@ export const browserWaitCondition = Schema.Union([
     after: Schema.optional(minValue(Schema.Int, 0)),
   }),
 ])
-export const browserWaitTimeout = maxValue(minValue(Schema.Int, 0), 20000)
+export const browserWaitTimeout = maxValue(minValue(Schema.Int, 0), 60000)
 export const browserAgentEventSchema = mutableStruct({
   sequence: Schema.Int,
   kind: Schema.Literals(['popup', 'dialog', 'file_chooser', 'download']),
@@ -104,10 +104,19 @@ export const agentBrowserSaveSchema = mutableStruct({
   downloadId: uuidSchema,
   requestId: uuidSchema,
 })
+export const agentBrowserBatchSchema = mutableStruct({
+  action: Schema.Literal('batch'),
+  steps: Schema.Array(agentBrowserCommandSchema).pipe(
+    Schema.check(Schema.isMinLength(1)),
+    Schema.check(Schema.isMaxLength(15)),
+  ),
+})
+
 export const agentBrowserRequestSchema = mutableStruct({
   taskId: maxValue(minValue(Schema.String, 1), 200),
   command: Schema.Union([
     agentBrowserCommandSchema,
+    agentBrowserBatchSchema,
     agentBrowserUploadSchema,
     agentBrowserSaveSchema,
   ]),
@@ -115,6 +124,7 @@ export const agentBrowserRequestSchema = mutableStruct({
 export type BrowserAgentEvent = typeof browserAgentEventSchema.Type
 export type BrowserNetworkEntry = typeof networkEntry.Type
 export type AgentBrowserCommand = Schema.Schema.Type<typeof agentBrowserCommandSchema>
+export type AgentBrowserBatch = Schema.Schema.Type<typeof agentBrowserBatchSchema>
 
 export type AgentBrowserUpload = {
   action: 'upload'
@@ -145,6 +155,25 @@ export const agentBrowserResultSchema = mutableStruct({
   elementsTruncated: Schema.optional(Schema.Boolean),
   image: Schema.optional(Schema.String),
   result: Schema.optional(Schema.Unknown),
+  batch: Schema.optional(
+    mutableStruct({
+      completed: Schema.Boolean,
+      completedSteps: Schema.Int,
+      totalSteps: Schema.Int,
+      failedStep: Schema.optional(Schema.Int),
+      error: Schema.optional(Schema.String),
+      results: Schema.Array(
+        mutableStruct({
+          step: Schema.Int,
+          action: Schema.String,
+          ok: Schema.Boolean,
+          matched: Schema.optional(Schema.Boolean),
+          error: Schema.optional(Schema.String),
+          result: Schema.optional(Schema.Unknown),
+        }),
+      ),
+    }),
+  ),
 })
 
 export const readBrowserActions = [

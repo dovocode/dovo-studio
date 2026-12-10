@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
+  decodeRemoteDesktopFrame,
+  decodeResult,
   randomUUID,
   remoteDesktopResponseSchema,
+  remoteDesktopStreamServerMessageSchema,
+  type RemoteDesktopApp,
+  type RemoteDesktopCapabilities,
   type RemoteDesktopFrame,
   type RemoteDesktopInput,
+  type RemoteDesktopQuality,
   type RemoteDesktopRequest,
+  type RemoteDesktopWindow,
 } from '@dovo/protocol'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@dovo/studio-ui'
 import { Button } from '@dovo/web-ui/button'
 import { DesktopUnlock } from './desktop-unlock'
 
@@ -15,19 +23,65 @@ export type DesktopViewerProps = {
   connected: boolean
   enabled: boolean
   unlockUrl: (id: string) => Promise<string>
+  streamUrl?: (id: string) => Promise<string>
 }
-export function DesktopViewer({ request, connected, enabled, unlockUrl }: DesktopViewerProps) {
+
+type StreamStats = {
+  fps: number
+  transportMs: number
+  encodeMs: number
+  quality: RemoteDesktopQuality
+  codec: 'webp' | 'jpeg'
+  maxDimension: number
+  frameBytes: number
+}
+
+const QUALITY_LABELS: Record<RemoteDesktopQuality, string> = {
+  auto: 'Auto',
+  sharp: 'Sharp',
+  balanced: 'Balanced',
+  low: 'Fast',
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  return `${Math.round(bytes / 1024)} KB`
+}
+
+export function DesktopViewer({
+  request,
+  connected,
+  enabled,
+  unlockUrl,
+  streamUrl,
+}: DesktopViewerProps) {
   const [id, setId] = useState<string | null>(null)
   const [control, setControl] = useState(false)
   const [frame, setFrame] = useState<RemoteDesktopFrame | null>(null)
+  const [capabilities, setCapabilities] = useState<RemoteDesktopCapabilities | null>(null)
+  const [quality, setQuality] = useState<RemoteDesktopQuality>('auto')
+  const [streaming, setStreaming] = useState(false)
+  const [stats, setStats] = useState<StreamStats | null>(null)
   const [locked, setLocked] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
   const [unlockUsername, setUnlockUsername] = useState<string | undefined>()
   const [unlockSupported, setUnlockSupported] = useState(true)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [text, setText] = useState('')
+  const [fullscreen, setFullscreen] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [touchMode, setTouchMode] = useState<'direct' | 'trackpad'>('direct')
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [switcherBusy, setSwitcherBusy] = useState(false)
+  const [windows, setWindows] = useState<RemoteDesktopWindow[]>([])
+  const [apps, setApps] = useState<RemoteDesktopApp[]>([])
+  const [appFilter, setAppFilter] = useState('')
+  const [clipboardPreview, setClipboardPreview] = useState<string | null>(null)
+
   const live = useRef({
     id: null as string | null,
     busy: false,
@@ -36,23 +90,130 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
     frame: null as RemoteDesktopFrame | null,
     control: false,
     error: false,
+    quality: 'auto' as RemoteDesktopQuality,
   })
   const queue = useRef<RemoteDesktopInput[]>([])
   const drain = useRef<() => void>(() => {})
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const clickPoint = useRef<{ x: number; y: number } | null>(null)
+  const clickPoint = useRef<{ x: number; y: number; count: number } | null>(null)
   const moveAt = useRef(0)
   const imageElement = useRef<HTMLImageElement>(null)
+  const stageElement = useRef<HTMLDivElement>(null)
   const wheelInput = useRef<(event: WheelEvent) => void>(() => {})
   const currentRequest = useRef(request)
   currentRequest.current = request
+  const currentStreamUrl = useRef(streamUrl)
+  currentStreamUrl.current = streamUrl
+  const socketRef = useRef<WebSocket | null>(null)
+  const blobUrlRef = useRef<string | null>(null)
+  const pendingAckRef = useRef<{ sequence: number; receivedAt: number } | null>(null)
+  const pendingWs = useRef(
+    new Map<
+      string,
+      {
+        resolve: (value: unknown) => void
+        reject: (error: Error) => void
+        timer: ReturnType<typeof setTimeout>
+      }
+    >(),
+  )
+  const trackpadTouch = useRef<{
+    id: number
+    startX: number
+    startY: number
+    lastX: number
+    lastY: number
+    moved: boolean
+    startedAt: number
+    twoFinger: boolean
+    scrollAccum: number
+  } | null>(null)
+  const pinchState = useRef<{ distance: number; baseZoom: number } | null>(null)
+
+  const closeStream = () => {
+    const ws = socketRef.current
+    socketRef.current = null
+    setStreaming(false)
+    setStats(null)
+    for (const [key, item] of pendingWs.current) {
+      clearTimeout(item.timer)
+      item.reject(new Error('Desktop stream disconnected.'))
+      pendingWs.current.delete(key)
+    }
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      try {
+        ws.close(1000, 'Client closed')
+      } catch {}
+    }
+  }
+
+  const revokeBlob = (url: string | null) => {
+    if (url && url.startsWith('blob:')) URL.revokeObjectURL(url)
+  }
+
+  const applySession = (
+    session:
+      | {
+          control: boolean
+          locked?: boolean
+          unlockUsername?: string
+          unlockSupported?: boolean
+          capabilities?: RemoteDesktopCapabilities
+          quality?: RemoteDesktopQuality
+        }
+      | null
+      | undefined,
+    hasFrame: boolean,
+  ) => {
+    const state = live.current
+    const isLocked = session?.locked === true
+    setLocked(isLocked)
+    setUnlockUsername(session?.unlockUsername)
+    setUnlockSupported(session?.unlockSupported !== false)
+    if (session?.capabilities) setCapabilities(session.capabilities)
+    if (session?.quality) {
+      state.quality = session.quality
+      setQuality(session.quality)
+    }
+    if (!isLocked && hasFrame) setUnlocking(false)
+    state.control = !isLocked && (session?.control ?? false)
+    setControl(state.control)
+    if (isLocked) {
+      state.frame = null
+      queue.current = []
+      pointer.current = null
+      if (clickTimer.current) clearTimeout(clickTimer.current)
+      clickTimer.current = null
+      clickPoint.current = null
+      setFrame(null)
+      revokeBlob(blobUrlRef.current)
+      blobUrlRef.current = null
+    }
+    if (isLocked || hasFrame) {
+      state.error = false
+      setError('')
+    }
+  }
+
+  useEffect(() => {
+    const onFullscreenChange = () =>
+      setFullscreen(
+        Boolean(stageElement.current && document.fullscreenElement === stageElement.current),
+      )
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange)
+  }, [])
+
   useEffect(() => {
     const state = live.current
     return () => {
       state.generation++
       queue.current = []
       if (clickTimer.current) clearTimeout(clickTimer.current)
+      closeStream()
+      revokeBlob(blobUrlRef.current)
+      blobUrlRef.current = null
       if (state.id)
         void currentRequest
           .current(
@@ -69,6 +230,191 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       state.id = null
     }
   }, [])
+
+  const openStream = async (sessionId: string, version: number) => {
+    const getUrl = currentStreamUrl.current
+    if (!getUrl) return
+    closeStream()
+    try {
+      const url = await getUrl(sessionId)
+      if (version !== live.current.generation || live.current.id !== sessionId) return
+      const ws = new WebSocket(url)
+      ws.binaryType = 'arraybuffer'
+      socketRef.current = ws
+      ws.addEventListener('open', () => {
+        if (socketRef.current !== ws || version !== live.current.generation) {
+          ws.close()
+          return
+        }
+        setStreaming(true)
+        ws.send(JSON.stringify({ type: 'visibility', visible: !document.hidden }))
+        if (live.current.quality !== 'auto')
+          ws.send(JSON.stringify({ type: 'quality', quality: live.current.quality }))
+        queueMicrotask(() => drain.current())
+      })
+      ws.addEventListener('message', (event) => {
+        if (socketRef.current !== ws || version !== live.current.generation) return
+        if (event.data instanceof ArrayBuffer) {
+          const receivedAt = performance.now()
+          try {
+            const decoded = decodeRemoteDesktopFrame(event.data)
+            const copy = new Uint8Array(decoded.data.byteLength)
+            copy.set(decoded.data)
+            const blobUrl = URL.createObjectURL(new Blob([copy], { type: decoded.mimeType }))
+            const previousBlob = blobUrlRef.current
+            blobUrlRef.current = blobUrl
+            const nextFrame: RemoteDesktopFrame = {
+              id: decoded.frameId,
+              width: decoded.width,
+              height: decoded.height,
+              image: blobUrl,
+            }
+            live.current.frame = nextFrame
+            pendingAckRef.current = { sequence: decoded.sequence, receivedAt }
+            setFrame(nextFrame)
+            setUnlocking(false)
+            live.current.error = false
+            setError('')
+            // Revoke the prior blob after the browser has had a chance to paint the new image.
+            if (previousBlob) setTimeout(() => revokeBlob(previousBlob), 250)
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : String(cause))
+          }
+          return
+        }
+        if (typeof event.data !== 'string') return
+        let raw: unknown
+        try {
+          raw = JSON.parse(event.data)
+        } catch {
+          return
+        }
+        const parsed = decodeResult(remoteDesktopStreamServerMessageSchema, raw)
+        if (!parsed.success) return
+        const msg = parsed.data
+        if (msg.type === 'session') {
+          applySession(msg.session, Boolean(live.current.frame))
+          return
+        }
+        if (msg.type === 'stats') {
+          setStats({
+            fps: msg.fps,
+            transportMs: msg.transportMs,
+            encodeMs: msg.encodeMs,
+            quality: msg.quality,
+            codec: msg.codec,
+            maxDimension: msg.maxDimension,
+            frameBytes: msg.frameBytes,
+          })
+          return
+        }
+        if (msg.type === 'clipboard') {
+          const entry = pendingWs.current.get(msg.requestId)
+          if (entry) {
+            clearTimeout(entry.timer)
+            pendingWs.current.delete(msg.requestId)
+            entry.resolve({ text: msg.text, types: msg.types })
+          }
+          return
+        }
+        if (msg.type === 'windows') {
+          const entry = pendingWs.current.get(msg.requestId)
+          if (entry) {
+            clearTimeout(entry.timer)
+            pendingWs.current.delete(msg.requestId)
+            entry.resolve(msg.windows)
+          }
+          return
+        }
+        if (msg.type === 'apps') {
+          const entry = pendingWs.current.get(msg.requestId)
+          if (entry) {
+            clearTimeout(entry.timer)
+            pendingWs.current.delete(msg.requestId)
+            entry.resolve(msg.apps)
+          }
+          return
+        }
+        if (msg.type === 'action-result') {
+          const entry = pendingWs.current.get(msg.requestId)
+          if (entry) {
+            clearTimeout(entry.timer)
+            pendingWs.current.delete(msg.requestId)
+            if (msg.ok) entry.resolve(true)
+            else entry.reject(new Error(msg.error ?? 'Desktop action failed.'))
+          }
+          return
+        }
+        if (msg.type === 'error') {
+          if (msg.requestId) {
+            const entry = pendingWs.current.get(msg.requestId)
+            if (entry) {
+              clearTimeout(entry.timer)
+              pendingWs.current.delete(msg.requestId)
+              entry.reject(new Error(msg.message))
+            }
+          }
+          setError(msg.message)
+          live.current.control = false
+          live.current.error = true
+          queue.current = []
+          setControl(false)
+          if (msg.fatal) closeStream()
+          return
+        }
+        if (msg.type === 'closed') {
+          closeStream()
+        }
+      })
+      ws.addEventListener('close', () => {
+        if (socketRef.current === ws) {
+          socketRef.current = null
+          setStreaming(false)
+          setStats(null)
+        }
+      })
+      ws.addEventListener('error', () => {
+        if (socketRef.current === ws) {
+          socketRef.current = null
+          setStreaming(false)
+          setStats(null)
+        }
+      })
+    } catch {
+      // Fall back transparently to HTTP polling if stream ticket or socket fails.
+      setStreaming(false)
+    }
+  }
+
+  useEffect(() => {
+    const onVisibility = () => {
+      const ws = socketRef.current
+      if (ws && ws.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({ type: 'visibility', visible: !document.hidden }))
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  const callStream = <T,>(payload: Record<string, unknown>, requestId: string): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const ws = socketRef.current
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        reject(new Error('Desktop stream is not open.'))
+        return
+      }
+      const timer = setTimeout(() => {
+        pendingWs.current.delete(requestId)
+        reject(new Error('Desktop action timed out.'))
+      }, 15_000)
+      pendingWs.current.set(requestId, {
+        resolve: resolve as (value: unknown) => void,
+        reject,
+        timer,
+      })
+      ws.send(JSON.stringify({ ...payload, requestId }))
+    })
+
   const send = async (input: RemoteDesktopRequest) => {
     const state = live.current
     if (state.busy || state.stopping) return
@@ -78,28 +424,20 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
     try {
       const result = await request('/api/remote-desktop', input, remoteDesktopResponseSchema)
       if (version !== state.generation) return
-      const locked = result.session?.locked === true
-      setLocked(locked)
-      setUnlockUsername(result.session?.unlockUsername)
-      setUnlockSupported(result.session?.unlockSupported !== false)
-      if (!locked && result.frame) setUnlocking(false)
-      state.control = !locked && (result.session?.control ?? false)
-      setControl(state.control)
-      if (locked) {
-        state.frame = null
-        queue.current = []
-        pointer.current = null
-        if (clickTimer.current) clearTimeout(clickTimer.current)
-        clickTimer.current = null
-        clickPoint.current = null
-        setFrame(null)
-      } else if (result.frame) {
+      const hasFrame = Boolean(result.frame || (result.unchanged && state.frame))
+      applySession(result.session, hasFrame)
+      if (result.session?.locked !== true && result.frame) {
         state.frame = result.frame
         setFrame(result.frame)
       }
-      if (locked || result.frame) {
-        state.error = false
-        setError('')
+      if (
+        input.action === 'start' &&
+        result.session &&
+        !result.session.locked &&
+        currentStreamUrl.current &&
+        !socketRef.current
+      ) {
+        void openStream(input.id, version)
       }
     } catch (cause) {
       if (version === state.generation) {
@@ -117,6 +455,7 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       }
     }
   }
+
   const stop = async () => {
     const state = live.current
     if (!state.id || state.stopping) return
@@ -127,6 +466,9 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
     pointer.current = null
     setStopping(true)
     setControl(false)
+    setSwitcherOpen(false)
+    setClipboardPreview(null)
+    closeStream()
     const version = ++state.generation
     try {
       await request(
@@ -136,11 +478,17 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       )
       if (version !== state.generation) return
       state.id = null
+      state.frame = null
       setId(null)
       setFrame(null)
+      revokeBlob(blobUrlRef.current)
+      blobUrlRef.current = null
+      setCapabilities(null)
       setLocked(false)
       setUnlocking(false)
       setError('')
+      setNotice('')
+      setZoom(1)
     } catch (cause) {
       if (version === state.generation)
         setError(`Stop not confirmed: ${cause instanceof Error ? cause.message : String(cause)}`)
@@ -153,17 +501,31 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       }
     }
   }
+
   useEffect(() => {
-    if (!id || error || !connected || stopping) return
+    if (!id || error || !connected || stopping || streaming) return
     const timer = setInterval(
       () => {
         if (!document.hidden && !pointer.current && !clickTimer.current && !queue.current.length)
-          void send({ action: 'frame', id })
+          void send({
+            action: 'frame',
+            id,
+            ...(live.current.frame ? { knownFrameId: live.current.frame.id } : {}),
+            quality: live.current.quality,
+          })
       },
       locked ? 2000 : 750,
     )
     return () => clearInterval(timer)
-  }, [id, error, connected, stopping, request, locked])
+  }, [id, error, connected, stopping, request, locked, streaming])
+
+  // If the session unlocks while streamUrl is available and stream isn't open yet, upgrade to WS stream.
+  useEffect(() => {
+    if (id && connected && !stopping && !locked && frame && streamUrl && !socketRef.current) {
+      void openStream(id, live.current.generation)
+    }
+  }, [id, connected, stopping, locked, Boolean(frame), streamUrl])
+
   drain.current = () => {
     const state = live.current
     if (
@@ -177,15 +539,40 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
     )
       return
     const value = queue.current.shift()
-    if (value)
-      void send({
-        action: 'input',
-        id: state.id,
-        requestId: randomUUID(),
-        frameId: state.frame.id,
-        input: value,
-      })
+    if (!value) return
+    const ws = socketRef.current
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const requestId = randomUUID()
+      state.busy = true
+      const version = state.generation
+      void callStream({ type: 'input', frameId: state.frame.id, input: value }, requestId)
+        .catch((cause) => {
+          if (version === state.generation) {
+            setError(cause instanceof Error ? cause.message : String(cause))
+            state.control = false
+            state.error = true
+            queue.current = []
+            setControl(false)
+          }
+        })
+        .finally(() => {
+          if (version === state.generation) {
+            state.busy = false
+            queueMicrotask(() => drain.current())
+          }
+        })
+      return
+    }
+    void send({
+      action: 'input',
+      id: state.id,
+      requestId: randomUUID(),
+      frameId: state.frame.id,
+      input: value,
+      quality: state.quality,
+    })
   }
+
   const input = (value: RemoteDesktopInput) => {
     const state = live.current
     if (!state.id || !state.frame || !state.control || state.error || !connected) return
@@ -210,6 +597,194 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
     }
     drain.current()
   }
+
+  const toggleControl = () => {
+    if (!id) return
+    const ws = socketRef.current
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'control', enabled: !control }))
+      return
+    }
+    void send({ action: 'control', id, enabled: !control })
+  }
+
+  const changeQuality = (nextQuality: RemoteDesktopQuality) => {
+    live.current.quality = nextQuality
+    setQuality(nextQuality)
+    const ws = socketRef.current
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'quality', quality: nextQuality }))
+    }
+  }
+
+  const refreshDesktop = () => {
+    if (!id) return
+    live.current.error = false
+    setError('')
+    const ws = socketRef.current
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'refresh' }))
+      return
+    }
+    if (frame || locked) void send({ action: 'frame', id, quality: live.current.quality })
+    else start()
+  }
+
+  const loadSwitcher = async () => {
+    if (!id || !connected) return
+    setSwitcherBusy(true)
+    setNotice('')
+    try {
+      const ws = socketRef.current
+      const useWs = ws && ws.readyState === WebSocket.OPEN
+      const [winList, appList] = await Promise.all([
+        capabilities?.windows
+          ? useWs
+            ? callStream<RemoteDesktopWindow[]>({ type: 'windows' }, randomUUID())
+            : request(
+                '/api/remote-desktop',
+                { action: 'windows', id },
+                remoteDesktopResponseSchema,
+              ).then((r) => r.windows ?? [])
+          : Promise.resolve([]),
+        capabilities?.apps
+          ? useWs
+            ? callStream<RemoteDesktopApp[]>({ type: 'apps' }, randomUUID())
+            : request(
+                '/api/remote-desktop',
+                { action: 'apps', id },
+                remoteDesktopResponseSchema,
+              ).then((r) => r.apps ?? [])
+          : Promise.resolve([]),
+      ])
+      setWindows(winList)
+      setApps(appList)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSwitcherBusy(false)
+    }
+  }
+
+  const focusWindow = async (win: RemoteDesktopWindow) => {
+    if (!id || !control) {
+      setNotice('Enable control to switch host windows.')
+      return
+    }
+    setNotice('')
+    try {
+      const ws = socketRef.current
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        await callStream(
+          { type: 'focus-window', pid: win.pid, windowId: win.windowId },
+          randomUUID(),
+        )
+      } else {
+        await send({ action: 'focus-window', id, pid: win.pid, windowId: win.windowId })
+      }
+      setSwitcherOpen(false)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  const launchApp = async (app: RemoteDesktopApp) => {
+    if (!id || !control) {
+      setNotice('Enable control to launch host apps.')
+      return
+    }
+    setNotice('')
+    try {
+      const payload = {
+        name: app.name,
+        ...(app.bundleId ? { bundleId: app.bundleId } : {}),
+        ...(app.launchPath ? { launchPath: app.launchPath } : {}),
+      }
+      const ws = socketRef.current
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        await callStream({ type: 'launch-app', ...payload }, randomUUID())
+      } else {
+        await send({ action: 'launch-app', id, ...payload })
+      }
+      setSwitcherOpen(false)
+      setNotice(`Launched ${app.name}.`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  const pullClipboard = async () => {
+    if (!id || !connected) return
+    setNotice('')
+    try {
+      const ws = socketRef.current
+      const result =
+        ws && ws.readyState === WebSocket.OPEN
+          ? await callStream<{ text: string | null; types: string[] }>(
+              { type: 'clipboard-read' },
+              randomUUID(),
+            )
+          : await request(
+              '/api/remote-desktop',
+              { action: 'clipboard-read', id },
+              remoteDesktopResponseSchema,
+            ).then((r) => ({ text: r.clipboardText ?? null, types: r.clipboardTypes ?? [] }))
+      if (result.text === null) {
+        setClipboardPreview(null)
+        setNotice(
+          result.types.length
+            ? `Host clipboard has no plain text (${result.types.join(', ')}).`
+            : 'Host clipboard is empty.',
+        )
+        return
+      }
+      setClipboardPreview(result.text)
+      try {
+        await navigator.clipboard.writeText(result.text)
+        setNotice('Copied host clipboard text.')
+      } catch {
+        setNotice('Read host clipboard below (tap to copy).')
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  const pushClipboard = async (explicitText?: string) => {
+    if (!id || !control) {
+      setNotice('Enable control before sending clipboard text to the host.')
+      return
+    }
+    setNotice('')
+    let value = explicitText
+    if (value === undefined) {
+      try {
+        value = await navigator.clipboard.readText()
+      } catch {
+        value = text
+      }
+    }
+    if (!value) {
+      setNotice('Enter text below or copy text locally first.')
+      return
+    }
+    try {
+      const ws = socketRef.current
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        await callStream({ type: 'clipboard-write', text: value }, randomUUID())
+      } else {
+        await request(
+          '/api/remote-desktop',
+          { action: 'clipboard-write', id, text: value },
+          remoteDesktopResponseSchema,
+        )
+      }
+      setNotice('Sent text to host clipboard.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
   const point = (event: { currentTarget: HTMLImageElement; clientX: number; clientY: number }) => {
     if (!frame) return { x: 0, y: 0 }
     const bounds = event.currentTarget.getBoundingClientRect()
@@ -224,6 +799,21 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       ),
     }
   }
+
+  const modifiersFromEvent = (event: {
+    metaKey: boolean
+    ctrlKey: boolean
+    altKey: boolean
+    shiftKey: boolean
+  }) => {
+    const modifiers: Array<'cmd' | 'ctrl' | 'alt' | 'shift'> = []
+    if (event.metaKey) modifiers.push('cmd')
+    if (event.ctrlKey) modifiers.push('ctrl')
+    if (event.altKey) modifiers.push('alt')
+    if (event.shiftKey) modifiers.push('shift')
+    return modifiers
+  }
+
   const key = (event: KeyboardEvent<HTMLImageElement>) => {
     if (
       !control ||
@@ -242,16 +832,16 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
       Backspace: 'backspace',
       Enter: 'return',
       Delete: 'delete',
+      Home: 'home',
+      End: 'end',
+      PageUp: 'pageup',
+      PageDown: 'pagedown',
     }
     if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
       input({ type: 'text', text: event.key })
       return
     }
-    const modifiers: Array<'cmd' | 'ctrl' | 'alt' | 'shift'> = []
-    if (event.metaKey) modifiers.push('cmd')
-    if (event.ctrlKey) modifiers.push('ctrl')
-    if (event.altKey) modifiers.push('alt')
-    if (event.shiftKey) modifiers.push('shift')
+    const modifiers = modifiersFromEvent(event)
     input({ type: 'key', key: names[event.key] ?? event.key.toLowerCase(), modifiers })
   }
 
@@ -283,14 +873,38 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
     image.addEventListener('wheel', handle, { passive: false })
     return () => image.removeEventListener('wheel', handle)
   }, [id, !!frame])
+
   const start = () => {
     const next = live.current.id ?? randomUUID()
     live.current.id = next
     live.current.error = false
     setId(next)
     setError('')
-    void send({ action: 'start', id: next })
+    setNotice('')
+    void send({ action: 'start', id: next, quality: live.current.quality })
   }
+
+  const hostIsMac = capabilities?.platform === 'darwin'
+  const primaryMod = hostIsMac ? 'cmd' : 'ctrl'
+  const modLabel = hostIsMac ? '⌘' : 'Ctrl+'
+
+  const sendShortcut = (keys: string[]) => {
+    if (capabilities?.hotkey) input({ type: 'hotkey', keys })
+    else {
+      const finalKey = keys[keys.length - 1]
+      const mods = keys
+        .slice(0, -1)
+        .filter((m): m is 'cmd' | 'ctrl' | 'alt' | 'shift' =>
+          ['cmd', 'ctrl', 'alt', 'shift'].includes(m),
+        )
+      if (finalKey) input({ type: 'key', key: finalKey, modifiers: mods })
+    }
+  }
+
+  const filteredApps = apps.filter(
+    (app) => !appFilter.trim() || app.name.toLowerCase().includes(appFilter.trim().toLowerCase()),
+  )
+
   if (!enabled)
     return (
       <p className="text-sm text-muted-foreground">
@@ -301,8 +915,11 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
   return (
     <section aria-label="Remote desktop" className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Primary display · Shared desktop · No audio, clipboard sync or file transfer. Enabling
-        control sends input to the host’s visible desktop.
+        Primary display · Shared desktop ·{' '}
+        {capabilities?.clipboard
+          ? 'Explicit clipboard sync & window switching via Cua Driver.'
+          : 'No audio or file transfer.'}{' '}
+        Enabling control sends input to the host’s visible desktop.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {!id ? (
@@ -324,20 +941,111 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
                       ? 'Controlling desktop'
                       : 'Viewing desktop'}
             </span>
+            {streaming && stats && (
+              <span className="rounded border bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
+                Live · {stats.codec.toUpperCase()} · {stats.fps} fps · {stats.transportMs} ms ·{' '}
+                {formatBytes(stats.frameBytes)}
+              </span>
+            )}
             <Button
               variant="outline"
               disabled={!connected || busy || stopping || !!error || locked || !frame}
-              onClick={() => void send({ action: 'control', id, enabled: !control })}
+              onClick={toggleControl}
             >
               {control ? 'Switch to view only' : 'Enable control'}
             </Button>
             <Button
               variant="outline"
               disabled={!connected || busy || stopping}
-              onClick={() => (frame || locked ? void send({ action: 'frame', id }) : start())}
+              onClick={refreshDesktop}
             >
               Refresh desktop
             </Button>
+            {frame && !locked && (
+              <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span>Quality</span>
+                <Select
+                  value={quality}
+                  onValueChange={(next) => changeQuality(next as RemoteDesktopQuality)}
+                >
+                  <SelectTrigger
+                    aria-label="Stream quality"
+                    className="h-7 w-auto gap-1.5 px-2 text-xs"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(['auto', 'sharp', 'balanced', 'low'] as const).map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {QUALITY_LABELS[option]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {frame && !locked && (
+              <>
+                <Button variant="outline" onClick={() => setZoom((z) => (z > 1 ? 1 : 1.75))}>
+                  {zoom > 1 ? `Fit (${Math.round(zoom * 100)}%)` : 'Zoom'}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const next = touchMode === 'direct' ? 'trackpad' : 'direct'
+                    setTouchMode(next)
+                    if (next === 'trackpad' && frame && !cursor)
+                      setCursor({ x: Math.round(frame.width / 2), y: Math.round(frame.height / 2) })
+                  }}
+                >
+                  {touchMode === 'trackpad' ? 'Trackpad on' : 'Trackpad'}
+                </Button>
+                {typeof document !== 'undefined' && document.fullscreenEnabled && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (document.fullscreenElement) void document.exitFullscreen()
+                      else void stageElement.current?.requestFullscreen().catch(() => {})
+                    }}
+                  >
+                    {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                  </Button>
+                )}
+              </>
+            )}
+            {(capabilities?.windows || capabilities?.apps) && !locked && (
+              <Button
+                variant="outline"
+                disabled={!connected || stopping}
+                onClick={() => {
+                  const next = !switcherOpen
+                  setSwitcherOpen(next)
+                  if (next) void loadSwitcher()
+                }}
+              >
+                Windows & apps
+              </Button>
+            )}
+            {capabilities?.clipboard && !locked && (
+              <>
+                <Button
+                  variant="outline"
+                  disabled={!connected || stopping}
+                  onClick={() => void pullClipboard()}
+                >
+                  Copy from host
+                </Button>
+                {control && (
+                  <Button
+                    variant="outline"
+                    disabled={!connected || stopping}
+                    onClick={() => void pushClipboard()}
+                  >
+                    Send clipboard
+                  </Button>
+                )}
+              </>
+            )}
             <Button
               variant="destructive"
               disabled={stopping || !connected}
@@ -348,6 +1056,88 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
           </>
         )}
       </div>
+      {notice && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {notice}
+        </p>
+      )}
+      {clipboardPreview !== null && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 p-2 text-xs">
+          <span className="font-medium">Host clipboard:</span>
+          <code className="max-w-full flex-1 overflow-x-auto whitespace-pre-wrap break-all select-text">
+            {clipboardPreview.slice(0, 1000)}
+          </code>
+          <Button variant="outline" onClick={() => setClipboardPreview(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+      {switcherOpen && (capabilities?.windows || capabilities?.apps) && (
+        <div className="space-y-3 rounded-lg border bg-card p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">Host windows & apps</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" disabled={switcherBusy} onClick={() => void loadSwitcher()}>
+                {switcherBusy ? 'Loading…' : 'Reload'}
+              </Button>
+              <Button variant="outline" onClick={() => setSwitcherOpen(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+          {capabilities?.windows && (
+            <div className="space-y-1.5">
+              <p className="text-muted-foreground">
+                Open windows ({windows.length})
+                {control ? ' — click to focus' : ' — enable control to switch'}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {windows.slice(0, 24).map((win) => (
+                  <Button
+                    key={`${win.pid}-${win.windowId ?? win.title}`}
+                    variant="outline"
+                    disabled={!control}
+                    onClick={() => void focusWindow(win)}
+                  >
+                    {win.app}
+                    {win.title && win.title !== win.app ? ` · ${win.title.slice(0, 32)}` : ''}
+                  </Button>
+                ))}
+                {!windows.length && !switcherBusy && (
+                  <span className="text-muted-foreground">No visible windows reported.</span>
+                )}
+              </div>
+            </div>
+          )}
+          {capabilities?.apps && (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-muted-foreground">Applications ({filteredApps.length})</span>
+                <input
+                  aria-label="Filter host apps"
+                  placeholder="Filter apps…"
+                  className="min-w-36 flex-1 rounded border bg-background px-2 py-1 text-xs"
+                  value={appFilter}
+                  onChange={(event) => setAppFilter(event.target.value)}
+                />
+              </div>
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                {filteredApps.slice(0, 40).map((app) => (
+                  <Button
+                    key={`${app.name}-${app.bundleId ?? app.launchPath ?? ''}`}
+                    variant="outline"
+                    disabled={!control}
+                    onClick={() => void launchApp(app)}
+                  >
+                    {app.running ? '● ' : ''}
+                    {app.name}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {locked && (
         <div className="space-y-2 rounded-md border bg-muted/30 p-3">
           <p role="status" className="text-sm">
@@ -385,138 +1175,404 @@ export function DesktopViewer({ request, connected, enabled, unlockUrl }: Deskto
         </p>
       )}
       {frame && (
-        <div className="overflow-hidden rounded-lg border bg-surface-l0">
-          <img
-            ref={imageElement}
-            src={frame.image}
-            width={frame.width}
-            height={frame.height}
-            alt="Remote primary display"
-            draggable={false}
-            tabIndex={control ? 0 : undefined}
-            className="mx-auto max-h-[65vh] max-w-full object-contain outline-offset-2"
-            onKeyDown={key}
-            onPointerDown={(event) => {
-              if (!control || event.button !== 0) return
-              event.preventDefault()
-              event.currentTarget.focus()
-              event.currentTarget.setPointerCapture(event.pointerId)
-              pointer.current = point(event)
-            }}
-            onPointerMove={(event) => {
-              if (pointer.current || !control || Date.now() - moveAt.current < 400) return
-              moveAt.current = Date.now()
-              input({ type: 'move', ...point(event) })
-            }}
-            onPointerUp={(event) => {
-              const from = pointer.current
-              pointer.current = null
-              if (!from || !control) return
-              const to = point(event)
-              if (Math.hypot(to.x - from.x, to.y - from.y) > 5) {
-                if (clickTimer.current) clearTimeout(clickTimer.current)
-                clickTimer.current = null
-                input({ type: 'drag', ...from, toX: to.x, toY: to.y })
-                return
+        <div
+          ref={stageElement}
+          className={`relative overflow-auto rounded-lg border bg-surface-l0 ${fullscreen ? 'flex h-screen w-screen items-center justify-center bg-black p-2' : ''}`}
+          onTouchStart={(event) => {
+            if (event.touches.length === 2) {
+              const [a, b] = [event.touches[0]!, event.touches[1]!]
+              pinchState.current = {
+                distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+                baseZoom: zoom,
               }
-              const previous = clickPoint.current
-              if (
-                clickTimer.current &&
-                previous &&
-                Math.hypot(to.x - previous.x, to.y - previous.y) < 10
-              ) {
-                clearTimeout(clickTimer.current)
-                clickTimer.current = null
-                input({ type: 'click', ...to, button: 'left', count: 2 })
-              } else {
-                if (clickTimer.current) {
-                  clearTimeout(clickTimer.current)
-                  if (previous) input({ type: 'click', ...previous, button: 'left', count: 1 })
+            }
+          }}
+          onTouchMove={(event) => {
+            if (event.touches.length === 2 && pinchState.current && touchMode === 'direct') {
+              const [a, b] = [event.touches[0]!, event.touches[1]!]
+              const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+              if (pinchState.current.distance > 10) {
+                const next = Math.max(
+                  1,
+                  Math.min(3.5, pinchState.current.baseZoom * (dist / pinchState.current.distance)),
+                )
+                setZoom(next)
+              }
+            }
+          }}
+          onTouchEnd={() => {
+            pinchState.current = null
+          }}
+        >
+          <div
+            className="relative mx-auto w-fit max-w-full"
+            style={zoom > 1 ? { width: `${Math.round(zoom * 100)}%`, maxWidth: 'none' } : undefined}
+          >
+            <img
+              ref={imageElement}
+              src={frame.image}
+              width={frame.width}
+              height={frame.height}
+              alt="Remote primary display"
+              draggable={false}
+              tabIndex={control ? 0 : undefined}
+              className={`mx-auto block object-contain outline-offset-2 ${fullscreen ? 'max-h-[94vh] max-w-[98vw]' : zoom > 1 ? 'w-full h-auto' : 'max-h-[75vh] max-w-full'}`}
+              onLoad={() => {
+                const ack = pendingAckRef.current
+                const ws = socketRef.current
+                if (ack && ws && ws.readyState === WebSocket.OPEN) {
+                  pendingAckRef.current = null
+                  ws.send(
+                    JSON.stringify({
+                      type: 'ack',
+                      sequence: ack.sequence,
+                      decodeMs: Math.max(0, Math.round(performance.now() - ack.receivedAt)),
+                    }),
+                  )
                 }
-                clickPoint.current = to
-                clickTimer.current = setTimeout(() => {
+              }}
+              onKeyDown={key}
+              onPointerDown={(event) => {
+                if (!control) return
+                if (event.pointerType === 'touch' && touchMode === 'trackpad') {
+                  event.preventDefault()
+                  event.currentTarget.focus()
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                  const active = trackpadTouch.current
+                  if (active && active.id !== event.pointerId) {
+                    active.twoFinger = true
+                    return
+                  }
+                  trackpadTouch.current = {
+                    id: event.pointerId,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    lastX: event.clientX,
+                    lastY: event.clientY,
+                    moved: false,
+                    startedAt: Date.now(),
+                    twoFinger: false,
+                    scrollAccum: 0,
+                  }
+                  return
+                }
+                if (event.button === 1) {
+                  event.preventDefault()
+                  const pt = point(event)
+                  const mods = modifiersFromEvent(event)
+                  input({
+                    type: 'click',
+                    ...pt,
+                    button: 'middle',
+                    count: 1,
+                    ...(mods.length ? { modifiers: mods } : {}),
+                  })
+                  return
+                }
+                if (event.button !== 0) return
+                event.preventDefault()
+                event.currentTarget.focus()
+                event.currentTarget.setPointerCapture(event.pointerId)
+                pointer.current = point(event)
+              }}
+              onPointerMove={(event) => {
+                if (
+                  event.pointerType === 'touch' &&
+                  touchMode === 'trackpad' &&
+                  trackpadTouch.current &&
+                  control &&
+                  frame
+                ) {
+                  const t = trackpadTouch.current
+                  if (t.id !== event.pointerId) return
+                  const dx = event.clientX - t.lastX
+                  const dy = event.clientY - t.lastY
+                  t.lastX = event.clientX
+                  t.lastY = event.clientY
+                  if (Math.hypot(event.clientX - t.startX, event.clientY - t.startY) > 6)
+                    t.moved = true
+                  if (t.twoFinger) {
+                    t.scrollAccum += dy
+                    if (Math.abs(t.scrollAccum) >= 28) {
+                      const dir = t.scrollAccum > 0 ? 'down' : 'up'
+                      t.scrollAccum = 0
+                      const pos = cursor ?? { x: frame.width / 2, y: frame.height / 2 }
+                      input({ type: 'scroll', x: pos.x, y: pos.y, direction: dir, amount: 2 })
+                    }
+                    return
+                  }
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  const scaleX = frame.width / Math.max(1, bounds.width)
+                  const scaleY = frame.height / Math.max(1, bounds.height)
+                  const speed = Math.hypot(dx, dy) > 10 ? 1.55 : 1.15
+                  setCursor((prev) => {
+                    const base = prev ?? { x: frame.width / 2, y: frame.height / 2 }
+                    const nx = Math.max(0, Math.min(frame.width - 1, base.x + dx * scaleX * speed))
+                    const ny = Math.max(0, Math.min(frame.height - 1, base.y + dy * scaleY * speed))
+                    if (Date.now() - moveAt.current >= 90) {
+                      moveAt.current = Date.now()
+                      input({ type: 'move', x: nx, y: ny })
+                    }
+                    return { x: nx, y: ny }
+                  })
+                  return
+                }
+                if (pointer.current || !control || Date.now() - moveAt.current < 160) return
+                moveAt.current = Date.now()
+                input({ type: 'move', ...point(event) })
+              }}
+              onPointerUp={(event) => {
+                if (
+                  event.pointerType === 'touch' &&
+                  touchMode === 'trackpad' &&
+                  trackpadTouch.current &&
+                  control &&
+                  frame
+                ) {
+                  const t = trackpadTouch.current
+                  if (t.id !== event.pointerId) return
+                  trackpadTouch.current = null
+                  if (!t.moved) {
+                    const pos = cursor ?? { x: frame.width / 2, y: frame.height / 2 }
+                    input({
+                      type: 'click',
+                      x: pos.x,
+                      y: pos.y,
+                      button: t.twoFinger ? 'right' : 'left',
+                      count: 1,
+                    })
+                  }
+                  return
+                }
+                const from = pointer.current
+                pointer.current = null
+                if (!from || !control) return
+                const to = point(event)
+                if (Math.hypot(to.x - from.x, to.y - from.y) > 5) {
+                  if (clickTimer.current) clearTimeout(clickTimer.current)
                   clickTimer.current = null
-                  input({ type: 'click', ...to, button: 'left', count: 1 })
-                }, 250)
-              }
-            }}
-            onPointerCancel={() => {
-              pointer.current = null
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault()
-              if (frame) {
-                const bounds = event.currentTarget.getBoundingClientRect()
-                input({
-                  type: 'click',
-                  x: Math.max(
-                    0,
-                    Math.min(
-                      frame.width - 1,
-                      ((event.clientX - bounds.left) * frame.width) / bounds.width,
-                    ),
-                  ),
-                  y: Math.max(
-                    0,
-                    Math.min(
-                      frame.height - 1,
-                      ((event.clientY - bounds.top) * frame.height) / bounds.height,
-                    ),
-                  ),
-                  button: 'right',
-                  count: 1,
-                })
-              }
-            }}
-          />
+                  clickPoint.current = null
+                  input({ type: 'drag', ...from, toX: to.x, toY: to.y })
+                  return
+                }
+                const mods = modifiersFromEvent(event)
+                const previous = clickPoint.current
+                if (
+                  clickTimer.current &&
+                  previous &&
+                  Math.hypot(to.x - previous.x, to.y - previous.y) < 10
+                ) {
+                  clearTimeout(clickTimer.current)
+                  const nextCount = Math.min(3, previous.count + 1) as 2 | 3
+                  if (nextCount === 3) {
+                    clickTimer.current = null
+                    clickPoint.current = null
+                    input({
+                      type: 'click',
+                      ...to,
+                      button: 'left',
+                      count: 3,
+                      ...(mods.length ? { modifiers: mods } : {}),
+                    })
+                  } else {
+                    clickPoint.current = { ...to, count: 2 }
+                    clickTimer.current = setTimeout(() => {
+                      clickTimer.current = null
+                      clickPoint.current = null
+                      input({
+                        type: 'click',
+                        ...to,
+                        button: 'left',
+                        count: 2,
+                        ...(mods.length ? { modifiers: mods } : {}),
+                      })
+                    }, 220)
+                  }
+                } else {
+                  if (clickTimer.current) {
+                    clearTimeout(clickTimer.current)
+                    if (previous)
+                      input({
+                        type: 'click',
+                        x: previous.x,
+                        y: previous.y,
+                        button: 'left',
+                        count: previous.count as 1 | 2,
+                      })
+                  }
+                  clickPoint.current = { ...to, count: 1 }
+                  clickTimer.current = setTimeout(() => {
+                    clickTimer.current = null
+                    clickPoint.current = null
+                    input({
+                      type: 'click',
+                      ...to,
+                      button: 'left',
+                      count: 1,
+                      ...(mods.length ? { modifiers: mods } : {}),
+                    })
+                  }, 250)
+                }
+              }}
+              onPointerCancel={() => {
+                pointer.current = null
+                trackpadTouch.current = null
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                if (frame) {
+                  const pt = point(event)
+                  const mods = modifiersFromEvent(event)
+                  input({
+                    type: 'click',
+                    ...pt,
+                    button: 'right',
+                    count: 1,
+                    ...(mods.length ? { modifiers: mods } : {}),
+                  })
+                }
+              }}
+            />
+            {touchMode === 'trackpad' && control && cursor && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-500/80 shadow"
+                style={{
+                  left: `${(cursor.x / Math.max(1, frame.width)) * 100}%`,
+                  top: `${(cursor.y / Math.max(1, frame.height)) * 100}%`,
+                }}
+              />
+            )}
+          </div>
         </div>
       )}
       {id && control && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            disabled={busy || !!error || !connected}
-            onClick={() => input({ type: 'key', key: 'tab' })}
-          >
-            Tab
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy || !!error || !connected}
-            onClick={() => input({ type: 'key', key: 'escape' })}
-          >
-            Escape
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy || !!error || !connected}
-            onClick={() => input({ type: 'scroll', direction: 'up', amount: 3 })}
-          >
-            Scroll up
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy || !!error || !connected}
-            onClick={() => input({ type: 'scroll', direction: 'down', amount: 3 })}
-          >
-            Scroll down
-          </Button>
-          <label className="flex min-w-40 flex-1 items-center gap-2 text-xs">
-            Text
-            <input
-              aria-label="Text for remote desktop"
-              className="min-w-0 flex-1 rounded border bg-background px-2 py-1.5"
-              value={text}
-              maxLength={4000}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </label>
-          <Button
-            disabled={!text || busy || !!error || !connected}
-            onClick={() => input({ type: 'text', text })}
-          >
-            Type text
-          </Button>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'tab' })}
+            >
+              Tab
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'escape' })}
+            >
+              Escape
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'scroll', direction: 'up', amount: 3 })}
+            >
+              Scroll up
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'scroll', direction: 'down', amount: 3 })}
+            >
+              Scroll down
+            </Button>
+            <label className="flex min-w-40 flex-1 items-center gap-2 text-xs">
+              Text
+              <input
+                aria-label="Text for remote desktop"
+                className="min-w-0 flex-1 rounded border bg-background px-2 py-1.5"
+                value={text}
+                maxLength={4000}
+                onChange={(event) => setText(event.target.value)}
+              />
+            </label>
+            <Button
+              disabled={!text || busy || !!error || !connected}
+              onClick={() => input({ type: 'text', text })}
+            >
+              Type text
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => sendShortcut([primaryMod, 'c'])}
+            >
+              {modLabel}C
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => sendShortcut([primaryMod, 'v'])}
+            >
+              {modLabel}V
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => sendShortcut([primaryMod, 'z'])}
+            >
+              {modLabel}Z
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => sendShortcut([primaryMod, 'a'])}
+            >
+              {modLabel}A
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => sendShortcut([hostIsMac ? 'cmd' : 'alt', 'tab'])}
+            >
+              Switch app
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'return' })}
+            >
+              Enter
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'backspace' })}
+            >
+              Backspace
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'left' })}
+            >
+              ←
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'up' })}
+            >
+              ↑
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'down' })}
+            >
+              ↓
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !!error || !connected}
+              onClick={() => input({ type: 'key', key: 'right' })}
+            >
+              →
+            </Button>
+          </div>
         </div>
       )}
     </section>

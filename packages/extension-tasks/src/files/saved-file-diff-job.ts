@@ -21,7 +21,7 @@ function runNext() {
     return
   }
   let completed = false
-  const timer = setTimeout(() => complete(null), 2000)
+  const timer = setTimeout(() => complete(null), 5000)
   function complete(diff: FileDiffMetadata | null) {
     if (completed) return
     completed = true

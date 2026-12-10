@@ -503,14 +503,14 @@ export function ComposerModelPicker({
     selectedAgent && !builtInAgentDefinition(selectedAgent.id) ? selectedAgent.name : ''
   const resolvedModelName =
     selectedCatalog.modelName || (value.model ? modelDisplayName(value.model) : '')
-  const triggerPrefix = [
+  const titlePrefix = [
     customAgentName,
     harnessLabel && harnessLabel !== customAgentName ? harnessLabel : '',
   ]
     .filter(Boolean)
     .join(' · ')
-  const triggerPrimary = resolvedModelName || triggerPrefix
-  const showTriggerPrefix = !!resolvedModelName && !!triggerPrefix
+  const triggerPrimary = resolvedModelName || customAgentName || harnessLabel
+  const showTriggerPrefix = !!resolvedModelName && !!customAgentName
   const effortText = effortLabel ? reasoningShortLabel(effortLabel) : ''
   const triggerTitle = modelSelection
     ? [
@@ -519,7 +519,7 @@ export function ComposerModelPicker({
       ]
         .filter(Boolean)
         .join(' · ')
-    : [triggerPrefix, resolvedModelName, settings ? effortText : ''].filter(Boolean).join(' · ')
+    : [titlePrefix, resolvedModelName, settings ? effortText : ''].filter(Boolean).join(' · ')
   return (
     <Popover.Root
       open={open}
@@ -585,7 +585,7 @@ export function ComposerModelPicker({
             ) : (
               <>
                 {showTriggerPrefix && (
-                  <span className="text-foreground/70">{triggerPrefix} · </span>
+                  <span className="text-foreground/70">{customAgentName} · </span>
                 )}
                 {triggerPrimary}
               </>

@@ -110,3 +110,36 @@ it('rejects unchanged data without a live baseline and never opts mutations in',
   await Effect.runPromise(mutate('/api/scm/work/issues/action', input, reply))
   expect(bodies).toEqual([input, input])
 })
+
+it('also applies conditional reads to repository pipeline endpoints', async () => {
+  const calls: unknown[] = []
+  const pipelinePage = { items: [] }
+  const pageSchema = mutableStruct({ items: Schema.Array(Schema.Unknown) })
+  const read = jiraReader({}, 'paired-runtime', (path, reqInput, schema) =>
+    Effect.sync(() => {
+      calls.push({ path, input: reqInput })
+      const query = decode(querySchema, reqInput)
+      return decode(
+        schema,
+        query.knownVersion
+          ? { unchanged: true, readVersion: query.knownVersion }
+          : { value: pipelinePage, readVersion: 'b'.repeat(64) },
+      )
+    }),
+  )
+  const repoInput = {
+    repositoryId: 'repo-1',
+    expectedReaderIdentity: 'gh-account',
+    expectedDestination: 'gh-dest',
+  }
+  const first = await Effect.runPromise(read('/api/scm/work/pipelines/list', repoInput, pageSchema))
+  const second = await Effect.runPromise(
+    read('/api/scm/work/pipelines/list', { ...repoInput, refresh: true }, pageSchema),
+  )
+  expect(second).toBe(first)
+  expect(calls).toHaveLength(2)
+  expect(calls[1]).toMatchObject({
+    path: '/api/scm/work/pipelines/list',
+    input: { conditional: true, refresh: true, knownVersion: 'b'.repeat(64) },
+  })
+})

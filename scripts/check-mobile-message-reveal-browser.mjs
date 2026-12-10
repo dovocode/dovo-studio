@@ -12,7 +12,8 @@ const special = {
   '../../runtime/preferences/app-preferences': `export const useCarMode=()=>false;export const useMobilePreferences=()=>({});export const formatTime=()=>'';`,
   '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../../ui/theme': `export const useTheme=()=>({colors:{},styles:{},reduceMotion:true});`,
-  '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;`,
+  '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=select=>select(window.runtime);export const sameRuntimeFields=()=>true;`,
+  '../../ui/controls/pill': `export const Pill=({label,onPress,testID})=><button data-testid={testID} onClick={onPress}>{label}</button>;`,
   '../../ui/content/text': `export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;`,
   '../../notifications/viewport-view': `import {createContext} from 'react';export const NotificationViewportContext=createContext(null);`,
 }
@@ -49,7 +50,7 @@ stubs.push({
 import {useImperativeHandle,useRef,useLayoutEffect} from 'react';export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
 export function View({children,ref,onLayout}){useImperativeHandle(ref,()=>({measureInWindow:callback=>callback(0,0,390,700)}),[]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{children}</div>}
 export const ScrollView=View;export const Pressable=({children,onPress})=><button onClick={onPress}>{children}</button>;export const ActivityIndicator=()=>null;
-export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout}){useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:()=>{}}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
+export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout,onScroll,onScrollBeginDrag,onScrollEndDrag,onViewableItemsChanged,maintainVisibleContentPosition}){window.listAnchor=maintainVisibleContentPosition;window.scrollUp=(y=500)=>{onViewableItemsChanged?.({viewableItems:data.map(item=>({item,isViewable:true}))});onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:0}}})};window.nativeDrift=y=>onScroll?.({nativeEvent:{contentOffset:{y}}});useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:({offset})=>window.offsets.push(offset)}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
 `,
 })
 const built = await bundleBrowser(
@@ -59,10 +60,10 @@ const built = await bundleBrowser(
       loader: 'tsx',
       contents: `
 import {createRoot} from 'react-dom/client';import {useState} from 'react';import {Conversation} from './apps/mobile/src/tasks/conversation/view';import {useConversationHistory} from './apps/mobile/src/tasks/conversation/state/use-conversation-history';import {requestMessageReveal} from './apps/mobile/src/tasks/conversation/message-reveal';
-window.scrolled=[];window.pages=[];
+window.scrolled=[];window.offsets=[];window.pages=[];
 const connections={a:{address:'http://a.lan',token:'first'},b:{address:'http://b.lan',token:'second'}};
 const live={id:'child',status:'review',messages:[{id:'m6',role:'assistant',text:'new'}],turns:[],historyBefore:'m6',historyRevision:1};
-function App(){const[owner,setOwner]=useState('a'),[connected,setConnected]=useState(true),[failure,setFailure]=useState(false);window.setOwner=setOwner;window.setConnected=setConnected;window.setFailure=setFailure;window.seek=(id,host=owner)=>requestMessageReveal(connections[host],'child',id);window.runtime={profile:{connection:connections[owner]},connection:connections[owner],connected,activeId:owner,snapshot:{workspace:{repositories:[]}},readCache:null,read:async(_,{before})=>{window.pages.push(owner+':'+before);if(failure)throw new Error('Page unavailable');const end=Number(before.slice(1));const start=Math.max(0,end-2);return {messages:Array.from({length:end-start},(_,i)=>({id:'m'+(start+i),role:'assistant',text:'old'})),turns:[],before:start?'m'+start:undefined,historyRevision:1}}};const history=useConversationHistory(live,true);window.conversation={history,task:history.task,legacyEvents:[],visible:true,followRequest:0,recentReady:true,onRecentLayout:()=>{}};return <Conversation/>}createRoot(document.getElementById('app')).render(<App/>);`,
+function App(){const[owner,setOwner]=useState('a'),[connected,setConnected]=useState(true),[failure,setFailure]=useState(false),[open,setOpen]=useState(true);window.setOwner=setOwner;window.setConnected=setConnected;window.setFailure=setFailure;window.setOpen=setOpen;window.seek=(id,host=owner)=>requestMessageReveal(connections[host],'child',id);window.runtime={profile:{connection:connections[owner]},connection:connections[owner],connected,activeId:owner,snapshot:{workspace:{repositories:[]}},readCache:null,read:async(_,{before})=>{window.pages.push(owner+':'+before);if(failure)throw new Error('Page unavailable');const end=Number(before.slice(1));const start=Math.max(0,end-2);return {messages:Array.from({length:end-start},(_,i)=>({id:'m'+(start+i),role:'assistant',text:'old'})),turns:[],before:start?'m'+start:undefined,historyRevision:1}}};const history=useConversationHistory(live,true);window.conversation={history,task:history.task,legacyEvents:[],visible:true,followRequest:0,recentReady:true,onRecentLayout:()=>{}};return open?<Conversation/>:null}createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -85,9 +86,50 @@ try {
   await page.setContent('<div id="app"></div>')
   await page.addScriptTag({ content: built.outputFiles[0].text })
   await page.waitForFunction(() => window.seek)
+  // Following starts at the bottom without MVCP anchoring on index 0 so new messages/header growth never push up.
+  assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  // Reopening a thread after scrolling up starts back at the bottom rather than restoring a stale mid-thread anchor.
+  await page.evaluate(() => window.scrollUp(520))
+  await page.getByTestId('Latest message').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.listAnchor), { minIndexForVisible: 0 })
+  await page.evaluate(() => {
+    window.scrolled = []
+    window.offsets = []
+    window.setOpen(false)
+  })
+  await page.evaluate(() => window.setOpen(true))
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.equal(await page.getByTestId('Latest message').count(), 0)
+  assert.deepEqual(await page.evaluate(() => window.scrolled), [])
+  assert.equal(await page.evaluate(() => window.listAnchor), undefined)
+  assert.equal(await page.evaluate(() => window.offsets.at(-1)), 0)
+  // Non-interactive native drift during reopen snaps back to offset 0.
+  await page.evaluate(() => {
+    window.offsets = []
+    window.nativeDrift(320)
+  })
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.deepEqual(await page.evaluate(() => window.offsets), [0])
   await page.evaluate(() => window.seek('m0'))
   await page.waitForFunction(() => window.scrolled.includes('m0'))
   assert.deepEqual(await page.evaluate(() => window.pages), ['a:m6', 'a:m4', 'a:m2'])
+  // Reopening normally after a search reveal starts back at the bottom.
+  await page.evaluate(() => {
+    window.scrolled = []
+    window.offsets = []
+    window.setOpen(false)
+  })
+  await page.evaluate(() => window.setOpen(true))
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.equal(await page.getByTestId('Latest message').count(), 0)
+  assert.deepEqual(await page.evaluate(() => window.scrolled), [])
+  assert.equal(await page.evaluate(() => window.offsets.at(-1)), 0)
   await page.evaluate(() => {
     window.scrolled = []
     window.seek('m3', 'b')

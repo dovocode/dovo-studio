@@ -87,7 +87,19 @@ const text = maxValue(Schema.String, 16000)
 const timeout = Schema.optional(
   Schema.Number.pipe(
     Schema.check(Schema.isInt()),
-    Schema.check(Schema.isBetween({ minimum: 0, maximum: 20000 })),
+    Schema.check(Schema.isBetween({ minimum: 0, maximum: 60000 })),
+  ),
+)
+const listLimit = Schema.optional(
+  Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
+  ),
+)
+const readLimit = Schema.optional(
+  Schema.Number.pipe(
+    Schema.check(Schema.isInt()),
+    Schema.check(Schema.isBetween({ minimum: 1, maximum: 50 })),
   ),
 )
 const page = Schema.optional(id)
@@ -98,12 +110,24 @@ export const studioThreadsCommandSchema = Schema.Union([
     questionId: id,
     answers: Schema.optional(questionAnswersSchema),
   }),
-  mutableStruct({ action: Schema.Literal('list'), query: Schema.optional(text), before: page }),
+  mutableStruct({
+    action: Schema.Literal('list'),
+    query: Schema.optional(text),
+    before: page,
+    repositoryId: Schema.optional(id),
+    status: Schema.optional(
+      Schema.Literals(['draft', 'running', 'review', 'done', 'failed', 'cancelled']),
+    ),
+    bot: Schema.optional(Schema.Boolean),
+    archived: Schema.optional(Schema.Boolean),
+    limit: listLimit,
+  }),
   mutableStruct({
     action: Schema.Literal('read'),
     id,
     before: page,
     detail: Schema.optional(Schema.Literals(['files', 'checkpoints', 'full'])),
+    limit: readLimit,
   }),
   mutableStruct({
     action: Schema.Literal('message'),
@@ -114,6 +138,13 @@ export const studioThreadsCommandSchema = Schema.Union([
   mutableStruct({
     action: Schema.Literals(['snapshot', 'watch', 'unwatch', 'stop', 'archive', 'unarchive']),
     id,
+  }),
+  mutableStruct({
+    action: Schema.Literal('snapshots'),
+    ids: Schema.Array(id).pipe(
+      Schema.check(Schema.isMinLength(1)),
+      Schema.check(Schema.isMaxLength(20)),
+    ),
   }),
   mutableStruct({ action: Schema.Literal('watches') }),
   mutableStruct({ action: Schema.Literal('search'), query: text, id: Schema.optional(id) }),
@@ -295,6 +326,9 @@ export const studioDiagnosticsCommandSchema = Schema.Union([
     scope: Schema.optional(id),
     before: page,
     toolsOnly: Schema.optional(Schema.Boolean),
+    kind: Schema.optional(maxValue(minValue(Schema.String, 1), 64)),
+    errorsOnly: Schema.optional(Schema.Boolean),
+    limit: listLimit,
   }),
   mutableStruct({
     action: Schema.Literal('event'),

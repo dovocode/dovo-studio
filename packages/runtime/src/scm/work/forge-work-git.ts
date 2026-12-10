@@ -134,6 +134,12 @@ export function workPage(cursor?: string) {
     cursor ?? '1',
   )
 }
+export type WorkflowYamlCache = {
+  get(key: string): string | undefined
+  set(key: string, value: string): void
+  delete?(key: string): void
+}
+
 export class GitForgeWork implements ForgeWorkProvider {
   private path: string
   constructor(
@@ -141,6 +147,7 @@ export class GitForgeWork implements ForgeWorkProvider {
     private provider: 'github' | 'gitea' | 'forgejo',
     private repository: string,
     private githubIssueGraphql = false,
+    private workflowYamlCache?: WorkflowYamlCache,
   ) {
     this.path = `${provider === 'github' ? '' : 'api/v1/'}repos/${repository.split('/').map(encodeURIComponent).join('/')}`
   }
@@ -523,14 +530,20 @@ export class GitForgeWork implements ForgeWorkProvider {
       page = workPage(cursor)
     const current = decode(run, await this.get(`actions/runs/${n}`))
     if (section === 'overview') return { run: this.normalizeRun(current), jobs: [] }
-    const { jobs: normalized, next } = await this.pipelineJobs(current, page, section)
-    let graph: ReturnType<typeof workflowGraph> | undefined
-    let graphNotice: string | undefined
-    if (section !== 'jobs' && this.provider === 'github' && current.path && current.head_sha) {
+    const needsGraph =
+      section !== 'jobs' &&
+      this.provider === 'github' &&
+      Boolean(current.path) &&
+      Boolean(current.head_sha)
+    const loadWorkflowSource = async (): Promise<{ source?: string; notice?: string }> => {
+      if (!needsGraph || !current.path || !current.head_sha) return {}
       try {
-        const path = current.path.split('@')[0]
+        const path = current.path.split('@')[0]!
         if (!path.startsWith('.github/workflows/') || path.split('/').includes('..'))
           throw new Error('Workflow path is unavailable')
+        const cacheKey = `${this.repository}\0${path}\0${current.head_sha}`
+        const cached = this.workflowYamlCache?.get(cacheKey)
+        if (cached !== undefined) return { source: cached }
         const file = decode(
           mutableStruct({ encoding: Schema.String, content: Schema.String }),
           await this.get(
@@ -539,7 +552,25 @@ export class GitForgeWork implements ForgeWorkProvider {
         )
         if (file.encoding !== 'base64' || file.content.length > 1_500_000)
           throw new Error('Workflow source is unavailable or too large')
-        graph = workflowGraph(Buffer.from(file.content, 'base64').toString('utf8'), normalized)
+        const decoded = Buffer.from(file.content, 'base64').toString('utf8')
+        this.workflowYamlCache?.set(cacheKey, decoded)
+        return { source: decoded }
+      } catch (error) {
+        const path = current.path.split('@')[0]
+        if (path)
+          this.workflowYamlCache?.delete?.(`${this.repository}\0${path}\0${current.head_sha}`)
+        return { notice: `Dependencies unavailable: ${errorMessage(error)}` }
+      }
+    }
+    const [{ jobs: normalized, next }, workflowSource] = await Promise.all([
+      this.pipelineJobs(current, page, section),
+      loadWorkflowSource(),
+    ])
+    let graph: ReturnType<typeof workflowGraph> | undefined
+    let graphNotice = workflowSource.notice
+    if (workflowSource.source !== undefined) {
+      try {
+        graph = workflowGraph(workflowSource.source, normalized)
       } catch (error) {
         graphNotice = `Dependencies unavailable: ${errorMessage(error)}`
       }
@@ -551,6 +582,7 @@ export class GitForgeWork implements ForgeWorkProvider {
     page: number,
     section?: ForgePipelineSection,
   ) {
+    const pageSize = this.provider === 'github' ? 100 : 50
     const jobsPath =
       section === 'jobs' && this.provider === 'github' && current.run_attempt
         ? `actions/runs/${current.id}/attempts/${current.run_attempt}/jobs`
@@ -561,7 +593,7 @@ export class GitForgeWork implements ForgeWorkProvider {
           ? []
           : { jobs: [] }
         : await this.get(
-            `${jobsPath}?${this.provider === 'github' ? 'per_page' : 'limit'}=50&page=${page}`,
+            `${jobsPath}?${this.provider === 'github' ? 'per_page' : 'limit'}=${pageSize}&page=${page}`,
           )
     const jobs =
       this.provider === 'forgejo'
@@ -591,7 +623,7 @@ export class GitForgeWork implements ForgeWorkProvider {
     }))
     return {
       jobs: normalized,
-      next: jobs.length === 50 && this.provider !== 'forgejo' ? String(page + 1) : undefined,
+      next: jobs.length === pageSize && this.provider !== 'forgejo' ? String(page + 1) : undefined,
     }
   }
   async actOnPipeline(input: ForgePipelineAction) {

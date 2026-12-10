@@ -9,12 +9,13 @@ import {
   syncInputSchema,
   type RuntimeSnapshot,
   type SyncFrame,
+  type SyncTicketRequest,
   type activitySchema,
 } from '@dovo/protocol'
 import type { Schema } from 'effect'
 import type { Services } from '../../services.js'
 import type { Activity } from '../../storage/activity.js'
-import { runtimeSnapshot } from './runtime-snapshot.js'
+import { reprojectRuntimeSnapshot, runtimeSnapshot } from './runtime-snapshot.js'
 import { memoryAttribution } from '../../diagnostics/memory-attribution.js'
 import { snapshotTag } from './body.js'
 
@@ -39,6 +40,7 @@ type View = {
   fieldUpdates: boolean
   incremental: boolean
   fileUpdates: boolean
+  collectionUpdates: boolean
   checkpointMetadata: boolean
   device: { id: string; owner: boolean }
   epoch: string
@@ -70,6 +72,8 @@ export function attachRuntimeSync(
   incremental = false,
   fileUpdates = false,
   checkpointMetadata = false,
+  collectionUpdates = false,
+  initialSync?: SyncTicketRequest,
 ) {
   let hub = hubs.get(services)
   if (!hub) {
@@ -88,6 +92,8 @@ export function attachRuntimeSync(
     incremental,
     fileUpdates,
     checkpointMetadata,
+    collectionUpdates,
+    initialSync,
   )
 }
 export async function disposeRuntimeSync(services: Services) {
@@ -100,14 +106,19 @@ class RuntimeSync {
   private views = new Map<string, View>()
   private timer?: ReturnType<typeof setTimeout>
   private wakeup?: ReturnType<typeof setTimeout>
+  private lastWake = 0
   private stopCommitted?: () => void
   private stopActivity?: () => void
   private wake() {
     if (this.controller.signal.aborted || this.wakeup) return
+    // Leading-edge flush after idle (>20ms) for sub-millisecond first-token/update delivery,
+    // while keeping trailing 20ms (50Hz) coalescing during rapid bursts.
+    const delay = Math.max(0, 20 - (Date.now() - this.lastWake))
     this.wakeup = setTimeout(() => {
       this.wakeup = undefined
+      this.lastWake = Date.now()
       this.tick()
-    }, 20)
+    }, delay)
     this.wakeup.unref()
   }
   private activityScopes = new Map<
@@ -132,8 +143,14 @@ class RuntimeSync {
   // construct a full-workspace baseline merely to discard most of its histories afterward.
   private projections = new Map<
     string,
-    { signature: string; checked: number; pending: Promise<RuntimeSnapshot> }
+    {
+      signature: string
+      checked: number
+      pending: Promise<RuntimeSnapshot>
+      resolved?: RuntimeSnapshot
+    }
   >()
+  private lastOwnerSnapshot?: { signature: string; checked: number; snapshot: RuntimeSnapshot }
   private projectionKey(view: View) {
     return JSON.stringify([
       view.taskIds && [...new Set(view.taskIds)].sort(),
@@ -165,6 +182,7 @@ class RuntimeSync {
     for (const projection of this.projections.values())
       pending.push(projection.pending.then(() => {}))
     this.projections.clear()
+    this.lastOwnerSnapshot = undefined
     await Promise.allSettled(pending)
   }
   private view(
@@ -177,19 +195,22 @@ class RuntimeSync {
     incremental = false,
     fileUpdates = false,
     checkpointMetadata = false,
+    collectionUpdates = false,
   ) {
     const device = this.services.devices.authenticate(token)
     const viewId = JSON.stringify([
       device.id,
-      fileUpdates
-        ? 'files'
-        : incremental
-          ? 'incremental'
-          : fieldUpdates
-            ? 'fields'
-            : compact
-              ? 'lean'
-              : 'legacy',
+      collectionUpdates
+        ? 'collections'
+        : fileUpdates
+          ? 'files'
+          : incremental
+            ? 'incremental'
+            : fieldUpdates
+              ? 'fields'
+              : compact
+                ? 'lean'
+                : 'legacy',
       taskIds ? [...taskIds].sort() : null,
       pagedHistory,
       settledLimit,
@@ -207,6 +228,7 @@ class RuntimeSync {
         fieldUpdates,
         incremental,
         fileUpdates,
+        collectionUpdates,
         checkpointMetadata,
         epoch: randomUUID(),
         token,
@@ -261,6 +283,8 @@ class RuntimeSync {
     incremental = false,
     fileUpdates = false,
     checkpointMetadata = false,
+    collectionUpdates = false,
+    initialSync?: SyncTicketRequest,
   ) {
     let current = this.view(
       token,
@@ -272,6 +296,7 @@ class RuntimeSync {
       incremental,
       fileUpdates,
       checkpointMetadata,
+      collectionUpdates,
     )
     clearTimeout(current.expiry)
     const client: Client = {
@@ -294,20 +319,7 @@ class RuntimeSync {
     let handling = Promise.resolve()
     let queued = 0
     let pendingWatch: { input: Schema.Schema.Type<typeof syncInputSchema> } | undefined
-    socket.on('message', (raw) => {
-      let input: Schema.Schema.Type<typeof syncInputSchema>
-      try {
-        this.services.devices.authenticate(token)
-        const buffer = Buffer.isBuffer(raw)
-          ? raw
-          : Array.isArray(raw)
-            ? Buffer.concat(raw)
-            : Buffer.from(raw)
-        input = decode(syncInputSchema, JSON.parse(buffer.toString('utf8')))
-      } catch {
-        socket.close(1008, 'Invalid sync request')
-        return
-      }
+    const enqueue = (input: Schema.Schema.Type<typeof syncInputSchema>) => {
       // Watch describes the complete desired selection. Replace obsolete pending work
       // without delaying the first request or crossing an ordered resume barrier.
       if (input.type === 'watch' && pendingWatch?.input.type === 'watch') {
@@ -347,6 +359,7 @@ class RuntimeSync {
                 incremental,
                 fileUpdates,
                 checkpointMetadata,
+                collectionUpdates,
               )
               if (nextView !== current) {
                 // The view's current snapshot is a valid predecessor only when
@@ -406,6 +419,7 @@ class RuntimeSync {
                               fieldUpdates,
                               incremental,
                               fileUpdates,
+                              collectionUpdates,
                             ),
                           } satisfies SyncFrame)
                         : ({
@@ -424,14 +438,14 @@ class RuntimeSync {
             }
             const details = new Set(input.detailScopes ?? [])
             const next = new Map<string, ActivityEvent[]>()
+            const nextVersions = new Map<string, number>()
             for (const scope of input.scopes) {
-              if (this.services.store.get().tasks.some((task) => task.id === scope))
-                next.set(
-                  scope,
-                  details.has(scope) === client.detailScopes.has(scope)
-                    ? (client.scopes.get(scope) ?? [])
-                    : [],
-                )
+              if (this.services.store.get().tasks.some((task) => task.id === scope)) {
+                const sameDetail = details.has(scope) === client.detailScopes.has(scope)
+                next.set(scope, sameDetail ? (client.scopes.get(scope) ?? []) : [])
+                const existingVersion = sameDetail ? client.activityVersions.get(scope) : undefined
+                if (existingVersion !== undefined) nextVersions.set(scope, existingVersion)
+              }
             }
             client.detailScopes = details
             for (const scope of client.scopes.keys()) if (!next.has(scope)) this.releaseScope(scope)
@@ -451,13 +465,14 @@ class RuntimeSync {
               entry.users++
             }
             client.scopes = next
-            client.activityVersions.clear()
+            client.activityVersions = nextVersions
             if (incremental && input.watchId !== undefined)
               this.send(
                 client,
                 JSON.stringify({ type: 'watch-ack', watchId: input.watchId } satisfies SyncFrame),
               )
-            this.wake()
+            if (client.ready && this.writable(client)) this.flushClientActivity(current, client)
+            else this.wake()
             return
           }
           if (client.resuming) return
@@ -513,7 +528,39 @@ class RuntimeSync {
           queued--
         }
       })
+    }
+    socket.on('message', (raw) => {
+      let input: Schema.Schema.Type<typeof syncInputSchema>
+      try {
+        this.services.devices.authenticate(token)
+        const buffer = Buffer.isBuffer(raw)
+          ? raw
+          : Array.isArray(raw)
+            ? Buffer.concat(raw)
+            : Buffer.from(raw)
+        input = decode(syncInputSchema, JSON.parse(buffer.toString('utf8')))
+      } catch {
+        socket.close(1008, 'Invalid sync request')
+        return
+      }
+      enqueue(input)
     })
+    if (initialSync) {
+      enqueue({
+        type: 'resume',
+        ...(initialSync.resume?.epoch !== undefined ? { epoch: initialSync.resume.epoch } : {}),
+        ...(initialSync.resume?.sequence !== undefined
+          ? { sequence: initialSync.resume.sequence }
+          : {}),
+      })
+      if (initialSync.scopes?.length) {
+        enqueue({
+          type: 'watch',
+          scopes: initialSync.scopes,
+          ...(initialSync.detailScopes?.length ? { detailScopes: initialSync.detailScopes } : {}),
+        })
+      }
+    }
     socket.on('close', () => {
       clearTimeout(timeout)
       for (const scope of client.scopes.keys()) this.releaseScope(scope)
@@ -530,6 +577,7 @@ class RuntimeSync {
         clearTimeout(this.wakeup)
         this.wakeup = undefined
         this.projections.clear()
+        this.lastOwnerSnapshot = undefined
       }
     })
     if (!this.timer) {
@@ -624,31 +672,75 @@ class RuntimeSync {
       projection.signature !== signature ||
       Date.now() - projection.checked >= 15000
     ) {
-      projection = {
+      const now = Date.now()
+      let reusableBase: RuntimeSnapshot | undefined
+      if (view.taskIds) {
+        if (
+          this.lastOwnerSnapshot &&
+          this.lastOwnerSnapshot.signature === signature &&
+          now - this.lastOwnerSnapshot.checked < 15000 &&
+          this.lastOwnerSnapshot.snapshot.revision === s.store.version()
+        ) {
+          reusableBase = this.lastOwnerSnapshot.snapshot
+        } else {
+          for (const sibling of this.projections.values()) {
+            if (
+              sibling.signature === signature &&
+              now - sibling.checked < 15000 &&
+              sibling.resolved &&
+              sibling.resolved.revision === s.store.version()
+            ) {
+              reusableBase = sibling.resolved
+              break
+            }
+          }
+        }
+      }
+      const nextProjection: {
+        signature: string
+        checked: number
+        pending: Promise<RuntimeSnapshot>
+        resolved?: RuntimeSnapshot
+      } = {
         signature,
-        checked: Date.now(),
+        checked: now,
         pending: memoryAttribution(s).measure('sync snapshot', () =>
           Effect.runPromise(
-            runtimeSnapshot(
-              s,
-              { id: 'owner', owner: true },
-              false,
-              view.taskIds,
-              view.pagedHistory,
-              view.settledLimit,
-              view.checkpointMetadata,
-            ),
+            reusableBase && view.taskIds
+              ? reprojectRuntimeSnapshot(
+                  s,
+                  reusableBase,
+                  view.taskIds,
+                  view.pagedHistory,
+                  view.settledLimit,
+                  view.checkpointMetadata,
+                )
+              : runtimeSnapshot(
+                  s,
+                  { id: 'owner', owner: true },
+                  false,
+                  view.taskIds,
+                  view.pagedHistory,
+                  view.settledLimit,
+                  view.checkpointMetadata,
+                ),
             {
               signal: this.controller.signal,
             },
           ),
         ),
       }
-      this.projections.set(key, projection)
-      const active = projection
-      projection.pending.catch(() => {
-        if (this.projections.get(key) === active) this.projections.delete(key)
-      })
+      projection = nextProjection
+      this.projections.set(key, nextProjection)
+      nextProjection.pending.then(
+        (resolved) => {
+          nextProjection.resolved = resolved
+          this.lastOwnerSnapshot = { signature, checked: now, snapshot: resolved }
+        },
+        () => {
+          if (this.projections.get(key) === nextProjection) this.projections.delete(key)
+        },
+      )
     }
     const common = await projection.pending
     const next = view.device.owner
@@ -686,6 +778,7 @@ class RuntimeSync {
           view.fieldUpdates,
           view.incremental,
           view.fileUpdates,
+          view.collectionUpdates,
         ),
       } satisfies SyncFrame),
     )
@@ -736,6 +829,61 @@ class RuntimeSync {
       })
     }
   }
+  private flushClientActivity(view: View, client: Client) {
+    for (const [scope, previous] of client.scopes) {
+      if (!this.writable(client)) break
+      const cached = this.activityScopes.get(scope)
+      if (!cached) continue
+      const revision = cached.watch.revision()
+      const initial = !client.activityVersions.has(scope)
+      if (!initial && client.activityVersions.get(scope) === revision) continue
+      if (cached.revision !== revision) {
+        cached.full = this.services.activity.list('', 'task-activity', 0, scope).events
+        cached.compact = undefined
+        cached.revision = revision
+      }
+      const events = client.detailScopes.has(scope)
+        ? cached.full
+        : (cached.compact ??= cached.compactEvents(cached.full))
+      const old = new Map(previous.map((event) => [event.id, event]))
+      const changed = events.filter((event) => {
+        const prior = old.get(event.id)
+        return (
+          !prior ||
+          event.payload !== prior.payload ||
+          event.summary !== prior.summary ||
+          event.time !== prior.time ||
+          event.kind !== prior.kind ||
+          event.scope !== prior.scope
+        )
+      })
+      if (
+        initial ||
+        changed.length ||
+        events.some((event, index) => event.id !== previous[index]?.id) ||
+        events.length !== previous.length
+      )
+        this.send(
+          client,
+          JSON.stringify(
+            view.compact && !initial
+              ? ({
+                  type: 'activity-delta',
+                  scope,
+                  delta: activityDelta(previous, events),
+                } satisfies SyncFrame)
+              : ({
+                  type: 'activity',
+                  scope,
+                  order: events.map((event) => event.id),
+                  events: changed,
+                } satisfies SyncFrame),
+          ),
+        )
+      client.scopes.set(scope, events)
+      client.activityVersions.set(scope, revision)
+    }
+  }
   private async publish(view: View, signature: string) {
     try {
       this.services.devices.authenticate(view.token)
@@ -752,59 +900,7 @@ class RuntimeSync {
       for (const client of view.clients) {
         if (!client.ready || !this.writable(client)) continue
         this.catchUp(view, client)
-        for (const [scope, previous] of client.scopes) {
-          if (!this.writable(client)) break
-          const cached = this.activityScopes.get(scope)
-          if (!cached) continue
-          const revision = cached.watch.revision()
-          const initial = !client.activityVersions.has(scope)
-          if (!initial && client.activityVersions.get(scope) === revision) continue
-          if (cached.revision !== revision) {
-            cached.full = this.services.activity.list('', 'task-activity', 0, scope).events
-            cached.compact = undefined
-            cached.revision = revision
-          }
-          const events = client.detailScopes.has(scope)
-            ? cached.full
-            : (cached.compact ??= cached.compactEvents(cached.full))
-          const old = new Map(previous.map((event) => [event.id, event]))
-          const changed = events.filter((event) => {
-            const previous = old.get(event.id)
-            return (
-              !previous ||
-              event.payload !== previous.payload ||
-              event.summary !== previous.summary ||
-              event.time !== previous.time ||
-              event.kind !== previous.kind ||
-              event.scope !== previous.scope
-            )
-          })
-          if (
-            initial ||
-            changed.length ||
-            events.some((event, index) => event.id !== previous[index]?.id) ||
-            events.length !== previous.length
-          )
-            this.send(
-              client,
-              JSON.stringify(
-                view.compact && !initial
-                  ? ({
-                      type: 'activity-delta',
-                      scope,
-                      delta: activityDelta(previous, events),
-                    } satisfies SyncFrame)
-                  : ({
-                      type: 'activity',
-                      scope,
-                      order: events.map((event) => event.id),
-                      events: changed,
-                    } satisfies SyncFrame),
-              ),
-            )
-          client.scopes.set(scope, events)
-          client.activityVersions.set(scope, revision)
-        }
+        this.flushClientActivity(view, client)
         // Application-level heartbeat works in both browser and React Native sockets.
         if (this.writable(client) && Date.now() - client.heartbeat >= 15000) {
           client.heartbeat = Date.now()

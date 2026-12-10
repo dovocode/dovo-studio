@@ -12,6 +12,7 @@ const pending = new Map<string, Promise<Tunnel>>()
 const attempts = new Map<string, AbortController>()
 let active = true
 let online = true
+let internetReachable: boolean | undefined
 let networkType: string | undefined
 let networkRoute: string | undefined
 let generation = 0
@@ -79,20 +80,27 @@ export function setPeerConnectionsAppState(state: string | null | undefined) {
 export function setPeerConnectionNetwork(state: {
   type?: string
   isConnected?: boolean
+  isInternetReachable?: boolean | null
   routeKey?: string
 }) {
   const route = typeof state.routeKey === 'string' ? state.routeKey : undefined
   const changedType =
     state.type !== undefined && networkType !== undefined && networkType !== state.type
   const changedRoute = route !== undefined && networkRoute !== undefined && route !== networkRoute
+  const reachable =
+    typeof state.isInternetReachable === 'boolean' ? state.isInternetReachable : undefined
+  const becameReachable = internetReachable === false && reachable === true
+  const lostReachability = reachable === false
   networkType = state.type ?? networkType
+  if (reachable !== undefined) internetReachable = reachable
+  else if (state.isConnected === false) internetReachable = false
   if (route !== undefined || changedType || state.isConnected === false) networkRoute = route
   const reconnected = !online && state.isConnected === true
   online = state.isConnected ?? online
   const changed = changedType || changedRoute
-  if (changed || state.isConnected === false) closePeerConnections()
-  else if (reconnected) publish()
-  return online && (changed || reconnected)
+  if (changed || state.isConnected === false || lostReachability) closePeerConnections()
+  else if (reconnected || becameReachable) publish()
+  return online && (changed || reconnected || becameReachable)
 }
 export function forgetPeerConnection(address: string) {
   configs.delete(address)

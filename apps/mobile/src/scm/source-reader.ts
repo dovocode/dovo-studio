@@ -2,32 +2,62 @@ import { jiraReader } from '@dovo/studio-core/jira-reads'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Effect } from 'effect'
 import { runClientEffect, startPolling } from '@dovo/client-runtime'
-import { forgeSourceIdentitySchema, RuntimeRequestError, type RuntimeProfile } from '@dovo/protocol'
+import {
+  forgeSourceIdentitySchema,
+  RuntimeRequestError,
+  type ForgeSourceIdentity,
+  type RuntimeProfile,
+} from '@dovo/protocol'
 import { useRuntime, type Runtime } from '../runtime/connection/provider'
 import { integrationDraftKey } from '../runtime/state/detail-drafts'
 import { mobileReaders } from './verified-reader'
 
 type SourceInput = { repositoryId?: string; jiraSourceId?: string; connectionId?: string }
 
+const inFlightDiscoveries = new WeakMap<
+  Runtime['readEffect'],
+  Map<string, Promise<ForgeSourceIdentity | undefined>>
+>()
+
 export function discoverReader(read: Runtime['readEffect'], key: string, input: SourceInput) {
-  return read('/api/scm/source/identity', input, forgeSourceIdentitySchema).pipe(
-    Effect.flatMap((identity) =>
-      Effect.try({
-        try: () => mobileReaders.remember(key, identity),
-        catch: (error) => (error instanceof Error ? error : new Error(String(error))),
-      }),
-    ),
-    Effect.catch((error) =>
-      // Legacy runtimes remain readable, but missing identity never authorizes failover.
-      error instanceof RuntimeRequestError &&
-      (error.status === 501 || (error.status === 404 && error.message === 'Endpoint not found')) &&
-      !mobileReaders.identity(key)
-        ? Effect.succeed(undefined)
-        : Effect.sync(() => mobileReaders.unavailable(key)).pipe(
-            Effect.andThen(Effect.fail(error)),
+  return Effect.tryPromise({
+    try: () => {
+      let perReader = inFlightDiscoveries.get(read)
+      if (!perReader) {
+        perReader = new Map()
+        inFlightDiscoveries.set(read, perReader)
+      }
+      const flightKey = `${key}\0${input.repositoryId ?? ''}\0${input.jiraSourceId ?? ''}\0${input.connectionId ?? ''}`
+      const existing = perReader.get(flightKey)
+      if (existing) return existing
+      const promise = runClientEffect(
+        read('/api/scm/source/identity', input, forgeSourceIdentitySchema).pipe(
+          Effect.flatMap((identity) =>
+            Effect.try({
+              try: () => mobileReaders.remember(key, identity),
+              catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+            }),
           ),
-    ),
-  )
+          Effect.catch((error) =>
+            // Legacy runtimes remain readable, but missing identity never authorizes failover.
+            error instanceof RuntimeRequestError &&
+            (error.status === 501 ||
+              (error.status === 404 && error.message === 'Endpoint not found')) &&
+            !mobileReaders.identity(key)
+              ? Effect.succeed(undefined)
+              : Effect.sync(() => mobileReaders.unavailable(key)).pipe(
+                  Effect.andThen(Effect.fail(error)),
+                ),
+          ),
+        ),
+      ).finally(() => {
+        if (perReader.get(flightKey) === promise) perReader.delete(flightKey)
+      })
+      perReader.set(flightKey, promise)
+      return promise
+    },
+    catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+  })
 }
 
 export function verifiedSourceRead(
