@@ -156,7 +156,7 @@ export default function GeneralSettings() {
         </SettingRow>
         <SettingRow
           label="Browser workspace"
-          description="A shared browser with vertical tabs, profiles, bookmarks and page-to-thread actions. Experimental and off by default; thread previews stay available."
+          description="A shared browser with vertical tabs, profiles, bookmarks and page-to-thread actions. On by default; turn off to hide it while keeping thread previews available."
         >
           <Toggle
             label="Enable experimental Browser"

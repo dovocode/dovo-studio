@@ -202,7 +202,7 @@ const defaults: MobilePreferences = {
   pullProjectVisibility: {},
   keepScreenOn: false,
   inAppNotifications: true,
-  browserWorkspaceEnabled: false,
+  browserWorkspaceEnabled: true,
   terminalWorkspaceEnabled: true,
   unifiedWorkspaceEnabled: false,
   unifiedWorkspaceActive: false,

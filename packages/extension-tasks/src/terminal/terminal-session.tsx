@@ -283,6 +283,16 @@ export function TerminalSession({
   useEffect(() => {
     if (active && focusRequest) terminalRef.current?.focus()
   }, [active, focusRequest])
+  useEffect(() => {
+    if (!active) return
+    const handleFocusTerminal = (event: Event) => {
+      if (!terminalRef.current) return
+      event.preventDefault()
+      terminalRef.current.focus()
+    }
+    window.addEventListener('dovo:focus-terminal', handleFocusTerminal)
+    return () => window.removeEventListener('dovo:focus-terminal', handleFocusTerminal)
+  }, [active])
   const currentMenu = () => {
     const context = menuContext.current
     return context &&

@@ -101,3 +101,25 @@ export {
   AgentFeedbackApprovalCard,
   type WelcomeCliCheckItem,
 } from './dialogs/welcome-cli-setup'
+export {
+  VerifiedElicitationBadge,
+  PromptCancellationBanner,
+  PluginConnectCard,
+  AccountSwitchShimmerDivider,
+  LiveToolElapsedBadge,
+  TurnMetadataToolCardsStrip,
+  PinnedChatPlanCard,
+  UnifiedVoiceDictationPill,
+  ForkConversationButton,
+  HarnessLockReasonFooter,
+} from './chat/round3-4-chat-cards'
+export {
+  DailyApiSpendChip,
+  MultiRepoMarketplacePanel,
+  LocalModelDiscoveryPanel,
+  DiagnosticsAndPhoneHandoffPanel,
+  ProxyAndBridgeSettingsPanel,
+  LarkConnectorPanel,
+  WebFetchAndSkillLayoutPanel,
+} from './dialogs/round3-4-settings-panels'
+export { shouldBypassTerminalMouseReporting } from './terminal/shift-selection'

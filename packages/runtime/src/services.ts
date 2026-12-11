@@ -108,6 +108,8 @@ import { ThreadGroupStore } from './storage/thread-groups.js'
 import { SessionGrantStore } from './agents/execution/session-grants.js'
 import { GuestShareStore } from './storage/guest-shares.js'
 import { AgentFeedbackStore } from './storage/agent-feedback.js'
+import { TabSnapshotDiffStore, WorkflowEnhancementStore } from './jobs/gate-and-workflows.js'
+import { Round34RuntimeStore } from './runtime-round3-4.js'
 import { applyRuntimeOomProtection } from './diagnostics/oom-protect.js'
 import { TerminalAccountFailoverCoordinator } from './terminal/account-failover.js'
 import { OutputSecretScrubber } from './agents/execution/secret-scrubber.js'
@@ -468,6 +470,9 @@ export function createServices(
   const sessionGrants = new SessionGrantStore()
   const guestShares = new GuestShareStore(db)
   const agentFeedback = new AgentFeedbackStore(db)
+  const workflowEnhancements = new WorkflowEnhancementStore(db)
+  const tabSnapshotDiffs = new TabSnapshotDiffStore()
+  const round34 = new Round34RuntimeStore(db)
   if (preferences.get().oomProtectRuntime) {
     applyRuntimeOomProtection()
   }
@@ -924,6 +929,9 @@ export function createServices(
     sessionGrants,
     guestShares,
     agentFeedback,
+    workflowEnhancements,
+    tabSnapshotDiffs,
+    round34,
     terminalFailover,
     secretScrubber,
     browserTakeover,
@@ -1121,6 +1129,9 @@ export interface Services {
   sessionGrants: SessionGrantStore
   guestShares: GuestShareStore
   agentFeedback: AgentFeedbackStore
+  workflowEnhancements: WorkflowEnhancementStore
+  tabSnapshotDiffs: TabSnapshotDiffStore
+  round34: Round34RuntimeStore
   terminalFailover: TerminalAccountFailoverCoordinator
   secretScrubber: OutputSecretScrubber
   browserTakeover: BrowserTakeoverRegistry

@@ -246,9 +246,24 @@ app.once('will-quit', () => threadWindows.dispose())
 let mainWindow: BrowserWindow | undefined
 let mainWindowReady: Promise<void> = Promise.resolve()
 queueExternalLinks(process.argv.slice(1))
+const reuseOrCreateMainWindowForDeepLink = () => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    const existing = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed())
+    if (existing) {
+      mainWindow = existing
+    } else if (app.isReady()) {
+      createWindow()
+    }
+  }
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  if (!mainWindow.isVisible()) mainWindow.show()
+  mainWindow.focus()
+}
 const deliverExternalLinks = () => {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
+  if (!mainWindow.isVisible()) mainWindow.show()
   const window = mainWindow
   void flushExternalLinks(window, (url) => browserBridge.openRoutedLink(window, url)).catch(
     (error: unknown) => console.error('Could not open the external browser link.', error),
@@ -257,7 +272,7 @@ const deliverExternalLinks = () => {
 app.on('open-url', (event, url) => {
   event.preventDefault()
   queueExternalLinks([url])
-  if (app.isReady() && (!mainWindow || mainWindow.isDestroyed())) createWindow()
+  reuseOrCreateMainWindowForDeepLink()
   deliverExternalLinks()
 })
 ipcMain.handle('clipboard:write-text', async (event, text: unknown) => {
@@ -404,9 +419,7 @@ function createWindow(): void {
 
 app.on('second-instance', (_event, args) => {
   queueExternalLinks(args.slice(1))
-  if (app.isReady() && (!mainWindow || mainWindow.isDestroyed())) createWindow()
-  if (mainWindow?.isMinimized()) mainWindow.restore()
-  mainWindow?.focus()
+  reuseOrCreateMainWindowForDeepLink()
   deliverExternalLinks()
 })
 

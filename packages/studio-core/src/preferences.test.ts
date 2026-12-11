@@ -539,23 +539,23 @@ it('falls back from invalid accessibility values independently', async () => {
   })
 })
 
-it('keeps the experimental Browser disabled until explicitly enabled', async () => {
+it('enables the Browser workspace by default and persists turning it off or on', async () => {
   const saved = storage()
   vi.stubGlobal('localStorage', saved)
   const { readAppPreferences, updateAppPreferences } = await import('./preferences')
-  expect(readAppPreferences().browserWorkspaceEnabled).toBe(false)
-  updateAppPreferences({ browserWorkspaceEnabled: true })
   expect(readAppPreferences().browserWorkspaceEnabled).toBe(true)
-  expect(JSON.parse(saved.getItem('dovo.app-preferences.v1')!).browserWorkspaceEnabled).toBe(true)
   updateAppPreferences({ browserWorkspaceEnabled: false })
   expect(readAppPreferences().browserWorkspaceEnabled).toBe(false)
+  expect(JSON.parse(saved.getItem('dovo.app-preferences.v1')!).browserWorkspaceEnabled).toBe(false)
+  updateAppPreferences({ browserWorkspaceEnabled: true })
+  expect(readAppPreferences().browserWorkspaceEnabled).toBe(true)
 })
 it('keeps the unified workspace opt-in and persists it independently from Browser', async () => {
   const saved = storage()
   vi.stubGlobal('localStorage', saved)
   const { readAppPreferences, updateAppPreferences } = await import('./preferences')
   expect(readAppPreferences().unifiedWorkspaceEnabled).toBe(false)
-  updateAppPreferences({ unifiedWorkspaceEnabled: true })
+  updateAppPreferences({ browserWorkspaceEnabled: false, unifiedWorkspaceEnabled: true })
   expect(readAppPreferences().unifiedWorkspaceEnabled).toBe(true)
   expect(readAppPreferences().browserWorkspaceEnabled).toBe(false)
   expect(JSON.parse(saved.getItem('dovo.app-preferences.v1')!).unifiedWorkspaceEnabled).toBe(true)

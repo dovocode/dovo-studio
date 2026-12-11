@@ -8,6 +8,7 @@ import {
   mcpGatewayServerSchema,
   mcpGatewayUpsertSchema,
   normalizeMcpGatewayId,
+  substituteHeaderCredentialPlaceholders,
   type McpGatewayServer,
   type McpGatewayUpsert,
   type McpImportCandidate,
@@ -328,17 +329,22 @@ export class McpGatewayStore {
     headers: Record<string, string | string[] | undefined>
     body?: Buffer
     resolveCredential: (server: McpGatewayServer) => Promise<string | undefined>
+    fileCredentialPlaceholders?: Readonly<Record<string, string>>
   }): Promise<{ status: number; headers: Record<string, string>; body: Buffer }> {
     const server = this.get(input.serverId)
     if (!server || !server.enabled) {
       throw new HttpError(404, `MCP gateway server "${input.serverId}" is not available.`)
     }
     const forwardHeaders: Record<string, string> = {}
+    let incomingAuth = ''
     for (const [k, v] of Object.entries(input.headers)) {
       const lower = k.toLowerCase()
+      if (lower === 'authorization') {
+        incomingAuth = typeof v === 'string' ? v : Array.isArray(v) ? (v[0] ?? '') : ''
+        continue
+      }
       if (
         lower === 'host' ||
-        lower === 'authorization' ||
         lower === 'cookie' ||
         lower === 'connection' ||
         lower === 'content-length'
@@ -347,7 +353,16 @@ export class McpGatewayStore {
       if (typeof v === 'string') forwardHeaders[k] = v
       else if (Array.isArray(v) && v.length) forwardHeaders[k] = v.join(', ')
     }
-    if (server.authSource !== 'none') {
+    if (incomingAuth && input.fileCredentialPlaceholders) {
+      const rewritten = substituteHeaderCredentialPlaceholders(
+        incomingAuth,
+        input.fileCredentialPlaceholders,
+      )
+      if (rewritten.rewritten) {
+        forwardHeaders.Authorization = rewritten.authorization
+      }
+    }
+    if (server.authSource !== 'none' && !forwardHeaders.Authorization) {
       const secret = await input.resolveCredential(server)
       if (!secret) {
         throw new HttpError(

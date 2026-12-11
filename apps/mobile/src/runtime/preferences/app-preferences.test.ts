@@ -560,7 +560,7 @@ it('restores accessibility choices independently and keeps older saved settings'
   })
 })
 
-it('keeps Browser experimental and disabled until this device opts in', async () => {
+it('enables Browser and Terminal workspaces by default and persists turning them off', async () => {
   let saved: string | null = null
   storage.getItem = async () => saved
   storage.setItem = async (value) => {
@@ -568,12 +568,14 @@ it('keeps Browser experimental and disabled until this device opts in', async ()
   }
   const preferences = await loadPreferences()
   await preferences.preferencesReady
-  expect(preferences.readMobilePreferences().browserWorkspaceEnabled).toBe(false)
-  preferences.updateMobilePreferences({ browserWorkspaceEnabled: true })
-  await vi.waitFor(() => expect(JSON.parse(saved ?? '{}').browserWorkspaceEnabled).toBe(true))
+  expect(preferences.readMobilePreferences().browserWorkspaceEnabled).toBe(true)
+  expect(preferences.readMobilePreferences().terminalWorkspaceEnabled).toBe(true)
+  preferences.updateMobilePreferences({ browserWorkspaceEnabled: false })
+  await vi.waitFor(() => expect(JSON.parse(saved ?? '{}').browserWorkspaceEnabled).toBe(false))
   const reopened = await loadPreferences()
   await reopened.preferencesReady
-  expect(reopened.readMobilePreferences().browserWorkspaceEnabled).toBe(true)
+  expect(reopened.readMobilePreferences().browserWorkspaceEnabled).toBe(false)
+  expect(reopened.readMobilePreferences().terminalWorkspaceEnabled).toBe(true)
 })
 
 it('defaults skin to none, persists opt-in skins, and falls back for unknown saved skins', async () => {

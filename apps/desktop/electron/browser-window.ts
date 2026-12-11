@@ -18,14 +18,17 @@ export function registerBrowserWindows(rendererPath: string, preload: string) {
   let quitting = false
   const create = async (pageOnly = false, transient = false) => {
     const settings = readLocalSettingsSection('app')
-    if (
+    const browserEnabled =
       !settings ||
       typeof settings !== 'object' ||
-      !(
-        ('browserWorkspaceEnabled' in settings && settings.browserWorkspaceEnabled === true) ||
-        ('unifiedWorkspaceEnabled' in settings && settings.unifiedWorkspaceEnabled === true)
-      )
-    )
+      !('browserWorkspaceEnabled' in settings) ||
+      settings.browserWorkspaceEnabled !== false
+    const unifiedEnabled =
+      !!settings &&
+      typeof settings === 'object' &&
+      'unifiedWorkspaceEnabled' in settings &&
+      settings.unifiedWorkspaceEnabled === true
+    if (!browserEnabled && !unifiedEnabled)
       throw new Error(
         'Enable experimental Browser in Settings → General before opening a browser window.',
       )

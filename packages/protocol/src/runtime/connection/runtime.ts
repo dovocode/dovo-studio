@@ -568,6 +568,44 @@ export const snapshotSchema = mutableStruct({
   prReferencesSupported: Schema.optional(Schema.Literal(true)),
   /** Re-home scheduled routines/automations to another thread. */
   routineMoveTargetSupported: Schema.optional(Schema.Literal(true)),
+  /** Zero-token pre-flight gate scripts on routines + tab snapshot diffing. */
+  gateScriptsSupported: Schema.optional(Schema.Literal(true)),
+  /** Preview proxy own-port/origin/sandbox hardening, git remote `--` guards, and UTF-16 output protection. */
+  previewProxyHardeningSupported: Schema.optional(Schema.Literal(true)),
+  /** Cache-preserving deferred MCP tool search without mutating static tools[]. */
+  deferredToolSearchSupported: Schema.optional(Schema.Literal(true)),
+  /** Server-verified elicitation requester identity & explicit prompt-card cancellation reasons. */
+  verifiedElicitationRequesterSupported: Schema.optional(Schema.Literal(true)),
+  /** Resumable failed/stopped multi-step workflows and derived run wait states. */
+  workflowResumeAndWaitStateSupported: Schema.optional(Schema.Literal(true)),
+  /** Code Mode self-correcting schema errors, hard timeouts, and shell truncation flag. */
+  codeModeDiagnosticsSupported: Schema.optional(Schema.Literal(true)),
+  /** In-place automation updates preserving state/run count + custom event sources. */
+  inPlaceAutomationUpdateSupported: Schema.optional(Schema.Literal(true)),
+  /** In-chat plugin/MCP search & one-click connect card. */
+  inChatPluginConnectSupported: Schema.optional(Schema.Literal(true)),
+  /** Multi-repo extension/skill marketplaces with isolated errors and explicit trust gates. */
+  multiRepoMarketplaceSupported: Schema.optional(Schema.Literal(true)),
+  /** Detached PTY 512 KiB replay ring buffer & session metadata. */
+  ptyReplayRingBufferSupported: Schema.optional(Schema.Literal(true)),
+  /** File-backed credential placeholders in MCP Gateway Bearer & Basic auth headers. */
+  gatewayHeaderPlaceholdersSupported: Schema.optional(Schema.Literal(true)),
+  /** Shared-prefix thread & Bot conversation forking. */
+  conversationForkSupported: Schema.optional(Schema.Literal(true)),
+  /** Auto-discovery of local Ollama/LM Studio/llama.cpp/vLLM servers. */
+  localModelDiscoverySupported: Schema.optional(Schema.Literal(true)),
+  /** Guardian recorded-transcript policy audit & compact turn metadata tool cards. */
+  guardianTranscriptAuditSupported: Schema.optional(Schema.Literal(true)),
+  /** One-click secret-redacted diagnostics export & browser-to-phone pairing handoff. */
+  redactedDiagnosticsExportSupported: Schema.optional(Schema.Literal(true)),
+  /** Speculative transport pre-warm & custom request headers helper. */
+  customHeadersHelperSupported: Schema.optional(Schema.Literal(true)),
+  /** WebSocket HTTPS_PROXY & dynamic stdio/TCP device bridge. */
+  proxyBridgeSupported: Schema.optional(Schema.Literal(true)),
+  /** Feishu/Lark Bot connector & normalizer. */
+  larkConnectorSupported: Schema.optional(Schema.Literal(true)),
+  /** Per-model skill catalog layout, WebFetch allow-list auto-skip & harness lock reason. */
+  webFetchPolicyAndLayoutSupported: Schema.optional(Schema.Literal(true)),
   botExternalTrustSupported: Schema.optional(Schema.Literal(true)),
   botAccessRequests: Schema.optional(mutableArray(botAccessRequestSchema)),
   /** Agent- and human-updated live milestone checkpoints on threads (`task_checkpoint`). */

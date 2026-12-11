@@ -356,6 +356,22 @@ export const ComposerEditor = memo(function ComposerEditor({
     mentions.onKeyDown(event)
     if (
       !event.defaultPrevented &&
+      !draft &&
+      !suggestion &&
+      event.key === 'Tab' &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      const focusEvent = new CustomEvent('dovo:focus-terminal', { cancelable: true })
+      if (!window.dispatchEvent(focusEvent)) {
+        event.preventDefault()
+        return
+      }
+    }
+    if (
+      !event.defaultPrevented &&
       !submitBusy &&
       event.key === 'Enter' &&
       event.altKey &&

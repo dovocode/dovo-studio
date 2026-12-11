@@ -294,7 +294,7 @@ export const defaultAppPreferences: AppPreferences = {
   lastThreadId: null,
   showIssues: true,
   showJira: true,
-  browserWorkspaceEnabled: false,
+  browserWorkspaceEnabled: true,
   unifiedWorkspaceEnabled: false,
   unifiedWorkspaceHideNormalModes: false,
   browserAutoSettleMinutes: 0,

@@ -343,7 +343,6 @@ export function Composer({
     },
     [setCaret],
   )
-  const type = useCallback((text: string) => draft.update(text, 'keyboard'), [draft.update])
   const meter = contextMeter(task)
   const nextPrompt = useNextPrompt({
     task,
@@ -360,6 +359,22 @@ export function Composer({
     scope: actions.threadScope,
     request: call,
   })
+  const type = useCallback(
+    (text: string) => {
+      if (
+        !task.bot &&
+        nextPrompt.text &&
+        draft.text.length === 0 &&
+        (text === ' ' || text === '\t')
+      ) {
+        draft.update(nextPrompt.text, 'keyboard')
+        nextPrompt.dismiss()
+        return
+      }
+      draft.update(text, 'keyboard')
+    },
+    [draft, nextPrompt, task.bot],
+  )
   const asideCurrent = useOperationGuard(JSON.stringify([activeId, task.id, draft.key]))
   const askAside = async (text: string) => {
     if (

@@ -41,7 +41,23 @@ it('uses the default search safely when saved preferences are absent or invalid'
   }
 })
 
-it('applies website profile routing when only unified workspace is enabled', () => {
+it('applies website profile routing by default and respects explicit opt-out unless unified workspace is on', () => {
+  settings.value = {
+    browserProfiles: [
+      { id: 'default', name: 'Default' },
+      { id: 'work', name: 'Work', linkDomains: ['work.lan'] },
+    ],
+  }
+  expect(websiteLinkProfile('default', 'http://work.lan/page')).toBe('work')
+  settings.value = {
+    browserWorkspaceEnabled: false,
+    unifiedWorkspaceEnabled: false,
+    browserProfiles: [
+      { id: 'default', name: 'Default' },
+      { id: 'work', name: 'Work', linkDomains: ['work.lan'] },
+    ],
+  }
+  expect(websiteLinkProfile('default', 'http://work.lan/page')).toBeUndefined()
   settings.value = {
     browserWorkspaceEnabled: false,
     unifiedWorkspaceEnabled: true,

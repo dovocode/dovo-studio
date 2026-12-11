@@ -1,0 +1,269 @@
+import { useState } from 'react'
+import {
+  planWorkflowResume,
+  type AutomationRunWaiting,
+  type CustomEventSource,
+  type GateScriptConfig,
+  type WorkflowNodeExecution,
+} from '@dovo/protocol'
+import { Button } from '@dovo/studio-ui'
+
+/** #1: Zero-token pre-flight gate script editor for scheduled automations and routines. */
+export function GateScriptEditor({
+  supported,
+  value,
+  onChange,
+}: {
+  supported: boolean
+  value: GateScriptConfig
+  onChange: (next: GateScriptConfig) => void
+}) {
+  if (!supported) {
+    return (
+      <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+        Pre-flight gate scripts require an updated Dovo runtime. This routine will run normally
+        without a gate script.
+      </div>
+    )
+  }
+
+  return (
+    <section
+      aria-label="Pre-flight gate script"
+      className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h4 className="font-medium text-foreground">Zero-token pre-flight gate script</h4>
+          <p className="text-[11px] text-muted-foreground">
+            Exit 0 to run the agent, or non-zero to skip without spending tokens. Persist cursor
+            state in{' '}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">
+              $DOVO_GATE_STATE_FILE
+            </code>
+            .
+          </p>
+        </div>
+        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          Timeout (s)
+          <input
+            aria-label="Gate script timeout seconds"
+            type="number"
+            min={5}
+            max={300}
+            value={value.gateTimeoutSeconds ?? 30}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                gateTimeoutSeconds: Math.max(5, Math.min(300, Number(event.target.value) || 30)),
+              })
+            }
+            className="w-16 rounded border border-input bg-background px-1.5 py-0.5 text-right font-mono text-xs text-foreground"
+          />
+        </label>
+      </div>
+      <textarea
+        aria-label="Pre-flight gate script"
+        rows={3}
+        placeholder="gh pr list --state open --json number | jq -e 'length > 0'"
+        value={value.gateScript ?? ''}
+        onChange={(event) =>
+          onChange({
+            ...value,
+            gateScript: event.target.value,
+          })
+        }
+        className="w-full rounded-md border border-input bg-background p-2 font-mono text-[11px] text-foreground placeholder:text-muted-foreground"
+      />
+    </section>
+  )
+}
+
+/** #6: Derived wait-state pill + one-click Resume button for failed/stopped multi-step workflows. */
+export function WorkflowWaitAndResumeBar({
+  supported,
+  runId,
+  runStatus,
+  waiting,
+  nodes,
+  onResume,
+}: {
+  supported: boolean
+  runId: string
+  runStatus: string
+  waiting?: AutomationRunWaiting
+  nodes: readonly WorkflowNodeExecution[]
+  onResume?: (plan: ReturnType<typeof planWorkflowResume>) => void
+}) {
+  if (!supported) return null
+  const plan = planWorkflowResume({ runId, runStatus, nodes })
+
+  if (!waiting && !plan.canResume) return null
+
+  const waitLabel =
+    waiting?.on === 'permission'
+      ? `Waiting on permission${waiting.what ? ` · ${waiting.what}` : ''}`
+      : waiting?.on === 'question'
+        ? `Waiting on question${waiting.what ? ` · ${waiting.what}` : ''}`
+        : waiting?.on === 'quiet'
+          ? waiting.what || 'Quiet run'
+          : undefined
+
+  return (
+    <div
+      aria-label="Workflow run status"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {waitLabel && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-300">
+            <span className="size-1.5 rounded-full bg-amber-500" />
+            {waitLabel}
+          </span>
+        )}
+        {plan.canResume && <span className="text-[11px] text-muted-foreground">{plan.reason}</span>}
+      </div>
+      {plan.canResume && onResume && (
+        <Button size="sm" variant="outline" onClick={() => onResume(plan)}>
+          Resume from failed step ({plan.resumeNodeIds.length})
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** #9: Editable and deletable custom event sources panel (webhooks, file watchers, HTTP polls). */
+export function CustomEventSourcesManager({
+  supported,
+  sources,
+  onSave,
+  onToggle,
+  onDelete,
+}: {
+  supported: boolean
+  sources: readonly CustomEventSource[]
+  onSave: (draft: {
+    id?: string
+    name: string
+    kind: CustomEventSource['kind']
+    targetUrl?: string
+    pollIntervalSeconds?: number
+    filterExpression?: string
+  }) => void
+  onToggle: (id: string, enabled: boolean) => void
+  onDelete: (id: string) => void
+}) {
+  const [name, setName] = useState('')
+  const [kind, setKind] = useState<CustomEventSource['kind']>('webhook')
+  const [targetUrl, setTargetUrl] = useState('')
+  const [filterExpression, setFilterExpression] = useState('')
+
+  if (!supported) {
+    return (
+      <div className="rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+        Custom event sources require an updated Dovo runtime.
+      </div>
+    )
+  }
+
+  const handleAdd = () => {
+    if (!name.trim()) return
+    onSave({
+      name: name.trim(),
+      kind,
+      ...(targetUrl.trim() ? { targetUrl: targetUrl.trim() } : {}),
+      ...(filterExpression.trim() ? { filterExpression: filterExpression.trim() } : {}),
+    })
+    setName('')
+    setTargetUrl('')
+    setFilterExpression('')
+  }
+
+  return (
+    <section
+      aria-label="Custom event sources"
+      className="space-y-3 rounded-lg border border-border bg-card p-3 text-xs"
+    >
+      <div className="flex items-center justify-between">
+        <div>
+          <h4 className="font-medium text-foreground">Custom event sources</h4>
+          <p className="text-[11px] text-muted-foreground">
+            Trigger automations from webhooks, cron scripts, file watches, or HTTP polls without
+            recreating the routine.
+          </p>
+        </div>
+        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          {sources.length} configured
+        </span>
+      </div>
+
+      {sources.length > 0 && (
+        <ul className="space-y-1.5">
+          {sources.map((source) => (
+            <li
+              key={source.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-1.5"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-medium text-foreground">{source.name}</span>
+                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    {source.kind}
+                  </span>
+                </div>
+                {source.targetUrl && (
+                  <p className="truncate font-mono text-[10px] text-muted-foreground">
+                    {source.targetUrl}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onToggle(source.id, !source.enabled)}
+                >
+                  {source.enabled ? 'Disable' : 'Enable'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onDelete(source.id)}>
+                  Delete
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+        <input
+          aria-label="Event source name"
+          placeholder="Name (e.g. Deploy webhook)"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
+        />
+        <select
+          aria-label="Event source kind"
+          value={kind}
+          onChange={(event) => setKind(event.target.value as CustomEventSource['kind'])}
+          className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
+        >
+          <option value="webhook">Webhook</option>
+          <option value="http-poll">HTTP poll</option>
+          <option value="cron-script">Cron script</option>
+          <option value="file-watch">File watch</option>
+        </select>
+        <input
+          aria-label="Target URL or path"
+          placeholder="URL or path (optional)"
+          value={targetUrl}
+          onChange={(event) => setTargetUrl(event.target.value)}
+          className="rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
+        />
+        <Button size="sm" onClick={handleAdd} disabled={!name.trim()}>
+          Add source
+        </Button>
+      </div>
+    </section>
+  )
+}

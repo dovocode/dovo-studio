@@ -209,12 +209,12 @@ export type ExtensionTabHost = {
 
 const enabled = () => {
   const settings = readLocalSettingsSection('app')
-  return (
-    !!settings &&
-    typeof settings === 'object' &&
-    (('browserWorkspaceEnabled' in settings && settings.browserWorkspaceEnabled === true) ||
-      ('unifiedWorkspaceEnabled' in settings && settings.unifiedWorkspaceEnabled === true))
-  )
+  if (!settings || typeof settings !== 'object') return true
+  const browserEnabled =
+    !('browserWorkspaceEnabled' in settings) || settings.browserWorkspaceEnabled !== false
+  const unifiedEnabled =
+    'unifiedWorkspaceEnabled' in settings && settings.unifiedWorkspaceEnabled === true
+  return browserEnabled || unifiedEnabled
 }
 const requireEnabled = () => {
   if (!enabled())

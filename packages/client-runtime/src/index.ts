@@ -99,3 +99,13 @@ export {
   selectNotificationsToAutoClear,
   type PendingThreadNotification,
 } from './effects/mobile-scroll-freeze.js'
+export {
+  probeCrossPathDirectEndpoint,
+  VoicePillController,
+  DailySpendTracker,
+  formatLiveToolElapsed,
+  shouldHopComposerTabToTerminal,
+  SpeculativePrewarmCoordinator,
+  type CrossPathProbeResult,
+  type ApiUsageTurnEntry,
+} from './effects/round3-4-effects.js'

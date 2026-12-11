@@ -66,6 +66,8 @@ import { botSuggestionsRoute } from './endpoints/bot-suggestions-routes.js'
 import { mcpGatewayRoute } from './endpoints/mcp-gateway-routes.js'
 import { tierFeaturesRoute } from './endpoints/tier-routes.js'
 import { createRound2Route, isRound2Route } from './endpoints/round2-routes.js'
+import { createRound34Route, isRound34Route } from './endpoints/round3-4-routes.js'
+import { evaluatePreviewProxyAccess } from '@dovo/protocol'
 import {
   discoverLocalBrowserProfiles,
   readLocalChromiumCookies,
@@ -1252,6 +1254,8 @@ export function route(
         return yield* tierFeaturesRoute(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && isRound2Route(path))
         return yield* createRound2Route(s)(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && isRound34Route(path))
+        return yield* createRound34Route(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && path.startsWith('/api/bots/'))
         return yield* botsRoute(request, path, agentDeviceAccess)
       if (method === 'POST' && path.startsWith('/api/bot-items/'))
@@ -2218,10 +2222,18 @@ export function route(
         )
         const host = input.host ?? '127.0.0.1'
         s.devices.authenticate(token)
+        const runtimePort = request.socket.localPort ?? 0
+        const guard = evaluatePreviewProxyAccess({
+          targetPort: input.port,
+          runtimePort,
+          authenticatedDevice: true,
+        })
+        if (!guard.allowed) throw new HttpError(guard.statusCode, guard.reason)
         return {
           ticket: s.tickets.issue(token, JSON.stringify(['preview-tunnel', host, input.port])),
           port: input.port,
           host,
+          cspHeader: guard.cspHeader,
         }
       }
       if (method === 'POST' && path === '/api/previews/browser/local-preview/ticket') {

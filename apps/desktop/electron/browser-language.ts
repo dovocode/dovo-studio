@@ -44,7 +44,7 @@ export function websiteLinkProfile(
   const result = decodeResult(preferences, readLocalSettingsSection('app'))
   return result.success &&
     (context === 'external' ||
-      result.data.browserWorkspaceEnabled === true ||
+      result.data.browserWorkspaceEnabled !== false ||
       result.data.unifiedWorkspaceEnabled === true)
     ? browserLinkProfile(url, result.data.browserProfiles, sourceProfileId)
     : undefined
