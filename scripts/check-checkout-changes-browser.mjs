@@ -94,7 +94,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider><App/></Toolt
     },
     {
       path: '@dovo/studio-ui',
-      contents: `export * from '${ui}/components/ui/button.tsx';export * from '${ui}/components/icon-button.tsx';export * from '${ui}/components/ui/tooltip.tsx';export {cn} from '${ui}/lib/utils.ts';export {FileBrowserTree,FileChangeCounts} from '${ui}/file-tree.tsx';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
+      contents: `export * from '${ui}/components/ui/button.tsx';export * from '${ui}/components/icon-button.tsx';export * from '${ui}/components/ui/tooltip.tsx';export {Checkbox} from '${ui}/components/ui/checkbox.tsx';export {Input} from '${ui}/components/ui/input.tsx';export {cn} from '${ui}/lib/utils.ts';export {FileBrowserTree,FileChangeCounts} from '${ui}/file-tree.tsx';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
     },
     ...[
       '../browser/browser-pane',

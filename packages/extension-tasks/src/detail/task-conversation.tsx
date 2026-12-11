@@ -799,7 +799,7 @@ export function TaskConversation({
               <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
               <ActiveSubagentsStrip task={task} onOpenAgents={onOpenAgents} />
-              {!temporary && (
+              {!temporary && !welcome && (
                 <div className="space-y-2 px-5 pb-2">
                   <ThreadErgonomicsToolbar
                     taskId={task.id}

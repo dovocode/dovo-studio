@@ -63,6 +63,12 @@ try {
   await input.focus()
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type('// retained draft')
+  await page.waitForFunction(() =>
+    document
+      .querySelector('diffs-container')
+      ?.shadowRoot?.querySelector('[contenteditable="true"]')
+      ?.textContent?.includes('retained draft'),
+  )
   await input.evaluate((element) => {
     window.originalEditor = element
     window.beforeTheme = element.textContent
