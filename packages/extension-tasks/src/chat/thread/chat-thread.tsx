@@ -12,6 +12,7 @@ import {
   createConversationTimeline,
   conversationHarnessHandoffs,
   providerDisplayName,
+  resolveScopedAgents,
   type HarnessHandoffMarker,
   type PendingMessage,
   type ThreadAction,
@@ -66,16 +67,18 @@ const emptyCompactions: NonNullable<Task['compactions']> = []
 function HarnessHandoffDivider({ marker }: { marker?: HarnessHandoffMarker }) {
   const uiText = useInterfaceText()
   if (!marker) return null
-  const { provider, previousProvider } = marker
-  const name = providerDisplayName(provider)
+  const { provider, label, previousProvider, previousLabel } = marker
+  const name = label ?? providerDisplayName(provider)
+  const previousName =
+    previousLabel ?? (previousProvider ? providerDisplayName(previousProvider) : undefined)
   return (
     <div role="note" className="flex items-center gap-3 text-xs text-muted-foreground">
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
       <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1">
         <ArrowRightLeft aria-hidden="true" className="size-3 shrink-0" />
-        {previousProvider && previousProvider !== provider
+        {previousName && previousName !== name
           ? uiText('Harness switched from {value0} to {value1}', {
-              value0: providerDisplayName(previousProvider),
+              value0: previousName,
               value1: name,
             })
           : uiText('Continued with {value0}', { value0: name })}
@@ -105,14 +108,15 @@ export function ChatThread({
   task: Pick<
     Task,
     'id' | 'messages' | 'turns' | 'status' | 'queue' | 'compactions' | 'harnessHandoff'
-  > & {
-    archived?: Task['archived']
-    autoProjectFallback?: Task['autoProjectFallback']
-    runPhase?: Task['runPhase']
-    runAttempt?: Task['runAttempt']
-    historyBefore: Task['historyBefore']
-    historyRevision: Task['historyRevision']
-  }
+  > &
+    Partial<Pick<Task, 'harness' | 'agentId' | 'repositoryId' | 'bot'>> & {
+      archived?: Task['archived']
+      autoProjectFallback?: Task['autoProjectFallback']
+      runPhase?: Task['runPhase']
+      runAttempt?: Task['runAttempt']
+      historyBefore: Task['historyBefore']
+      historyRevision: Task['historyRevision']
+    }
   onUseTemplate?: (prompt: string) => void
   /** Shows the terminal after a chat command ran in it. */
   onTerminal?: (terminalId: string) => void
@@ -152,6 +156,31 @@ export function ChatThread({
       (value) => value.workspace.tasks.find((item) => item.id === liveTask.id),
       [liveTask.id],
     ),
+  )
+  const handoffRepositoryId = fullTask?.repositoryId ?? liveTask.repositoryId
+  const { acpInstallations, scopedDefaults, workspaceAgents, handoffRepository } =
+    useWorkspaceSelector(
+      useCallback(
+        (value) => ({
+          acpInstallations: value.snapshot?.acpInstallations,
+          scopedDefaults: value.snapshot?.defaults,
+          workspaceAgents: value.workspace?.agents,
+          handoffRepository: handoffRepositoryId
+            ? value.workspace?.repositories?.find((repo) => repo.id === handoffRepositoryId)
+            : undefined,
+        }),
+        [handoffRepositoryId],
+      ),
+      sameWorkspaceFields,
+    )
+  const handoffAgents = useMemo(
+    () =>
+      resolveScopedAgents(
+        scopedDefaults,
+        fullTask?.bot || liveTask.bot ? undefined : handoffRepository,
+        workspaceAgents ?? [],
+      ),
+    [scopedDefaults, fullTask?.bot, liveTask.bot, handoffRepository, workspaceAgents],
   )
   const linkOperation = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
@@ -340,9 +369,21 @@ export function ChatThread({
     () => retainTurnKeys(timeline.groups, timeline.index),
     [timeline, retainTurnKeys],
   )
+  const handoffTask = useMemo(
+    () => ({
+      ...task,
+      harness: fullTask?.harness ?? liveTask.harness,
+      agentId: fullTask?.agentId ?? liveTask.agentId,
+    }),
+    [task, fullTask?.harness, fullTask?.agentId, liveTask.harness, liveTask.agentId],
+  )
   const handoffs = useMemo(
-    () => conversationHarnessHandoffs(task, history.hasMore, groups),
-    [groups, history.hasMore, task.harnessHandoff],
+    () =>
+      conversationHarnessHandoffs(handoffTask, history.hasMore, groups, {
+        agents: handoffAgents,
+        acpInstallations,
+      }),
+    [handoffTask, history.hasMore, groups, handoffAgents, acpInstallations],
   )
   const retention = useRef({ groups, seeking: false, trim: history.trim })
   useEffect(() => {

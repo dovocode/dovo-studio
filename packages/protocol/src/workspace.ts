@@ -656,6 +656,8 @@ export const turnSchema = mutableStruct({
   targetRuntimeId: Schema.optional(maxValue(minValue(Schema.Trim, 1), 200)),
   agentId: Schema.String,
   provider: providerSchema,
+  /** Friendly harness name for ACP turns (e.g. Antigravity) so history stays readable after switches. */
+  harnessLabel: Schema.optional(Schema.String),
   model: Schema.String,
   /** Selection at admission. `model` remains the displayed model for older clients. */
   requestedModel: Schema.optional(Schema.String),
@@ -1010,6 +1012,7 @@ export const taskSchema = mutableStruct({
     mutableStruct({
       id: Schema.String,
       provider: providerSchema,
+      harnessLabel: Schema.optional(Schema.String),
       createdAt: Schema.String,
       checkpoint: Schema.optional(Schema.String),
     }),

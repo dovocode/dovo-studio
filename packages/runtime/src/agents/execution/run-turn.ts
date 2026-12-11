@@ -1,4 +1,4 @@
-import { analyzeThreadContext, nativeGoalSchema } from '@dovo/protocol'
+import { acpHarnessName, analyzeThreadContext, nativeGoalSchema } from '@dovo/protocol'
 import { containerSandboxEnabled, type Agent, type ContainerSandbox } from '@dovo/protocol'
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import type { Sandboxes } from '../../sandbox/sandboxes.js'
@@ -960,6 +960,7 @@ export class TaskTurnRunner {
                     : undefined,
                 agentId: agent.id,
                 provider: agent.provider,
+                ...(acpHarnessName(agent) ? { harnessLabel: acpHarnessName(agent) } : {}),
                 branch,
                 model: agent.model,
                 requestedModel: agent.model,

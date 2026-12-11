@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { Schema } from 'effect'
 import {
+  acpHarnessName,
   decode,
   resolveTaskAgent,
   portableThreadSchema,
@@ -116,6 +117,7 @@ export async function continueHarness(
       await s.tasks.releaseProviderForHandoff(input.id)
       requireHandoffInputIdle(s, input.id, queuedInput)
       guard?.()
+      const harnessLabel = acpHarnessName(input.harness, s.acpInstallations.list())
       s.store.transaction(() => {
         s.store.updateTask(input.id, (task) => ({
           ...task,
@@ -131,6 +133,7 @@ export async function continueHarness(
           harnessHandoff: {
             id: input.requestId,
             provider: input.harness.provider,
+            ...(harnessLabel ? { harnessLabel } : {}),
             createdAt: new Date().toISOString(),
             checkpoint,
           },
@@ -154,7 +157,7 @@ export async function continueHarness(
       s.activity.add(
         'task',
         input.id,
-        `Continue with ${input.harness.provider} in a fresh session. Saved history and checklist retained.`,
+        `Continue with ${harnessLabel ?? input.harness.provider} in a fresh session. Saved history and checklist retained.`,
       )
     },
     queuedInput,

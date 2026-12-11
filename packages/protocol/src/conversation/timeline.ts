@@ -1,5 +1,7 @@
-import type { Task, TaskTurn } from '../workspace.js'
+import type { AcpInstallation } from '../auth/acp-registry.js'
+import type { Agent, Task, TaskTurn } from '../workspace.js'
 import type { recentTools } from '../automation/activity.js'
+import { acpHarnessName } from '../tasks/acp-harness.js'
 import { artifactReferences } from './artifacts.js'
 import { hasToolImages } from './tool-images.js'
 import { toolPresentation } from './presentation/tool-presentation.js'
@@ -80,7 +82,14 @@ export function conversationTurns(task: Conversation): ConversationTurn[] {
 
 export type HarnessHandoffMarker = {
   provider: TaskTurn['provider']
+  label?: string
   previousProvider?: TaskTurn['provider']
+  previousLabel?: string
+}
+
+export type HarnessHandoffContext = {
+  agents?: readonly Agent[]
+  acpInstallations?: readonly AcpInstallation[]
 }
 
 const noHandoffs: {
@@ -88,25 +97,102 @@ const noHandoffs: {
   latest?: HarnessHandoffMarker
 } = { before: new Map() }
 
+function resolveAcpHandoffLabel(
+  provider: TaskTurn['provider'] | undefined,
+  storedLabel: string | undefined,
+  agentId: string | undefined,
+  task: Partial<Pick<Task, 'harness' | 'agentId'>>,
+  allowTaskFallback: boolean,
+  context?: HarnessHandoffContext,
+): string | undefined {
+  if (provider !== 'acp') return undefined
+  const installations = context?.acpInstallations ?? []
+  if (storedLabel) {
+    return installations.find((entry) => entry.id === storedLabel)?.name ?? storedLabel
+  }
+  const agents = context?.agents ?? []
+  const byId = (id: string | undefined) => {
+    if (!id) return undefined
+    const matched = agents.find((entry) => entry.id === id)
+    if (matched?.provider === 'acp') return acpHarnessName(matched, installations)
+    return acpHarnessName({ id, provider: 'acp' }, installations)
+  }
+  const fromTurnAgent = byId(agentId)
+  if (fromTurnAgent) return fromTurnAgent
+  if (!allowTaskFallback) return undefined
+  if (task.harness?.provider === 'acp') {
+    const fromTaskHarness = acpHarnessName(task.harness, installations)
+    if (fromTaskHarness) return fromTaskHarness
+  }
+  return byId(task.agentId)
+}
+
+function handoffMarker(
+  provider: TaskTurn['provider'],
+  label: string | undefined,
+  previousProvider: TaskTurn['provider'] | undefined,
+  previousLabel: string | undefined,
+): HarnessHandoffMarker {
+  return {
+    provider,
+    ...(label ? { label } : {}),
+    previousProvider,
+    ...(previousLabel ? { previousLabel } : {}),
+  }
+}
+
 /** Place the saved handoff at its receipt time. Older turns show observed provider changes. */
 export function conversationHarnessHandoffs(
-  task: Conversation & Pick<Task, 'harnessHandoff'>,
+  task: Conversation & Pick<Task, 'harnessHandoff'> & Partial<Pick<Task, 'harness' | 'agentId'>>,
   hasEarlier: boolean,
   groups?: readonly ConversationTurn[],
+  context?: HarnessHandoffContext,
 ): typeof noHandoffs {
   const receipt = task.harnessHandoff
   const receiptTime = Date.parse(receipt?.createdAt ?? '')
-  const firstProvider = task.turns?.[0]?.provider
-  if (!receipt && !task.turns?.some((turn) => turn.provider !== firstProvider)) return noHandoffs
+  const firstTurn = task.turns?.[0]
+  if (
+    !receipt &&
+    !task.turns?.some(
+      (turn) =>
+        turn.provider !== firstTurn?.provider ||
+        (turn.provider === 'acp' &&
+          (turn.harnessLabel !== firstTurn?.harnessLabel || turn.agentId !== firstTurn?.agentId)),
+    )
+  )
+    return noHandoffs
 
   const before = new Map<string, HarnessHandoffMarker>()
   let previous: TaskTurn['provider'] | undefined
+  let previousLabel: string | undefined
   let pending = !!receipt && Number.isFinite(receiptTime)
   const turns = groups ?? conversationTurns(task)
-  for (const group of turns) {
+  // Older threads created before harnessLabel was persisted only retain the active ACP harness on the task.
+  let tailStart = turns.length
+  const latestProvider = [...turns].reverse().find((group) => group.turn)?.turn?.provider
+  if (latestProvider) {
+    for (let index = turns.length - 1; index >= 0; index--) {
+      const provider = turns[index]?.turn?.provider
+      if (provider && provider !== latestProvider) break
+      tailStart = index
+    }
+  }
+  const receiptLabel = receipt
+    ? resolveAcpHandoffLabel(receipt.provider, receipt.harnessLabel, undefined, task, true, context)
+    : undefined
+  for (let index = 0; index < turns.length; index++) {
+    const group = turns[index]!
     const message = group.messages[0]
     if (!message) continue
     const provider = group.turn?.provider
+    const label = resolveAcpHandoffLabel(
+      provider,
+      group.turn?.harnessLabel,
+      group.turn?.agentId,
+      task,
+      index >= tailStart,
+      context,
+    )
     const time = Date.parse(message.createdAt ?? '')
     const turnTime = Date.parse(group.turn?.startedAt ?? '')
     if (
@@ -116,15 +202,28 @@ export function conversationHarnessHandoffs(
     ) {
       // The receipt may be in an older page. Its first known boundary needs no duplicate divider.
       if (!hasEarlier || group !== turns[0])
-        before.set(message.id, { provider: receipt.provider, previousProvider: previous })
+        before.set(
+          message.id,
+          handoffMarker(receipt.provider, receiptLabel ?? label, previous, previousLabel),
+        )
       pending = false
-    } else if (previous && provider && previous !== provider) {
-      before.set(message.id, { provider, previousProvider: previous })
+    } else if (
+      previous &&
+      provider &&
+      (previous !== provider || (previousLabel !== label && (previousLabel || label)))
+    ) {
+      before.set(message.id, handoffMarker(provider, label, previous, previousLabel))
     }
-    previous = provider ?? previous
+    if (provider) {
+      previous = provider
+      previousLabel = label
+    }
   }
   if (receipt && pending && (!hasEarlier || turns.length))
-    return { before, latest: { provider: receipt.provider, previousProvider: previous } }
+    return {
+      before,
+      latest: handoffMarker(receipt.provider, receiptLabel, previous, previousLabel),
+    }
   return before.size ? { before } : noHandoffs
 }
 

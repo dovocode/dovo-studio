@@ -780,11 +780,12 @@ try {
     'Scope controls appear once in the content toolbar',
   )
   const profiles = page.getByRole('navigation', { name: 'Provider configurations' })
+  await page.setViewportSize({ width: 900, height: 900 })
   await page.getByRole('button', { name: 'Agent profile', exact: true }).waitFor()
   assert.equal(
     await profiles.isVisible(),
     false,
-    'Agent profiles use the compact picker below 960px content',
+    'Agent profiles use the compact picker below 48rem content',
   )
   await page.setViewportSize({ width: 1600, height: 900 })
   await profiles.getByRole('button', { name: /Claude Code/ }).waitFor()
