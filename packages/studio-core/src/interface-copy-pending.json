@@ -746,6 +746,7 @@
   "Set a concurrent run limit to queue additional runs.",
   "Set up agent review",
   "Share reply",
+  "Shared MCP servers reference environment variables on each computer. Save literal secret values at Computer or Project on computer.",
   "Shared organizations link matching Git clones across paired computers.",
   "Shared step pool (optional)",
   "Sheet only",
