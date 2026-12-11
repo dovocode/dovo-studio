@@ -64,7 +64,7 @@ jobs:
         run: BEND_NO_TELEMETRY=1 bend verification/automation/PROOF.bend --verdict
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
@@ -94,13 +94,57 @@ jobs:
       - run: pnpm test:peer-half-close:native -- --android-only
       # Execute bundled dependencies: a successful export alone misses startup require failures.
       - run: node scripts/check-mobile-metro-modules.mjs
-      # All packages were compiled above; the local test command intentionally builds first.
+  # Shard the full Vitest suite across four parallel runners to avoid 30-minute serial runs.
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+        id: setup
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/save-dependencies
+        with:
+          store: ${{ steps.setup.outputs.store }}
+          key: ${{ steps.setup.outputs.store-key }}
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+          scope: unit-${{ matrix.shard }}
+      - run: node scripts/ci/workspace-task.mjs build
+      - uses: ./.github/actions/setup-browser
+      - name: Run unit test shard ${{ matrix.shard }}/4
+        run: pnpm exec vp test --maxWorkers=4 --shard=${{ matrix.shard }}/4
+  # Native Electron, bundled model, and TURN network checks run in parallel with static & unit jobs.
+  native-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+        id: setup
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/save-dependencies
+        with:
+          store: ${{ steps.setup.outputs.store }}
+          key: ${{ steps.setup.outputs.store-key }}
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+      - run: node scripts/ci/workspace-task.mjs build
       - uses: ./.github/actions/setup-browser
       - name: Prepare verified Electron for native checks
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/packaging/prepare-electron.mjs
-      - run: pnpm exec vp test --maxWorkers=4
+      - name: Install native verification system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openbox x11-utils xdotool nftables iproute2 coturn
       - name: Verify bundled GLiClass inference and offline worker
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,8 +161,6 @@ jobs:
         run: |
           # Chromium discovers shareable X11 windows through the window manager's client list.
           # Xvfb alone provides screens but no managed window sources.
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends openbox x11-utils xdotool
           xvfb-run -a -s '-screen 0 1280x900x24' bash -euc '
             openbox >/tmp/dovo-openbox.log 2>&1 &
             wm_pid=$!
@@ -138,10 +180,7 @@ jobs:
       - name: Verify persistent daily TURN quota
         run: python3 -m unittest discover -s apps/connect-server/turn/budget -p 'test_*.py'
       - name: Verify TURN cutoff in an isolated network namespace
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y nftables iproute2 coturn
-          python3 apps/connect-server/turn/budget/check_kernel.py
+        run: python3 apps/connect-server/turn/budget/check_kernel.py
       - name: Verify forced TURN UDP, TCP and TLS connections
         env:
           DOVO_TEST_TURN_BINARY: /usr/bin/turnserver
