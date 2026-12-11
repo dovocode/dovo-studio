@@ -12,7 +12,7 @@ import {
   type SwarmSession,
   type WebMcpTool,
 } from '@dovo/protocol'
-import { Button, Input } from '@dovo/studio-ui'
+import { Button, Checkbox, Input } from '@dovo/studio-ui'
 
 function StatusPill({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
@@ -108,10 +108,11 @@ export function EditableApprovalArgsForm({
           <label key={field.key} className="flex flex-col gap-1">
             <span className="text-[11px] text-muted-foreground">{field.label}</span>
             {field.kind === 'boolean' ? (
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={Boolean(values[field.key])}
-                onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.checked }))}
+                onCheckedChange={(checked) =>
+                  setValues((prev) => ({ ...prev, [field.key]: Boolean(checked) }))
+                }
               />
             ) : (
               <Input

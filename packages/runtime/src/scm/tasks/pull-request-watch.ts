@@ -314,7 +314,7 @@ export class PullRequestWatch {
   }
   hasActiveWatches() {
     if (this.registrations.size > 0) return true
-    const row = this.db.prepare('SELECT 1 FROM task_pull_request_watches LIMIT 1').get() as
+    const row = this.db.prepare('SELECT 1 FROM task_pull_watches LIMIT 1').get() as
       | Record<string, unknown>
       | undefined
     return row !== undefined
