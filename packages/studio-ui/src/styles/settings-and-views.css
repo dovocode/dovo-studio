@@ -772,7 +772,7 @@
       flex-direction: column;
       min-height: 0;
       border-right: 1px solid var(--border-hairline);
-      background-color: color-mix(in srgb, var(--surface-l0-canvas) 38%, transparent);
+      background-color: color-mix(in oklch, var(--surface-l0-canvas) 38%, transparent);
     }
     .studio-agents-navigation-list {
       flex: 1 1 0%;
