@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -71,6 +71,126 @@ async function readContainedUtf8(
   return buf.toString('utf8')
 }
 
+let cachedAstGrepBin: string | null | undefined
+
+/**
+ * Locate the real `ast-grep` binary. On Linux/Ubuntu, `/usr/bin/sg` is shadow-utils
+ * `sg` (set-group-id), not `ast-grep`, so we verify `sg --version` mentions `ast-grep`.
+ */
+export function findAstGrepBinary(cwd?: string): string | null {
+  if (!cwd && cachedAstGrepBin !== undefined) return cachedAstGrepBin
+  const direct = findExecutableOnPath('ast-grep', cwd)
+  if (direct) {
+    if (!cwd) cachedAstGrepBin = direct
+    return direct
+  }
+  const sg = findExecutableOnPath('sg', cwd)
+  if (sg) {
+    try {
+      const out = execFileSync(sg, ['--version'], {
+        timeout: 2000,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      if (/ast-grep/i.test(out)) {
+        if (!cwd) cachedAstGrepBin = sg
+        return sg
+      }
+    } catch {
+      /* /usr/bin/sg (shadow-utils) exits non-zero on --version */
+    }
+  }
+  if (!cwd) cachedAstGrepBin = null
+  return null
+}
+
+const SKIP_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  '.next',
+  '.turbo',
+  'target',
+  'work',
+  'coverage',
+])
+
+function fallbackNodeRegexSearch(
+  cwd: string,
+  args: string[],
+): { stdout: string; exitCode: number } {
+  let patternStr = ''
+  let maxPerFile = 10
+  const targets: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '-e' && i + 1 < args.length) {
+      patternStr = args[++i]!
+    } else if (arg.startsWith('--max-count=')) {
+      maxPerFile = Math.max(1, Number(arg.slice('--max-count='.length)) || 10)
+    } else if (!arg.startsWith('-')) {
+      targets.push(arg)
+    }
+  }
+  if (!patternStr) return { stdout: '', exitCode: 1 }
+  let regex: RegExp
+  try {
+    regex = new RegExp(patternStr)
+  } catch {
+    return { stdout: '', exitCode: 2 }
+  }
+  const lines: string[] = []
+  const maxTotal = 200
+  const walk = (absPath: string) => {
+    if (lines.length >= maxTotal) return
+    let st
+    try {
+      st = statSync(absPath)
+    } catch {
+      return
+    }
+    if (st.isDirectory()) {
+      let entries
+      try {
+        entries = readdirSync(absPath, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        if (lines.length >= maxTotal) return
+        if (entry.isDirectory() && SKIP_DIRS.has(entry.name)) continue
+        walk(join(absPath, entry.name))
+      }
+      return
+    }
+    if (!st.isFile() || st.size > 512 * 1024) return
+    let content: string
+    try {
+      const buf = readFileSync(absPath)
+      if (buf.subarray(0, 512).includes(0)) return
+      content = buf.toString('utf8')
+    } catch {
+      return
+    }
+    const rel = relative(cwd, absPath).replaceAll('\\', '/')
+    let fileMatches = 0
+    const split = content.split('\n')
+    for (let idx = 0; idx < split.length; idx++) {
+      const lineText = split[idx]!
+      const match = regex.exec(lineText)
+      if (!match) continue
+      lines.push(`${rel}:${idx + 1}:${match.index + 1}:${lineText}`)
+      fileMatches++
+      if (fileMatches >= maxPerFile || lines.length >= maxTotal) break
+    }
+  }
+  for (const target of targets.length ? targets : ['.']) {
+    walk(resolve(cwd, target))
+  }
+  return { stdout: lines.join('\n'), exitCode: lines.length > 0 ? 0 : 1 }
+}
+
 async function runRipgrep(
   cwd: string,
   args: string[],
@@ -87,7 +207,7 @@ async function runRipgrep(
     const err = error as { code?: number | string; stdout?: string; message?: string }
     if (err.code === 1) return { stdout: err.stdout ?? '', exitCode: 1 }
     if (err.code === 'ENOENT') {
-      return { stdout: '', exitCode: 127 }
+      return fallbackNodeRegexSearch(cwd, args)
     }
     return { stdout: err.stdout ?? '', exitCode: typeof err.code === 'number' ? err.code : 2 }
   }
@@ -166,7 +286,7 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
     const servers = listInstalledLspServers(root)
     return {
       installedCount: servers.filter((srv) => srv.installed).length,
-      astGrepAvailable: Boolean(findExecutableOnPath('ast-grep') || findExecutableOnPath('sg')),
+      astGrepAvailable: Boolean(findAstGrepBinary(root)),
       servers,
     }
   }
@@ -175,7 +295,7 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
     if (!command.pattern) {
       throw new HttpError(400, 'Provide pattern for action="pattern" (structural AST search).')
     }
-    const bin = findExecutableOnPath('ast-grep') ?? findExecutableOnPath('sg')
+    const bin = findAstGrepBinary(root)
     if (!bin) {
       throw new HttpError(
         409,

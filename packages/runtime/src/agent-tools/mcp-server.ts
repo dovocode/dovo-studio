@@ -14,7 +14,6 @@ import {
   browserWaitCondition,
   readBrowserActions,
 } from '../previews/agent-browser.js'
-import { studioToolsSchema, noStudioTools } from '@dovo/protocol/agent-tools'
 import { deviceHubAgentInstructions } from './device-guidance.js'
 import { readFileSync } from 'node:fs'
 import { terminalInputFrames } from '@dovo/client-runtime/terminal-input'
@@ -79,13 +78,11 @@ import {
   agentTodosCommandSchema,
   secureInputCommandSchema,
   workflowCommandSchema,
-} from '@dovo/protocol/agent-tools'
-import { Schema } from 'effect'
-import {
   compactBrowserSnapshot,
   threadGroupingToolInputSchema,
   threadWaitBarrierToolInputSchema,
-} from '@dovo/protocol'
+} from '@dovo/protocol/agent-tools'
+import { Schema } from 'effect'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { fromJSONSchema } from 'zod'
 import type { JSONSchema } from 'zod/v4/core'

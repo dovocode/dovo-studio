@@ -90,3 +90,6 @@ export {
 } from './tasks/mcp-efficiency-tools-schema.js'
 export { studioLeapfrogToolInputSchema } from './tasks/leapfrog-features.js'
 export { botIntelligenceToolInputSchema } from './tasks/bot-intelligence.js'
+export { compactBrowserSnapshot } from './tasks/mcp-efficiency-helpers.js'
+export { threadWaitBarrierToolInputSchema } from './tasks/thread-barriers.js'
+export { threadGroupingToolInputSchema } from './tasks/thread-groups.js'

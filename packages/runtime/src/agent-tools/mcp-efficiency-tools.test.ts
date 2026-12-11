@@ -8,8 +8,12 @@ import { DailyErgonomicsStore } from '../runtime-daily-ergonomics.js'
 import { McpGatewayStore } from '../mcp-oauth/gateway.js'
 import { LineAttributionStore } from '../scm/reviews/line-attribution.js'
 import { RevisionCheckStore } from '../storage/revision-checks.js'
-import { runCodeIntelTool, runSemanticSearchTool, runVerifyRunTool } from './code-intel-tools.js'
-import { findExecutableOnPath } from './lsp-client.js'
+import {
+  findAstGrepBinary,
+  runCodeIntelTool,
+  runSemanticSearchTool,
+  runVerifyRunTool,
+} from './code-intel-tools.js'
 import {
   runCodeReviewTool,
   runContextControlTool,
@@ -157,7 +161,7 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
     expect(servers.servers.length).toBeGreaterThanOrEqual(18)
   })
 
-  it.runIf(Boolean(findExecutableOnPath('ast-grep') || findExecutableOnPath('sg')))(
+  it.runIf(Boolean(findAstGrepBinary()))(
     'runs structural ast-grep pattern search via code_intel action="pattern"',
     async () => {
       const { s } = createHarness()

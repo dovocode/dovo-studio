@@ -641,9 +641,10 @@ it('exposes only selected tools over the actual MCP transport', async () => {
   await client.connect(transport)
   const names = (await client.listTools()).tools.map((tool) => tool.name)
   expect(names).toContain('studio_extensions')
-  // Studio extensions are a core task tool. The flags control the other studio_ tools.
+  // Studio extensions and leapfrog are core task tools. The flags control the other studio_ tools.
   const optionalTools = names.filter(
-    (name) => name.startsWith('studio_') && name !== 'studio_extensions',
+    (name) =>
+      name.startsWith('studio_') && name !== 'studio_extensions' && name !== 'studio_leapfrog',
   )
   expect(optionalTools.sort()).toEqual(['studio_diagnostics', 'studio_discover', 'studio_threads'])
   expect(
