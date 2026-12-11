@@ -17,7 +17,7 @@ const mocks = {
   '@dovo/studio-core': `export const useStudioHost=()=>({navigate:()=>{}});export const reducedMotion=()=>window.matchMedia("(prefers-reduced-motion: reduce)").matches;export * from '@dovo/protocol';export const useAppPreferences=()=>({minimalComposer:true,collapseComposerOnScroll:true});export const useWorkspace=()=>({snapshot:null,connected:window.historyConnected!==false,workspace:{repositories:[]},runtimes:[],request:window.request});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const formatDateTime=value=>value;`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '../chat/composer/chat-image-edit': `export const ChatImageEditProvider=({children})=>children;`,
-  '@dovo/studio-ui': `export * from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';export const Button=({children,...props})=><button {...props}>{children}</button>;`,
+  '@dovo/studio-ui': `export * from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';export const Button=({children,...props})=><button {...props}>{children}</button>;export const Input=props=><input {...props}/>;export const Textarea=props=><textarea {...props}/>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;const Box=({children,...props})=><div {...props}>{children}</div>;export const Dialog=({open,children})=>open?<div role="dialog">{children}</div>:null;export const DialogContent=Box,DialogHeader=Box,DialogFooter=Box,DialogTitle=Box,DialogDescription=Box,Select=Box,SelectTrigger=Box,SelectContent=Box,SelectItem=Box,SelectValue=()=>null;`,
   '@dovo/web-ui/conversation': `export * from '${root}packages/web-ui/src/conversation.tsx';`,
   './approval-details':
     'export const ApprovalDetails=()=>null;export const ApprovalButtons=()=>null;',
@@ -233,7 +233,7 @@ try {
   await page.keyboard.press('End')
   await bottom()
   // Growing only the composer changes the viewport, not the observed content size.
-  const input = page.getByRole('textbox', { name: 'Message' })
+  const input = page.getByRole('textbox', { name: 'Message', exact: true })
   await input.fill('A longer draft that grows the composer viewport')
   await bottom()
   await uncollapsed()
@@ -685,6 +685,12 @@ async function checkSteerScroll(browser, css) {
       export * from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';
       export const Button = ({ children, ...props }) => <button {...props}>{children}</button>;
       export const IconButton = ({ children, label, ...props }) => <button aria-label={label} {...props}>{children}</button>;
+      export const Input = props => <input {...props}/>;
+      export const Textarea = props => <textarea {...props}/>;
+      export const Checkbox = ({checked,onCheckedChange,...props}) => <input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
+      const Box = ({children,...props}) => <div {...props}>{children}</div>;
+      export const Dialog = ({open,children}) => open ? <div role="dialog">{children}</div> : null;
+      export const DialogContent=Box,DialogHeader=Box,DialogFooter=Box,DialogTitle=Box,DialogDescription=Box,Select=Box,SelectTrigger=Box,SelectContent=Box,SelectItem=Box,SelectValue=()=>null;
     `,
     '@dovo/web-ui/conversation': `export * from '${root}packages/web-ui/src/conversation.tsx';`,
   }
@@ -962,6 +968,12 @@ async function checkSendFollowAndHistoryRetention(browser, css) {
       export * from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';
       export const Button = ({ children, ...props }) => <button {...props}>{children}</button>;
       export const IconButton = ({ children, label, ...props }) => <button aria-label={label} {...props}>{children}</button>;
+      export const Input = props => <input {...props}/>;
+      export const Textarea = props => <textarea {...props}/>;
+      export const Checkbox = ({checked,onCheckedChange,...props}) => <input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
+      const Box = ({children,...props}) => <div {...props}>{children}</div>;
+      export const Dialog = ({open,children}) => open ? <div role="dialog">{children}</div> : null;
+      export const DialogContent=Box,DialogHeader=Box,DialogFooter=Box,DialogTitle=Box,DialogDescription=Box,Select=Box,SelectTrigger=Box,SelectContent=Box,SelectItem=Box,SelectValue=()=>null;
     `,
     '@dovo/web-ui/conversation': `export * from '${root}packages/web-ui/src/conversation.tsx';`,
   }

@@ -69,6 +69,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export {Select,SelectContent,SelectGroup,SelectItem,SelectLabel,SelectTrigger,SelectValue} from '../studio-ui/src/components/ui/select';
     export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
     export const Input=props=><input {...props}/>;
+    export const Textarea=props=><textarea {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export {ComposerSurface,ComposerSubmit,ComposerTextarea} from '../studio-ui/src/composer-surface';
     export const ContextMenu={Root:Box,Trigger:Box,Content:Box,Label:Box,Sub:Box,SubTrigger:Box,Portal:Box,SubContent:Box,Item:Box};

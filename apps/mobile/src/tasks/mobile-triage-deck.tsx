@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { Pressable, TextInput, View } from 'react-native'
+import { Text } from '../ui/content/text'
 import { Schema } from 'effect'
 import { parseVoiceTriageCommand, type TriageDeckItem } from '@dovo/protocol'
 import type { Runtime } from '../runtime/connection/provider'

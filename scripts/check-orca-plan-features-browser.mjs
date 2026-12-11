@@ -290,6 +290,7 @@ export const useWorkspace = () => ({
       contents: `
 export const Button = ({ children, ...props }) => <button {...props}>{children}</button>;
 export const Input = (props) => <input {...props} />;
+export const Checkbox = ({ checked, onCheckedChange, ...props }) => <input type="checkbox" checked={Boolean(checked)} onChange={(e) => onCheckedChange?.(e.target.checked)} {...props} />;
 export const Select = ({ value, onValueChange, children }) => <div data-select-value={value}>{children}</div>;
 export const SelectTrigger = ({ children, ...props }) => <button type="button" {...props}>{children}</button>;
 export const SelectValue = () => null;

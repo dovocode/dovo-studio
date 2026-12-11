@@ -616,6 +616,16 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
             else if (args.path === '../chat/thread-sharing')
               contents =
                 'export const ThreadSharing=()=>null;export const InlineThreadSuggestions=()=>null'
+            else if (args.path === '../chat/daily-ergonomics-ui')
+              contents =
+                'export const ReasoningBudgetWarningBanner=()=>null;export const ThreadErgonomicsToolbar=()=>null;export const ThreadMediaFilmstripDrawer=()=>null;export const WorktreeCompareAndCherryPickPanel=()=>null'
+            else if (args.path === '../chat/wait-for-threads-dialog')
+              contents = 'export const ActiveThreadBarriersBanner=()=>null'
+            else if (args.path === '../chat/approval-action-card')
+              contents = 'export const ActiveSessionGrantsBanner=()=>null'
+            else if (args.path === '../chat/competitive-workspace-ui')
+              contents =
+                'export const FloatingMiniComposer=()=>null;export const SelectiveCompactionBanner=()=>null'
             else {
               const names = {
                 'active-subagents-strip': 'ActiveSubagentsStrip',
@@ -640,6 +650,8 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
                 // Quota controls have a separate desktop/mobile retry suite.
                 'quota-resume-notice': 'QuotaResumeNotice',
                 'spend-pause-notice': 'SpendPauseNotice',
+                'link-subthreads-dialog': 'LinkSubthreadsDialog',
+                'leapfrog-controls': 'LeapfrogControls',
               }
               const name = names[args.path.split('/').at(-1)]
               if (!name) throw new Error(`Missing production fixture module ${args.path}`)

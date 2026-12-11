@@ -54,7 +54,9 @@ export function TemporaryTaskWorkspace({
           path !== '/api/tasks/title' &&
           path !== '/api/tasks/waiting' &&
           path !== '/api/tasks/queue-templates/list' &&
-          path !== '/api/tasks/dictation/cleanup') ||
+          path !== '/api/tasks/dictation/cleanup' &&
+          path !== '/api/tasks/barriers/list' &&
+          path !== '/api/tasks/completion-watch/list') ||
         path.startsWith('/api/attachments/')
       if (needsTask && !committed.current && starting.current)
         await starting.current.catch(() => undefined)

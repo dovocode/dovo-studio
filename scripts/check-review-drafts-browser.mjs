@@ -35,7 +35,7 @@ function App(){const[shown,show]=useState(true);const[scope,setScope]=useState('
     {
       path: '@dovo/studio-ui',
       contents:
-        'export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const Textarea=props=><textarea {...props}/>;',
+        'export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const Textarea=props=><textarea {...props}/>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;',
     },
     {
       path: 'react-native',

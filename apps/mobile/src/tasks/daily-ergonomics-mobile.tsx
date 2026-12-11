@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
+import { Text } from '../ui/content/text'
 import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {

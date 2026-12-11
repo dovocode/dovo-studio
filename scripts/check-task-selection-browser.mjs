@@ -39,6 +39,12 @@ export * as Popover from '@radix-ui/react-popover';
 export const Button = ({variant,size,children,...props}) => React.createElement('button',props,children);
 export const IconButton = ({label,children,...props}) => React.createElement('button',{'aria-label':label,...props},children);
 export const Input = props => React.createElement('input',props);
+export const Textarea = props => React.createElement('textarea',props);
+export const Checkbox = ({checked,onCheckedChange,...props}) => React.createElement('input',{type:'checkbox',checked:Boolean(checked),onChange:e=>onCheckedChange?.(e.target.checked),...props});
+const Box = ({children,...props}) => React.createElement('div',props,children);
+export const Dialog = ({open,children}) => open ? React.createElement('div',{role:'dialog'},children) : null;
+export const DialogContent = Box, DialogHeader = Box, DialogFooter = Box, DialogTitle = Box, DialogDescription = Box;
+export const Select = Box, SelectTrigger = Box, SelectContent = Box, SelectItem = Box, SelectValue = () => null;
 export const ChoicePicker = ({onValueChange,children,...props})=>React.createElement('select',{...props,onChange:event=>onValueChange(event.target.value)},children);`,
   '@dovo/extension-scm/project-transfer': 'export const ProjectTransferDialog=()=>null;',
   '@dovo/extension-scm/projects': `export const ProjectsMenu = () => null;`,

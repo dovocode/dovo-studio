@@ -37,7 +37,7 @@ function App(){const [state,setState]=useState({connected:true,task:{id:'task',s
         },
         {
           path: '@dovo/studio-ui',
-          contents: `export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;`,
+          contents: `export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const Input=props=><input {...props}/>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;`,
         },
         {
           path: './approval-details',

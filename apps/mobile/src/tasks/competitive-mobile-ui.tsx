@@ -1,4 +1,5 @@
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { Pressable, TextInput, View } from 'react-native'
+import { Text } from '../ui/content/text'
 import { useState } from 'react'
 import type { BotAskRecord, StagedAttachment } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'

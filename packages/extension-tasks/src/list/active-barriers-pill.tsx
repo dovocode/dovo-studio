@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Schema } from 'effect'
 import type { ThreadWaitBarrier } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
@@ -18,18 +18,27 @@ export function ActiveBarriersPill({
 }) {
   const [barriers, setBarriers] = useState<ThreadWaitBarrier[]>([])
   const [expanded, setExpanded] = useState(false)
+  const requestRef = useRef(request)
+  requestRef.current = request
 
   useEffect(() => {
     if (!supported || !connected) return
     let active = true
     const load = () => {
-      void request('/api/tasks/barriers/list', {}, Schema.Unknown)
+      void requestRef
+        .current('/api/tasks/barriers/list', {}, Schema.Unknown)
         .then((res) => {
           if (!active) return
           const list = ((res as { barriers?: ThreadWaitBarrier[] })?.barriers ?? []).filter(
             (b) => b.status === 'waiting',
           )
-          setBarriers(list)
+          setBarriers((prev) =>
+            prev.length === 0 && list.length === 0
+              ? prev
+              : JSON.stringify(prev) === JSON.stringify(list)
+                ? prev
+                : list,
+          )
         })
         .catch(() => undefined)
     }
@@ -40,7 +49,7 @@ export function ActiveBarriersPill({
       active = false
       window.removeEventListener('dovo:barriers-changed', onChanged)
     }
-  }, [supported, connected, request])
+  }, [supported, connected])
 
   if (!supported || barriers.length === 0) return null
 

@@ -68,6 +68,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const StudioToastProvider=({children})=>children;
     export const IconButton=({children,label,className,...props})=><button aria-label={label} title={label} {...props}>{children}</button>;
     export const Input=props=><input {...props}/>;
+    export const Textarea=props=><textarea {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export const ComposerSurface=({children,controls,leadingActions,actions,onSubmit})=><form onSubmit={onSubmit}>{children}{leadingActions}{controls}{actions}</form>;
     export const ComposerSubmit=props=><button {...props}/>;

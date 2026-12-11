@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const native = `
 export const View=({children})=><div>{children}</div>;export const ScrollView=View;
+export const StyleSheet={create:s=>s,flatten:s=>Array.isArray(s)?Object.assign({},...s.flat(Infinity)):s||{},hairlineWidth:1,absoluteFill:{position:'absolute',inset:0},absoluteFillObject:{position:'absolute',inset:0}};
+export const TextInput=({value,onChangeText,placeholder})=><input value={value??''} placeholder={placeholder} onChange={e=>onChangeText?.(e.target.value)}/>;
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
 export const Keyboard={dismiss(){}};export const Linking={openSettings(){}};export const Platform={OS:'ios'};
 export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};export const AccessibilityInfo={setAccessibilityFocus(){}};export const findNodeHandle=()=>null;
