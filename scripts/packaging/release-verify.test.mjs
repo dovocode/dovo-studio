@@ -121,7 +121,7 @@ void test('Windows release artifacts run on the nightly schedule (or stable/opt-
   )
   assert.match(
     release['publication-ready'].if,
-    /\b(?:!cancelled\(\)|always\(\))\b/,
+    /(?:!cancelled\(\)|\balways\(\))/,
     'publication-ready must use a status function so skipped Windows ancestors do not cause implicit success() to skip it',
   )
 })
