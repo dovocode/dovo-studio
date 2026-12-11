@@ -737,7 +737,11 @@ function TaskFileDialog({
             )}
             {current?.url && (
               <Button variant="default" size="sm" className="h-7 gap-1.5 px-2.5 text-xs" asChild>
-                <a href={`${current.url}?download=1`} download={fileName}>
+                <a
+                  href={`${current.url}?download=1`}
+                  download={fileName}
+                  aria-label="Download original"
+                >
                   <Download className="size-3.5" aria-hidden="true" />
                   Download
                 </a>
