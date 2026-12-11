@@ -1,3 +1,4 @@
+import { Check, Copy, Download, ExternalLink, Loader2, RotateCw } from 'lucide-react'
 import { TaskIssueLinkPreview } from './task-issue-link-preview'
 import { NativeFileDrag } from './native-file-drag'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -512,7 +513,9 @@ function TaskFileDialog({
   const line = localMarkdownLine(path)
   const localPath = localMarkdownPath(path)
   const isMarkdown = /\.(?:md|markdown)(?:$|[?#])/i.test(path)
+  const isRasterImage = /\.(?:png|jpe?g|webp|gif|heic|heif|ico)(?:$|[?#])/i.test(localPath ?? path)
   const [showSource, setShowSource] = useState(() => !isMarkdown || Boolean(line))
+  const [imageFailed, setImageFailed] = useState(false)
   useEffect(() => {
     setShowSource(!isMarkdown || Boolean(line))
   }, [isMarkdown, line, path])
@@ -542,6 +545,7 @@ function TaskFileDialog({
   const frame = useRef<HTMLIFrameElement>(null)
   useEffect(() => {
     setCopied(false)
+    setImageFailed(false)
   }, [key])
   useEffect(() => {
     if (!connected || !connection) return
@@ -615,8 +619,18 @@ function TaskFileDialog({
   const error = !connected ? 'Reconnect to the file’s computer to preview it.' : current?.error
   const hasRenderedMarkdown = isMarkdown && current?.markdown !== undefined
   const hasNativeText = current?.text !== undefined
+  const hasNativeImage = isRasterImage && !imageFailed && !!current?.url
   const fileName = markdownFileName(path)
-  const fileLocation = displayDialogFilePath(path)
+  const rawLocation = displayDialogFilePath(path)
+  const normalizedLocation = rawLocation.replace(/\\/g, '/')
+  const fileLocation = normalizedLocation.endsWith(`/${fileName}`)
+    ? normalizedLocation.slice(0, -fileName.length - 1)
+    : rawLocation
+  const embedSrc = current?.url
+    ? `${current.url}?embed=1${
+        line ? `#L${line}` : current.bridgeId ? `#dovo-pdf=${current.bridgeId}` : ''
+      }`
+    : undefined
   return (
     <Dialog
       open
@@ -624,13 +638,21 @@ function TaskFileDialog({
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex h-[85dvh] max-w-5xl flex-col" aria-describedby={undefined}>
-        <div className="flex items-center justify-between gap-3 pr-6">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <FileTypeIcon path={path} />
+      <DialogContent
+        className="flex h-[85dvh] max-w-5xl flex-col gap-0 overflow-hidden p-0"
+        aria-describedby={undefined}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-surface-l2/50 px-5 py-3 pr-16">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40"
+            >
+              <FileTypeIcon path={path} />
+            </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <DialogTitle className="truncate">{fileName}</DialogTitle>
+                <DialogTitle className="truncate text-sm font-semibold">{fileName}</DialogTitle>
                 {line !== undefined && (
                   <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
                     L{line}
@@ -639,7 +661,7 @@ function TaskFileDialog({
               </div>
               {fileLocation && fileLocation !== fileName && (
                 <p
-                  title={fileLocation}
+                  title={rawLocation}
                   className="truncate font-mono text-[11px] text-muted-foreground"
                 >
                   {fileLocation}
@@ -655,6 +677,7 @@ function TaskFileDialog({
               <Button
                 variant="outline"
                 size="sm"
+                className="h-7 gap-1.5 px-2.5 text-xs"
                 onClick={() => {
                   if (current?.text === undefined) return
                   void copyTextToClipboard(current.text).then(
@@ -663,67 +686,117 @@ function TaskFileDialog({
                   )
                 }}
               >
+                {copied ? (
+                  <Check className="size-3.5 text-status-success" aria-hidden="true" />
+                ) : (
+                  <Copy className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                )}
                 {copied ? 'Copied' : 'Copy'}
               </Button>
             )}
-            {hasNativeText && current?.url && (
-              <Button variant="outline" size="sm" asChild>
-                <a href={`${current.url}?download=1`} download={fileName}>
-                  Download original
-                </a>
-              </Button>
-            )}
             {hasRenderedMarkdown && (
-              <Button variant="outline" size="sm" onClick={() => setShowSource((value) => !value)}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2.5 text-xs"
+                onClick={() => setShowSource((value) => !value)}
+              >
                 {showSource ? 'Rendered' : 'Source'}
               </Button>
             )}
             <Button
               variant="outline"
               size="sm"
+              className="h-7 w-7 p-0"
+              title="Refresh preview"
+              aria-label="Refresh preview"
               disabled={!connected || (!current?.url && !current?.error)}
               onClick={() => setRevision((value) => value + 1)}
             >
-              Refresh preview
+              <RotateCw className="size-3.5" aria-hidden="true" />
+              <span className="sr-only">Refresh preview</span>
             </Button>
+            {current?.url && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 w-7 p-0"
+                title="Open preview in browser"
+                asChild
+              >
+                <a
+                  href={current.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Open preview in browser"
+                >
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  <span className="sr-only">Open preview in browser</span>
+                </a>
+              </Button>
+            )}
+            {current?.url && (
+              <Button variant="default" size="sm" className="h-7 gap-1.5 px-2.5 text-xs" asChild>
+                <a href={`${current.url}?download=1`} download={fileName}>
+                  <Download className="size-3.5" aria-hidden="true" />
+                  Download
+                </a>
+              </Button>
+            )}
           </div>
         </div>
-        {error ? (
-          <div role="alert" className="space-y-3 rounded-md border bg-muted/30 p-4 text-sm">
-            <p>{error}</p>
-            <Button variant="outline" onClick={() => setRevision((value) => value + 1)}>
-              Retry preview
-            </Button>
-          </div>
-        ) : hasRenderedMarkdown && !showSource ? (
-          <div
-            data-markdown-preview
-            className="min-h-0 flex-1 overflow-auto rounded-md border bg-background px-5 py-4"
-          >
-            <MessageResponse localFiles={localFiles}>{current.markdown!}</MessageResponse>
-          </div>
-        ) : hasNativeText ? (
-          <CodePreview text={current.text!} path={localPath ?? path} line={line} />
-        ) : current?.url ? (
-          <iframe
-            ref={frame}
-            title="File preview"
-            src={
-              line
-                ? `${current.url}#L${line}`
-                : current.bridgeId
-                  ? `${current.url}#dovo-pdf=${current.bridgeId}`
-                  : current.url
-            }
-            onLoad={sendRestore}
-            referrerPolicy="no-referrer"
-            className="min-h-0 w-full flex-1 rounded-md border"
-          />
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading preview…
-          </p>
-        )}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/60 p-3">
+          {error ? (
+            <div
+              role="alert"
+              className="m-auto max-w-md space-y-3 rounded-xl border border-border/60 bg-muted/30 p-5 text-center text-sm"
+            >
+              <p className="text-muted-foreground">{error}</p>
+              <Button variant="outline" size="sm" onClick={() => setRevision((value) => value + 1)}>
+                Retry preview
+              </Button>
+            </div>
+          ) : hasRenderedMarkdown && !showSource ? (
+            <div
+              data-markdown-preview
+              className="min-h-0 flex-1 overflow-auto rounded-xl border border-border/60 bg-background px-6 py-5"
+            >
+              <MessageResponse localFiles={localFiles}>{current.markdown!}</MessageResponse>
+            </div>
+          ) : hasNativeText ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/60">
+              <CodePreview text={current.text!} path={localPath ?? path} line={line} />
+            </div>
+          ) : hasNativeImage && current?.url ? (
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-muted/20 p-4">
+              <img
+                key={key}
+                src={`${current.url}?content=1`}
+                alt={fileName}
+                referrerPolicy="no-referrer"
+                onError={() => setImageFailed(true)}
+                className="max-h-full max-w-full rounded-lg object-contain shadow-sm"
+              />
+            </div>
+          ) : embedSrc ? (
+            <iframe
+              ref={frame}
+              title="File preview"
+              src={embedSrc}
+              onLoad={sendRestore}
+              referrerPolicy="no-referrer"
+              className="min-h-0 w-full flex-1 rounded-xl border border-border/60 bg-background"
+            />
+          ) : (
+            <div
+              role="status"
+              className="flex min-h-0 flex-1 items-center justify-center gap-2 rounded-xl border border-border/60 bg-muted/15 text-sm text-muted-foreground"
+            >
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              Loading preview…
+            </div>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )

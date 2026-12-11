@@ -1,6 +1,14 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, AppState, Pressable, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  Image,
+  Pressable,
+  ScrollView,
+  View,
+} from 'react-native'
 import WebView from 'react-native-webview'
 import {
   taskFileShareSchema,
@@ -26,16 +34,24 @@ import * as Clipboard from 'expo-clipboard'
 
 const NON_TEXT_FILE =
   /\.(?:pdf|html?|svg|png|jpe?g|webp|gif|heic|heif|ico|mp4|mov|webm|m4v|mp3|wav|m4a|ogg|zip|tar|gz|tgz|7z|rar|woff2?|ttf|otf|bin|exe|dmg|apk|ipa)(?:$|[?#])/i
+const RASTER_IMAGE_FILE = /\.(?:png|jpe?g|webp|gif|heic|heif|ico)(?:$|[?#])/i
 const MAX_NATIVE_TEXT_BYTES = 256 * 1024
 
-function displayFileLocation(rawPath?: string) {
+function displayFileLocation(rawPath?: string, title?: string) {
   if (!rawPath) return ''
   const withoutScheme = rawPath.replace(/^file:\/\//i, '')
+  let decoded: string
   try {
-    return decodeURIComponent(withoutScheme)
+    decoded = decodeURIComponent(withoutScheme)
   } catch {
-    return withoutScheme
+    decoded = withoutScheme
   }
+  const normalized = decoded.replace(/\\/g, '/')
+  if (title && normalized.endsWith(`/${title}`)) {
+    const parent = normalized.slice(0, -title.length - 1)
+    return parent || ''
+  }
+  return decoded
 }
 
 export function TemplateCard({
@@ -96,6 +112,8 @@ export function RichFile({
   const [opened, setOpened] = useState(previewOnly)
   const [revision, setRevision] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [imageLoading, setImageLoading] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
   const [result, setResult] = useState<{
     key: string
     url?: string
@@ -105,6 +123,7 @@ export function RichFile({
   }>()
   const localPath = localMarkdownPath(path)
   const local = localPath !== undefined
+  const isRasterImage = !video && RASTER_IMAGE_FILE.test(localPath ?? path)
   const transportAddress = connection ? createRuntimeClient(connection).url('/') : undefined
   const identity = JSON.stringify([
     taskId,
@@ -128,11 +147,14 @@ export function RichFile({
   }, [])
   useEffect(() => {
     setCopied(false)
-  }, [key])
+    setImageFailed(false)
+    setImageLoading(isRasterImage)
+  }, [key, isRasterImage])
   const recovered = useRef<string | null>(null)
   const retry = () => {
     currentKey.current = ''
     recovered.current = null
+    setImageFailed(false)
     setRevision((value) => value + 1)
   }
   const processLost = () => {
@@ -191,10 +213,19 @@ export function RichFile({
   }, [local, localPath, video, opened, taskId, path, read, connected, connection, key, revision])
   const current = result?.key === key ? result : undefined
   const url = local ? current?.url : path
+  const embedBaseUrl = local && url ? `${url}?embed=1` : url
   const line = local ? localMarkdownLine(path) : undefined
   const previewUrl =
-    url &&
-    (line ? `${url}#L${line}` : current?.bridgeId ? `${url}#dovo-pdf=${current.bridgeId}` : url)
+    embedBaseUrl &&
+    (line
+      ? `${embedBaseUrl}#L${line}`
+      : current?.bridgeId
+        ? `${embedBaseUrl}#dovo-pdf=${current.bridgeId}`
+        : embedBaseUrl)
+  const matchesPreviewOrigin = (candidate: string) => {
+    const base = candidate.split('#')[0]
+    return Boolean(url && (base === url || base === embedBaseUrl))
+  }
   const sendRestore = () => {
     if (!current?.bridgeId || currentKey.current !== key) return
     const message = {
@@ -225,23 +256,71 @@ export function RichFile({
   }
   const hairline = highContrast ? 1 : 0.5
   const borderColor = colors.border ?? colors.surface
-  const location = local ? displayFileLocation(localPath) : ''
+  const location = local ? displayFileLocation(localPath, label) : ''
   const nativeCode =
     !video && opened && current?.text !== undefined ? (
-      <CodeBlock
-        content={current.text}
-        path={localPath}
-        showLineNumbers
-        highlightLine={line}
-        maxHeight={480}
-        onCopy={copySource}
-        copied={copied}
-      />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 12 }}>
+        <CodeBlock
+          content={current.text}
+          path={localPath}
+          showLineNumbers
+          highlightLine={line}
+          onCopy={copySource}
+          copied={copied}
+        />
+      </ScrollView>
+    ) : null
+  const nativeImageUri =
+    isRasterImage && !imageFailed && url ? (local ? `${url}?content=1` : url) : undefined
+  const nativeImage =
+    !video && opened && nativeImageUri ? (
+      <View
+        style={{
+          flex: 1,
+          minHeight: 0,
+          borderRadius: 14,
+          borderWidth: hairline,
+          borderColor,
+          overflow: 'hidden',
+          backgroundColor: colors.background ?? colors.surface,
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 8,
+        }}
+      >
+        <Image
+          key={key}
+          source={{ uri: nativeImageUri }}
+          accessibilityLabel={label}
+          resizeMode="contain"
+          style={{ width: '100%', height: '100%' }}
+          onLoadStart={() => setImageLoading(true)}
+          onLoadEnd={() => setImageLoading(false)}
+          onError={() => {
+            setImageLoading(false)
+            setImageFailed(true)
+          }}
+        />
+        {imageLoading && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <ActivityIndicator color={colors.accent} />
+          </View>
+        )}
+      </View>
     ) : null
   // Only the trusted capability page runs scripts; file HTML/SVG stays sandboxed.
   const webPreview = previewUrl ? (
     <View
       style={{
+        ...(video && !opened ? { height: 260 } : { flex: 1, minHeight: 0 }),
         borderRadius: 14,
         borderWidth: hairline,
         borderColor,
@@ -253,7 +332,7 @@ export function RichFile({
         key={key}
         ref={web}
         source={{ uri: previewUrl }}
-        style={{ height: video && !opened ? 260 : 480, backgroundColor: colors.surface }}
+        style={{ flex: 1, backgroundColor: colors.surface }}
         javaScriptEnabled={local}
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction
@@ -267,20 +346,21 @@ export function RichFile({
             (!local && /^https?:\/\//i.test(event.url)) ||
             event.url === 'about:blank' ||
             event.url === url ||
+            event.url === embedBaseUrl ||
             event.url === previewUrl ||
             (local && event.url === url + '?content=1')
           )
         }}
         onFileDownload={() => launch(true)}
         onLoad={({ nativeEvent }) => {
-          if (url && nativeEvent.url.split('#')[0] === url) sendRestore()
+          if (matchesPreviewOrigin(nativeEvent.url)) sendRestore()
         }}
         onMessage={({ nativeEvent }) => {
           if (
             !current?.bridgeId ||
             !url ||
             currentKey.current !== key ||
-            nativeEvent.url.split('#')[0] !== url ||
+            !matchesPreviewOrigin(nativeEvent.url) ||
             nativeEvent.data.length > 2048
           )
             return
@@ -303,7 +383,7 @@ export function RichFile({
       />
     </View>
   ) : null
-  const preview = nativeCode || webPreview
+  const preview = nativeCode || nativeImage || webPreview
   const status = error ? (
     <View
       style={{
@@ -319,11 +399,95 @@ export function RichFile({
       <Action label={uiText('Retry preview')} secondary onPress={retry} />
     </View>
   ) : !url ? (
-    <Text style={styles.muted}>
-      <InterfaceText>{'Loading preview…'}</InterfaceText>
-    </Text>
+    <View
+      style={{
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        borderRadius: 14,
+        backgroundColor: colors.surface,
+        borderWidth: hairline,
+        borderColor,
+      }}
+    >
+      <ActivityIndicator color={colors.accent} />
+      <Text style={styles.muted}>
+        <InterfaceText>{'Loading preview…'}</InterfaceText>
+      </Text>
+    </View>
   ) : null
   const refreshDisabled = !connected || !taskId || (!url && !error)
+  const footer = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={uiText('Open preview in browser')}
+        accessibilityState={{ disabled: !url }}
+        disabled={!url}
+        onPress={() => {
+          if (url) launch(false)
+        }}
+        style={{
+          flex: 1,
+          minHeight: 44,
+          paddingHorizontal: 12,
+          borderRadius: 12,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: colors.background ?? colors.surface,
+          borderWidth: hairline,
+          borderColor,
+          opacity: !url ? 0.45 : 1,
+        }}
+      >
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.82}
+          style={{
+            fontSize: 13,
+            fontWeight: '600',
+            color: colors.text ?? colors.accent,
+          }}
+        >
+          {uiText('Open preview in browser')}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={uiText('Download original')}
+        accessibilityState={{ disabled: !url }}
+        disabled={!url}
+        onPress={() => {
+          if (url) launch(true)
+        }}
+        style={{
+          flex: 1,
+          minHeight: 44,
+          paddingHorizontal: 12,
+          borderRadius: 12,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: colors.action ?? colors.accent ?? colors.surface,
+          opacity: !url ? 0.45 : 1,
+        }}
+      >
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.82}
+          style={{
+            fontSize: 13,
+            fontWeight: '600',
+            color: colors.onAccent ?? colors.text,
+          }}
+        >
+          {uiText('Download original')}
+        </Text>
+      </Pressable>
+    </View>
+  )
   return (
     <View style={{ gap: 8 }}>
       {!previewOnly && (
@@ -357,12 +521,35 @@ export function RichFile({
       {opened && (
         <Sheet
           title={label}
+          scrollable={false}
+          headerAction={
+            local
+              ? {
+                  label: uiText('Refresh preview'),
+                  icon: 'refresh',
+                  disabled: refreshDisabled,
+                  onPress: () => {
+                    if (!refreshDisabled) retry()
+                  },
+                }
+              : undefined
+          }
+          footer={footer}
           onClose={() => {
             setOpened(false)
             onClose?.()
           }}
         >
-          <View style={{ gap: 12 }}>
+          <View
+            style={{
+              flex: 1,
+              minHeight: 0,
+              paddingHorizontal: 12,
+              paddingTop: 6,
+              paddingBottom: 12,
+              gap: 8,
+            }}
+          >
             {!!location && location !== label && (
               <Text
                 numberOfLines={1}
@@ -370,108 +557,14 @@ export function RichFile({
                 style={{
                   ...styles.muted,
                   fontFamily: typography?.monospaceFontFamily,
-                  fontSize: 12,
+                  fontSize: 11.5,
+                  paddingHorizontal: 2,
                 }}
               >
                 {location}
               </Text>
             )}
             {status || preview}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-              {local && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={uiText('Refresh preview')}
-                  accessibilityState={{ disabled: refreshDisabled }}
-                  disabled={refreshDisabled}
-                  onPress={() => {
-                    if (!refreshDisabled) retry()
-                  }}
-                  style={{
-                    minHeight: 36,
-                    paddingHorizontal: 13,
-                    paddingVertical: 7,
-                    borderRadius: 999,
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    backgroundColor: colors.surface,
-                    borderWidth: hairline,
-                    borderColor,
-                    opacity: refreshDisabled ? 0.45 : 1,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      fontWeight: '600',
-                      color: colors.text ?? colors.accent,
-                    }}
-                  >
-                    {uiText('Refresh preview')}
-                  </Text>
-                </Pressable>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('Open preview in browser')}
-                accessibilityState={{ disabled: !url }}
-                disabled={!url}
-                onPress={() => {
-                  if (url) launch(false)
-                }}
-                style={{
-                  minHeight: 36,
-                  paddingHorizontal: 13,
-                  paddingVertical: 7,
-                  borderRadius: 999,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  backgroundColor: colors.surface,
-                  borderWidth: hairline,
-                  borderColor,
-                  opacity: !url ? 0.45 : 1,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: '600',
-                    color: colors.text ?? colors.accent,
-                  }}
-                >
-                  {uiText('Open preview in browser')}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('Download original')}
-                accessibilityState={{ disabled: !url }}
-                disabled={!url}
-                onPress={() => {
-                  if (url) launch(true)
-                }}
-                style={{
-                  minHeight: 36,
-                  paddingHorizontal: 14,
-                  paddingVertical: 7,
-                  borderRadius: 999,
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  backgroundColor: colors.action ?? colors.accent ?? colors.surface,
-                  opacity: !url ? 0.45 : 1,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: '600',
-                    color: colors.onAccent ?? colors.text,
-                  }}
-                >
-                  {uiText('Download original')}
-                </Text>
-              </Pressable>
-            </View>
           </View>
         </Sheet>
       )}

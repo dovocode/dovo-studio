@@ -224,13 +224,15 @@ export async function serveTaskFile(
     if (!url.searchParams.has('content') && !url.searchParams.has('download')) {
       const plainText = mime === 'text/plain'
       const pdf = mime === 'application/pdf'
+      const rasterImage = mime.startsWith('image/') && mime !== 'image/svg+xml'
+      const embedded = url.searchParams.get('embed') === '1'
       const nonce = newSecret()
       response.setHeader('Content-Type', 'text/html; charset=utf-8')
       // The scoped grant page can be embedded by Studio on a different origin.
       // File HTML/SVG remains sandboxed in the nested content frame.
       response.setHeader(
         'Content-Security-Policy',
-        `default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; media-src 'self'; ${pdf ? `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; font-src 'self' data:;` : ''} base-uri 'none'; form-action 'none'`,
+        `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; media-src 'self'; ${pdf ? `script-src 'self' 'nonce-${nonce}' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; font-src 'self' data:;` : ''} base-uri 'none'; form-action 'none'`,
       )
       const download = `${url.pathname}?download=1`
       const preview = `${url.pathname}?content=1`
@@ -243,12 +245,18 @@ export async function serveTaskFile(
         ? '<main class="text-preview" aria-label="File preview"><pre><code>'
         : pdf
           ? pdfPreviewHTML(nonce, url.pathname)
-          : media
-            ? `<${media} controls playsinline preload="metadata" style="width:100%;max-height:80dvh" src="${preview}"></${media}>`
-            : previewable
-              ? `<iframe ${sandboxed ? 'sandbox' : ''} title="File preview" src="${preview}"></iframe>`
-              : '<p>This file has no browser preview. Download the original to open it.</p>'
-      const page = `<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHTML(basename(target))}</title><style>:root{--bg:#ffffff;--surface:#f6f8fa;--border:#d0d7de;--fg:#1f2328;--muted:#57606a;--accent:#0969da;--target:rgba(9,105,218,.18);color-scheme:light dark}@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--surface:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--target:rgba(88,166,255,.22)}}*{box-sizing:border-box}body{margin:0;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg)}header{position:sticky;top:0;z-index:1;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--surface);border-bottom:1px solid var(--border)}header strong{font-size:13.5px;font-weight:600;word-break:break-word}header span{font-size:12px;color:var(--muted)}header a{margin-left:auto;color:var(--accent);text-decoration:none;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid var(--border);background:var(--bg)}header a:hover{text-decoration:underline}nav{display:flex;gap:8px;align-items:center;padding:12px 16px;flex-wrap:wrap;background:var(--surface);border-bottom:1px solid var(--border)}button{padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer}canvas{display:block;margin:12px auto;background:white;border-radius:6px}iframe{display:block;width:100%;height:calc(100dvh - 50px);border:0;background:white}.text-preview{min-height:calc(100dvh - 50px);background:var(--bg);color:var(--fg)}.text-preview pre{margin:0;padding:16px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;tab-size:2;overflow-x:auto}.text-preview span[id^="L"]:target{display:inline-block;width:3px;height:1.2em;vertical-align:text-bottom;margin-right:6px;border-radius:2px;background:var(--accent);box-shadow:0 0 0 4px var(--target)}p{padding:16px;color:var(--muted)}</style><header><strong>${escapeHTML(basename(target))}</strong><span>Temporary preview · 15 minutes</span><a href="${download}" download>Download original</a></header>${content}`
+          : rasterImage
+            ? `<main class="image-preview" aria-label="File preview"><img src="${preview}" alt="${escapeHTML(basename(target))}"></main>`
+            : media
+              ? `<${media} controls playsinline preload="metadata" style="width:100%;max-height:${embedded ? '100dvh' : '80dvh'}" src="${preview}"></${media}>`
+              : previewable
+                ? `<iframe ${sandboxed ? 'sandbox' : ''} title="File preview" src="${preview}"></iframe>`
+                : '<p>This file has no browser preview. Download the original to open it.</p>'
+      const viewportHeight = embedded ? '100dvh' : 'calc(100dvh - 50px)'
+      const headerHtml = embedded
+        ? ''
+        : `<header><strong>${escapeHTML(basename(target))}</strong><span>Temporary preview · 15 minutes</span><a href="${download}" download>Download original</a></header>`
+      const page = `<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHTML(basename(target))}</title><style>:root{--bg:#ffffff;--surface:#f6f8fa;--border:#d0d7de;--fg:#1f2328;--muted:#57606a;--accent:#0969da;--target:rgba(9,105,218,.18);color-scheme:light dark}@media(prefers-color-scheme:dark){:root{--bg:#0d1117;--surface:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--target:rgba(88,166,255,.22)}}*{box-sizing:border-box}body{margin:0;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg)}header{position:sticky;top:0;z-index:1;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--surface);border-bottom:1px solid var(--border)}header strong{font-size:13.5px;font-weight:600;word-break:break-word}header span{font-size:12px;color:var(--muted)}header a{margin-left:auto;color:var(--accent);text-decoration:none;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:999px;border:1px solid var(--border);background:var(--bg)}header a:hover{text-decoration:underline}nav{display:flex;gap:8px;align-items:center;padding:12px 16px;flex-wrap:wrap;background:var(--surface);border-bottom:1px solid var(--border)}button{padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer}canvas{display:block;margin:12px auto;background:white;border-radius:6px}iframe{display:block;width:100%;height:${viewportHeight};border:0;background:white}.image-preview{display:flex;align-items:center;justify-content:center;width:100%;height:${viewportHeight};padding:12px;background:var(--bg)}.image-preview img{display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:6px}.text-preview{min-height:${viewportHeight};background:var(--bg);color:var(--fg)}.text-preview pre{margin:0;padding:16px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;tab-size:2;overflow-x:auto}.text-preview span[id^="L"]:target{display:inline-block;width:3px;height:1.2em;vertical-align:text-bottom;margin-right:6px;border-radius:2px;background:var(--accent);box-shadow:0 0 0 4px var(--target)}p{padding:16px;color:var(--muted)}</style>${headerHtml}${content}`
       if (plainText) {
         // Own the text document's colors instead of relying on the browser's text viewer.
         const source = handle.createReadStream({ start: 0, autoClose: false })

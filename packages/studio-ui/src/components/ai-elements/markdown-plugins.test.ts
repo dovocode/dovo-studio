@@ -133,6 +133,10 @@ it('renders markdown tables with vertical and horizontal scrolling enabled and i
   expect(combined).toContain('overflow-y: auto;')
   expect(combined).not.toContain('overflow-y: hidden;')
   expect(css).toContain(":is(th, td) :is(code, [data-streamdown='inline-code'])")
+  expect(css).toContain('box-decoration-break: clone')
+  expect(css).toContain(
+    ".studio-markdown :is(a, [data-streamdown='link']) :is(code, [data-streamdown='inline-code'])",
+  )
 
   const html = renderToStaticMarkup(
     createElement(Streamdown, {

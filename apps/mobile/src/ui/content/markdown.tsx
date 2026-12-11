@@ -104,6 +104,8 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
       gapWidth: 10,
     },
     code: {
+      fontFamily: monoFont,
+      fontSize: 14.5,
       color: colors.text,
       backgroundColor: colors.elevated,
       borderColor: colors.border,
@@ -206,13 +208,13 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
       padding: 12,
       marginBottom: 14,
     },
-    // Inline code reads as a quiet monospace span, not a chip competing with the prose.
+    // Inline code renders as a crisp, compact monospace pill that stays legible against body prose.
     code: {
       fontFamily: monoFont,
-      fontSize: 16,
-      color: colors.muted,
-      backgroundColor: 'transparent',
-      borderColor: 'transparent',
+      fontSize: 14.5,
+      color: colors.text,
+      backgroundColor: colors.elevated,
+      borderColor: colors.border,
     },
   }
   return {
