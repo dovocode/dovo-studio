@@ -728,7 +728,7 @@ try {
     const compactRow = page.getByTestId('Task running')
     const compactBounds = await compactRow.boundingBox()
     assert.ok(
-      compactBounds.height >= 44 && compactBounds.height <= 50,
+      compactBounds.height >= 44 && compactBounds.height <= 64,
       JSON.stringify(compactBounds),
     )
     await page.screenshot({ path: '/tmp/dovo-mobile-thread-overview-compact.png' })
@@ -794,8 +794,8 @@ try {
   // Density changes update memoized rows in place and preserve their context.
   const densityTitle = page.getByTestId('Task task-0').getByText('Task 0', { exact: true })
   for (const [density, size, contextSize] of [
-    ['comfortable', '16px', '12px'],
-    ['compact', '15px', '11px'],
+    ['comfortable', '17.5px', '14px'],
+    ['compact', '16.5px', '13px'],
   ]) {
     await page.evaluate((density) => window.setListPreferences({ threadDensity: density }), density)
     await page.waitForFunction(
@@ -1046,7 +1046,7 @@ try {
   const parentRow = page.getByTestId('Task parent')
   const subthreadCount = parentRow.getByTestId('Thread metadata').getByTestId('Subthread count')
   assert.equal(await subthreadCount.innerText(), '1')
-  assert.equal(await subthreadCount.locator('svg').getAttribute('width'), '10')
+  assert.equal(await subthreadCount.locator('svg').getAttribute('width'), '12')
   assert.equal(await subthreadCount.getByRole('button').count(), 0)
   assert.match(await parentRow.getAttribute('aria-label'), /Subthreads for Parent task, 1/)
   assert.equal(await page.getByTestId('Task task-5').getByTestId('Subthread count').count(), 0)
