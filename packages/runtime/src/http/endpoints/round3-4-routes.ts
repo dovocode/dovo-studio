@@ -53,7 +53,7 @@ const ROUND34_PREFIXES = [
   '/api/marketplaces/',
   '/api/terminals/replay-buffer',
   '/api/terminals/replay-append',
-  '/api/tasks/fork',
+  '/api/tasks/fork-shared-prefix',
   '/api/tasks/diff-line-filter',
   '/api/models/local/discover',
   '/api/guardian/audit-transcript',
@@ -365,7 +365,7 @@ export function createRound34Route(s: Services) {
       }
 
       // #18 Shared-prefix thread & Bot conversation forking
-      if (path === '/api/tasks/fork') {
+      if (path === '/api/tasks/fork-shared-prefix') {
         const input = decode(
           threadForkRequestSchema,
           yield* serviceResult(body(request, 32 * 1024)),
