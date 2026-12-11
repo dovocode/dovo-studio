@@ -1,4 +1,4 @@
-import { STUDIO_BROWSER_SCOPE, previewUrl } from '@dovo/protocol'
+import { STUDIO_BROWSER_SCOPE, isBrowserLocalFileUrl, previewUrl } from '@dovo/protocol'
 import { useCallback } from 'react'
 import { useAppPreferences, useStudioHost, type StudioViewProps } from '@dovo/studio-core'
 import { BrowserPane } from './browser-pane'
@@ -27,7 +27,7 @@ export default function BrowserView({ entityId, navigationKey }: StudioViewProps
     )
   let url: string | undefined
   try {
-    if (entityId) url = previewUrl(entityId)
+    if (entityId) url = isBrowserLocalFileUrl(entityId) ? entityId : previewUrl(entityId)
   } catch {
     return (
       <p role="alert" className="p-4 text-sm text-destructive">

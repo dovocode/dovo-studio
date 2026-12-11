@@ -1,4 +1,11 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
 import type { BrowserTabCategory } from '@dovo/protocol'
 import {
@@ -97,12 +104,20 @@ export function BrowserLayout({
   preview,
   threadPanel,
   editor,
+  fileDrop,
 }: {
   standalone: boolean
   header: ReactNode
   sidebar: ReactNode
   threadPanel?: ReactNode
   editor?: ReactNode
+  fileDrop?: {
+    active: boolean
+    onDragEnter: (event: DragEvent<HTMLElement>) => void
+    onDragOver: (event: DragEvent<HTMLElement>) => void
+    onDragLeave: (event: DragEvent<HTMLElement>) => void
+    onDrop: (event: DragEvent<HTMLElement>) => void
+  }
   devices: boolean
   hasPage: boolean
   themeColor?: string | null
@@ -164,7 +179,19 @@ export function BrowserLayout({
       className="@container/browser relative flex h-full min-h-0 min-w-0"
       data-browser-workspace={standalone || undefined}
       aria-label={devices ? 'Device previews' : 'Browser previews'}
+      onDragEnter={fileDrop?.onDragEnter}
+      onDragOver={fileDrop?.onDragOver}
+      onDragLeave={fileDrop?.onDragLeave}
+      onDrop={fileDrop?.onDrop}
     >
+      {fileDrop?.active && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute inset-2 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/85 text-sm font-medium text-foreground backdrop-blur-xs"
+        >
+          Drop HTML, PDF, or image files to open in Browser
+        </div>
+      )}
       {!sidebarState?.collapsed && sidebar}
       <div
         data-native-browser-layout

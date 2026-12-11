@@ -1,7 +1,10 @@
 import {
   browserSearchUrl,
   browserTabCategory,
+  externalAppHandoffUrl,
+  isBrowserLocalFileUrl,
   isPrivateBrowserProfile,
+  localFilePathToBrowserUrl,
   type BrowserSearchEngine,
 } from '@dovo/protocol'
 import type { BrowserTab } from '@dovo/studio-core/shared-browser-tabs'
@@ -56,8 +59,9 @@ export function browserAddressIntent(
   input: string,
   search?: BrowserSearchEngine,
 ): {
-  kind: 'navigate' | 'search'
+  kind: 'navigate' | 'search' | 'handoff'
   url: string
+  scheme?: string
 } {
   const value = input.trim()
   if (!value) return { kind: 'navigate', url: '' }
@@ -69,6 +73,9 @@ export function browserAddressIntent(
     return { kind, url: url.href }
   }
   if (value.length > 4096) throw new Error('Browser addresses must be at most 4096 characters.')
+  // Local HTML, PDF, or image files entered as an absolute OS path or `file://` URL.
+  const localFileUrl = localFilePathToBrowserUrl(value)
+  if (localFileUrl) return { kind: 'navigate', url: localFileUrl }
   const explicit = /^([a-z][a-z\d+.-]*):/i.exec(value)
   const hostPort =
     /^[^\s/:]+:\d+(?:[/?#]|$)/.test(value) &&
@@ -82,6 +89,14 @@ export function browserAddressIntent(
         throw new Error('Enter a valid website address.')
       }
       return checked(url)
+    }
+    const handoff = externalAppHandoffUrl(value)
+    if (
+      handoff &&
+      (value.includes('://') ||
+        /^(?:mailto|tel|sms|facetime|facetime-audio|webcal|calshow|geo|magnet):/i.test(value))
+    ) {
+      return { kind: 'handoff', url: handoff.url, scheme: handoff.scheme }
     }
     if (
       /^(?:javascript|data|file|vbscript|blob|about|ftp|intent|mailto|chrome|devtools):/i.test(
@@ -122,8 +137,35 @@ export function browserAddressIntent(
   return checked(new URL(browserSearchUrl(value, search)), 'search')
 }
 
+/** Extract openable local HTML, PDF, and image `file://` URLs from dropped File objects. */
+export function extractDroppedBrowserFileUrls(
+  files: readonly File[],
+  getPathForFile?: (file: File) => string,
+): { urls: string[]; unsupportedNames: string[] } {
+  const urls: string[] = []
+  const unsupportedNames: string[] = []
+  const seen = new Set<string>()
+  for (const file of files) {
+    const rawPath = getPathForFile?.(file) || ''
+    const url = rawPath ? localFilePathToBrowserUrl(rawPath) : undefined
+    if (url) {
+      if (!seen.has(url)) {
+        seen.add(url)
+        urls.push(url)
+      }
+    } else {
+      unsupportedNames.push(file.name || 'file')
+    }
+  }
+  return { urls, unsupportedNames }
+}
+
+export { isBrowserLocalFileUrl }
+
 export function browserAddress(input: string, search?: BrowserSearchEngine): string {
-  return browserAddressIntent(input, search).url
+  const intent = browserAddressIntent(input, search)
+  if (intent.kind === 'handoff') throw new Error('Only HTTP and HTTPS addresses are supported.')
+  return intent.url
 }
 
 export function browserPageKey(tab: BrowserTab): string {

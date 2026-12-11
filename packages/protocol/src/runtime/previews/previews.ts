@@ -9,6 +9,125 @@ import {
   type BrowserElement,
   type BrowserElementCapture,
 } from './browser-element.js'
+export const BROWSER_LOCAL_FILE_EXTENSIONS = [
+  '.html',
+  '.htm',
+  '.xhtml',
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.svg',
+  '.avif',
+  '.bmp',
+  '.ico',
+] as const
+
+const BLOCKED_EXTERNAL_HANDOFF_SCHEMES = new Set([
+  'http:',
+  'https:',
+  'file:',
+  'javascript:',
+  'vbscript:',
+  'data:',
+  'blob:',
+  'about:',
+  'chrome:',
+  'chrome-extension:',
+  'devtools:',
+  'view-source:',
+  'filesystem:',
+  'ws:',
+  'wss:',
+  'ftp:',
+  'sftp:',
+  'smb:',
+  'afp:',
+  'nfs:',
+  'search-ms:',
+  'ms-msdt:',
+  'shell:',
+  'cmd:',
+  'sh:',
+  'intent:',
+])
+
+/** True when `input` is a valid `file://` URL pointing to an HTML, PDF, or image file. */
+export function isBrowserLocalFileUrl(input: string): boolean {
+  const value = input.trim()
+  if (!value || value.length > 4096 || /\p{Cc}/u.test(value)) return false
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'file:' || url.username || url.password) return false
+    if (url.hostname && url.hostname.toLowerCase() !== 'localhost') return false
+    let decodedPath: string
+    try {
+      decodedPath = decodeURIComponent(url.pathname).toLowerCase()
+    } catch {
+      decodedPath = url.pathname.toLowerCase()
+    }
+    return BROWSER_LOCAL_FILE_EXTENSIONS.some((ext) => decodedPath.endsWith(ext))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Convert an explicit `file://` URL or absolute OS file path (POSIX `/...` or Windows `C:\...`)
+ * into a normalized `file://` URL when it targets an HTML, PDF, or image file.
+ */
+export function localFilePathToBrowserUrl(input: string): string | undefined {
+  const value = input.trim()
+  if (!value || value.length > 4096 || /\p{Cc}/u.test(value)) return undefined
+  if (/^file:/i.test(value)) {
+    if (!isBrowserLocalFileUrl(value)) return undefined
+    return new URL(value).href
+  }
+  const posixPath = value.startsWith('/')
+  const windowsPath = /^[a-zA-Z]:[\\/]/.test(value)
+  if (!posixPath && !windowsPath) return undefined
+  const normalized = windowsPath ? `/${value.replaceAll('\\', '/')}` : value
+  const encoded = normalized
+    .split('/')
+    .map((segment, index) =>
+      index === 1 && windowsPath && /^[a-zA-Z]:$/.test(segment)
+        ? segment
+        : encodeURIComponent(segment),
+    )
+    .join('/')
+  const href = `file://${encoded}`
+  return isBrowserLocalFileUrl(href) ? new URL(href).href : undefined
+}
+
+/**
+ * Validate a non-HTTP(S) external app URI (e.g. `mailto:`, `slack://`, `vscode://`, `zoommtg://`)
+ * for safe OS app handoff while blocking dangerous script/network/filesystem schemes.
+ */
+export function externalAppHandoffUrl(input: string): { url: string; scheme: string } | undefined {
+  const value = input.trim()
+  if (!value || value.length > 4096 || /\p{Cc}/u.test(value)) return undefined
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) return undefined
+  let parsed: URL
+  try {
+    parsed = new URL(value)
+  } catch {
+    return undefined
+  }
+  const scheme = parsed.protocol.toLowerCase()
+  if (BLOCKED_EXTERNAL_HANDOFF_SCHEMES.has(scheme)) return undefined
+  if (parsed.username || parsed.password) return undefined
+  const hasAuthority = value.slice(scheme.length).startsWith('//')
+  // Require either `scheme://...` or an opaque URI without whitespace (like `mailto:a@b`, `tel:+31...`).
+  if (!hasAuthority && /\s/.test(value)) return undefined
+  if (!hasAuthority) {
+    const body = value.slice(scheme.length)
+    if (!body || !/^[a-z0-9+._/@?&=:%!~#()-]+$/i.test(body)) return undefined
+  }
+  return { url: parsed.href, scheme: scheme.slice(0, -1) }
+}
+
 export function previewUrl(input: string, runtimeAddress?: string): string {
   const text = input.trim()
   if (
@@ -511,8 +630,13 @@ export const browserCommandSchema = Schema.Union([
     direction: Schema.Literals(['in', 'out', 'reset']),
   }),
   mutableStruct({
-    action: Schema.Literals(['print', 'save-pdf']),
+    action: Schema.Literals(['print', 'save-pdf', 'open-local-file']),
     key: maxValue(minValue(Schema.String, 1), 500),
+  }),
+  mutableStruct({
+    action: Schema.Literal('open-external-app'),
+    key: maxValue(minValue(Schema.String, 1), 500),
+    url: maxValue(minValue(Schema.String, 1), 4096),
   }),
   mutableStruct({
     action: Schema.Literal('downloads'),
@@ -918,6 +1042,8 @@ export type BrowserBridge = (command: BrowserCommand) => Promise<
       captures?: BrowserCapture[]
       /** Teams tabs, active sharing recipients and native video PiP in this Studio window. */
       callTabs?: BrowserCallTab[]
+      /** Local HTML, PDF, or image `file://` URLs chosen from the native file picker. */
+      localFiles?: string[]
       /** Exact existing tab to select after a native focus request; consumed only by status. */
       focusedTabKey?: string
       protectedKeys?: string[]

@@ -71,9 +71,20 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
           </p>
         )}
         {handoff.notice && (
-          <p role="status" className="w-full text-xs text-muted-foreground">
-            {handoff.notice}
-          </p>
+          <div
+            role="status"
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+          >
+            <span>{handoff.notice}</span>
+            <button
+              type="button"
+              aria-label="Dismiss harness switch notice"
+              onClick={handoff.dismissNotice}
+              className="shrink-0 rounded px-1 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              ×
+            </button>
+          </div>
         )}
       </>
     ),

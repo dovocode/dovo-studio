@@ -1,5 +1,12 @@
 import { dismissNativeTooltip } from './native-tooltip.js'
-import { browserViewBounds, isAborted, openableUrl, postNavigation } from './browser-navigation.js'
+import {
+  browserViewBounds,
+  isAborted,
+  openableLocalFileUrl,
+  openableUrl,
+  postNavigation,
+} from './browser-navigation.js'
+import { ExternalAppHandoffController } from './browser-external-handoff.js'
 import { studioContents, raiseStudioOverlay } from './studio-window.js'
 import { configureBrowserIdentity, dovoBrowserUserAgent } from './browser-user-agent.js'
 import {
@@ -68,7 +75,12 @@ import {
 } from './browser-language.js'
 import { openThreadMedia } from './browser-thread-media.js'
 import { randomUUID } from 'node:crypto'
-import { browserCommandSchema, previewUrl } from '@dovo/protocol'
+import {
+  browserCommandSchema,
+  externalAppHandoffUrl,
+  localFilePathToBrowserUrl,
+  previewUrl,
+} from '@dovo/protocol'
 const { createBrowserFaviconLoader, observeBrowserFavicons } = loadBrowserFaviconModule(
   app.isPackaged ? process.resourcesPath : undefined,
 )
@@ -257,12 +269,19 @@ const queueLink = (entry: Entry, input: string) => {
   const url = openableUrl(input)
   if (url && entry.openedLinks.length < MAX_OPENED_LINKS) entry.openedLinks.push(url)
 }
-const httpOnly = (contents: Electron.WebContents, allow?: (url: string) => boolean) => {
-  const guard = (event: { preventDefault: () => void }, url: string) => {
-    if (!openableUrl(url) && !allow?.(url)) event.preventDefault()
-  }
-  contents.on('will-navigate', guard)
-  contents.on('will-redirect', guard)
+const httpOnly = (
+  contents: Electron.WebContents,
+  allow?: (url: string, kind: 'navigate' | 'redirect') => boolean,
+  onExternalHandoff?: (url: string) => void,
+) => {
+  const guard =
+    (kind: 'navigate' | 'redirect') => (event: { preventDefault: () => void }, url: string) => {
+      if (openableUrl(url) || allow?.(url, kind)) return
+      event.preventDefault()
+      if (externalAppHandoffUrl(url)) onExternalHandoff?.(url)
+    }
+  contents.on('will-navigate', guard('navigate'))
+  contents.on('will-redirect', guard('redirect'))
 }
 /** Script popups with window features (OAuth, payment) keep their opener; tabs go to Studio. */
 const popupRequest = (details: Electron.HandlerDetails) =>
@@ -308,6 +327,7 @@ export function registerBrowser(
   const detachedWindows = new Map<number, BrowserWindow>()
   // A detached workspace returns even if its source window was closed or reloaded.
   const detachedWorkspaces = new WeakSet<BrowserWindow>()
+  const externalHandoff = new ExternalAppHandoffController()
   const detachedPinnedTabs = new Map<string, { source: BrowserWindow; target: BrowserWindow }>()
   const detachedTabKeys = (windowId: number) =>
     [...detachedPinnedTabs].flatMap(([key, owner]) => (owner.source.id === windowId ? [key] : []))
@@ -1464,10 +1484,32 @@ export function registerBrowser(
           if (!view.webContents.isDestroyed()) syncBackgroundThrottling(created)
         }
       })
-      httpOnly(contents)
+      httpOnly(contents, undefined, (targetUrl) => {
+        void externalHandoff
+          .handle({
+            window: created.window,
+            url: targetUrl,
+            sourceUrl: contents.isDestroyed() ? undefined : contents.getURL(),
+          })
+          .catch((error: unknown) => {
+            console.error('Could not open external app handoff.', error)
+          })
+      })
       contents.setIgnoreMenuShortcuts(true)
       contents.on('before-input-event', (_event, input) => syncMenuShortcuts(contents, input))
       contents.setWindowOpenHandler((details) => {
+        if (externalAppHandoffUrl(details.url)) {
+          void externalHandoff
+            .handle({
+              window: created.window,
+              url: details.url,
+              sourceUrl: contents.isDestroyed() ? undefined : contents.getURL(),
+            })
+            .catch((error: unknown) => {
+              console.error('Could not open external app handoff.', error)
+            })
+          return { action: 'deny' }
+        }
         if (details.postBody) created.navigationError = POST_REFUSED
         else queueLink(created, details.url)
         return { action: 'deny' }
@@ -1504,6 +1546,18 @@ export function registerBrowser(
         }
       }
       if (details.frameName?.startsWith(DOCUMENT_PIP_NAME)) return { action: 'deny' }
+      if (externalAppHandoffUrl(details.url)) {
+        void externalHandoff
+          .handle({
+            window: created.window,
+            url: details.url,
+            sourceUrl: view.webContents.isDestroyed() ? undefined : view.webContents.getURL(),
+          })
+          .catch((error: unknown) => {
+            console.error('Could not open external app handoff.', error)
+          })
+        return { action: 'deny' }
+      }
       const popupUrl =
         openableUrl(details.url) ??
         (details.url === '' || details.url === 'about:blank' ? 'about:blank' : undefined)
@@ -1790,8 +1844,23 @@ export function registerBrowser(
     httpOnly(
       view.webContents,
       workspace
-        ? (url) =>
-            (created.pageCreated && url === 'about:blank') || extensions.ownsUrl(profileId, url)
+        ? (url, kind) =>
+            (created.pageCreated && url === 'about:blank') ||
+            extensions.ownsUrl(profileId, url) ||
+            (kind === 'navigate' && !!openableLocalFileUrl(url))
+        : undefined,
+      workspace
+        ? (targetUrl) => {
+            void externalHandoff
+              .handle({
+                window: created.window,
+                url: targetUrl,
+                sourceUrl: view.webContents.isDestroyed() ? undefined : view.webContents.getURL(),
+              })
+              .catch((error: unknown) => {
+                console.error('Could not open external app handoff.', error)
+              })
+          }
         : undefined,
     )
     window.contentView.addChildView(view)
@@ -2387,6 +2456,7 @@ export function registerBrowser(
         extensionPage?.profileId === profileId &&
         extensionPage.url === command.url &&
         extensions.ownsUrl(profileId, command.url)
+      const localFileUrl = workspace ? openableLocalFileUrl(command.url) : undefined
       const url =
         extensionUrl ||
         (entry?.pageCreated &&
@@ -2394,7 +2464,7 @@ export function registerBrowser(
           entry.profileId === profileId &&
           command.url === 'about:blank')
           ? command.url
-          : previewUrl(command.url)
+          : (localFileUrl ?? previewUrl(command.url))
       const showing = { key: viewKey }
       activeViews.set(window.id, showing)
       const background = command.background
@@ -2647,6 +2717,55 @@ export function registerBrowser(
       return { url: '', back: false, forward: false, protectedKeys }
     }
     if (command.action === 'stop-capture') return media.stop(window.id, command)
+    if (command.action === 'open-local-file') {
+      const result = await dialog.showOpenDialog(window, {
+        title: 'Open local file in Browser',
+        properties: ['openFile', 'multiSelections'],
+        filters: [
+          {
+            name: 'HTML, PDF & Images',
+            extensions: [
+              'html',
+              'htm',
+              'xhtml',
+              'pdf',
+              'png',
+              'jpg',
+              'jpeg',
+              'gif',
+              'webp',
+              'svg',
+              'avif',
+              'bmp',
+              'ico',
+            ],
+          },
+          { name: 'HTML documents', extensions: ['html', 'htm', 'xhtml'] },
+          { name: 'PDF documents', extensions: ['pdf'] },
+          {
+            name: 'Images',
+            extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico'],
+          },
+        ],
+      })
+      if (result.canceled || result.filePaths.length === 0) {
+        return { url: '', back: false, forward: false, localFiles: [] }
+      }
+      const localFiles = result.filePaths
+        .map((filePath) => localFilePathToBrowserUrl(filePath))
+        .filter((value): value is string => !!value)
+      return { url: '', back: false, forward: false, localFiles }
+    }
+    if (command.action === 'open-external-app') {
+      const handoff = externalAppHandoffUrl(command.url)
+      if (!handoff) throw new Error('This link scheme cannot be opened in an external app.')
+      await externalHandoff.handle({
+        window,
+        url: handoff.url,
+        userInitiated: true,
+      })
+      return { url: '', back: false, forward: false }
+    }
     if (entry?.key !== command.key) {
       // An extension may have closed this very tab; its window still needs to hear about it.
       if (command.action !== 'status') return

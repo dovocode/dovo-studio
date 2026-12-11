@@ -27,6 +27,7 @@ export function useHarnessHandoff({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const noticeMessageCount = useRef<number | null>(null)
   const attempt = useRef<{ key: string; payload: typeof continueHarnessSchema.Type } | null>(null)
   const deferredAttempt = useRef<{ key: string; payload: typeof pendingHarnessSchema.Type } | null>(
     null,
@@ -41,7 +42,18 @@ export function useHarnessHandoff({
     setPending(null)
     setError('')
     setNotice('')
+    noticeMessageCount.current = null
   }, [identity])
+  useEffect(() => {
+    if (
+      notice &&
+      noticeMessageCount.current !== null &&
+      task.messages.length > noticeMessageCount.current
+    ) {
+      setNotice('')
+      noticeMessageCount.current = null
+    }
+  }, [notice, task.messages.length])
   const available =
     supported &&
     // Starting a fresh Bot conversation retains its settings and may retain a provider lock.
@@ -76,6 +88,7 @@ export function useHarnessHandoff({
       if (latest.current !== identity) return false
       attempt.current = null
       setPending(null)
+      noticeMessageCount.current = task.messages.length
       setNotice('Harness switched. Your next message continues with the saved conversation.')
       return true
     } catch (cause) {
@@ -125,6 +138,10 @@ export function useHarnessHandoff({
     busy,
     error,
     notice,
+    dismissNotice: () => {
+      noticeMessageCount.current = null
+      setNotice('')
+    },
     cancelDeferred: () => schedule(null),
     choose: async (harness: TaskHarness) => {
       if (!available || !connected || running.current) return false

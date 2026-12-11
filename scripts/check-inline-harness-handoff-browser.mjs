@@ -92,11 +92,11 @@ import {useState} from 'react';import {createRoot} from 'react-dom/client';impor
 import {defaultTaskHarness} from '@dovo/protocol';import {${isMobile ? 'HarnessSettings' : variant === 'turn' ? 'TurnModelControls' : 'ComposerHarnessControls'} as Controls} from '${entry}';
 window.calls=[];window.flushes=0;window.fail=false;window.hold=false;window.settings=null;window.closes=0;window.deferDismissal=false;
 const original={...(${isBot}?{bot:{role:'Helper',responsibilities:'Keep context',state:'active',revision:'11111111-1111-4111-8111-111111111111',createdAt:'',updatedAt:''}}:{}),id:'thread',title:'Thread',agentId:'',harness:defaultTaskHarness('${freshBot ? 'opencode' : 'codex'}'),providerLock:'${freshBot ? 'opencode' : 'codex'}',status:'${freshBot ? 'draft' : 'review'}',checkoutLocked:true,createdAt:'',messages:${freshBot ? '[]' : "[{id:'m',role:'user',text:'Saved context'}]"},files:[],draft:'Unsent draft'};
-function App(){const[pendingSupport,setPendingSupport]=useState(false);window.setPendingSupport=setPendingSupport;const[open,setOpen]=useState(true),[task,setTask]=useState(original),[connected,setConnected]=useState(true),[supported,setSupported]=useState(true),[scope,setScope]=useState('owner');window.task=task;window.setTask=patch=>setTask(t=>({...t,...patch}));window.setConnected=setConnected;window.setSupported=setSupported;window.setScope=setScope;window.reset=()=>{setPendingSupport(false);setOpen(true);window.settings=null;window.calls=[];setTask({...original});setScope('owner');setConnected(true);setSupported(true)};
+function App(){const[noticeHost,setNoticeHost]=useState(null);const[pendingSupport,setPendingSupport]=useState(false);window.setPendingSupport=setPendingSupport;const[open,setOpen]=useState(true),[task,setTask]=useState(original),[connected,setConnected]=useState(true),[supported,setSupported]=useState(true),[scope,setScope]=useState('owner');window.task=task;window.setTask=patch=>setTask(t=>({...t,...patch}));window.setConnected=setConnected;window.setSupported=setSupported;window.setScope=setScope;window.reset=()=>{setPendingSupport(false);setOpen(true);window.settings=null;window.calls=[];setTask({...original});setScope('owner');setConnected(true);setSupported(true)};
 const request=async(path,input)=>{window.calls.push({path,input:structuredClone(input),scope});if(window.hold)await new Promise(resolve=>window.release=resolve);if(window.fail){window.fail=false;setTask(t=>({...t,status:'review'}));throw Error('Reply lost')}if(path.endsWith('/pending-harness')){setTask(t=>({...t,pendingHarness:input.harness?{id:input.requestId,harness:input.harness}:undefined}));return{ok:true}}setTask(t=>({...t,harness:input.harness,providerLock:input.harness.provider,status:'review'}));return{ok:true}};
 const workspace={tasks:[task],agents:[],repositories:[]};const snapshot={workspace,threadHandoffsSupported:supported,pendingBotHarnessSupported:pendingSupport,permissionPolicySupported:true,acpInstallations:[]};
 window.store={snapshot,workspace,connected,activeRuntimeId:scope,profile:{id:scope,connection:{address:'http://'+scope+'.local'}},connection:{address:'http://'+scope+'.local'},request,flush:async()=>{window.flushes++},setWorkspace:change=>{const next=change(workspace);setTask(next.tasks[0])},callEffect:(path,input)=>Effect.tryPromise({try:()=>request(path,input),catch:e=>e})};
-return <>{(!${isMobile}||open)&&<Controls task={task} turn={!${isBot}&&task.status==='running'?{value:null,onChange:value=>window.settings=value}:undefined} agent={{...task.harness,id:'task',name:'Codex'}} disabled={false} value={window.settings} onChange={value=>window.settings=value} onClose={()=>{window.closes++;if(window.deferDismissal)window.finishDismissal=()=>setOpen(false);else setOpen(false)}} inline={${variant !== 'mobile-sheet'}}/>}<textarea aria-label="Message" value={task.draft} onChange={event=>setTask(task=>({...task,draft:event.target.value}))}/><output aria-label="Draft">{task.draft}</output><output aria-label="Provider">{task.harness.provider}</output></>}
+return <><div data-notice-host="" ref={setNoticeHost} /><div data-controls-row="">{(!${isMobile}||open)&&<Controls task={task} turn={!${isBot}&&task.status==='running'?{value:null,onChange:value=>window.settings=value}:undefined} agent={{...task.harness,id:'task',name:'Codex'}} disabled={false} value={window.settings} onChange={value=>window.settings=value} noticeContainer={noticeHost} onClose={()=>{window.closes++;if(window.deferDismissal)window.finishDismissal=()=>setOpen(false);else setOpen(false)}} inline={${variant !== 'mobile-sheet'}}/>}</div><textarea aria-label="Message" value={task.draft} onChange={event=>setTask(task=>({...task,draft:event.target.value}))}/><output aria-label="Draft">{task.draft}</output><output aria-label="Provider">{task.harness.provider}</output></>}
 createRoot(document.getElementById('app')).render(<App/>);`,
         },
         bundle: true,
@@ -137,6 +137,25 @@ createRoot(document.getElementById('app')).render(<App/>);`,
         window.finishDismissal()
       })
       await choose.waitFor({ state: 'detached' })
+      assert.equal(await page.getByText(/Harness switched\./).count(), 0)
+    } else {
+      assert.equal(
+        await page
+          .locator('[data-notice-host]')
+          .getByText(/Harness switched\./)
+          .count(),
+        1,
+        'Harness switch notice must render in the dedicated banner slot outside composer controls',
+      )
+      assert.equal(
+        await page
+          .locator('[data-controls-row]')
+          .getByText(/Harness switched\./)
+          .count(),
+        0,
+        'Harness switch notice must not render inside composer controls',
+      )
+      await page.getByRole('button', { name: 'Dismiss harness switch notice' }).click()
       assert.equal(await page.getByText(/Harness switched\./).count(), 0)
     }
     assert.equal(await page.getByLabel('Draft').textContent(), 'Unsent draft')

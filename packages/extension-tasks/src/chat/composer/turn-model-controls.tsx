@@ -15,6 +15,7 @@ import {
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
 import { useCallback, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { HarnessDialog } from '../../dialogs/harness-dialog'
 import type { Task } from '@dovo/protocol'
 import { useInlineHarnessHandoff } from './inline-harness-handoff'
@@ -28,6 +29,7 @@ export function TurnModelControls({
   task,
   renderControls,
   allowHandoff = true,
+  noticeContainer,
 }: {
   agent: Agent
   value?: TurnSettings | null
@@ -36,6 +38,7 @@ export function TurnModelControls({
   task: Task
   renderControls?: (controls: ComposerControlSlots) => ReactNode
   allowHandoff?: boolean
+  noticeContainer?: HTMLElement | null
 }) {
   const selectTurnModelWorkspace = useCallback(
     (state: WorkspaceContextValue) => ({
@@ -124,17 +127,24 @@ export function TurnModelControls({
         }}
         onConfigure={() => setConfigure(true)}
       />
-      {handoff.notice}
       {!renderControls && value && (
         <Button size="sm" variant="ghost" disabled={disabled} onClick={() => onChange(null)}>
           Use thread defaults
         </Button>
       )}
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      {(() => {
+        const feedback = (
+          <>
+            {handoff.notice}
+            {error && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </>
+        )
+        return noticeContainer ? createPortal(feedback, noticeContainer) : feedback
+      })()}
       {configure && full && (
         <HarnessDialog
           task={task}

@@ -13,6 +13,7 @@ import { Input } from '@dovo/studio-ui'
 import {
   browserSearchUrl,
   browserSearchProviders,
+  isBrowserLocalFileUrl,
   type BrowserSearchEngine,
   isPrivateBrowserProfile,
 } from '@dovo/protocol'
@@ -43,7 +44,7 @@ export function browserAddressSuggestions(
     for (const tab of items) {
       if (
         !tab.url ||
-        !/^https?:\/\//i.test(tab.url) ||
+        (!/^https?:\/\//i.test(tab.url) && !isBrowserLocalFileUrl(tab.url)) ||
         tab.previewOf ||
         (privateProfile ? tab.profileId !== profileId : isPrivateBrowserProfile(tab.profileId))
       )
@@ -261,14 +262,26 @@ export function BrowserAddressInput({
               className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-xs ${active === -1 ? 'bg-accent' : 'hover:bg-accent/50'}`}
             >
               <span className="rounded-lg bg-primary/10 p-2 text-primary" aria-hidden="true">
-                {intent.kind === 'search' ? <Search size={16} /> : <Globe2 size={16} />}
+                {intent.kind === 'search' ? (
+                  <Search size={16} />
+                ) : intent.kind === 'handoff' ? (
+                  <ArrowUpRight size={16} />
+                ) : (
+                  <Globe2 size={16} />
+                )}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">
                   {intent.kind === 'search' ? query : intent.url}
                 </p>
                 <p className="text-muted-foreground">
-                  {intent.kind === 'search' ? `Search with ${provider}` : 'Go to website'}
+                  {intent.kind === 'search'
+                    ? `Search with ${provider}`
+                    : intent.kind === 'handoff'
+                      ? `Open in ${intent.scheme ?? 'external'} app`
+                      : isBrowserLocalFileUrl(intent.url)
+                        ? 'Open local file'
+                        : 'Go to website'}
                 </p>
               </div>
               <span className="shrink-0 text-[10px] text-muted-foreground" aria-hidden="true">

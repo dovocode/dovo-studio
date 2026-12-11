@@ -8,6 +8,7 @@ import {
   browserAddress,
   browserAddressIntent,
   browserPageKey,
+  extractDroppedBrowserFileUrls,
   rememberBrowserVisit,
   readSharedBrowserTabs,
   recentBrowserTabs,
@@ -124,6 +125,51 @@ it('resolves searches and web addresses while preserving HTTP development connec
     'JaVaScRiPt:123',
   ])
     expect(() => browserAddress(value)).toThrow('Only HTTP and HTTPS addresses are supported.')
+})
+
+it('opens local HTML, PDF, and image paths/URLs and routes external app handoffs', () => {
+  expect(browserAddressIntent('/Users/dominic/My Report.pdf')).toEqual({
+    kind: 'navigate',
+    url: 'file:///Users/dominic/My%20Report.pdf',
+  })
+  expect(browserAddressIntent('C:\\Users\\dominic\\demo.html')).toEqual({
+    kind: 'navigate',
+    url: 'file:///C:/Users/dominic/demo.html',
+  })
+  expect(browserAddressIntent('file:///tmp/screenshot.png')).toEqual({
+    kind: 'navigate',
+    url: 'file:///tmp/screenshot.png',
+  })
+
+  expect(browserAddressIntent('mailto:dominic@example.com')).toEqual({
+    kind: 'handoff',
+    url: 'mailto:dominic@example.com',
+    scheme: 'mailto',
+  })
+  expect(browserAddressIntent('slack://open?team=T1')).toEqual({
+    kind: 'handoff',
+    url: 'slack://open?team=T1',
+    scheme: 'slack',
+  })
+  expect(browserAddressIntent('vscode://file/tmp/index.ts')).toEqual({
+    kind: 'handoff',
+    url: 'vscode://file/tmp/index.ts',
+    scheme: 'vscode',
+  })
+  expect(browserAddressIntent('tel:+31612345678')).toEqual({
+    kind: 'handoff',
+    url: 'tel:+31612345678',
+    scheme: 'tel',
+  })
+
+  const dropped = extractDroppedBrowserFileUrls(
+    [{ name: 'doc.pdf' } as File, { name: 'photo.png' } as File, { name: 'notes.txt' } as File],
+    (file) => `/tmp/${file.name}`,
+  )
+  expect(dropped).toEqual({
+    urls: ['file:///tmp/doc.pdf', 'file:///tmp/photo.png'],
+    unsupportedNames: ['notes.txt'],
+  })
 })
 it('deduplicates visits by page and source, keeps latest metadata, and bounds immutable MRU history', () => {
   const previous = [local, remote]

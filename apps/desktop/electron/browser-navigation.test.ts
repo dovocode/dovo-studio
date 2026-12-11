@@ -1,5 +1,10 @@
 import { expect, it } from 'vite-plus/test'
-import { isAborted, openableUrl, postNavigation } from './browser-navigation.js'
+import {
+  isAborted,
+  openableLocalFileUrl,
+  openableUrl,
+  postNavigation,
+} from './browser-navigation.js'
 
 it('accepts HTTP and HTTPS URLs without embedded credentials and rejects other schemes', () => {
   expect(openableUrl('http://100.64.0.10:3000/app')).toBe('http://100.64.0.10:3000/app')
@@ -8,6 +13,18 @@ it('accepts HTTP and HTTPS URLs without embedded credentials and rejects other s
   expect(openableUrl('file:///etc/passwd')).toBeUndefined()
   expect(openableUrl('javascript:alert(1)')).toBeUndefined()
   expect(openableUrl(`https://example.com/${'a'.repeat(4100)}`)).toBeUndefined()
+})
+
+it('allows local HTML, PDF, and image file URLs while rejecting other local files', () => {
+  expect(openableLocalFileUrl('file:///Users/dominic/report.pdf')).toBe(
+    'file:///Users/dominic/report.pdf',
+  )
+  expect(openableLocalFileUrl('file:///tmp/preview.HTML')).toBe('file:///tmp/preview.HTML')
+  expect(openableLocalFileUrl('file:///tmp/diagram.png')).toBe('file:///tmp/diagram.png')
+  expect(openableLocalFileUrl('file:///tmp/photo.webp')).toBe('file:///tmp/photo.webp')
+  expect(openableLocalFileUrl('file:///etc/passwd')).toBeUndefined()
+  expect(openableLocalFileUrl('file:///tmp/script.sh')).toBeUndefined()
+  expect(openableLocalFileUrl('https://example.com/report.pdf')).toBeUndefined()
 })
 
 it('recognizes Chromium ERR_ABORTED navigation errors', () => {

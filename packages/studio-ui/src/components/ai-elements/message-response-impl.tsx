@@ -223,6 +223,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
     controls: markdownControls,
     linkSafety: markdownLinkSafety,
     codeBlockMaxHeight: 400,
+    tableMaxHeight: 'min(65vh, 36rem)',
     lineNumbers: false,
     urlTransform,
     rehypePlugins,

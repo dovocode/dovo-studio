@@ -252,31 +252,34 @@
     padding-inline-start: 0;
   }
 
-  /* Refined Markdown tables: single outer card (no nested Streamdown double border or p-2 gap),
-     word-boundary column sizing, top-aligned rows, hairline dividers, and clean inline code pills. */
+  /* Refined Markdown tables: single outer card, smooth horizontal & vertical scrolling,
+     sticky header for tall tables, natural column widths, tabular numbers, and intact inline code pills. */
   .studio-markdown [data-streamdown='table-wrapper'] {
     margin-block: 0.875em;
     padding: 0;
     gap: 0;
+    min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     border: var(--skin-border-width, 1px) var(--skin-border-style, solid) var(--border-hairline);
     border-radius: var(--radius-card);
     background: color-mix(in oklch, var(--surface-inset) 45%, var(--surface-l2-module));
   }
   .studio-markdown [data-streamdown='table-wrapper'] > div {
-    max-height: none;
     border: 0;
     border-radius: 0;
     background: transparent;
     overflow-x: auto;
-    overflow-y: hidden;
+    overflow-y: auto;
+    overscroll-behavior-x: contain;
     scrollbar-width: thin;
     scrollbar-gutter: auto;
   }
   .studio-markdown [data-streamdown='table'],
   .studio-markdown table {
     width: 100%;
-    border-collapse: collapse;
+    min-width: 100%;
+    border-collapse: separate;
     border-spacing: 0;
     table-layout: auto;
     overflow-wrap: break-word;
@@ -284,7 +287,10 @@
   }
   .studio-markdown [data-streamdown='table-header'],
   .studio-markdown thead {
-    background: color-mix(in oklch, var(--ink-primary) 4.5%, transparent);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: color-mix(in oklch, var(--ink-primary) 5%, var(--surface-l2-module));
   }
   .studio-markdown [data-streamdown='table-body'],
   .studio-markdown tbody {
@@ -292,40 +298,49 @@
   }
   .studio-markdown [data-streamdown='table-header-cell'],
   .studio-markdown th {
-    min-width: 0;
-    padding: 0.625rem 0.875rem;
+    padding: 0.625rem 1rem;
     border-bottom: 1px solid var(--border-default);
-    background: transparent;
+    background: inherit;
     color: var(--ink-secondary);
     font-size: 0.75rem;
     line-height: 1.4;
     font-weight: 600;
     letter-spacing: 0.01em;
-    text-align: left;
     white-space: nowrap;
-    vertical-align: bottom;
+    vertical-align: middle;
   }
   .studio-markdown [data-streamdown='table-cell'],
   .studio-markdown td {
-    min-width: 0;
-    max-width: 34rem;
-    padding: 0.75rem 0.875rem;
+    max-width: 24rem;
+    padding: 0.625rem 1rem;
     border-bottom: 1px solid color-mix(in oklch, var(--border-hairline) 80%, transparent);
     color: var(--ink-primary);
     font-size: var(--type-body-ui-size, 0.8125rem);
-    line-height: 1.5;
+    line-height: 1.45;
     vertical-align: top;
-    text-align: left;
     font-variant-numeric: tabular-nums lining-nums;
   }
+  /* Wide multi-column tables (5+ columns): preserve crisp column proportions and scroll horizontally
+     instead of crushing numeric values or rich cells into narrow multi-line stacks. */
+  .studio-markdown table:has(tr > :nth-child(5)) :is(th, td):first-child {
+    min-width: 11rem;
+    max-width: 16rem;
+  }
+  .studio-markdown table:has(tr > :nth-child(5)) :is(th, td):not(:first-child) {
+    min-width: 7.25rem;
+  }
+  .studio-markdown table:has(tr > :nth-child(5)) td:not(:first-child):has(strong, code) {
+    min-width: 13.5rem;
+    max-width: 18rem;
+  }
   .studio-markdown :is(th, td):first-child {
-    padding-inline-start: 1rem;
+    padding-inline-start: 1.125rem;
   }
   .studio-markdown :is(th, td):last-child {
-    padding-inline-end: 1rem;
+    padding-inline-end: 1.125rem;
   }
   .studio-markdown tbody tr:nth-child(even) {
-    background: color-mix(in oklch, var(--ink-primary) 1.6%, transparent);
+    background: color-mix(in oklch, var(--ink-primary) 1.5%, transparent);
   }
   .studio-markdown tbody tr:hover {
     background: color-mix(in oklch, var(--ink-primary) 3.2%, transparent);
@@ -333,19 +348,21 @@
   .studio-markdown tbody tr:last-child td {
     border-bottom: 0;
   }
-  .studio-markdown td :is(code, [data-streamdown='inline-code']) {
-    display: inline;
+  .studio-markdown :is(th, td) :is(code, [data-streamdown='inline-code']) {
+    display: inline-block;
     border: 1px solid color-mix(in oklch, var(--border-hairline) 90%, transparent);
-    border-radius: 0.375rem;
-    padding: 0.1rem 0.375rem;
-    background: color-mix(in oklch, var(--ink-primary) 6.5%, transparent);
-    font-size: 0.86em;
-    line-height: 1.45;
-    white-space: pre-wrap;
-    overflow-wrap: break-word;
-    word-break: normal;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
+    border-radius: 0.3125rem;
+    padding: 0.0625rem 0.375rem;
+    background: color-mix(in oklch, var(--ink-primary) 6%, transparent);
+    font-size: 0.85em;
+    line-height: 1.35;
+    white-space: nowrap;
+    vertical-align: baseline;
+  }
+  .studio-markdown th :is(code, [data-streamdown='inline-code']) {
+    border-color: color-mix(in oklch, var(--border-hairline) 75%, transparent);
+    color: var(--ink-primary);
+    font-weight: 600;
   }
   .studio-markdown td strong {
     color: var(--ink-primary);

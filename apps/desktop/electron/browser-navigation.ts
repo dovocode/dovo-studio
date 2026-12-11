@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import { isBrowserLocalFileUrl } from '@dovo/protocol'
 import { studioContents } from './studio-window.js'
 
 /** Renderer rectangles are CSS pixels; native sibling views use window DIPs. */
@@ -23,6 +24,16 @@ export function openableUrl(input: string) {
     const url = new URL(input)
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return
     return url.href
+  } catch {
+    return
+  }
+}
+
+/** Local HTML, PDF, or image `file://` URLs allowed inside Desktop Browser workspace tabs. */
+export function openableLocalFileUrl(input: string) {
+  if (!isBrowserLocalFileUrl(input)) return
+  try {
+    return new URL(input).href
   } catch {
     return
   }

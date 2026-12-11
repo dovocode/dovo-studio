@@ -1261,6 +1261,7 @@ export function Composer({
   const projectSettings = useThreadInfoContext()
   const [infoOpen, setInfoOpen] = useState(false)
   const [infoContainer, setInfoContainer] = useState<HTMLDivElement | null>(null)
+  const [handoffNoticeContainer, setHandoffNoticeContainer] = useState<HTMLDivElement | null>(null)
   const usesTurnSettings = !!(
     !task.bot &&
     snapshot?.queuedTurnSettingsSupported &&
@@ -1477,6 +1478,11 @@ export function Composer({
           </Button>
         </div>
       )}
+      <div
+        ref={setHandoffNoticeContainer}
+        data-composer-handoff-notice=""
+        className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 empty:hidden"
+      />
       <ComposerSurface
         aria-busy={submitBusy}
         collapsed={collapsed}
@@ -1596,12 +1602,14 @@ export function Composer({
               onChange={changeTurnSettings}
               disabled={sending || !!task.archivedAt}
               renderControls={renderControls}
+              noticeContainer={handoffNoticeContainer}
             />
           ) : (
             <ComposerHarnessControls
               task={task}
               disabled={!!editing || sending || !!task.archivedAt}
               renderControls={renderControls}
+              noticeContainer={handoffNoticeContainer}
             />
           )
         }

@@ -8,6 +8,7 @@ import {
   changeTaskModelSelection,
 } from '@dovo/protocol'
 import { memo, useMemo, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   defaultTaskHarness,
   lockedTaskProvider,
@@ -31,10 +32,12 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
   task,
   disabled,
   renderControls,
+  noticeContainer,
 }: {
   task: Task
   disabled: boolean
   renderControls?: (controls: ComposerControlSlots) => ReactNode
+  noticeContainer?: HTMLElement | null
 }) {
   const { workspace, setWorkspace, flush, snapshot } = useWorkspace()
   const agents = useMemo(
@@ -179,12 +182,19 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
         onUseHarness={(harness) => apply(harness, true)}
         onConfigure={() => setConnection(true)}
       />
-      {handoff.notice}
-      {error && (
-        <p role="alert" className="w-full text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      {(() => {
+        const feedback = (
+          <>
+            {handoff.notice}
+            {error && (
+              <p role="alert" className="w-full text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </>
+        )
+        return noticeContainer ? createPortal(feedback, noticeContainer) : feedback
+      })()}
       {connection && <HarnessDialog task={task} onClose={() => setConnection(false)} />}
     </>
   )

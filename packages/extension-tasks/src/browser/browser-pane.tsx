@@ -35,7 +35,9 @@ import {
   reorderBrowserTabs,
   browserTabDragGroup,
   browserAddress,
+  browserAddressIntent,
   browserPageKey,
+  extractDroppedBrowserFileUrls,
   rememberBrowserVisit,
   type BrowserTabs,
   type BrowserTab,
@@ -67,6 +69,9 @@ import {
   previewPresetSafeAreaInsets,
   normalizeBrowserThemeColor,
   browserThemeColorTone,
+  externalAppHandoffUrl,
+  isBrowserLocalFileUrl,
+  localFilePathToBrowserUrl,
   type BrowserTabState,
   type BrowserWebsiteCustomization,
 } from '@dovo/protocol'
@@ -119,6 +124,7 @@ import {
   Rotate3D,
   Printer,
   FileDown,
+  FolderOpen,
   Archive,
   Clock,
   BookOpen,
@@ -1058,7 +1064,7 @@ function BrowserContent({
       return
     }
     const tab = newTab(
-      previewUrl(openLink.url),
+      isBrowserLocalFileUrl(openLink.url) ? openLink.url : previewUrl(openLink.url),
       browser &&
         !openLink.remote &&
         (!openLink.runtimeId || openLink.runtimeId === store.localRuntimeId)
@@ -1407,18 +1413,117 @@ function BrowserContent({
         ),
       )
   }
+  const [fileDropActive, setFileDropActive] = useState(false)
+  const fileDropDepth = useRef(0)
+  const openLocalFileUrls = (urls: readonly string[]) => {
+    if (urls.length === 0) return
+    setError('')
+    const [first, ...rest] = urls
+    if (first && !url && mode === 'web') {
+      navigate(first)
+    } else if (first) {
+      newTab(first, 'web', profileId)
+    }
+    for (const fileUrl of rest) {
+      newTab(fileUrl, 'web', profileId)
+    }
+  }
+  const pickLocalFiles = () => {
+    if (!browser) return
+    void act(async () => {
+      const result = await browser({ action: 'open-local-file', key: browserKey })
+      if (result?.localFiles?.length) openLocalFileUrls(result.localFiles)
+    })
+  }
+  const hasDraggedFiles = (event: DragEvent<HTMLElement>) => {
+    const types = Array.from(event.dataTransfer?.types ?? [])
+    return types.includes('Files') || types.includes('text/uri-list')
+  }
+  const handleFileDragEnter = (event: DragEvent<HTMLElement>) => {
+    if (!browser || initialMode === 'devices' || !hasDraggedFiles(event)) return
+    event.preventDefault()
+    fileDropDepth.current += 1
+    setFileDropActive(true)
+  }
+  const handleFileDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!browser || initialMode === 'devices' || !hasDraggedFiles(event)) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  }
+  const handleFileDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!browser || initialMode === 'devices' || !hasDraggedFiles(event)) return
+    fileDropDepth.current = Math.max(0, fileDropDepth.current - 1)
+    if (fileDropDepth.current === 0) setFileDropActive(false)
+  }
+  const handleFileDrop = (event: DragEvent<HTMLElement>) => {
+    if (!browser || initialMode === 'devices' || !hasDraggedFiles(event)) return
+    event.preventDefault()
+    fileDropDepth.current = 0
+    setFileDropActive(false)
+    const droppedFiles = Array.from(event.dataTransfer?.files ?? [])
+    const getPath = (window as unknown as { dovoTerminalFilePath?: (file: File) => string })
+      .dovoTerminalFilePath
+    const { urls, unsupportedNames } = extractDroppedBrowserFileUrls(droppedFiles, getPath)
+    if (urls.length === 0) {
+      const uriList = event.dataTransfer?.getData('text/uri-list') ?? ''
+      for (const line of uriList.split(/\r?\n/)) {
+        const trimmed = line.trim()
+        if (!trimmed || trimmed.startsWith('#')) continue
+        const fileUrl = localFilePathToBrowserUrl(trimmed)
+        if (fileUrl && !urls.includes(fileUrl)) urls.push(fileUrl)
+      }
+    }
+    if (urls.length > 0) {
+      openLocalFileUrls(urls)
+    } else if (unsupportedNames.length > 0 || droppedFiles.length > 0) {
+      setError('Only HTML, PDF, and image local files can be opened in Browser.')
+    }
+  }
   const navigate = (address = input) => {
     try {
       if (shared && mode === 'remote' && !remoteProfiles.profiles)
         throw new Error(
           remoteProfiles.error || 'Browser profiles are still loading on this computer.',
         )
-      const target = shared
-        ? browserAddress(
+      const intent = shared
+        ? browserAddressIntent(
             address,
             (websiteProfile ?? tabProfiles.find((profile) => profile.id === 'default'))?.search,
           )
-        : previewUrl(address, mode === 'remote' ? undefined : connection?.address)
+        : externalAppHandoffUrl(address)
+          ? {
+              kind: 'handoff' as const,
+              url: externalAppHandoffUrl(address)!.url,
+              scheme: externalAppHandoffUrl(address)!.scheme,
+            }
+          : {
+              kind: 'navigate' as const,
+              url:
+                browser && localFilePathToBrowserUrl(address)
+                  ? localFilePathToBrowserUrl(address)!
+                  : previewUrl(address, mode === 'remote' ? undefined : connection?.address),
+            }
+      if (intent.kind === 'handoff') {
+        restoredAddressDraft.current = null
+        editing.current = false
+        addressField.current?.blur()
+        starterAddressField.current?.blur()
+        setInput(url)
+        setError('')
+        if (browser) {
+          void act(() =>
+            browser({
+              action: 'open-external-app',
+              key: browserKey,
+              url: intent.url,
+            }),
+          )
+        } else {
+          window.open(intent.url, '_blank', 'noopener,noreferrer')
+        }
+        return
+      }
+      const target = intent.url
       restoredAddressDraft.current = null
       editing.current = false
       addressField.current?.blur()
@@ -3330,6 +3435,18 @@ function BrowserContent({
               Tab & page actions
             </summary>
             <div className="studio-browser-secondary-actions">
+              {mode === 'web' && browser && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="w-full justify-start text-xs"
+                  disabled={busy}
+                  onClick={pickLocalFiles}
+                >
+                  <FolderOpen size={16} /> Open local file…
+                </Button>
+              )}
               {mode === 'web' && browser && url && (
                 <Button
                   type="button"
@@ -3718,7 +3835,7 @@ function BrowserContent({
                     ?.search
                 }
                 onNavigate={(target, openInNewTab) => {
-                  if (openInNewTab)
+                  if (openInNewTab && !externalAppHandoffUrl(target))
                     newTab(target, selectedTab.kind, selectedTab.profileId, selectedTab.runtimeId)
                   else navigate(target)
                 }}
@@ -3923,6 +4040,17 @@ function BrowserContent({
       hasPage={hasPage}
       themeColor={activeThemeColor}
       themeTone={activeThemeTone}
+      fileDrop={
+        browser && initialMode !== 'devices'
+          ? {
+              active: fileDropActive,
+              onDragEnter: handleFileDragEnter,
+              onDragOver: handleFileDragOver,
+              onDragLeave: handleFileDragLeave,
+              onDrop: handleFileDrop,
+            }
+          : undefined
+      }
       header={
         <>
           {!shared && !workspaceControl && initialMode !== 'devices' && regularTabs.length > 1 && (
@@ -4625,6 +4753,7 @@ function BrowserContent({
       {!url && mode !== 'devices' && (
         <BrowserStarter
           busy={busy}
+          onOpenLocalFile={browser && mode === 'web' ? pickLocalFiles : undefined}
           address={{
             value: input,
             onChange: setInput,
@@ -4639,7 +4768,7 @@ function BrowserContent({
             search: (websiteProfile ?? tabProfiles.find((profile) => profile.id === 'default'))
               ?.search,
             onNavigate: (target, openInNewTab) =>
-              openInNewTab
+              openInNewTab && !externalAppHandoffUrl(target)
                 ? newTab(target, selectedTab.kind, selectedTab.profileId, selectedTab.runtimeId)
                 : navigate(target),
             onChoose: (tab, openInNewTab) =>

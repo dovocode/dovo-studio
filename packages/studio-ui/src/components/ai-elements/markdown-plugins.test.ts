@@ -116,3 +116,33 @@ it.each([false, true])(
     expect(html).not.toContain('dovo-local-file.invalid')
   },
 )
+
+it('renders markdown tables with vertical and horizontal scrolling enabled and intact inline code pills', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { resolve } = await import('node:path')
+  const css = readFileSync(
+    resolve(import.meta.dirname, '../../../../web-ui/src/markdown.css'),
+    'utf8',
+  )
+  const scrollBlocks = [
+    ...css.matchAll(/\.studio-markdown \[data-streamdown='table-wrapper'\] > div\s*\{[^}]+\}/g),
+  ].map((match) => match[0])
+  expect(scrollBlocks.length).toBeGreaterThan(0)
+  const combined = scrollBlocks.join('\n')
+  expect(combined).toContain('overflow-x: auto;')
+  expect(combined).toContain('overflow-y: auto;')
+  expect(combined).not.toContain('overflow-y: hidden;')
+  expect(css).toContain(":is(th, td) :is(code, [data-streamdown='inline-code'])")
+
+  const html = renderToStaticMarkup(
+    createElement(Streamdown, {
+      mode: 'static',
+      tableMaxHeight: 'min(65vh, 36rem)',
+      linkSafety: { enabled: false },
+      children:
+        '| Workload | `fp-pipeline` | `zod` v4 |\n| --- | ---: | ---: |\n| Struct decode | **168,419 hz** | 26,362 hz |',
+    }),
+  )
+  expect(html).toContain('max-height:min(65vh, 36rem)')
+  expect(html).toContain('data-streamdown="table-wrapper"')
+})
