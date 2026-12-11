@@ -275,6 +275,47 @@ export class Approvals {
       if (globalWeb || project?.approvedWebRequests) pending.resolve('approve')
     }
   }
+  private editedArgsByApproval = new Map<string, Record<string, string | boolean | number>>()
+  private consecutiveTimeoutsByTask = new Map<string, number>()
+
+  /** #4: Record user-edited/checked approval arguments alongside approval decision. */
+  recordEditedArgs(id: string, editedArgs: Record<string, string | boolean | number>) {
+    this.editedArgsByApproval.set(id, { ...editedArgs })
+  }
+
+  consumeEditedArgs(id: string): Record<string, string | boolean | number> | undefined {
+    const value = this.editedArgsByApproval.get(id)
+    if (value) this.editedArgsByApproval.delete(id)
+    return value
+  }
+
+  /** #15: Track consecutive unanswered approval timeouts per task (resets on any human response). */
+  getConsecutiveTimeouts(taskId: string): number {
+    return this.consecutiveTimeoutsByTask.get(taskId) ?? 0
+  }
+
+  recordTimeout(taskId: string): number {
+    const next = this.getConsecutiveTimeouts(taskId) + 1
+    this.consecutiveTimeoutsByTask.set(taskId, next)
+    return next
+  }
+
+  resetTimeouts(taskId: string): void {
+    this.consecutiveTimeoutsByTask.delete(taskId)
+  }
+
+  /** #56: Auto-close pending approvals when an upstream MCP server disconnects or withdraws them. */
+  withdrawMatching(predicate: (approval: Approval) => boolean): number {
+    let withdrawn = 0
+    for (const request of this.requests.values()) {
+      if (predicate(request.info)) {
+        request.resolve('deny', 'withdrawn')
+        withdrawn++
+      }
+    }
+    return withdrawn
+  }
+
   dispose() {
     for (const request of this.requests.values()) request.resolve('deny', 'cancelled')
   }

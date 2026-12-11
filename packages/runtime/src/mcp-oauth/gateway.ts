@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import {
+  computeMcpPoolKey,
   decode,
   mcpGatewayServerSchema,
   mcpGatewayUpsertSchema,
@@ -393,6 +394,87 @@ export class McpGatewayStore {
       outHeaders[k] = v
     }
     const body = Buffer.from(await response.arrayBuffer())
+    if (response.status === 401 || response.status === 403) {
+      this.rejectedAuthServers.add(server.id)
+    } else if (response.ok) {
+      this.rejectedAuthServers.delete(server.id)
+    }
     return { status: response.status, headers: outHeaders, body }
+  }
+
+  private readonly poolOptOut = new Set<string>()
+  private readonly pooledConnections = new Map<
+    string,
+    { serverId: string; refs: Set<string>; lastUsedAt: number }
+  >()
+  private readonly rejectedAuthServers = new Set<string>()
+
+  /** #45: Configure whether a remote HTTP MCP server pools one connection across open threads. */
+  setPoolEnabled(serverId: string, pool: boolean): void {
+    if (pool) this.poolOptOut.delete(serverId)
+    else this.poolOptOut.add(serverId)
+  }
+
+  isPoolEnabled(serverId: string): boolean {
+    return !this.poolOptOut.has(serverId)
+  }
+
+  acquirePooledConnection(input: {
+    serverId: string
+    url: string
+    authFingerprint: string
+    threadId: string
+    statefulSession?: boolean
+  }): { poolKey: string; reused: boolean; activeThreads: number } {
+    const pool = this.isPoolEnabled(input.serverId)
+    const poolKey = computeMcpPoolKey({
+      url: input.url,
+      authFingerprint: input.authFingerprint,
+      pool,
+      statefulSession: input.statefulSession,
+      threadId: input.threadId,
+    })
+    const existing = this.pooledConnections.get(poolKey)
+    if (existing) {
+      existing.refs.add(input.threadId)
+      existing.lastUsedAt = Date.now()
+      return { poolKey, reused: true, activeThreads: existing.refs.size }
+    }
+    this.pooledConnections.set(poolKey, {
+      serverId: input.serverId,
+      refs: new Set([input.threadId]),
+      lastUsedAt: Date.now(),
+    })
+    return { poolKey, reused: false, activeThreads: 1 }
+  }
+
+  releasePooledConnection(poolKey: string, threadId: string): void {
+    const existing = this.pooledConnections.get(poolKey)
+    if (!existing) return
+    existing.refs.delete(threadId)
+    if (existing.refs.size === 0) this.pooledConnections.delete(poolKey)
+  }
+
+  listPoolStats(): Array<{
+    poolKey: string
+    serverId: string
+    activeThreads: number
+    lastUsedAt: number
+  }> {
+    return [...this.pooledConnections.entries()].map(([poolKey, entry]) => ({
+      poolKey,
+      serverId: entry.serverId,
+      activeThreads: entry.refs.size,
+      lastUsedAt: entry.lastUsedAt,
+    }))
+  }
+
+  /** #48: Immediately clear rejected MCP auth state on re-auth so reconnects succeed without restart. */
+  clearRejectedAuth(serverId: string): boolean {
+    return this.rejectedAuthServers.delete(serverId)
+  }
+
+  hasRejectedAuth(serverId: string): boolean {
+    return this.rejectedAuthServers.has(serverId)
   }
 }

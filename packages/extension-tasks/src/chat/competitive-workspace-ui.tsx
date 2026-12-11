@@ -1,0 +1,459 @@
+import { useState } from 'react'
+import {
+  canHotSwapSwarmModel,
+  searchHtmlArtifactText,
+  type AutomationRunSummary,
+  type BotAskRecord,
+  type DynamicWorkflowRun,
+  type EditableApprovalField,
+  type HtmlArtifactAnnotation,
+  type SelectiveCompactionDirection,
+  type SelectiveCompactionRecord,
+  type SwarmSession,
+  type WebMcpTool,
+} from '@dovo/protocol'
+import { Button, Input } from '@dovo/studio-ui'
+
+function StatusPill({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground${className ? ` ${className}` : ''}`}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** #3: Floating mini-composer rendered while a diff, browser, or artifact panel is maximized. */
+export function FloatingMiniComposer({
+  visible,
+  pendingQuestionsCount = 0,
+  onSend,
+  onVoiceToggle,
+}: {
+  visible: boolean
+  pendingQuestionsCount?: number
+  onSend: (text: string) => void
+  onVoiceToggle?: () => void
+}) {
+  const [text, setText] = useState('')
+  if (!visible) return null
+  return (
+    <div
+      role="region"
+      aria-label="Floating composer"
+      className="fixed bottom-4 right-4 z-40 flex w-96 max-w-[92vw] items-center gap-1.5 rounded-xl border bg-popover/95 p-2 shadow-xl backdrop-blur"
+    >
+      {pendingQuestionsCount > 0 && (
+        <StatusPill className="shrink-0 text-[10px]">{pendingQuestionsCount} waiting</StatusPill>
+      )}
+      <Input
+        aria-label="Floating composer message"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Steer agent or add note…"
+        className="h-8 text-xs"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && text.trim()) {
+            e.preventDefault()
+            onSend(text.trim())
+            setText('')
+          }
+        }}
+      />
+      {onVoiceToggle && (
+        <Button type="button" size="sm" variant="ghost" onClick={onVoiceToggle}>
+          Mic
+        </Button>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        disabled={!text.trim()}
+        onClick={() => {
+          if (!text.trim()) return
+          onSend(text.trim())
+          setText('')
+        }}
+      >
+        Send
+      </Button>
+    </div>
+  )
+}
+
+/** #4: Editable/checked parameter rows inside a tool approval card. */
+export function EditableApprovalArgsForm({
+  fields,
+  onApproveWithEdits,
+  onDeny,
+}: {
+  fields: readonly EditableApprovalField[]
+  onApproveWithEdits: (values: Record<string, string | boolean | number>) => void
+  onDeny: () => void
+}) {
+  const [values, setValues] = useState<Record<string, string | boolean | number>>(() =>
+    Object.fromEntries(fields.map((f) => [f.key, f.value])),
+  )
+  return (
+    <section
+      aria-label="Editable approval arguments"
+      className="space-y-2 rounded-lg border p-3 text-xs"
+    >
+      <div className="font-medium text-foreground">
+        Review &amp; adjust parameters before allowing
+      </div>
+      <div className="space-y-1.5">
+        {fields.map((field) => (
+          <label key={field.key} className="flex flex-col gap-1">
+            <span className="text-[11px] text-muted-foreground">{field.label}</span>
+            {field.kind === 'boolean' ? (
+              <input
+                type="checkbox"
+                checked={Boolean(values[field.key])}
+                onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.checked }))}
+              />
+            ) : (
+              <Input
+                value={String(values[field.key] ?? '')}
+                onChange={(e) =>
+                  setValues((prev) => ({
+                    ...prev,
+                    [field.key]: field.kind === 'number' ? Number(e.target.value) : e.target.value,
+                  }))
+                }
+                className="h-7 text-xs font-mono"
+              />
+            )}
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-2 pt-1">
+        <Button type="button" size="sm" onClick={() => onApproveWithEdits(values)}>
+          Allow with edits
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onDeny}>
+          Deny
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+/** #6: Reversible selective rewind compaction banner ("Summarize up to/from here"). */
+export function SelectiveCompactionBanner({
+  supported,
+  records,
+  onSummarize,
+  onRestore,
+}: {
+  supported: boolean
+  records: readonly SelectiveCompactionRecord[]
+  onSummarize?: (direction: SelectiveCompactionDirection, instructions: string) => void
+  onRestore?: (compactionId: string) => void
+}) {
+  const [instructions, setInstructions] = useState('')
+  if (!supported) return null
+  return (
+    <section
+      aria-label="Selective compaction"
+      className="space-y-2 rounded-lg border p-2.5 text-xs"
+    >
+      {onSummarize && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Input
+            aria-label="Compaction focus instructions"
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            placeholder="Optional focus (e.g. keep API contracts)…"
+            className="h-7 flex-1 text-xs"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onSummarize('up_to_here', instructions)}
+          >
+            Summarize up to here
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onSummarize('from_here', instructions)}
+          >
+            Summarize from here
+          </Button>
+        </div>
+      )}
+      {records.map((rec) => (
+        <div
+          key={rec.id}
+          className="flex items-center justify-between gap-2 rounded border bg-muted/30 px-2 py-1"
+        >
+          <span className="truncate">
+            {rec.direction === 'up_to_here' ? 'Summarized up to anchor' : 'Summarized from anchor'}{' '}
+            ({rec.replacedMessageIds.length} messages){rec.restored ? ' · Restored' : ''}
+          </span>
+          {!rec.restored && onRestore && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => onRestore(rec.id)}>
+              Restore original
+            </Button>
+          )}
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/** #26: HTML artifact search (Cmd+F) + text-selection commenting bar. */
+export function HtmlArtifactSearchAndCommentBar({
+  artifactText,
+  selectedText,
+  annotations,
+  onAddAnnotation,
+}: {
+  artifactText: string
+  selectedText?: string
+  annotations: readonly HtmlArtifactAnnotation[]
+  onAddAnnotation: (comment: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [comment, setComment] = useState('')
+  const matches = searchHtmlArtifactText(artifactText, query)
+  return (
+    <div className="space-y-2 border-b bg-muted/20 p-2 text-xs">
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="Find in HTML artifact"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Find in artifact…"
+          className="h-7 text-xs"
+        />
+        <span className="shrink-0 text-[11px] text-muted-foreground">
+          {query.trim()
+            ? `${matches.length} match${matches.length === 1 ? '' : 'es'}`
+            : `${annotations.length} notes`}
+        </span>
+      </div>
+      {selectedText && (
+        <div className="flex items-center gap-1.5">
+          <Input
+            aria-label="Comment on selected artifact text"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder={`Comment on "${selectedText.slice(0, 40)}"…`}
+            className="h-7 flex-1 text-xs"
+          />
+          <Button
+            type="button"
+            size="sm"
+            disabled={!comment.trim()}
+            onClick={() => {
+              onAddAnnotation(comment.trim())
+              setComment('')
+            }}
+          >
+            Add to chat
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** #29: Displays page-declared WebMCP tools with explicit untrusted origin tagging. */
+export function WebMcpToolsBadge({
+  supported,
+  tools,
+}: {
+  supported: boolean
+  tools: readonly (WebMcpTool & { requiresApproval: boolean; risk: string })[]
+}) {
+  if (!supported || tools.length === 0) return null
+  return (
+    <div
+      role="region"
+      aria-label="Page WebMCP tools"
+      className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/25 px-2 py-1 text-[11px]"
+    >
+      <span className="font-medium">WebMCP ({tools.length})</span>
+      {tools.slice(0, 4).map((tool) => (
+        <StatusPill key={`${tool.pageOrigin}:${tool.name}`} className="text-[10px]">
+          {tool.name} · {tool.pageOrigin}
+          {tool.requiresApproval ? ' (approval)' : ''}
+        </StatusPill>
+      ))}
+    </div>
+  )
+}
+
+/** #33: Scriptable Dynamic Workflow inline step card with approval & resume controls. */
+export function DynamicWorkflowStepCard({
+  supported,
+  workflow,
+  onApprove,
+  onResume,
+}: {
+  supported: boolean
+  workflow: DynamicWorkflowRun
+  onApprove?: (id: string) => void
+  onResume?: (id: string) => void
+}) {
+  if (!supported) return null
+  const doneCount = workflow.agents.filter((a) => a.state === 'completed').length
+  return (
+    <section aria-label="Dynamic workflow" className="space-y-2 rounded-lg border p-3 text-xs">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium">
+          Workflow · {workflow.title} ({doneCount}/{workflow.agents.length} agents)
+        </span>
+        <StatusPill>{workflow.status}</StatusPill>
+      </div>
+      <div className="space-y-1">
+        {workflow.phases.map((phase) => (
+          <div key={phase.id} className="rounded border bg-muted/20 px-2 py-1">
+            <span className="font-medium">{phase.title}</span> · {phase.mode} · {phase.status}
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        {workflow.status === 'awaiting_approval' && onApprove && (
+          <Button type="button" size="sm" onClick={() => onApprove(workflow.id)}>
+            Approve &amp; run script
+          </Button>
+        )}
+        {(workflow.status === 'failed' || workflow.status === 'cancelled') && onResume && (
+          <Button type="button" size="sm" variant="outline" onClick={() => onResume(workflow.id)}>
+            Resume unfinished agents
+          </Button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** #34: Shared-Board Agent Swarm panel with @mention posting and live waiting-worker model swap. */
+export function SwarmBoardPanel({
+  supported,
+  swarm,
+  onPost,
+  onSwapModel,
+}: {
+  supported: boolean
+  swarm: SwarmSession
+  onPost: (body: string) => void
+  onSwapModel?: (memberName: string, nextModel: string) => void
+}) {
+  const [draft, setDraft] = useState('')
+  if (!supported) return null
+  return (
+    <section aria-label="Swarm board" className="space-y-2 rounded-lg border p-3 text-xs">
+      <div className="flex items-center justify-between">
+        <span className="font-medium">Swarm · {swarm.title}</span>
+        <span className="text-muted-foreground">{swarm.members.length} members</span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {swarm.members.map((m) => {
+          const swappable = canHotSwapSwarmModel(m).allowed
+          return (
+            <span
+              key={m.name}
+              className="inline-flex items-center gap-1 rounded border px-2 py-0.5"
+            >
+              <span>@{m.name}</span>
+              <span className="text-muted-foreground">
+                ({m.state} · {m.model})
+              </span>
+              {swappable && onSwapModel && (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => onSwapModel(m.name, m.model)}
+                >
+                  Swap
+                </button>
+              )}
+            </span>
+          )
+        })}
+      </div>
+      <div className="max-h-40 space-y-1 overflow-y-auto">
+        {swarm.posts.map((p) => (
+          <div key={p.id} className="rounded bg-muted/25 px-2 py-1">
+            <span className="font-medium">@{p.author}:</span> {p.body}
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-1.5">
+        <Input
+          aria-label="Post to swarm board"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Post with @name or @all…"
+          className="h-7 flex-1 text-xs"
+        />
+        <Button
+          type="button"
+          size="sm"
+          disabled={!draft.trim()}
+          onClick={() => {
+            onPost(draft.trim())
+            setDraft('')
+          }}
+        >
+          Post
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+/** #38: Bot Asks Ledger showing waiting -> answered -> delivered state receipts. */
+export function BotAsksLedgerPanel({
+  supported,
+  asks,
+}: {
+  supported: boolean
+  asks: readonly BotAskRecord[]
+}) {
+  if (!supported) return null
+  return (
+    <section aria-label="Bot asks ledger" className="space-y-1.5 rounded-lg border p-3 text-xs">
+      <div className="font-medium">Bot asks ({asks.length})</div>
+      {asks.length === 0 ? (
+        <p className="text-muted-foreground">No asks recorded.</p>
+      ) : (
+        <ul className="divide-y">
+          {asks.map((ask) => (
+            <li key={ask.id} className="flex items-center justify-between gap-2 py-1">
+              <span className="truncate">{ask.prompt}</span>
+              <StatusPill>{ask.state}</StatusPill>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** #39: Concise per-run automation mutation & message digest card. */
+export function AutomationRunSummaryCard({ summary }: { summary?: AutomationRunSummary | null }) {
+  if (!summary) return null
+  return (
+    <section
+      aria-label="Automation run summary"
+      className="space-y-1.5 rounded-lg border p-2.5 text-xs"
+    >
+      <div className="font-medium">{summary.headline}</div>
+      <ul className="space-y-0.5 text-muted-foreground">
+        {summary.actions.slice(0, 6).map((a, idx) => (
+          <li key={`${a.at}-${idx}`}>
+            [{a.kind}] {a.target} — {a.summary}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

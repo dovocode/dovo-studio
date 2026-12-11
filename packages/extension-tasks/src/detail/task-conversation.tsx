@@ -25,6 +25,10 @@ import { ComposerActivity } from '../chat/composer/composer-activity'
 import { TaskQuestions } from '../chat/thread/task-questions'
 import { TaskSecureInputs } from '../chat/thread/task-secure-inputs'
 import { RunControls } from '../chat/actions/run-controls'
+import { ActiveSessionGrantsBanner } from '../chat/approval-action-card'
+import { FloatingMiniComposer, SelectiveCompactionBanner } from '../chat/competitive-workspace-ui'
+import type { SelectiveCompactionRecord } from '@dovo/protocol'
+import { Schema } from 'effect'
 import {
   useAppPreferences,
   responses,
@@ -172,6 +176,11 @@ export function TaskConversation({
       request: store.request,
       connected: store.connected,
       activeRuntimeId: store.activeRuntimeId,
+      actionApprovalsSupported: store.snapshot?.actionApprovalsSupported === true,
+      selectiveCompactionSupported: store.snapshot?.selectiveCompactionSupported === true,
+      activeSessionGrants: (store.snapshot?.activeSessionGrants ?? []).filter(
+        (g) => g.taskId === task.id,
+      ),
     }),
     [task.id, task.repositoryId],
   )
@@ -184,7 +193,29 @@ export function TaskConversation({
     request,
     connected,
     activeRuntimeId,
+    actionApprovalsSupported,
+    selectiveCompactionSupported,
+    activeSessionGrants,
   } = useSelectedWorkspace(selectConversationWorkspace)
+  const [compactionRecords, setCompactionRecords] = useState<SelectiveCompactionRecord[]>([])
+  useEffect(() => {
+    if (!connected || !selectiveCompactionSupported) return
+    let live = true
+    void request(
+      '/api/tasks/selective-compact',
+      { action: 'list', taskId: task.id },
+      Schema.Unknown,
+    )
+      .then((res) => {
+        if (!live) return
+        const records = (res as { records?: SelectiveCompactionRecord[] })?.records
+        if (Array.isArray(records)) setCompactionRecords(records)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [connected, selectiveCompactionSupported, request, task.id])
   const pendingRecovery =
     recoveryInsert?.taskId === task.id && recoveryInsert.scope === runtimeRecoveryScope(connection)
       ? recoveryInsert
@@ -492,6 +523,44 @@ export function TaskConversation({
             }}
           />
           {visible && <TaskSecureInputs taskId={task.id} />}
+          {actionApprovalsSupported && activeSessionGrants.length > 0 && (
+            <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
+              <ActiveSessionGrantsBanner
+                grants={activeSessionGrants}
+                onRevoke={(grantId) => {
+                  void request(
+                    '/api/approvals/session-grants/revoke',
+                    { grantId },
+                    responses.ok,
+                  ).catch(() => {})
+                }}
+              />
+            </div>
+          )}
+          {selectiveCompactionSupported && compactionRecords.length > 0 && (
+            <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
+              <SelectiveCompactionBanner
+                supported
+                records={compactionRecords}
+                onRestore={(compactionId) => {
+                  void request(
+                    '/api/tasks/selective-compact',
+                    { action: 'restore', taskId: task.id, compactionId },
+                    Schema.Unknown,
+                  )
+                    .then((res) => {
+                      const updated = (res as { record?: SelectiveCompactionRecord })?.record
+                      if (updated) {
+                        setCompactionRecords((prev) =>
+                          prev.map((r) => (r.id === updated.id ? updated : r)),
+                        )
+                      }
+                    })
+                    .catch(() => {})
+                }}
+              />
+            </div>
+          )}
           <RunControls task={task} showFailure={!preparation?.failed} approvalId={approvalId} />
           <PlanApproval task={task} />
           {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
@@ -573,6 +642,24 @@ export function TaskConversation({
               />
             )}
           </div>
+          <FloatingMiniComposer
+            visible={Boolean(
+              visible &&
+              !welcome &&
+              !hasBlockingInput &&
+              minimalComposer &&
+              collapseComposerOnScroll &&
+              composerCollapsed,
+            )}
+            onSend={(text) => {
+              if (!connected || !text.trim()) return
+              void request(
+                '/api/tasks/message',
+                { id: task.id, messageId: randomUUID(), text: text.trim(), attachmentIds: [] },
+                responses.ok,
+              ).catch(() => {})
+            }}
+          />
           {managePullTask === task.id && (
             <TaskPullLinkDialog key={task.id} task={task} onClose={() => setManagePullTask(null)} />
           )}

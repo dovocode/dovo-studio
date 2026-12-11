@@ -8,7 +8,23 @@ import {
   Play,
   XCircle,
 } from 'lucide-react'
-import { mutableArray, mutableStruct } from '@dovo/protocol'
+import {
+  mutableArray,
+  mutableStruct,
+  type HostUserProfile,
+  type LocalNeuralTtsConfig,
+  type ManagedHookEntry,
+  type OrchestratorPreset,
+  type OtlpExportConfig,
+  type PluginSourcePolicy,
+  type SidecarConfig,
+  type SidecarStatus,
+} from '@dovo/protocol'
+import {
+  HostProfileAndObservabilityPanel,
+  OrchestratorDualModelPanel,
+  SupervisedSidecarsPanel,
+} from '../dialogs/competitive-settings-panels'
 import {
   sameWorkspaceFields,
   useWorkspaceSelector,
@@ -26,7 +42,7 @@ import {
   Input,
 } from '@dovo/studio-ui'
 
-type ToolTab = 'experiment' | 'bisect' | 'scorecard'
+type ToolTab = 'experiment' | 'bisect' | 'scorecard' | 'platform'
 
 const experimentResultSchema = mutableStruct({
   hypothesis: Schema.String,
@@ -122,6 +138,88 @@ export function FrontierLabsDialog({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [outcome, setOutcome] = useState<ToolOutcome | null>(null)
+  const [orchestratorPreset, setOrchestratorPreset] = useState<OrchestratorPreset>({
+    enabled: false,
+    planner: { provider: 'claude', model: 'claude-opus-5.5', effort: 'high' },
+    executor: { provider: 'claude', model: 'claude-sonnet-5.5', effort: 'medium' },
+    escalateOnTestFailure: true,
+    maxExecutorStepsPerPlan: 12,
+  })
+  const [sidecars, setSidecars] = useState<Array<{ config: SidecarConfig; status: SidecarStatus }>>(
+    [],
+  )
+  const [hostProfile, setHostProfile] = useState<HostUserProfile>({
+    aboutMe: '',
+    globalAgentRules: '',
+    updatedAt: new Date(0).toISOString(),
+  })
+  const [localTts, setLocalTts] = useState<LocalNeuralTtsConfig>({
+    engine: 'system',
+    voiceId: 'default',
+    gainDb: 0,
+    speed: 1,
+  })
+  const [otlpConfig, setOtlpConfig] = useState<OtlpExportConfig>({
+    enabled: false,
+    endpointUrl: '',
+    source: 'settings',
+    includeTokenUsage: true,
+    includeToolLatencies: true,
+    includePluginErrors: true,
+  })
+  const [managedHooks, setManagedHooks] = useState<ManagedHookEntry[]>([])
+  const [pluginPolicy, setPluginPolicy] = useState<PluginSourcePolicy>({ allow: [], deny: [] })
+  const [auditCsvNotice, setAuditCsvNotice] = useState('')
+  useEffect(() => {
+    if (!open || tab !== 'platform' || !connected) return
+    let live = true
+    void request('/api/tasks/orchestrator-preset', {}, Schema.Unknown)
+      .then((res) => {
+        const preset = (res as { preset?: OrchestratorPreset })?.preset
+        if (live && preset) setOrchestratorPreset(preset)
+      })
+      .catch(() => {})
+    void request('/api/sidecars/list', {}, Schema.Unknown)
+      .then((res) => {
+        const list = (res as { sidecars?: Array<{ config: SidecarConfig; status: SidecarStatus }> })
+          ?.sidecars
+        if (live && Array.isArray(list)) setSidecars(list)
+      })
+      .catch(() => {})
+    void request('/api/runtime/user-profile', {}, Schema.Unknown)
+      .then((res) => {
+        const profile = (res as { profile?: HostUserProfile })?.profile
+        if (live && profile) setHostProfile(profile)
+      })
+      .catch(() => {})
+    void request('/api/runtime/local-tts', {}, Schema.Unknown)
+      .then((res) => {
+        const cfg = (res as { config?: LocalNeuralTtsConfig })?.config
+        if (live && cfg) setLocalTts(cfg)
+      })
+      .catch(() => {})
+    void request('/api/diagnostics/otlp/config', {}, Schema.Unknown)
+      .then((res) => {
+        const cfg = (res as { config?: OtlpExportConfig })?.config
+        if (live && cfg) setOtlpConfig(cfg)
+      })
+      .catch(() => {})
+    void request('/api/hooks/list', {}, Schema.Unknown)
+      .then((res) => {
+        const list = (res as { hooks?: ManagedHookEntry[] })?.hooks
+        if (live && Array.isArray(list)) setManagedHooks(list)
+      })
+      .catch(() => {})
+    void request('/api/plugins/source-policy', {}, Schema.Unknown)
+      .then((res) => {
+        const policy = (res as { policy?: PluginSourcePolicy })?.policy
+        if (live && policy) setPluginPolicy(policy)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [open, tab, connected, request])
 
   const [hypothesis, setHypothesis] = useState('')
   const [command, setCommand] = useState('')
@@ -169,6 +267,7 @@ export function FrontierLabsDialog({
               ['experiment', uiText('Worktree check'), FlaskConical],
               ['bisect', uiText('Git bisect'), GitCommitHorizontal],
               ['scorecard', uiText('Model scorecard'), BarChart3],
+              ['platform', uiText('Orchestrator & Host'), Play],
             ] as const
           ).map(([id, label, Icon]) => (
             <Button
@@ -457,6 +556,78 @@ export function FrontierLabsDialog({
                     </div>
                   )}
                 </div>
+              )}
+            </div>
+          )}
+          {tab === 'platform' && (
+            <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+              <OrchestratorDualModelPanel
+                supported
+                preset={orchestratorPreset}
+                onSave={(next) => {
+                  void request('/api/tasks/orchestrator-preset', { preset: next }, Schema.Unknown)
+                    .then(() => setOrchestratorPreset(next))
+                    .catch(() => {})
+                }}
+              />
+              <SupervisedSidecarsPanel
+                supported
+                sidecars={sidecars}
+                onToggle={(nextCfg) => {
+                  void request('/api/sidecars/upsert', nextCfg, Schema.Unknown)
+                    .then((res) => {
+                      const updated = res as { config?: SidecarConfig; status?: SidecarStatus }
+                      if (updated.config && updated.status) {
+                        setSidecars((prev) =>
+                          prev.map((item) =>
+                            item.config.id === updated.config!.id
+                              ? { config: updated.config!, status: updated.status! }
+                              : item,
+                          ),
+                        )
+                      }
+                    })
+                    .catch(() => {})
+                }}
+              />
+              <HostProfileAndObservabilityPanel
+                profile={hostProfile}
+                tts={localTts}
+                otlp={otlpConfig}
+                hooks={managedHooks}
+                pluginPolicy={pluginPolicy}
+                onSaveProfile={(next) => {
+                  void request('/api/runtime/user-profile', next, Schema.Unknown)
+                    .then((res) => {
+                      const saved = (res as { profile?: HostUserProfile })?.profile
+                      if (saved) setHostProfile(saved)
+                    })
+                    .catch(() => {})
+                }}
+                onSaveTts={(next) => {
+                  void request('/api/runtime/local-tts', { config: next }, Schema.Unknown)
+                    .then(() => setLocalTts(next))
+                    .catch(() => {})
+                }}
+                onSaveOtlp={(next) => {
+                  void request('/api/diagnostics/otlp/config', { config: next }, Schema.Unknown)
+                    .then(() => setOtlpConfig(next))
+                    .catch(() => {})
+                }}
+                onExportAuditCsv={() => {
+                  void request('/api/diagnostics/audit-csv', { rows: [] }, Schema.Unknown)
+                    .then((res) => {
+                      const csv = (res as { csv?: string })?.csv ?? ''
+                      if (typeof navigator !== 'undefined' && navigator.clipboard && csv) {
+                        void navigator.clipboard.writeText(csv)
+                      }
+                      setAuditCsvNotice('Audit CSV copied to clipboard.')
+                    })
+                    .catch(() => {})
+                }}
+              />
+              {auditCsvNotice && (
+                <p className="text-[11px] text-muted-foreground">{auditCsvNotice}</p>
               )}
             </div>
           )}

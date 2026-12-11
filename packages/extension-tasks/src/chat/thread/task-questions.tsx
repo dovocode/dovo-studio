@@ -14,6 +14,7 @@ import {
   useWorkspaceSelector,
 } from '@dovo/studio-core'
 import { QuestionForm } from '@dovo/studio-ui'
+import { VerifiedElicitationBadge } from '../round3-4-chat-cards'
 import { Schema } from 'effect'
 import { mutableStruct, questionRecoveryDraft } from '@dovo/protocol'
 /** An explicit request ID never falls back to another request. */
@@ -124,6 +125,19 @@ export function TaskQuestions({
         >
           {pending.prompt.title}
         </p>
+      )}
+      {snapshot?.verifiedElicitationRequesterSupported && (
+        <div className="pb-1">
+          <VerifiedElicitationBadge
+            supported
+            fallbackInput={{
+              isBuiltin: true,
+              requesterSuppliedName:
+                snapshot.workspace.tasks.find((item) => item.id === pending.taskId)?.title ??
+                'Agent',
+            }}
+          />
+        </div>
       )}
       <QuestionCard
         key={JSON.stringify([

@@ -42,6 +42,7 @@ export function selectComposerWorkspace(
           queuePausePreservationSupported: snapshot.queuePausePreservationSupported,
           messageSetupSupported: snapshot.messageSetupSupported,
           messageDraftIdentitySupported: snapshot.messageDraftIdentitySupported,
+          stagedAttachmentUploadsSupported: snapshot.stagedAttachmentUploadsSupported,
           promptSuggestionsEnabled: snapshot.promptSuggestionsEnabled,
         }
       : null,

@@ -8,6 +8,7 @@ import updater from 'electron-updater'
 import { constants } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { snapshotSchema, type DesktopUpdateChannel, type DesktopUpdateState } from '@dovo/protocol'
+import { buildCookieFreeMainFetchInit } from './browser-webmcp.js'
 import { startLocalRuntime } from './local-runtime.js'
 const { autoUpdater } = updater
 export function registerUpdates(
@@ -302,12 +303,15 @@ export function registerUpdates(
         }
       }
       const connection = await startLocalRuntime(directory, { allowIncompatible: true })
-      const response = await fetch(`${connection.address}/api/snapshot?scope=overview`, {
-        headers: {
-          Authorization: `Bearer ${connection.token}`,
-        },
-        signal: AbortSignal.timeout(5000),
-      })
+      const response = await fetch(
+        `${connection.address}/api/snapshot?scope=overview`,
+        buildCookieFreeMainFetchInit({
+          headers: {
+            Authorization: `Bearer ${connection.token}`,
+          },
+          signal: AbortSignal.timeout(5000),
+        }),
+      )
       if (!response.ok)
         throw new Error(
           'Could not verify active work. Reconnect the local runtime before installing.',
@@ -339,15 +343,18 @@ export function registerUpdates(
       restoreRuntime = await prepareQuit(async () => {
         // Hold the runtime restart lease for local and remote installs. The earlier
         // snapshot alone cannot stop another device from starting work during shutdown.
-        const prepared = await fetch(`${connection.address}/api/runtime/prepare-restart`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${connection.token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ resumeInterrupted }),
-          signal: AbortSignal.timeout(5000),
-        })
+        const prepared = await fetch(
+          `${connection.address}/api/runtime/prepare-restart`,
+          buildCookieFreeMainFetchInit({
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${connection.token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ resumeInterrupted }),
+            signal: AbortSignal.timeout(5000),
+          }),
+        )
         if (!prepared.ok) throw new Error('Could not prepare interrupted threads for restart')
         const result: unknown = await prepared.json()
         if (

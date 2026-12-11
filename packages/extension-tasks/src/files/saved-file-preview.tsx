@@ -1,6 +1,8 @@
 import { Button } from '@dovo/studio-ui'
 import { CheckpointDiff, HighlightedCodeExcerpt } from './saved-file-diff'
 import { EditableCsvViewer, InteractiveJupyterViewer } from './rich-data-viewers'
+import { HtmlArtifactSearchAndCommentBar } from '../chat/competitive-workspace-ui'
+import type { HtmlArtifactAnnotation } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Schema } from 'effect'
 import {
@@ -50,10 +52,32 @@ export function SavedFilePreview({
   const [attempt, setAttempt] = useState(0)
   const [addedToDraft, setAddedToDraft] = useState(false)
   const [richView, setRichView] = useState(false)
+  const [htmlAnnotations, setHtmlAnnotations] = useState<HtmlArtifactAnnotation[]>([])
+  const [selectedHtmlText, setSelectedHtmlText] = useState('')
+  const isHtmlPreview = /\.html?$/i.test(file.path)
   useEffect(() => {
     setAddedToDraft(false)
     setRichView(false)
+    setSelectedHtmlText('')
   }, [file.path, taskId])
+  useEffect(() => {
+    if (!isHtmlPreview || !connected) return
+    let active = true
+    void request(
+      '/api/artifacts/annotations',
+      { action: 'list', artifactId: file.path },
+      Schema.Unknown,
+    )
+      .then((res) => {
+        if (!active) return
+        const list = (res as { annotations?: HtmlArtifactAnnotation[] })?.annotations
+        if (Array.isArray(list)) setHtmlAnnotations(list)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [isHtmlPreview, connected, file.path, request])
 
   const ownerKey = JSON.stringify([
     activeRuntimeId,
@@ -501,7 +525,38 @@ export function SavedFilePreview({
             {working ? 'The working file is unchanged.' : 'Full snapshots remain saved.'}
           </p>
         )}
-        <div className="grid gap-3 sm:grid-cols-2">
+        {isHtmlPreview && (
+          <HtmlArtifactSearchAndCommentBar
+            artifactText={preview?.after?.text ?? file.after ?? ''}
+            selectedText={selectedHtmlText || undefined}
+            annotations={htmlAnnotations}
+            onAddAnnotation={(comment) => {
+              const snippet = selectedHtmlText || file.path
+              void request(
+                '/api/artifacts/annotations',
+                { action: 'add', artifactId: file.path, selectedText: snippet, comment },
+                Schema.Unknown,
+              )
+                .then((res) => {
+                  const created = (res as { annotation?: HtmlArtifactAnnotation })?.annotation
+                  if (created) setHtmlAnnotations((prev) => [...prev, created])
+                  setSelectedHtmlText('')
+                })
+                .catch(() => {})
+            }}
+          />
+        )}
+        <div
+          className="grid gap-3 sm:grid-cols-2"
+          onMouseUp={
+            isHtmlPreview
+              ? () => {
+                  const sel = window.getSelection()?.toString().trim() ?? ''
+                  if (sel) setSelectedHtmlText(sel.slice(0, 500))
+                }
+              : undefined
+          }
+        >
           {(['before', 'after'] as const).map((name) => {
             const side = preview?.[name]
             const metadata = file.preview?.[name]

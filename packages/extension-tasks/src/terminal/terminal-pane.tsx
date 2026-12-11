@@ -10,6 +10,7 @@ import { mutableStruct } from '@dovo/protocol'
 import type { TerminalFileLink } from './terminal-file-links'
 import {
   STUDIO_TERMINAL_SCOPE,
+  classifyTerminalPasteRisk,
   runtimeComputerName,
   terminalGroups,
   terminalScreenSchema,
@@ -166,6 +167,11 @@ export function TerminalPane({
   const closeFocus = useRef<string | undefined>(undefined)
   const closeTarget = useRef<CloseTarget | null>(null)
   const [closing, setClosing] = useApplicationState<CloseTarget | null>(null)
+  const [bufferViewer, setBufferViewer] = useApplicationState<{
+    title: string
+    text: string
+    query: string
+  } | null>(null)
   useEffect(() => {
     if (!visible || !connected) {
       closeTarget.current = null
@@ -634,6 +640,48 @@ export function TerminalPane({
                     ? uiText('Process exited')
                     : uiText('Process exited ({value0})', { value0: active.exitCode })}
                 </span>
+                {active &&
+                  connected &&
+                  (snapshot?.terminalScrollbackExportSupported ||
+                    snapshot?.terminalScreenSupported) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-xs"
+                      disabled={busy}
+                      onClick={() => {
+                        const session = active
+                        const loadBuffer = snapshot?.terminalScrollbackExportSupported
+                          ? request(
+                              '/api/terminals/export-buffer',
+                              { terminalId: session.id },
+                              Schema.Unknown,
+                            ).then((res) => {
+                              const data = res as { export?: { text?: string; title?: string } }
+                              return {
+                                title: data.export?.title ?? session.title,
+                                text: data.export?.text ?? '',
+                              }
+                            })
+                          : request(
+                              '/api/terminals/screen',
+                              { id: session.id, lines: 300 },
+                              terminalScreenSchema,
+                            ).then((screen) => ({
+                              title: session.title,
+                              text: screen.text,
+                            }))
+                        void loadBuffer
+                          .then((buf) =>
+                            setBufferViewer({ title: buf.title, text: buf.text, query: '' }),
+                          )
+                          .catch(() => {})
+                      }}
+                    >
+                      {uiText('Open output')}
+                    </Button>
+                  )}
                 {active.exitCode != null &&
                   active.exitCode !== 0 &&
                   onAddSelection &&
@@ -691,6 +739,68 @@ export function TerminalPane({
           </IconButton>
         )}
       </header>
+      {bufferViewer && (
+        <div
+          role="region"
+          aria-label="Terminal output viewer"
+          className="flex max-h-64 shrink-0 flex-col gap-1.5 border-b bg-muted/20 p-2 text-xs"
+        >
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium">{bufferViewer.title}</span>
+            <input
+              aria-label="Filter terminal output"
+              value={bufferViewer.query}
+              onChange={(e) =>
+                setBufferViewer((prev) => (prev ? { ...prev, query: e.target.value } : null))
+              }
+              placeholder="Search output…"
+              className="h-6 flex-1 rounded border border-input bg-background px-2 text-xs"
+            />
+            {onAddSelection && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-xs"
+                onClick={() => {
+                  const filtered = bufferViewer.query.trim()
+                    ? bufferViewer.text
+                        .split('\n')
+                        .filter((l) => l.toLowerCase().includes(bufferViewer.query.toLowerCase()))
+                        .join('\n')
+                    : bufferViewer.text
+                  const risk = classifyTerminalPasteRisk(filtered, true)
+                  if (filtered.trim()) {
+                    onAddSelection(
+                      taskId,
+                      `Terminal output (${risk.lineCount} lines):\n\`\`\`text\n${filtered.slice(0, 8000)}\n\`\`\``,
+                    )
+                  }
+                }}
+              >
+                Quote
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              onClick={() => setBufferViewer(null)}
+            >
+              Close
+            </Button>
+          </div>
+          <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-[11px]">
+            {(bufferViewer.query.trim()
+              ? bufferViewer.text
+                  .split('\n')
+                  .filter((l) => l.toLowerCase().includes(bufferViewer.query.toLowerCase()))
+                  .join('\n')
+              : bufferViewer.text) || '(Empty buffer)'}
+          </pre>
+        </div>
+      )}
       {!!sessions.length && (
         <div
           className={cn(

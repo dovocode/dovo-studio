@@ -1,4 +1,36 @@
 import { createAcpV2Adapter } from './acp-v2.js'
+import {
+  decode as decodeProtocol,
+  mutableStruct as protocolMutableStruct,
+  redactAcpMcpHeaders,
+  type AcpSessionForkRequest,
+} from '@dovo/protocol'
+import { Schema as AcpSchema } from 'effect'
+
+/** #47 (Zed #68078 / Goose #13435): Fork an ACP session via `session/fork` when advertised, redacting headers for diagnostics. */
+export async function forkAcpSession(input: {
+  rpc: { request: (method: string, params: unknown) => Promise<unknown> }
+  request: AcpSessionForkRequest
+  mcpServers?: ReadonlyArray<{
+    name: string
+    headers?: ReadonlyArray<{ name: string; value: string }>
+  }>
+}): Promise<{
+  sessionId: string
+  redactedServers: Array<{ name: string; headers: Array<{ name: string; value: string }> }>
+}> {
+  const response = await input.rpc.request('session/fork', {
+    sessionId: input.request.sourceSessionId,
+    cwd: input.request.workingDirectory,
+    ...(input.request.atTurnId ? { turnId: input.request.atTurnId } : {}),
+  })
+  const parsed = decodeProtocol(protocolMutableStruct({ sessionId: AcpSchema.String }), response)
+  const redactedServers = (input.mcpServers ?? []).map((s) => ({
+    name: s.name,
+    headers: redactAcpMcpHeaders(s.headers ?? []),
+  }))
+  return { sessionId: parsed.sessionId, redactedServers }
+}
 import { grokSteering } from './grok-steering.js'
 import { acpV2Enabled } from './acp-v2-connection.js'
 import type { AcpClient } from './acp-client.js'

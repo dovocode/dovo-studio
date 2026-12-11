@@ -48,6 +48,8 @@ import Animated, {
 import { HarnessIcon } from '../../agents/harness-icon'
 import { Surface } from '../../ui/layout/surface'
 import { MessageAttachments } from '../conversation/components/message-attachments'
+import { MobileStagedUploadsStrip } from '../competitive-mobile-ui'
+import type { StagedAttachment } from '@dovo/protocol'
 import {
   ActivityIndicator,
   Alert,
@@ -231,6 +233,37 @@ export function Composer({
     sameRuntimeFields,
   )
   const stashRuntimeId = activeId
+  const [stagedAttachments, setStagedAttachments] = useState<StagedAttachment[]>([])
+  useEffect(() => {
+    if (!connected || !snapshot?.stagedAttachmentUploadsSupported) {
+      setStagedAttachments([])
+      return
+    }
+    const now = new Date().toISOString()
+    const mapped: StagedAttachment[] = (actions.draftAttachments ?? []).map((file) => ({
+      id: file.id,
+      clientAttachmentId: file.id,
+      draftId: task.id,
+      taskId: task.id,
+      name: file.name,
+      mimeType: file.mime ?? 'application/octet-stream',
+      sizeBytes: file.size ?? 0,
+      state: attaching ? 'uploading' : 'ready',
+      createdAt: now,
+      updatedAt: now,
+    }))
+    setStagedAttachments(mapped)
+    for (const item of mapped) {
+      void call('/api/tasks/attachments/stage', item, Schema.Unknown).catch(() => {})
+    }
+  }, [
+    connected,
+    snapshot?.stagedAttachmentUploadsSupported,
+    actions.draftAttachments,
+    attaching,
+    task.id,
+    call,
+  ])
   const checkoutEditable = !task.bot && engineCheckoutEditable
   const checkoutAction = useAction()
   const [turnModelOpen, setTurnModelOpen] = useApplicationState(false)
@@ -1198,6 +1231,11 @@ export function Composer({
             }
             onBusy={setAttaching}
           />
+          {stagedAttachments.length > 0 && (
+            <View style={{ paddingHorizontal: 10 }}>
+              <MobileStagedUploadsStrip attachments={stagedAttachments} />
+            </View>
+          )}
           {!task.bot && nextPrompt.text && (
             <View style={{ flexDirection: 'row', gap: 8, padding: 10 }}>
               <Pressable

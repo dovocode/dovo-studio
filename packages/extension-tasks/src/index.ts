@@ -123,3 +123,19 @@ export {
   WebFetchAndSkillLayoutPanel,
 } from './dialogs/round3-4-settings-panels'
 export { shouldBypassTerminalMouseReporting } from './terminal/shift-selection'
+export {
+  FloatingMiniComposer,
+  EditableApprovalArgsForm,
+  SelectiveCompactionBanner,
+  HtmlArtifactSearchAndCommentBar,
+  WebMcpToolsBadge,
+  DynamicWorkflowStepCard,
+  SwarmBoardPanel,
+  BotAsksLedgerPanel,
+  AutomationRunSummaryCard,
+} from './chat/competitive-workspace-ui'
+export {
+  OrchestratorDualModelPanel,
+  SupervisedSidecarsPanel,
+  HostProfileAndObservabilityPanel,
+} from './dialogs/competitive-settings-panels'

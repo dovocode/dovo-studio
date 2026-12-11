@@ -1,5 +1,6 @@
 import { useApplicationState } from '@dovo/studio-core/state'
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
+import { parsePrSearchQuery } from '@dovo/protocol'
 import type { StudioCommand } from '@dovo/studio-core'
 import { Search } from 'lucide-react'
 import {
@@ -145,17 +146,36 @@ export function CommandPalette({
     [commands],
   )
   const filtered = useMemo(() => {
-    const scoped = scope ? items.filter((item) => item.kind === scope) : items
-    const tokens = terms ? terms.split(/\s+/).filter(Boolean) : []
+    const prQuery = parsePrSearchQuery(query)
+    const scoped = scope && !prQuery ? items.filter((item) => item.kind === scope) : items
+    const tokens = prQuery
+      ? [
+          ...(prQuery.repoSlug ? [prQuery.repoSlug] : []),
+          ...(prQuery.number !== undefined ? [String(prQuery.number)] : []),
+        ]
+      : terms
+        ? terms.split(/\s+/).filter(Boolean)
+        : []
     if (!tokens.length) return scoped.map((item) => item.command)
     const scored: Array<{ command: StudioCommand; score: number }> = []
     for (const { command, title, subtitle, category, aliases } of scoped) {
-      const score = scoreCommand(title, subtitle, category, aliases, tokens)
+      let score = scoreCommand(title, subtitle, category, aliases, tokens)
+      if (prQuery && prQuery.number !== undefined && score > 0) {
+        if (
+          title.includes(`#${prQuery.number}`) ||
+          subtitle.includes(`#${prQuery.number}`) ||
+          aliases?.some(
+            (a) => a.includes(`#${prQuery.number}`) || a.includes(`/pull/${prQuery.number}`),
+          )
+        ) {
+          score += 10
+        }
+      }
       if (score > 0) scored.push({ command, score })
     }
     scored.sort((a, b) => b.score - a.score)
     return scored.map((entry) => entry.command)
-  }, [items, scope, terms])
+  }, [items, query, scope, terms])
   const index = Math.max(
     0,
     filtered.findIndex(({ id }) => id === selected),

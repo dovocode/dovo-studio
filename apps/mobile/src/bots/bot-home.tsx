@@ -7,11 +7,13 @@ import {
   projectBotHomeAttention,
   providerAccountProfileSchema,
   usageRosterEntrySchema,
+  type BotAskRecord,
   type BotItem,
   type BotItemStatus,
   type Task,
   type UsageRosterEntry,
 } from '@dovo/protocol'
+import { MobileBotAsksLedger } from '../tasks/competitive-mobile-ui'
 import { useRuntime } from '../runtime/connection/provider'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
@@ -36,6 +38,21 @@ export function MobileBotHome({
   const [showClosed, setShowClosed] = useState(false)
   const [tab, setTab] = useState<'items' | 'rooms' | 'usage'>('items')
   const [roster, setRoster] = useState<UsageRosterEntry[]>([])
+  const [botAsks, setBotAsks] = useState<BotAskRecord[]>([])
+  useEffect(() => {
+    if (!connected || !snapshot?.botAsksLedgerSupported) return
+    let active = true
+    void call('/api/bots/asks/list', { botId: task.id }, Schema.Unknown)
+      .then((res) => {
+        if (!active) return
+        const asks = (res as { asks?: BotAskRecord[] })?.asks
+        if (Array.isArray(asks)) setBotAsks(asks)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [connected, snapshot?.botAsksLedgerSupported, task.id, call])
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [choices, setChoices] = useState<Record<string, string[]>>({})
 
@@ -490,6 +507,10 @@ export function MobileBotHome({
               </Text>
               {grouped.planned.map(renderItem)}
             </View>
+          )}
+
+          {snapshot?.botAsksLedgerSupported && botAsks.length > 0 && (
+            <MobileBotAsksLedger asks={botAsks} />
           )}
 
           {grouped.closed.length > 0 && (

@@ -84,6 +84,33 @@ if (process.isMainFrame) {
     }],
   })
   ipcRenderer.on('browser-permission:idle-changed', () => idle?.refresh())
+  contextBridge.executeInMainWorld({
+    func: (publish) => {
+      const scan = () => {
+        try {
+          const mc = navigator && navigator.modelContext
+          if (!mc) return
+          const raw = typeof mc.listTools === 'function' ? mc.listTools() : mc.tools
+          Promise.resolve(raw)
+            .then((tools) => {
+              if (Array.isArray(tools) && tools.length) {
+                publish(location.origin, tools)
+              }
+            })
+            .catch(() => {})
+        } catch {
+          // Ignore pages with restricted navigator proxies.
+        }
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', scan, { once: true })
+      } else {
+        scan()
+      }
+      window.addEventListener('modelcontextchange', scan)
+    },
+    args: [(origin, tools) => ipcRenderer.send('browser:webmcp-tools', { origin, tools })],
+  })
 }
 `
 

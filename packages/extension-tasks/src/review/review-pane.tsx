@@ -54,7 +54,14 @@ import { Schema } from 'effect'
 import { ReviewFeedback } from './review-feedback'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
 import { ReviewAnnotationTray } from './review-annotation-tray'
-import type { LineAttributionSpan, ReviewAnnotation } from '@dovo/protocol'
+import { GitBlameView, GitGraphView } from '../files/git-graph-view'
+import type {
+  GitBlameResponse,
+  GitGraphResponse,
+  LineAttributionSpan,
+  ReviewAnnotation,
+  SingleFileDiffMode,
+} from '@dovo/protocol'
 type DiffSource =
   | { kind: 'working' | 'branch' | 'latest' }
   | { kind: 'turn' | 'review'; id: string }
@@ -116,6 +123,20 @@ function PrimaryReviewPane({
   const [attributionSpans, setAttributionSpans] = useApplicationState<LineAttributionSpan[]>([])
   const [annLine, setAnnLine] = useApplicationState('1')
   const [annNote, setAnnNote] = useApplicationState('')
+  const [singleDiffMode, setSingleDiffMode] = useApplicationState<SingleFileDiffMode>('all')
+  const [scopedDiffPatch, setScopedDiffPatch] = useApplicationState<{
+    mode: 'staged' | 'unstaged'
+    path: string
+    patch: string
+    empty: boolean
+  } | null>(null)
+  const [gitInsightsOpen, setGitInsightsOpen] = useApplicationState(false)
+  const [gitGraphData, setGitGraphData] = useApplicationState<GitGraphResponse | undefined>(
+    undefined,
+  )
+  const [gitBlameData, setGitBlameData] = useApplicationState<GitBlameResponse | undefined>(
+    undefined,
+  )
   const [actionsOpen, setActionsOpen] = useApplicationState(
     () => reviewFindings(task).length > 0 || pendingReviewComments(task).length > 0,
   )
@@ -743,6 +764,127 @@ function PrimaryReviewPane({
             onRetry={review.reload}
             actionsRef={setFileBarActions}
           />
+          {source.kind === 'working' &&
+            file &&
+            (snapshot?.selectedWorkingChangeSupported || snapshot?.gitGraphSupported) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/15 px-3 py-1 text-[11px]">
+                {snapshot?.selectedWorkingChangeSupported && (
+                  <div
+                    role="group"
+                    aria-label="Single-file diff scope"
+                    className="inline-flex gap-1"
+                  >
+                    {(['all', 'unstaged', 'staged'] as const).map((mode) => (
+                      <Button
+                        key={mode}
+                        type="button"
+                        size="sm"
+                        variant={singleDiffMode === mode ? 'secondary' : 'ghost'}
+                        className="h-6 px-2 text-[11px] capitalize"
+                        onClick={() => {
+                          setSingleDiffMode(mode)
+                          if (mode === 'all') {
+                            setScopedDiffPatch(null)
+                            return
+                          }
+                          if (connected) {
+                            void request(
+                              '/api/scm/file-preview',
+                              {
+                                taskId: task.id,
+                                path: file.path,
+                                comparison: mode,
+                                patchOnly: true,
+                              },
+                              Schema.Unknown,
+                            )
+                              .then((res) => {
+                                const data = res as { patch?: string }
+                                const patch = typeof data?.patch === 'string' ? data.patch : ''
+                                setScopedDiffPatch({
+                                  mode,
+                                  path: file.path,
+                                  patch,
+                                  empty: patch.trim().length === 0,
+                                })
+                              })
+                              .catch(() =>
+                                setScopedDiffPatch({
+                                  mode,
+                                  path: file.path,
+                                  patch: '',
+                                  empty: true,
+                                }),
+                              )
+                          }
+                        }}
+                      >
+                        {mode === 'all' ? 'Uncommitted' : mode}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {snapshot?.gitGraphSupported && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={gitInsightsOpen ? 'secondary' : 'ghost'}
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => {
+                      const next = !gitInsightsOpen
+                      setGitInsightsOpen(next)
+                      if (next && connected && task.repositoryId) {
+                        void request(
+                          '/api/scm/git-graph',
+                          {
+                            repositoryId: task.repositoryId,
+                            limit: 25,
+                          },
+                          Schema.Unknown,
+                        )
+                          .then((res) => setGitGraphData(res as GitGraphResponse))
+                          .catch(() => {})
+                        void request(
+                          '/api/scm/git-blame',
+                          {
+                            repositoryId: task.repositoryId,
+                            path: file.path,
+                          },
+                          Schema.Unknown,
+                        )
+                          .then((res) => setGitBlameData(res as GitBlameResponse))
+                          .catch(() => {})
+                      }
+                    }}
+                  >
+                    Graph &amp; Blame
+                  </Button>
+                )}
+              </div>
+            )}
+          {singleDiffMode !== 'all' &&
+            scopedDiffPatch &&
+            file &&
+            scopedDiffPatch.path === file.path && (
+              <div
+                aria-label={`${scopedDiffPatch.mode} diff preview`}
+                className="max-h-72 shrink-0 overflow-auto border-b bg-muted/10 p-2 font-mono text-[11px]"
+              >
+                {scopedDiffPatch.empty ? (
+                  <p className="font-sans text-xs text-muted-foreground">
+                    No {scopedDiffPatch.mode} changes in {file.path}.
+                  </p>
+                ) : (
+                  <pre className="whitespace-pre-wrap break-all">{scopedDiffPatch.patch}</pre>
+                )}
+              </div>
+            )}
+          {gitInsightsOpen && snapshot?.gitGraphSupported && (
+            <div className="max-h-64 shrink-0 space-y-2 overflow-y-auto border-b p-2">
+              <GitGraphView graph={gitGraphData} />
+              <GitBlameView blame={gitBlameData} />
+            </div>
+          )}
           {pendingDraft && file && (
             <div className="shrink-0 border-b">
               <p className="px-3 pt-2 text-xs text-muted-foreground">

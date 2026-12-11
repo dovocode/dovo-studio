@@ -67,6 +67,7 @@ import { mcpGatewayRoute } from './endpoints/mcp-gateway-routes.js'
 import { tierFeaturesRoute } from './endpoints/tier-routes.js'
 import { createRound2Route, isRound2Route } from './endpoints/round2-routes.js'
 import { createRound34Route, isRound34Route } from './endpoints/round3-4-routes.js'
+import { createCompetitiveRoute, isCompetitiveRoute } from './endpoints/competitive-routes.js'
 import { evaluatePreviewProxyAccess } from '@dovo/protocol'
 import {
   discoverLocalBrowserProfiles,
@@ -1256,6 +1257,8 @@ export function route(
         return yield* createRound2Route(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && isRound34Route(path))
         return yield* createRound34Route(s)(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && isCompetitiveRoute(path))
+        return yield* createCompetitiveRoute(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && path.startsWith('/api/bots/'))
         return yield* botsRoute(request, path, agentDeviceAccess)
       if (method === 'POST' && path.startsWith('/api/bot-items/'))

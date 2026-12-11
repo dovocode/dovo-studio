@@ -225,7 +225,8 @@ export class Housekeeping {
       | 'db'
       | 'git'
       | 'agents'
-    >,
+    > &
+      Partial<Pick<Services, 'pullRequestWatch' | 'pipelineWatch'>>,
   ) {}
   start() {
     // Each step is independent: a failed archive pass must not skip pruning or cleanup.
@@ -433,11 +434,14 @@ export class Housekeeping {
     return removed
   }
   /** Keep the host awake (macOS caffeinate, Linux systemd-inhibit, Windows SetThreadExecutionState)
-   * only while at least one task is actively running. Releases immediately when idle. */
+   * while at least one task is running or an active PR/CI pipeline watch is waiting on checks.
+   * Releases immediately when idle. */
   private updateKeepAwake() {
     const wanted =
       this.s.preferences.get().preventSleepWhileRunning &&
-      this.s.store.get().tasks.some((task) => task.status === 'running')
+      (this.s.store.get().tasks.some((task) => task.status === 'running') ||
+        this.s.pullRequestWatch?.hasActiveWatches() ||
+        this.s.pipelineWatch?.hasActiveWatches())
     if (wanted && !this.caffeinate) {
       let child: ReturnType<typeof spawn> | undefined
       if (process.platform === 'darwin') {

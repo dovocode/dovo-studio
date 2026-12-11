@@ -5,6 +5,9 @@ import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { BrowserLayout, BrowserOwner, BrowserTabGroup } from './browser-layout'
 import { BrowserStarter } from './browser-starter'
 import { BrowserAddressInput } from './browser-address-input'
+import { WebMcpToolsBadge } from '../chat/competitive-workspace-ui'
+import type { WebMcpTool } from '@dovo/protocol'
+import { Schema } from 'effect'
 import { BrowserErrorNotice } from './browser-error-notice'
 import { BrowserElementFeedback } from './browser-element-feedback'
 import { browserElementCaptureSchema, browserElementResultSchema } from '@dovo/protocol'
@@ -608,6 +611,28 @@ function BrowserContent({
   )
   currentTabs.current = tabs
   const selectedTab = tabs.find((tab) => tab.id === activeTab) ?? tabs[0]
+  const [webMcpTools, setWebMcpTools] = useApplicationState<
+    Array<WebMcpTool & { requiresApproval: boolean; risk: string }>
+  >([])
+  useEffect(() => {
+    if (!connected || !snapshot?.browserWebMcpSupported || !selectedTab?.id) {
+      setWebMcpTools([])
+      return
+    }
+    let live = true
+    void request('/api/previews/webmcp/list', { tabId: selectedTab.id }, Schema.Unknown)
+      .then((res) => {
+        if (!live) return
+        const list = (
+          res as { tools?: Array<WebMcpTool & { requiresApproval: boolean; risk: string }> }
+        )?.tools
+        setWebMcpTools(Array.isArray(list) ? list : [])
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [connected, snapshot?.browserWebMcpSupported, selectedTab?.id, request])
   const tabRuntimeId =
     selectedTab.kind === 'web'
       ? (store.localRuntimeId ?? (paneScope ? activeRuntimeId : undefined))
@@ -3909,6 +3934,12 @@ function BrowserContent({
                 <span className="studio-pane-shoulder" aria-hidden="true" />
                 {reloadControl}
               </>
+            )}
+            {!compact && webMcpTools.length > 0 && (
+              <WebMcpToolsBadge
+                supported={Boolean(snapshot?.browserWebMcpSupported)}
+                tools={webMcpTools}
+              />
             )}
             {!compact && secondaryControls}
             {browserOptions(

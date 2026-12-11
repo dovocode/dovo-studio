@@ -244,6 +244,45 @@ export function RunningTaskPreferences({
             />
           </SettingRow>
         )}
+        {snapshot?.mcpConnectionPoolingSupported && (
+          <SettingRow
+            label="Pool remote MCP connections"
+            description="Share one connection per stateless remote HTTP MCP server across open threads and worktrees to cut latency and rate limits."
+          >
+            <Toggle
+              label="Pool remote MCP connections"
+              checked={value?.enableMcpConnectionPooling ?? true}
+              disabled={disabled}
+              onChange={(enableMcpConnectionPooling) => save({ enableMcpConnectionPooling })}
+            />
+          </SettingRow>
+        )}
+        {snapshot?.lazySubdirInstructionsSupported && (
+          <SettingRow
+            label="Lazy subdirectory instructions"
+            description="Deliver nested AGENTS.md and CLAUDE.md files via tool results on first access to keep LLM prompt caches warm."
+          >
+            <Toggle
+              label="Lazy subdirectory instructions"
+              checked={value?.lazySubdirInstructions ?? true}
+              disabled={disabled}
+              onChange={(lazySubdirInstructions) => save({ lazySubdirInstructions })}
+            />
+          </SettingRow>
+        )}
+        {snapshot?.otlpExportSupported && (
+          <SettingRow
+            label="Disable V8 JIT in Code Mode sandbox"
+            description="Run Code Mode scripts without V8 JIT compilation for a smaller attack surface."
+          >
+            <Toggle
+              label="Disable V8 JIT in Code Mode sandbox"
+              checked={value?.disableCodeModeV8Jit ?? false}
+              disabled={disabled}
+              onChange={(disableCodeModeV8Jit) => save({ disableCodeModeV8Jit })}
+            />
+          </SettingRow>
+        )}
       </SettingsGroup>
       <SettingsGroup title="Supervised mode">
         <SettingRow

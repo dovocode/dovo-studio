@@ -109,3 +109,12 @@ export {
   type CrossPathProbeResult,
   type ApiUsageTurnEntry,
 } from './effects/round3-4-effects.js'
+export {
+  StagedUploadCoordinator,
+  isThreadOnlyModelOverrideEvent,
+  InstantBlankChatController,
+  ThreadHistoryNavigator,
+  DesktopBulkSelectionState,
+  ThemeComparePreviewController,
+  CarriedTurnReconnectTracker,
+} from './effects/competitive-effects.js'

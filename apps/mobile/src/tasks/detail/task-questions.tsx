@@ -23,6 +23,8 @@ import { Action } from '../../ui/controls/action'
 import { View } from 'react-native'
 import { responses } from '@dovo/protocol'
 import { useRuntime } from '../../runtime/connection/provider'
+import { MobileVerifiedElicitationBadge } from '../round3-4-mobile-ui'
+import { MobileOpenFormCard } from '../competitive-mobile-ui'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { QuestionForm } from '../composer/question-form'
@@ -36,9 +38,9 @@ export function TaskQuestions({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { styles, colors } = useTheme()
 
-  const { snapshot, profile, connected } = useRuntime()
+  const { snapshot, profile, connected, callEffect } = useRuntime()
   const inline = useContext(InlineThreadInputContext)
   const questionId = inline ? inline.questionId : routeQuestionId
   const visible = useConversationSelector((conversation) => conversation.visible)
@@ -105,6 +107,22 @@ export function TaskQuestions({
         </Text>
       )}
       {recovery}
+      {snapshot?.verifiedElicitationRequesterSupported && (
+        <MobileVerifiedElicitationBadge
+          supported
+          fallbackInput={{
+            isBuiltin: true,
+            requesterSuppliedName:
+              snapshot.workspace.tasks.find((item) => item.id === pending.taskId)?.title ?? 'Agent',
+          }}
+          colors={{
+            text: colors.text,
+            muted: colors.muted,
+            border: colors.border,
+            surface: colors.surface,
+          }}
+        />
+      )}
       <QuestionCard
         key={JSON.stringify([
           profile?.id,
@@ -116,6 +134,34 @@ export function TaskQuestions({
         pending={pending}
         notificationAccessible={visible}
       />
+      {questions.slice(1).map((extra) => (
+        <MobileOpenFormCard
+          key={extra.id}
+          prompt={extra.prompt.title || extra.prompt.questions[0]?.question || uiText('Needs you')}
+          context={extra.prompt.questions[0]?.header}
+          choices={extra.prompt.questions[0]?.options?.map((opt) => ({
+            id: opt.label,
+            label: opt.label,
+          }))}
+          onSubmit={(answerText) => {
+            const firstKey = extra.prompt.questions[0]?.id ?? 'answer'
+            void runClientEffect(
+              mobileWorkflow(function* () {
+                yield* callEffect(
+                  '/api/tasks/answer',
+                  {
+                    id: extra.id,
+                    answers: { [firstKey]: [answerText] },
+                  },
+                  responses.ok,
+                  undefined,
+                  { defer: false },
+                )
+              }),
+            )
+          }}
+        />
+      ))}
     </View>
   )
 }
@@ -273,7 +319,7 @@ function RecoveredAnswers({ taskId, pendingIds }: { taskId: string; pendingIds: 
   const uiText = useInterfaceText()
 
   const { scope, store } = useQuestionRecovery()
-  const { styles } = useTheme()
+  const { styles, colors } = useTheme()
   const { profile, connected, snapshot, callEffect, legacyDraftRuntimeId } = useRuntime()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

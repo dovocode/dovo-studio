@@ -1199,7 +1199,44 @@ function WorkbenchContent({
       }
     }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    const onMouseNav = (event: MouseEvent) => {
+      if (event.button === 3) {
+        event.preventDefault()
+        void goBack()
+      } else if (event.button === 4) {
+        event.preventDefault()
+        window.history.forward()
+      }
+    }
+    const onBracketNav = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        (event.target instanceof Element &&
+          event.target.closest('input, textarea, select, [contenteditable="true"]'))
+      )
+        return
+      if (
+        ((event.metaKey || event.ctrlKey) && event.key === '[') ||
+        (event.altKey && event.key === 'ArrowLeft')
+      ) {
+        event.preventDefault()
+        void goBack()
+      } else if (
+        ((event.metaKey || event.ctrlKey) && event.key === ']') ||
+        (event.altKey && event.key === 'ArrowRight')
+      ) {
+        event.preventDefault()
+        window.history.forward()
+      }
+    }
+    window.addEventListener('mouseup', onMouseNav)
+    window.addEventListener('keydown', onBracketNav)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('mouseup', onMouseNav)
+      window.removeEventListener('keydown', onBracketNav)
+    }
   }, [palette, navigate, goBack, setPalette])
   useEffect(() => {
     const onStartPrompt = (event: Event) => {

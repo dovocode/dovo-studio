@@ -6,11 +6,13 @@ import {
   projectBotHomeAttention,
   providerAccountProfileSchema,
   usageRosterEntrySchema,
+  type BotAskRecord,
   type BotItem,
   type BotItemStatus,
   type Task,
   type UsageRosterEntry,
 } from '@dovo/protocol'
+import { BotAsksLedgerPanel } from '../chat/competitive-workspace-ui'
 import { useWorkspace } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -41,6 +43,21 @@ export function BotHomePanel({
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [showClosed, setShowClosed] = useState(false)
+  const [botAsks, setBotAsks] = useState<BotAskRecord[]>([])
+  useEffect(() => {
+    if (!connected || !snapshot?.botAsksLedgerSupported) return
+    let live = true
+    void request('/api/bots/asks/list', { botId: task.id }, Schema.Unknown)
+      .then((res) => {
+        if (!live) return
+        const list = (res as { asks?: BotAskRecord[] })?.asks
+        if (Array.isArray(list)) setBotAsks(list)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [connected, snapshot?.botAsksLedgerSupported, request, task.id])
   const [sectionTab, setSectionTab] = useState<'items' | 'rooms' | 'trust' | 'usage'>('items')
   const [rosterEntries, setRosterEntries] = useState<UsageRosterEntry[]>([])
   const [resolveComments, setResolveComments] = useState<Record<string, string>>({})
@@ -679,6 +696,10 @@ export function BotHomePanel({
                 'No open Bot items yet. Add one above or ask this Bot to track a deliverable.',
               )}
             </div>
+          )}
+
+          {snapshot?.botAsksLedgerSupported && botAsks.length > 0 && (
+            <BotAsksLedgerPanel supported asks={botAsks} />
           )}
 
           {/* Closed */}

@@ -49,7 +49,8 @@ import {
   useHarnessCatalog,
 } from '@dovo/studio-ui'
 import { indexTaskSubagents, taskFamilyRunToken } from '@dovo/protocol'
-import type { Subagent } from '@dovo/protocol'
+import type { DynamicWorkflowRun, PreservedSubagent, Subagent, SwarmSession } from '@dovo/protocol'
+import { DynamicWorkflowStepCard, SwarmBoardPanel } from '../chat/competitive-workspace-ui'
 const SUBAGENT_PRESETS = [
   {
     id: 'reviewer',
@@ -382,6 +383,54 @@ export function TaskAgents({
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [working])
+  const [dynamicWorkflows, setDynamicWorkflows] = useApplicationState<DynamicWorkflowRun[]>([])
+  const [swarms, setSwarms] = useApplicationState<SwarmSession[]>([])
+  const [preservedSubagents, setPreservedSubagents] = useApplicationState<PreservedSubagent[]>([])
+  useEffect(() => {
+    if (!connected) return
+    let active = true
+    if (snapshot?.dynamicWorkflowsSupported) {
+      void request('/api/workflows/dynamic/list', { taskId: task.id }, Schema.Unknown)
+        .then((res) => {
+          if (!active) return
+          const list = (res as { workflows?: DynamicWorkflowRun[] })?.workflows
+          if (Array.isArray(list)) setDynamicWorkflows(list)
+        })
+        .catch(() => {})
+    }
+    if (snapshot?.swarmsSupported) {
+      void request('/api/swarms/list', { taskId: task.id }, Schema.Unknown)
+        .then((res) => {
+          if (!active) return
+          const list = (res as { swarms?: SwarmSession[] })?.swarms
+          if (Array.isArray(list)) setSwarms(list)
+        })
+        .catch(() => {})
+    }
+    if (snapshot?.subagentRecoveryAndSandboxReuseSupported) {
+      void request(
+        '/api/subagents/preserved',
+        { action: 'list', parentTaskId: task.id },
+        Schema.Unknown,
+      )
+        .then((res) => {
+          if (!active) return
+          const list = (res as { subagents?: PreservedSubagent[] })?.subagents
+          if (Array.isArray(list)) setPreservedSubagents(list)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      active = false
+    }
+  }, [
+    connected,
+    task.id,
+    request,
+    snapshot?.dynamicWorkflowsSupported,
+    snapshot?.swarmsSupported,
+    snapshot?.subagentRecoveryAndSandboxReuseSupported,
+  ])
   return (
     <section className="flex min-h-full flex-col" aria-label="Subagents">
       <TaskWorkflows task={task} onOpenThread={onOpenThread} />
@@ -783,6 +832,108 @@ export function TaskAgents({
           )
         })}
       </div>
+      {(dynamicWorkflows.length > 0 || swarms.length > 0 || preservedSubagents.length > 0) && (
+        <div className="mt-3 space-y-2 px-4">
+          {dynamicWorkflows.map((wf) => (
+            <DynamicWorkflowStepCard
+              key={wf.id}
+              supported={Boolean(snapshot?.dynamicWorkflowsSupported)}
+              workflow={wf}
+              onApprove={(id) => {
+                void request('/api/workflows/dynamic/approve', { id }, Schema.Unknown)
+                  .then((res) => {
+                    const updated = (res as { workflow?: DynamicWorkflowRun })?.workflow
+                    if (updated) {
+                      setDynamicWorkflows((prev) =>
+                        prev.map((item) => (item.id === updated.id ? updated : item)),
+                      )
+                    }
+                  })
+                  .catch(() => {})
+              }}
+              onResume={(id) => {
+                void request('/api/workflows/dynamic/resume', { id }, Schema.Unknown)
+                  .then((res) => {
+                    const updated = (res as { run?: DynamicWorkflowRun })?.run
+                    if (updated) {
+                      setDynamicWorkflows((prev) =>
+                        prev.map((item) => (item.id === updated.id ? updated : item)),
+                      )
+                    }
+                  })
+                  .catch(() => {})
+              }}
+            />
+          ))}
+          {swarms.map((swarm) => (
+            <SwarmBoardPanel
+              key={swarm.id}
+              supported={Boolean(snapshot?.swarmsSupported)}
+              swarm={swarm}
+              onPost={(bodyText) => {
+                void request(
+                  '/api/swarms/post',
+                  { swarmId: swarm.id, author: 'user', body: bodyText },
+                  Schema.Unknown,
+                )
+                  .then((res) => {
+                    const updated = (res as { session?: SwarmSession })?.session
+                    if (updated) {
+                      setSwarms((prev) =>
+                        prev.map((item) => (item.id === updated.id ? updated : item)),
+                      )
+                    }
+                  })
+                  .catch(() => {})
+              }}
+              onSwapModel={(memberName, nextModel) => {
+                void request(
+                  '/api/swarms/swap-model',
+                  { swarmId: swarm.id, memberName, model: nextModel },
+                  Schema.Unknown,
+                )
+                  .then((res) => {
+                    const updated = (res as { swarm?: SwarmSession })?.swarm
+                    if (updated) {
+                      setSwarms((prev) =>
+                        prev.map((item) => (item.id === updated.id ? updated : item)),
+                      )
+                    }
+                  })
+                  .catch(() => {})
+              }}
+            />
+          ))}
+          {preservedSubagents.length > 0 && (
+            <section className="space-y-1.5 rounded-lg border p-2.5 text-xs">
+              <div className="font-medium">
+                Preserved failed subagents ({preservedSubagents.length})
+              </div>
+              {preservedSubagents.map((sub) => (
+                <div key={sub.subagentId} className="flex items-center justify-between gap-2">
+                  <span className="truncate">
+                    {sub.role}: {sub.failureReason}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void request(
+                        '/api/subagents/preserved',
+                        { action: 'resume', subagentId: sub.subagentId },
+                        Schema.Unknown,
+                      ).catch(() => {})
+                    }}
+                  >
+                    Resume
+                  </Button>
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+      )}
       <footer className="sticky bottom-0 mt-4 flex gap-3 border-t bg-background px-4 py-3 text-[0.6875rem] text-muted-foreground">
         <span className={working ? 'text-status-info' : ''}>{working} working</span>
         <span>{agents.length + remote.length} total</span>

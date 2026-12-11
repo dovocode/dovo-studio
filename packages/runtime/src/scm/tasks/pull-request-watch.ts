@@ -1,6 +1,6 @@
 import { pullMatchesCheckoutBranch } from './task-pulls.js'
 import { watchSourceSchema, type WatchSource } from './watch-source.js'
-import { permissionPolicyReadOnly } from '@dovo/protocol'
+import { computeAdaptiveCiPollIntervalMs, permissionPolicyReadOnly } from '@dovo/protocol'
 import type Database from 'better-sqlite3'
 import { createHash, randomUUID } from 'node:crypto'
 import { Effect, Schema } from 'effect'
@@ -311,6 +311,13 @@ export class PullRequestWatch {
     const repository = this.s.store.get().repositories.find((repository) => repository.id === id)
     if (!repository) throw new HttpError(404, 'The watched project is no longer available')
     return repository
+  }
+  hasActiveWatches() {
+    if (this.registrations.size > 0) return true
+    const row = this.db.prepare('SELECT 1 FROM task_pull_request_watches LIMIT 1').get() as
+      | Record<string, unknown>
+      | undefined
+    return row !== undefined
   }
   command(input: typeof pullRequestWatchRequestSchema.Type) {
     return this.execute(input, false)
@@ -1157,8 +1164,13 @@ export class PullRequestWatch {
   }
   start() {
     if (this.poller || this.stopped) return
-    const interval = () =>
-      this.s.preferences.get().enablePullRequestBabysitting ? 30_000 : 120_000
+    const interval = () => {
+      if (this.s.preferences.get().enablePullRequestBabysitting) return 30_000
+      return computeAdaptiveCiPollIntervalMs({
+        checksRunning: this.hasActiveWatches(),
+        recentlyChangedOrSwitched: this.retryRequested,
+      })
+    }
     this.nextFullCheck = Date.now() + interval()
     this.poller = startPolling(
       Effect.tryPromise(async () => {

@@ -1,7 +1,8 @@
 import { isUtf8 } from 'node:buffer'
 import { readBoundedFile } from '../storage/read-bounded-file.js'
 import { z } from 'zod'
-import { open, lstat } from 'node:fs/promises'
+import { open, lstat, readFile } from 'node:fs/promises'
+import { dirname, join, relative, sep } from 'node:path'
 import { runClientEffect } from '@dovo/client-runtime'
 import { constants } from 'node:fs'
 import { effectivePermissionPolicy, samePermissionPolicy } from '@dovo/protocol'
@@ -152,11 +153,46 @@ export async function codeFileCall(
       if (contents.includes('\0')) throw new HttpError(415, 'Choose a text file')
       const lines = contents.split('\n'),
         start = args.startLine ?? 1
+      let directoryInstructions: string | undefined
+      if (s.preferences.get().lazySubdirInstructions) {
+        const relDir = dirname(args.path)
+        if (relDir && relDir !== '.' && !relDir.startsWith('..')) {
+          const candidates: Array<{ path: string; content: string }> = []
+          const parts = relDir.split(/[\\/]+/).filter(Boolean)
+          let acc = root
+          for (const part of parts) {
+            acc = join(acc, part)
+            for (const ruleName of ['AGENTS.md', 'CLAUDE.md']) {
+              const rulePath = join(acc, ruleName)
+              try {
+                const rawRule = await readFile(rulePath, 'utf8')
+                if (rawRule.trim()) {
+                  candidates.push({
+                    path: relative(root, rulePath).split(sep).join('/'),
+                    content: rawRule.slice(0, 8000),
+                  })
+                }
+              } catch {
+                // Rule file not present in this subdirectory.
+              }
+            }
+          }
+          if (candidates.length > 0) {
+            const claimed = s.competitive.claimLazySubdirInstructions(
+              grant.taskId,
+              ['AGENTS.md', 'CLAUDE.md'],
+              candidates,
+            )
+            if (claimed.block) directoryInstructions = claimed.block
+          }
+        }
+      }
       return {
         path: args.path,
         startLine: start,
         totalLines: lines.length,
         contents: lines.slice(start - 1, start - 1 + (args.maxLines ?? lines.length)).join('\n'),
+        ...(directoryInstructions ? { directoryInstructions } : {}),
       }
     } finally {
       await handle.close()

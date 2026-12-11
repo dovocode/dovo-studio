@@ -16,11 +16,13 @@ import { worktreeRecords } from './worktree-records.js'
 import { workingGitStatus } from './working-status.js'
 import {
   assertPinnedGitFolders,
+  assertSafeGitRef,
   gitAddWithoutGitlinks,
   gitlinkPaths,
   gitSubcommandIndex,
   hardenedGitArguments,
   hardenedGitEnvironment,
+  sweepStaleCheckpointLocks,
   type PinnedGitLayout,
 } from './hardened-git.js'
 import {
@@ -2450,6 +2452,10 @@ export class GitService {
     const parsed = parsedRaw.split(/\r?\n/)
     cwd = (parsed[0] ?? cwd).trim()
     const sourceIndex = (parsed[1] ?? '').trim()
+    if (sourceIndex) {
+      await sweepStaleCheckpointLocks(dirname(sourceIndex)).catch(() => [])
+    }
+    assertSafeGitRef(ref)
     const headSha = (parsed[2] ?? '').trim()
     const headTreeSha = (parsed[3] ?? '').trim()
     // Clean-tree fast path: when working tree and index match HEAD with no untracked files,

@@ -4,10 +4,13 @@ import {
   runtimeComputerName,
   resolveThreadRuntime,
   approvalActions,
+  classifyApprovalActionKind,
   taskInputVisible,
   taskRemoteHumanInputs,
   taskFailureVersion,
+  type EditableApprovalField,
 } from '@dovo/protocol'
+import { EditableApprovalArgsForm } from '../competitive-workspace-ui'
 import { randomUUID } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
@@ -53,6 +56,34 @@ export function RunControls({
         reportError(error instanceof Error ? error.message : String(error)),
       )
       .finally(() => setBusy(false))
+  }
+  const [editingApprovalId, setEditingApprovalId] = useApplicationState<string | null>(null)
+  const extractEditableFields = (detail: string): EditableApprovalField[] => {
+    try {
+      const parsed = JSON.parse(detail) as Record<string, unknown>
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return []
+      const keys = ['command', 'path', 'url', 'query', 'branch', 'recipient', 'channel']
+      return keys
+        .filter(
+          (k) =>
+            typeof parsed[k] === 'string' ||
+            typeof parsed[k] === 'boolean' ||
+            typeof parsed[k] === 'number',
+        )
+        .map((k) => ({
+          key: k,
+          label: k,
+          kind:
+            typeof parsed[k] === 'boolean'
+              ? ('boolean' as const)
+              : typeof parsed[k] === 'number'
+                ? ('number' as const)
+                : ('string' as const),
+          value: parsed[k] as string | boolean | number,
+        }))
+    } catch {
+      return []
+    }
   }
   const answerApproval = (
     id: string,
@@ -229,6 +260,13 @@ export function RunControls({
             {approvals.map((approval) => {
               const actions = approvalActions(approval)
               const response = approvalResponse?.id === approval.id ? approvalResponse : null
+              const riskClass = snapshot?.actionApprovalsSupported
+                ? classifyApprovalActionKind({ toolName: approval.title })
+                : undefined
+              const editableFields = snapshot?.editableApprovalArgsSupported
+                ? extractEditableFields(approval.detail)
+                : []
+              const editingThis = editingApprovalId === approval.id && editableFields.length > 0
               return (
                 <section
                   key={approval.id}
@@ -240,47 +278,89 @@ export function RunControls({
                   aria-busy={busy && !!response}
                   className="mx-auto max-w-[var(--chat-max)] min-w-0 rounded-xl border bg-card shadow-sm focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <header className="flex min-w-0 items-start gap-2.5 border-b px-3 py-2.5">
-                    <Shield
-                      size={17}
-                      className="mt-0.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <p
-                        data-request-kind="approval"
-                        data-request-id={approval.id}
-                        tabIndex={-1}
-                        className="break-words text-sm font-semibold"
-                      >
-                        {approval.title}
-                      </p>
-                      <p className="break-words text-xs text-muted-foreground">
-                        {uiText('Permission request')} · {executionHost}
-                        {approval.taskId !== task.id && (
-                          <>
-                            {' '}
-                            · For child thread:{' '}
-                            {snapshot?.workspace.tasks.find((child) => child.id === approval.taskId)
-                              ?.title ?? approval.taskId}
-                          </>
-                        )}
-                      </p>
+                  <header className="flex min-w-0 items-start justify-between gap-2.5 border-b px-3 py-2.5">
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <Shield
+                        size={17}
+                        className="mt-0.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <p
+                          data-request-kind="approval"
+                          data-request-id={approval.id}
+                          tabIndex={-1}
+                          className="break-words text-sm font-semibold"
+                        >
+                          {approval.title}
+                          {riskClass && riskClass !== 'ordinary' && (
+                            <span className="ml-2 inline-flex rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium uppercase text-amber-700 dark:text-amber-300">
+                              {riskClass}
+                            </span>
+                          )}
+                        </p>
+                        <p className="break-words text-xs text-muted-foreground">
+                          {uiText('Permission request')} · {executionHost}
+                          {approval.taskId !== task.id && (
+                            <>
+                              {' '}
+                              · For child thread:{' '}
+                              {snapshot?.workspace.tasks.find(
+                                (child) => child.id === approval.taskId,
+                              )?.title ?? approval.taskId}
+                            </>
+                          )}
+                        </p>
+                      </div>
                     </div>
-                  </header>
-                  <ApprovalDetails detail={approval.detail} />
-                  <div className="space-y-2 rounded-b-xl border-t bg-muted/20 px-3 py-2.5">
-                    {response?.error && (
-                      <p role="alert" className="break-words text-xs text-destructive">
-                        {response.error}
-                      </p>
+                    {editableFields.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 shrink-0 px-2 text-[11px]"
+                        onClick={() => setEditingApprovalId(editingThis ? null : approval.id)}
+                      >
+                        {editingThis ? 'Hide edits' : 'Edit args'}
+                      </Button>
                     )}
-                    <ApprovalButtons
-                      actions={actions}
-                      disabled={busy || !connected}
-                      onDecision={(decision) => void answerApproval(approval.id, decision)}
-                    />
-                  </div>
+                  </header>
+                  {editingThis ? (
+                    <div className="p-2.5">
+                      <EditableApprovalArgsForm
+                        fields={editableFields}
+                        onApproveWithEdits={(editedArgs) => {
+                          setEditingApprovalId(null)
+                          void act(
+                            '/api/approvals/edit-decide',
+                            { approvalId: approval.id, decision: 'approve', editedArgs },
+                            (message) =>
+                              setApprovalResponse({ id: approval.id, error: message || undefined }),
+                          )?.then(() => answerApproval(approval.id, 'approve'))
+                        }}
+                        onDeny={() => {
+                          setEditingApprovalId(null)
+                          void answerApproval(approval.id, 'deny')
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <ApprovalDetails detail={approval.detail} />
+                      <div className="space-y-2 rounded-b-xl border-t bg-muted/20 px-3 py-2.5">
+                        {response?.error && (
+                          <p role="alert" className="break-words text-xs text-destructive">
+                            {response.error}
+                          </p>
+                        )}
+                        <ApprovalButtons
+                          actions={actions}
+                          disabled={busy || !connected}
+                          onDecision={(decision) => void answerApproval(approval.id, decision)}
+                        />
+                      </div>
+                    </>
+                  )}
                 </section>
               )
             })}

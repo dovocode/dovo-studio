@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { isSafeGitRefName } from '@dovo/protocol'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -109,6 +110,44 @@ export function gitSubcommandIndex(args: readonly string[]) {
 const worktreeDiffs = new Set(['status', 'diff', 'diff-files', 'diff-index'])
 
 /** Rewrites status and diff arguments for a sandboxed checkout. Other commands are unchanged. */
+/** #55 (Orca #64218): Sweep stale Dovo temporary checkpoint index locks left in `.git` after a crash. */
+export async function sweepStaleCheckpointLocks(
+  gitDir: string,
+  maxAgeMs = 5 * 60 * 1000,
+  nowMs = Date.now(),
+): Promise<string[]> {
+  const removed: string[] = []
+  let entries: string[]
+  try {
+    entries = await readdir(gitDir)
+  } catch {
+    return removed
+  }
+  for (const name of entries) {
+    if (!name.startsWith('dovo-checkpoint-') || !name.endsWith('.lock')) continue
+    const fullPath = join(gitDir, name)
+    try {
+      const info = await stat(fullPath)
+      if (info.isFile() && nowMs - info.mtimeMs >= maxAgeMs) {
+        await rm(fullPath, { force: true })
+        removed.push(name)
+      }
+    } catch {
+      // Ignore files removed concurrently.
+    }
+  }
+  return removed
+}
+
+/** #55 (Zed #68119/#68123): Reject dash-prefixed or malformed Git branch/commit references. */
+export function assertSafeGitRef(ref: string): string {
+  const trimmed = ref.trim()
+  if (!isSafeGitRefName(trimmed)) {
+    throw new Error(`Invalid Git reference: "${ref}"`)
+  }
+  return trimmed
+}
+
 export function hardenedGitArguments(args: readonly string[]): string[] {
   const at = gitSubcommandIndex(args)
   if (at < 0 || !worktreeDiffs.has(args[at]!)) return [...args]

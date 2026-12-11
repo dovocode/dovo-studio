@@ -157,6 +157,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => services.terminals.dispose(),
         () => services.questions.dispose(),
         () => services.approvals.dispose(),
+        () => services.competitive.dispose(),
         () => services.pullCache.dispose(),
         () => disposeRuntimeSync(services),
         () => disposeMemoryAttribution(services),

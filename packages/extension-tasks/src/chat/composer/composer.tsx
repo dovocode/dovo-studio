@@ -1,4 +1,4 @@
-import { isFinishedTurnSteerError } from '@dovo/client-runtime'
+import { isFinishedTurnSteerError, StagedUploadCoordinator } from '@dovo/client-runtime'
 import { browserSnapshotPaste } from '../../browser/browser-snapshot-clipboard'
 import { pasteAttachmentFiles } from './attachment-paste'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -293,6 +293,40 @@ export function Composer({
     undefined,
     composerDraft.flush,
   )
+  const stagedUploadCoordinator = useRef<StagedUploadCoordinator | null>(null)
+  if (!stagedUploadCoordinator.current) {
+    stagedUploadCoordinator.current = new StagedUploadCoordinator()
+  }
+  useEffect(() => {
+    if (!connected || !snapshot?.stagedAttachmentUploadsSupported) return
+    if (attachments.files.length === 0) return
+    const now = new Date().toISOString()
+    for (const file of attachments.files) {
+      const record = {
+        id: file.id,
+        clientAttachmentId: file.id,
+        draftId: task.id,
+        taskId: task.id,
+        name: file.name,
+        mimeType: file.mime ?? 'application/octet-stream',
+        sizeBytes: file.size ?? 0,
+        state: attachments.busy ? ('uploading' as const) : ('ready' as const),
+        createdAt: now,
+        updatedAt: now,
+      }
+      stagedUploadCoordinator.current?.upsert(record)
+      void Effect.runPromise(
+        requestEffect('/api/tasks/attachments/stage', record, Schema.Unknown),
+      ).catch(() => {})
+    }
+  }, [
+    connected,
+    snapshot?.stagedAttachmentUploadsSupported,
+    attachments.files,
+    attachments.busy,
+    task.id,
+    requestEffect,
+  ])
   const editingChatImage = useChatImageUploader(
     (file) => attachments.upload([file], undefined, true),
     connected &&

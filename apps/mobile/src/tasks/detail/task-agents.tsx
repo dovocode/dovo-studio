@@ -47,6 +47,7 @@ import {
 } from '../../runtime/preferences/app-preferences'
 import { useAction } from '../../ui/controls/use-action'
 import { Switch } from '../../ui/controls/switch'
+import { MobileConnectedSubagentTree } from '../competitive-mobile-ui'
 
 const selectMobileTaskAgentsRuntime = (runtime: Runtime) => ({
   connected: runtime.connected,
@@ -706,6 +707,18 @@ export function TaskAgents({
             </View>
           )
         })}
+        {agents.length > 0 && (
+          <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+            <MobileConnectedSubagentTree
+              nodes={agents.map((agent) => ({
+                id: agent.id,
+                title: agent.name ?? agent.id,
+                depth: agent.source === 'dovo' ? 1 : 0,
+                status: agent.status,
+              }))}
+            />
+          </View>
+        )}
       </ScrollView>
       <Text
         style={[

@@ -110,6 +110,7 @@ import { GuestShareStore } from './storage/guest-shares.js'
 import { AgentFeedbackStore } from './storage/agent-feedback.js'
 import { TabSnapshotDiffStore, WorkflowEnhancementStore } from './jobs/gate-and-workflows.js'
 import { Round34RuntimeStore } from './runtime-round3-4.js'
+import { CompetitiveRuntimeStore } from './runtime-competitive.js'
 import { applyRuntimeOomProtection } from './diagnostics/oom-protect.js'
 import { TerminalAccountFailoverCoordinator } from './terminal/account-failover.js'
 import { OutputSecretScrubber } from './agents/execution/secret-scrubber.js'
@@ -473,6 +474,37 @@ export function createServices(
   const workflowEnhancements = new WorkflowEnhancementStore(db)
   const tabSnapshotDiffs = new TabSnapshotDiffStore()
   const round34 = new Round34RuntimeStore(db)
+  const competitive = new CompetitiveRuntimeStore(db)
+  tasks.setTurnObserver((event) => {
+    competitive.otlp.recordSpan({
+      name: 'agent.turn',
+      canonicalModel: event.model,
+      durationMs: event.durationMs,
+      costUsd: event.costUsd,
+      contextWindowSize: event.contextWindowSize,
+      error: event.error,
+    })
+    const eventId = competitive.appendStreamEvent(event.taskId, {
+      status: event.status,
+      durationMs: event.durationMs,
+    })
+    competitive.recordCarriedTurn({
+      taskId: event.taskId,
+      runId: event.runId,
+      status: event.status,
+      lastEventId: eventId,
+      ...(event.storedAnswer ? { storedAnswer: event.storedAnswer } : {}),
+    })
+    if (event.parentTaskId) {
+      competitive.recordChildWakeup({
+        childTaskId: event.taskId,
+        parentTaskId: event.parentTaskId,
+        outcome: event.status === 'failed' ? 'failed' : 'completed',
+        summary: event.error ?? `Child turn ${event.status} in ${event.durationMs}ms`,
+        wokeParent: true,
+      })
+    }
+  })
   if (preferences.get().oomProtectRuntime) {
     applyRuntimeOomProtection()
   }
@@ -932,6 +964,7 @@ export function createServices(
     workflowEnhancements,
     tabSnapshotDiffs,
     round34,
+    competitive,
     terminalFailover,
     secretScrubber,
     browserTakeover,
@@ -1132,6 +1165,7 @@ export interface Services {
   workflowEnhancements: WorkflowEnhancementStore
   tabSnapshotDiffs: TabSnapshotDiffStore
   round34: Round34RuntimeStore
+  competitive: CompetitiveRuntimeStore
   terminalFailover: TerminalAccountFailoverCoordinator
   secretScrubber: OutputSecretScrubber
   browserTakeover: BrowserTakeoverRegistry

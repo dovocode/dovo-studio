@@ -150,6 +150,21 @@ export class TaskTurnRunner {
   setLinkedCheckouts(checkouts: LinkedCheckouts) {
     this.linkedCheckouts = checkouts
   }
+  private turnObserver?: (event: {
+    taskId: string
+    runId: string
+    status: 'completed' | 'failed'
+    durationMs: number
+    model?: string
+    costUsd?: number
+    contextWindowSize?: number
+    error?: string
+    parentTaskId?: string
+    storedAnswer?: string
+  }) => void
+  setTurnObserver(observer: NonNullable<TaskTurnRunner['turnObserver']>) {
+    this.turnObserver = observer
+  }
 
   private sharedSkills: SharedSkillBundles
   private checkoutContextCache = new Map<
@@ -2616,6 +2631,27 @@ export class TaskTurnRunner {
                   ...task,
                   nativeTodos: remaining.length ? remaining : undefined,
                 }))
+              }
+              if (this.turnObserver) {
+                const latestSummary = this.store.taskSummary(id)
+                const latestTurn = latestSummary.history.latestTurn
+                const startedMs = latestTurn?.startedAt
+                  ? Date.parse(latestTurn.startedAt)
+                  : Date.now()
+                const finishedMs = latestTurn?.finishedAt
+                  ? Date.parse(latestTurn.finishedAt)
+                  : Date.now()
+                this.turnObserver({
+                  taskId: id,
+                  runId: latestTurn?.runId ?? latestSummary.activeRunId ?? id,
+                  status: latestSummary.status === 'failed' ? 'failed' : 'completed',
+                  durationMs: Math.max(0, finishedMs - startedMs),
+                  model: latestTurn?.model,
+                  costUsd: latestTurn?.estimatedCostUsd,
+                  contextWindowSize: latestSummary.contextUsage?.limit,
+                  error: latestSummary.error,
+                  parentTaskId: latestSummary.delegation?.parentTaskId,
+                })
               }
             }),
           ),

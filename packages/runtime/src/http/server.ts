@@ -5,7 +5,9 @@ import {
   RUNTIME_PROTOCOL_VERSION,
   STUDIO_BROWSER_SCOPE,
   isBrowserLoopbackAddress,
+  validateLocalHostHeader,
 } from '@dovo/protocol'
+import { hostname as osHostname } from 'node:os'
 import { isRunToken } from '../auth/run-credentials.js'
 import { authorizeRunTerminal, authenticateRuntimeOperation } from '../auth/run-authorization.js'
 import { serveTaskFile } from './endpoints/task-files.js'
@@ -108,6 +110,21 @@ export function createRuntimeServer(
       response.end('Internet connection is not authorized')
       request.socket.destroy()
       return
+    }
+    if (!tunnel && !peer && request.headers.host) {
+      const configuredHosts = [osHostname(), 'host.docker.internal']
+      if (!validateLocalHostHeader(request.headers.host, configuredHosts)) {
+        // Also allow explicit custom hostnames configured in runtimeAddresses/sshAddress.
+        const prefHost = services.preferences.get().sshAddress?.split('@').pop()?.split(':')[0]
+        if (
+          !prefHost ||
+          !validateLocalHostHeader(request.headers.host, [...configuredHosts, prefHost])
+        ) {
+          response.writeHead(403, { Connection: 'close' })
+          response.end('Disallowed Host header')
+          return
+        }
+      }
     }
     if (request.method === 'OPTIONS') {
       try {

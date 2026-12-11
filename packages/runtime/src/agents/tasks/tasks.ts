@@ -4,7 +4,13 @@ import { totalmem } from 'node:os'
 import { ToolLoopStop } from '../execution/tool-loop.js'
 import { MemoryProtection, MemoryPressureStop } from '../execution/memory-protection.js'
 import { isAbsolute, relative, sep } from 'node:path'
-import { taskInputOwner, planModeAgent, planModeRequested, goalCommand } from '@dovo/protocol'
+import {
+  taskInputOwner,
+  planModeAgent,
+  planModeRequested,
+  goalCommand,
+  parseQueuedCompactCommand,
+} from '@dovo/protocol'
 import { botPaused, botPausedMessage, containerSandboxEnabled } from '@dovo/protocol'
 import { threadContainerSandbox } from '../../sandbox/thread-terminal.js'
 import { sandboxNativeReads } from '../../sandbox/harnesses.js'
@@ -208,6 +214,9 @@ export class Tasks {
   readonly queue: TaskQueue
   readonly memoryProtection = new MemoryProtection()
   private runner: TaskTurnRunner
+  setTurnObserver(observer: Parameters<TaskTurnRunner['setTurnObserver']>[0]) {
+    this.runner.setTurnObserver(observer)
+  }
   private readonly unsubscribePolicy: () => void
   constructor(
     private store: WorkspaceStore,
@@ -2222,7 +2231,7 @@ export class Tasks {
           task.queuePaused ||
           task.queue?.some((message) => !message.explicitQueue) ||
           this.steering.has(id) ||
-          text.trim() === '/compact' ||
+          parseQueuedCompactCommand(text).isCompact ||
           goalCommand(text) ||
           this.approvals.list().some((approval) => approval.taskId === id) ||
           this.questions.list().some((question) => question.taskId === id) ||

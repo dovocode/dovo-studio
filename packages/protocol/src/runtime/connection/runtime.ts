@@ -606,6 +606,46 @@ export const snapshotSchema = mutableStruct({
   larkConnectorSupported: Schema.optional(Schema.Literal(true)),
   /** Per-model skill catalog layout, WebFetch allow-list auto-skip & harness lock reason. */
   webFetchPolicyAndLayoutSupported: Schema.optional(Schema.Literal(true)),
+  /** Background staged attachment uploads & send-while-uploading. */
+  stagedAttachmentUploadsSupported: Schema.optional(Schema.Literal(true)),
+  /** Editable/checked parameter values on tool approval cards & smart approval timeout. */
+  editableApprovalArgsSupported: Schema.optional(Schema.Literal(true)),
+  /** Selective rewind compaction ("Summarize up to/from here") & queued /compact. */
+  selectiveCompactionSupported: Schema.optional(Schema.Literal(true)),
+  /** Rich question metadata (recommended flag, per-question context, voice language). */
+  questionRichMetadataSupported: Schema.optional(Schema.Literal(true)),
+  /** Terminal scrollback export into searchable viewer buffer. */
+  terminalScrollbackExportSupported: Schema.optional(Schema.Literal(true)),
+  /** Browser Workspace WebMCP (`navigator.modelContext`) page-tool bridge & highlight clips. */
+  browserWebMcpSupported: Schema.optional(Schema.Literal(true)),
+  /** Dual-model Orchestrator role pairing (Planner + Fast/Local Executor). */
+  dualModelOrchestratorSupported: Schema.optional(Schema.Literal(true)),
+  /** Scriptable Dynamic Workflows (`/run-workflow`) on Code Mode sandbox. */
+  dynamicWorkflowsSupported: Schema.optional(Schema.Literal(true)),
+  /** Shared-Board Agent Swarms (`/swarm`) with @mention wakeups & live model swap. */
+  swarmsSupported: Schema.optional(Schema.Literal(true)),
+  /** Preserved failed subagent worktrees, child wakeups, and container sandbox reuse. */
+  subagentRecoveryAndSandboxReuseSupported: Schema.optional(Schema.Literal(true)),
+  /** Bot Asks Ledger with waiting -> answered -> delivered receipts & automation run summaries. */
+  botAsksLedgerSupported: Schema.optional(Schema.Literal(true)),
+  /** Declarative trust-gated supervised Sidecars (`sidecar.json`) & loopback event ingestion. */
+  sidecarsSupported: Schema.optional(Schema.Literal(true)),
+  /** Host-wide "About me" & global agent rules, local neural TTS, and audit trail CSV export. */
+  hostProfileAndAuditExportSupported: Schema.optional(Schema.Literal(true)),
+  /** Remote MCP connection pooling across open threads/directories & instant re-auth recovery. */
+  mcpConnectionPoolingSupported: Schema.optional(Schema.Literal(true)),
+  /** Prompt-cache-preserving lazy subdirectory instructions (`AGENTS.md`/`CLAUDE.md`). */
+  lazySubdirInstructionsSupported: Schema.optional(Schema.Literal(true)),
+  /** ACP `session/fork`, active-run info, secret MCP headers & `models.dev` catalog metadata. */
+  acpForkAndModelCatalogSupported: Schema.optional(Schema.Literal(true)),
+  /** Enriched lifecycle hooks (`model`, `context_window_size`), exit-code-2 feedback & `/hooks`. */
+  managedHooksSupported: Schema.optional(Schema.Literal(true)),
+  /** Strict `plugin.use` supply-chain allowlist resolving npm aliases & exact Git/URL rules. */
+  strictPluginSourcePolicySupported: Schema.optional(Schema.Literal(true)),
+  /** Carried-turn restart recovery & resumable `lastSeenEventId` event cursor. */
+  carriedTurnRecoverySupported: Schema.optional(Schema.Literal(true)),
+  /** Opt-in local HTTP OpenTelemetry (OTLP) trace & log export + mTLS / per-OS sandbox rules. */
+  otlpExportSupported: Schema.optional(Schema.Literal(true)),
   botExternalTrustSupported: Schema.optional(Schema.Literal(true)),
   botAccessRequests: Schema.optional(mutableArray(botAccessRequestSchema)),
   /** Agent- and human-updated live milestone checkpoints on threads (`task_checkpoint`). */
@@ -1318,6 +1358,22 @@ export const runtimePreferencesSchema = mutableStruct({
   ),
   /** Default "Clean chat" mode hiding intermediate tool-call cards while keeping final answers visible. */
   hideToolCallsDefault: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => false)),
+  ),
+  /** Deliver subdirectory AGENTS.md/CLAUDE.md lazily via tool results to preserve LLM prompt caches. */
+  lazySubdirInstructions: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Pool stateless remote HTTP MCP connections across threads/worktrees (opt-out per server). */
+  enableMcpConnectionPooling: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Optional explicit BCP-47 language hint for dictation (empty = automatic detection). */
+  dictationLanguage: maxValue(Schema.String, 32).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => '')),
+  ),
+  /** Disable V8 JIT compilation inside the Code Mode JS sandbox for hardened execution. */
+  disableCodeModeV8Jit: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => false)),
   ),
   /** Archive a task once its pull request is merged or closed (idle tasks only). */
