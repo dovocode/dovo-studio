@@ -12,7 +12,15 @@ import {
   type SkillCatalogLayout,
   type WebFetchPolicy,
 } from '@dovo/protocol'
-import { Button } from '@dovo/studio-ui'
+import {
+  Button,
+  Checkbox,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 
 /** #12: Compact daily API-key / OpenCode spend chip. */
 export function DailyApiSpendChip({ summary }: { summary: DailyApiSpendSummary }) {
@@ -360,16 +368,19 @@ export function ProxyAndBridgeSettingsPanel({
           onChange={(event) => setNoProxy(event.target.value)}
           className="rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
         />
-        <select
-          aria-label="Bridge transport mode"
+        <Select
           value={bridgeMode}
-          onChange={(event) => setBridgeMode(event.target.value as ProxyBridgeConfig['bridgeMode'])}
-          className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
+          onValueChange={(value) => setBridgeMode(value as ProxyBridgeConfig['bridgeMode'])}
         >
-          <option value="disabled">Bridge disabled</option>
-          <option value="stdio">Dynamic stdio bridge</option>
-          <option value="tcp">Loopback TCP bridge</option>
-        </select>
+          <SelectTrigger aria-label="Bridge transport mode" className="text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="disabled">Bridge disabled</SelectItem>
+            <SelectItem value="stdio">Dynamic stdio bridge</SelectItem>
+            <SelectItem value="tcp">Loopback TCP bridge</SelectItem>
+          </SelectContent>
+        </Select>
         <input
           aria-label="TCP bridge port"
           type="number"
@@ -450,17 +461,20 @@ export function LarkConnectorPanel({
           onChange={(event) => setDraft({ ...draft, appSecretEnv: event.target.value })}
           className="rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
         />
-        <select
-          aria-label="Lark domain"
+        <Select
           value={draft.domain}
-          onChange={(event) =>
-            setDraft({ ...draft, domain: event.target.value as LarkConnectorConfig['domain'] })
+          onValueChange={(value) =>
+            setDraft({ ...draft, domain: value as LarkConnectorConfig['domain'] })
           }
-          className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
         >
-          <option value="lark">Lark (International)</option>
-          <option value="feishu">Feishu (China)</option>
-        </select>
+          <SelectTrigger aria-label="Lark domain" className="text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="lark">Lark (International)</SelectItem>
+            <SelectItem value="feishu">Feishu (China)</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       <Button size="sm" onClick={() => onSave(draft)}>
         Save connector
@@ -498,16 +512,16 @@ export function WebFetchAndSkillLayoutPanel({
             Choose how agent skills are formatted in system context for the active model.
           </p>
         </div>
-        <select
-          aria-label="Skill catalog layout"
-          value={layout}
-          onChange={(event) => onSaveLayout(event.target.value as SkillCatalogLayout)}
-          className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
-        >
-          <option value="grouped-by-plugin">Grouped by plugin</option>
-          <option value="flat">Flat list</option>
-          <option value="compact">Compact (smaller context)</option>
-        </select>
+        <Select value={layout} onValueChange={(value) => onSaveLayout(value as SkillCatalogLayout)}>
+          <SelectTrigger aria-label="Skill catalog layout" className="text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="grouped-by-plugin">Grouped by plugin</SelectItem>
+            <SelectItem value="flat">Flat list</SelectItem>
+            <SelectItem value="compact">Compact (smaller context)</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="space-y-2 border-t border-border pt-2">
@@ -520,13 +534,13 @@ export function WebFetchAndSkillLayoutPanel({
               Matches exact hosts or wildcard subdomains like *.github.com. Reversible at any time.
             </span>
           </span>
-          <input
-            type="checkbox"
+          <Checkbox
+            aria-label="Skip approval for allow-listed WebFetch hosts"
             checked={webFetchPolicy.allowRulesSkipAsk}
-            onChange={(event) =>
+            onCheckedChange={(checked) =>
               onSaveWebFetchPolicy({
                 ...webFetchPolicy,
-                allowRulesSkipAsk: event.target.checked,
+                allowRulesSkipAsk: checked === true,
               })
             }
           />

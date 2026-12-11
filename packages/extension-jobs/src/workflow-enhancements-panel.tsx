@@ -6,7 +6,14 @@ import {
   type GateScriptConfig,
   type WorkflowNodeExecution,
 } from '@dovo/protocol'
-import { Button } from '@dovo/studio-ui'
+import {
+  Button,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@dovo/studio-ui'
 
 /** #1: Zero-token pre-flight gate script editor for scheduled automations and routines. */
 export function GateScriptEditor({
@@ -242,17 +249,17 @@ export function CustomEventSourcesManager({
           onChange={(event) => setName(event.target.value)}
           className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
         />
-        <select
-          aria-label="Event source kind"
-          value={kind}
-          onChange={(event) => setKind(event.target.value as CustomEventSource['kind'])}
-          className="rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
-        >
-          <option value="webhook">Webhook</option>
-          <option value="http-poll">HTTP poll</option>
-          <option value="cron-script">Cron script</option>
-          <option value="file-watch">File watch</option>
-        </select>
+        <Select value={kind} onValueChange={(value) => setKind(value as CustomEventSource['kind'])}>
+          <SelectTrigger aria-label="Event source kind" className="text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="webhook">Webhook</SelectItem>
+            <SelectItem value="http-poll">HTTP poll</SelectItem>
+            <SelectItem value="cron-script">Cron script</SelectItem>
+            <SelectItem value="file-watch">File watch</SelectItem>
+          </SelectContent>
+        </Select>
         <input
           aria-label="Target URL or path"
           placeholder="URL or path (optional)"
