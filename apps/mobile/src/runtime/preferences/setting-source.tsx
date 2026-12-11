@@ -133,8 +133,9 @@ export function SettingSource({
           before: current.value,
           after: { ...current.value, [setting.field.group]: kept },
         })
-        await refreshRuntime(owner.profile).catch(() => undefined)
         done++
+        if (typeof refreshRuntime === 'function')
+          await Promise.resolve(refreshRuntime(owner.profile)).catch(() => undefined)
       } catch (error) {
         failures.push(`${where}: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -380,6 +381,11 @@ export function SettingSource({
             </Text>
           )}
         </View>
+      )}
+      {setting && overrides.length === 0 && !!resetState.message && (
+        <Text accessibilityRole="text" style={styles.muted}>
+          {resetState.message}
+        </Text>
       )}
       {overridden && onReset && (
         <Pressable

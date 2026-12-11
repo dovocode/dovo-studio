@@ -1,3 +1,4 @@
+import { acpHarnessName } from '@dovo/protocol'
 import { useHarnessHandoff } from '@dovo/studio-core/harness-handoff'
 import { providers, responses, useWorkspace, type Task } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
@@ -21,6 +22,7 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
           }
         : undefined,
   })
+  const acpInstallations = snapshot?.acpInstallations ?? []
   return {
     ...handoff,
     notice: (
@@ -28,7 +30,8 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
         {task.pendingHarness && (
           <div className="w-full rounded-lg border p-3 text-xs" role="status">
             After this turn:{' '}
-            {providers[task.pendingHarness.harness.provider]?.short ??
+            {acpHarnessName(task.pendingHarness.harness, acpInstallations) ??
+              providers[task.pendingHarness.harness.provider]?.short ??
               task.pendingHarness.harness.provider}{' '}
             · {task.pendingHarness.harness.model || 'Default model'}
             <Button
@@ -44,7 +47,10 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
         {handoff.pending && (
           <div className="w-full space-y-2 rounded-lg border bg-muted/30 p-3 text-xs" role="status">
             <p>
-              Continue with {providers[handoff.pending.provider]?.short ?? handoff.pending.provider}
+              Continue with{' '}
+              {acpHarnessName(handoff.pending, acpInstallations) ??
+                providers[handoff.pending.provider]?.short ??
+                handoff.pending.provider}
               . Your saved conversation stays in this thread.
             </p>
             <div className="flex flex-wrap gap-2">

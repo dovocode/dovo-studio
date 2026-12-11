@@ -16,6 +16,7 @@ import {
   providerStartupLabel,
   conversationHarnessHandoffs,
   providerDisplayName,
+  resolveScopedAgents,
   type HarnessHandoffMarker,
   type FileKind,
 } from '@dovo/protocol'
@@ -673,15 +674,22 @@ const ConversationRow = memo(function ConversationRow({
   )
 })
 
-function HarnessHandoffDivider({ provider, previousProvider }: HarnessHandoffMarker) {
+function HarnessHandoffDivider({
+  provider,
+  label,
+  previousProvider,
+  previousLabel,
+}: HarnessHandoffMarker) {
   const { colors } = useTheme()
-  const name = providerDisplayName(provider)
+  const name = label ?? providerDisplayName(provider)
+  const previousName =
+    previousLabel ?? (previousProvider ? providerDisplayName(previousProvider) : undefined)
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 8 }}>
       <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
       <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center', flexShrink: 1 }}>
-        {previousProvider && previousProvider !== provider ? (
-          <InterfaceText values={{ value0: providerDisplayName(previousProvider), value1: name }}>
+        {previousName && previousName !== name ? (
+          <InterfaceText values={{ value0: previousName, value1: name }}>
             {'Harness switched from {value0} to {value1}'}
           </InterfaceText>
         ) : (
@@ -710,10 +718,6 @@ export function Conversation({
 
   const history = useConversationSelector((value) => value.history)
   const task = useConversationSelector((value) => value.task)
-  const handoffs = useMemo(
-    () => conversationHarnessHandoffs(task, history.hasMore),
-    [task.messages, task.turns, task.harnessHandoff, history.hasMore],
-  )
   const legacyEvents = useConversationSelector((value) => value.legacyEvents)
   const announcementSteps = useConversationSelector((value) => value.announcementSteps)
   const activityError = useConversationSelector((value) => value.activityError)
@@ -723,7 +727,15 @@ export function Conversation({
   const onRecentLayout = useConversationSelector((value) => value.onRecentLayout)
   const bookmarks = history.bookmarks
   const car = useCarMode()
-  const { activeId, connected, connection, project } = useRuntimeSelector(
+  const {
+    activeId,
+    connected,
+    connection,
+    project,
+    acpInstallations,
+    scopedDefaults,
+    workspaceAgents,
+  } = useRuntimeSelector(
     useCallback(
       (runtime) => ({
         activeId: runtime.activeId,
@@ -732,10 +744,35 @@ export function Conversation({
         project: runtime.snapshot?.workspace.repositories.find(
           (repo) => repo.id === task.repositoryId,
         ),
+        acpInstallations: runtime.snapshot?.acpInstallations,
+        scopedDefaults: runtime.snapshot?.defaults,
+        workspaceAgents: runtime.snapshot?.workspace.agents,
       }),
       [task.repositoryId],
     ),
     sameRuntimeFields,
+  )
+  const handoffAgents = useMemo(
+    () =>
+      resolveScopedAgents(scopedDefaults, task.bot ? undefined : project, workspaceAgents ?? []),
+    [scopedDefaults, task.bot, project, workspaceAgents],
+  )
+  const handoffs = useMemo(
+    () =>
+      conversationHarnessHandoffs(task, history.hasMore, undefined, {
+        agents: handoffAgents,
+        acpInstallations,
+      }),
+    [
+      task.messages,
+      task.turns,
+      task.harnessHandoff,
+      task.harness,
+      task.agentId,
+      history.hasMore,
+      handoffAgents,
+      acpInstallations,
+    ],
   )
   const reveal = useMessageReveal()
   const positionKey = JSON.stringify([connection?.address, connection?.token, task.id])

@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import type { Task, TaskTurn } from '../workspace'
+import { defaultTaskHarness, type Task, type TaskTurn } from '../workspace'
 import { recentTools } from '../automation/activity'
 import {
   conversationTurns,
@@ -146,6 +146,102 @@ it('places a saved harness handoff before the next request and shows it at the e
     conversationHarnessHandoffs({ ...handoff, messages: nextMessages, turns: [nextTurn] }, true)
       .before.size,
   ).toBe(0)
+})
+
+it('resolves Antigravity and named ACP labels on harness handoff markers', () => {
+  const antigravityHarness = {
+    ...defaultTaskHarness('acp'),
+    acpInstallationId: 'antigravity-acp',
+  }
+  const legacyReceipt = {
+    ...task,
+    harness: antigravityHarness,
+    harnessHandoff: {
+      id: 'switch-to-antigravity',
+      provider: 'acp' as const,
+      createdAt: '2026-10-03T10:01:30Z',
+    },
+  }
+  expect(conversationHarnessHandoffs(legacyReceipt, false).latest).toEqual({
+    previousProvider: 'codex',
+    provider: 'acp',
+    label: 'Antigravity',
+  })
+
+  const followUp: Task['messages'][number] = {
+    id: 'next-acp',
+    role: 'user',
+    text: 'Continue with Antigravity',
+    createdAt: '2026-10-03T10:02:00Z',
+    turnId: 'acp-turn',
+  }
+  const acpTurn: TaskTurn = {
+    ...turn,
+    id: 'acp-turn',
+    runId: 'acp-run',
+    assistantId: 'acp-reply',
+    agentId: '',
+    provider: 'acp',
+    startedAt: '2026-10-03T10:02:01Z',
+  }
+  const withAcpTurn = {
+    ...legacyReceipt,
+    messages: [
+      ...messages,
+      followUp,
+      { id: 'acp-reply', turnId: acpTurn.id, role: 'assistant' as const, text: 'On it' },
+    ],
+    turns: [turn, acpTurn],
+  }
+  expect(conversationHarnessHandoffs(withAcpTurn, false).before.get('next-acp')).toEqual({
+    previousProvider: 'codex',
+    provider: 'acp',
+    label: 'Antigravity',
+  })
+
+  const kiroFollowUp: Task['messages'][number] = {
+    id: 'next-kiro',
+    role: 'user',
+    text: 'Switch to Kiro',
+    createdAt: '2026-10-03T10:03:00Z',
+    turnId: 'kiro-turn',
+  }
+  const kiroTurn: TaskTurn = {
+    ...acpTurn,
+    id: 'kiro-turn',
+    runId: 'kiro-run',
+    assistantId: 'kiro-reply',
+    harnessLabel: 'kiro',
+    startedAt: '2026-10-03T10:03:01Z',
+  }
+  expect(
+    conversationHarnessHandoffs(
+      {
+        messages: [
+          ...withAcpTurn.messages,
+          kiroFollowUp,
+          { id: 'kiro-reply', turnId: kiroTurn.id, role: 'assistant' as const, text: 'Done' },
+        ],
+        turns: [turn, { ...acpTurn, harnessLabel: 'Antigravity' }, kiroTurn],
+      },
+      false,
+      undefined,
+      { acpInstallations: [{ id: 'kiro', name: 'Kiro' } as never] },
+    ).before,
+  ).toEqual(
+    new Map([
+      ['next-acp', { previousProvider: 'codex', provider: 'acp', label: 'Antigravity' }],
+      [
+        'next-kiro',
+        {
+          previousProvider: 'acp',
+          previousLabel: 'Antigravity',
+          provider: 'acp',
+          label: 'Kiro',
+        },
+      ],
+    ]),
+  )
 })
 
 function legacyMessageTurns(input: Pick<Task, 'messages' | 'turns'>) {

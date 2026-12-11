@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import {
+  acpHarnessName,
   decode,
   portableThreadSchema,
   resolveTaskDefaults,
@@ -142,6 +143,7 @@ export function receiveThreadTransfer(
       if (!transferred) throw new HttpError(400, 'Missing transferred attachment')
       return transferred
     })
+  const harnessLabel = acpHarnessName(harness, s.acpInstallations.list())
   s.store.updateTaskHistory(task.id, (task) => ({
     ...task,
     title: thread.title,
@@ -154,6 +156,7 @@ export function receiveThreadTransfer(
     harnessHandoff: {
       id: manifest.id,
       provider: harness.provider,
+      ...(harnessLabel ? { harnessLabel } : {}),
       createdAt: new Date().toISOString(),
     },
     machineHandoff: { id: manifest.id, state: 'staged', targetRuntimeId: s.runtimeId },

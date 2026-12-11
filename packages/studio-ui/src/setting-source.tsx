@@ -153,8 +153,9 @@ export function SettingSource({
           before: current.value,
           after: { ...current.value, [setting.field.group]: kept },
         })
-        await refreshRuntime(source.profile).catch(() => undefined)
         done++
+        if (typeof refreshRuntime === 'function')
+          await Promise.resolve(refreshRuntime(source.profile)).catch(() => undefined)
       } catch (error) {
         failures.push(`${where}: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -379,6 +380,11 @@ export function SettingSource({
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
+      )}
+      {setting && overrides.length === 0 && resetState.message && (
+        <p role="status" className="text-[11px] text-muted-foreground">
+          {resetState.message}
+        </p>
       )}
       {origin.overridden && onReset && (
         <Button

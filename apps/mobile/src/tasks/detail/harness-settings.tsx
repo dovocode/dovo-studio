@@ -19,7 +19,7 @@ import {
 } from '@dovo/protocol'
 import { mobileWorkflow } from '../../runtime/state/native-effect'
 import { workspacePatchResultSchema } from '@dovo/protocol'
-import { resolveScopedAgents, decode } from '@dovo/protocol'
+import { resolveScopedAgents, decode, harnessDisplayName } from '@dovo/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { Action } from '../../ui/controls/action'
 import { View } from 'react-native'
@@ -281,7 +281,7 @@ export function HarnessSettings({
           <Text>
             <InterfaceText
               values={{
-                value0: task.pendingHarness.harness.provider,
+                value0: harnessDisplayName(task.pendingHarness.harness, installations),
                 value1: task.pendingHarness.harness.model || uiText('Default model'),
               }}
             >
