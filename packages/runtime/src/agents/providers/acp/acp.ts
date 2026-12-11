@@ -31,6 +31,71 @@ export async function forkAcpSession(input: {
   }))
   return { sessionId: parsed.sessionId, redactedServers }
 }
+
+/** ACP schema v1.38 / v2.0-beta.7 (#3112): Rewind an ACP session cleanly to a prior cursor. */
+export async function rewindAcpSessionViaRpc(input: {
+  rpc: { request: (method: string, params: unknown) => Promise<unknown> }
+  sessionId: string
+  cursorId: string
+}): Promise<{ rewound: boolean; cursorId: string }> {
+  await input.rpc.request('session/rewind', {
+    sessionId: input.sessionId,
+    cursorId: input.cursorId,
+  })
+  return { rewound: true, cursorId: input.cursorId }
+}
+
+/** ACP lifecycle (Mistral Vibe v3.2.1): Delete a stored ACP session when a thread is permanently removed. */
+export async function deleteAcpSessionViaRpc(input: {
+  rpc: { request: (method: string, params: unknown) => Promise<unknown> }
+  sessionId: string
+}): Promise<{ deleted: boolean }> {
+  await input.rpc.request('session/delete', { sessionId: input.sessionId })
+  return { deleted: true }
+}
+
+/** ACP lifecycle (Mistral Vibe v3.2.1): Log out of an ACP agent and clear its stored credentials. */
+export async function logoutAcpViaRpc(input: {
+  rpc: { request: (method: string, params: unknown) => Promise<unknown> }
+}): Promise<{ loggedOut: boolean }> {
+  await input.rpc.request('logout', {})
+  return { loggedOut: true }
+}
+
+/** Copilot CLI v1.0.125 / ACP mid-turn steer: Send a follow-up prompt without cancelling the active turn. */
+export async function sendAcpMidTurnFollowUpViaRpc(input: {
+  rpc: { request: (method: string, params: unknown) => Promise<unknown> }
+  sessionId: string
+  text: string
+}): Promise<{ accepted: boolean }> {
+  await input.rpc.request('session/prompt', {
+    sessionId: input.sessionId,
+    prompt: [{ type: 'text', text: input.text }],
+    followUp: true,
+  })
+  return { accepted: true }
+}
+
+/** Goose #14150: Preserve `CallToolResult._meta` for MCP App rendering over ACP. */
+export function preserveAcpToolResultMeta<T extends Record<string, unknown>>(
+  rawResult: unknown,
+  normalized: T,
+): T & { _meta?: Record<string, unknown> } {
+  if (
+    rawResult &&
+    typeof rawResult === 'object' &&
+    '_meta' in rawResult &&
+    (rawResult as { _meta?: unknown })._meta &&
+    typeof (rawResult as { _meta?: unknown })._meta === 'object' &&
+    !Array.isArray((rawResult as { _meta?: unknown })._meta)
+  ) {
+    return {
+      ...normalized,
+      _meta: (rawResult as { _meta: Record<string, unknown> })._meta,
+    }
+  }
+  return normalized
+}
 import { grokSteering } from './grok-steering.js'
 import { acpV2Enabled } from './acp-v2-connection.js'
 import type { AcpClient } from './acp-client.js'

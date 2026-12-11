@@ -38,9 +38,19 @@ export function mcpGatewayRoute(request: IncomingMessage, path: string, agentAcc
       const raw = yield* serviceResult(body(request, 128 * 1024))
 
       if (path === '/api/mcp-gateway/list') {
+        const servers = s.mcpGateway.list()
+        const pruningPolicies: Record<
+          string,
+          ReturnType<typeof s.mcpGateway.getToolPruningPolicy>
+        > = {}
+        for (const srv of servers) {
+          const policy = s.mcpGateway.getToolPruningPolicy(srv.id)
+          if (policy) pruningPolicies[srv.id] = policy
+        }
         return {
           enabled: s.preferences.get().enableMcpGateway,
-          servers: s.mcpGateway.list(),
+          servers,
+          pruningPolicies,
         }
       }
       if (path === '/api/mcp-gateway/upsert') {
@@ -73,6 +83,28 @@ export function mcpGatewayRoute(request: IncomingMessage, path: string, agentAcc
         }
         s.store.bumpRevision()
         return { imported }
+      }
+      if (path === '/api/mcp-gateway/pruning') {
+        const payload = raw as {
+          id?: string
+          policy?: {
+            enabled?: boolean
+            allowedTools?: string[]
+            deniedTools?: string[]
+            maxDescriptionChars?: number
+            maxInlineResponseBytes?: number
+          } | null
+        }
+        if (!payload?.id || typeof payload.id !== 'string') {
+          throw new HttpError(400, 'Provide server id.')
+        }
+        if (payload.policy !== undefined) {
+          s.mcpGateway.setToolPruningPolicy(payload.id, payload.policy)
+        }
+        return {
+          id: payload.id,
+          policy: s.mcpGateway.getToolPruningPolicy(payload.id) ?? null,
+        }
       }
       throw new HttpError(404, 'Unknown MCP gateway endpoint.')
     }),

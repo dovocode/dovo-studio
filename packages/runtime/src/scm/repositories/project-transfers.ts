@@ -1231,3 +1231,27 @@ export class ProjectTransfers {
       await rm(this.root, { recursive: true, force: true })
   }
 }
+
+/**
+ * T3 Code nightly .6068: Allow moving a thread between paired machines even when its branch is
+ * already checked out on the destination machine by selecting a conflict-free local branch name
+ * or detached worktree mode while preserving the original upstream branch metadata.
+ */
+export function resolveConflictFreeTransferBranch(input: {
+  requestedBranch: string
+  checkedOutBranches: ReadonlySet<string>
+  machineSlug?: string
+}): { branch: string; detached: boolean; renamedFrom?: string } {
+  const clean = input.requestedBranch.trim()
+  if (!clean || !input.checkedOutBranches.has(clean)) {
+    return { branch: clean, detached: false }
+  }
+  const slug = (input.machineSlug ?? 'moved').replace(/[^a-z0-9-]+/gi, '-').toLowerCase()
+  for (let n = 1; n <= 20; n++) {
+    const candidate = `${clean}-${slug}${n === 1 ? '' : `-${n}`}`
+    if (!input.checkedOutBranches.has(candidate)) {
+      return { branch: candidate, detached: false, renamedFrom: clean }
+    }
+  }
+  return { branch: clean, detached: true, renamedFrom: clean }
+}

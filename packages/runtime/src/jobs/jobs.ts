@@ -2426,15 +2426,13 @@ export class Jobs {
                   previousRunId: previous.id,
                 },
               )
-            } else if (
-              !(
-                error instanceof HttpError &&
-                error.status === 409 &&
-                this.db
-                  .prepare('SELECT 1 FROM deliveries WHERE key=?')
-                  .get(`${flow.id}:schedule:${due}`)
-              )
-            )
+            } else if (!(
+              error instanceof HttpError &&
+              error.status === 409 &&
+              this.db
+                .prepare('SELECT 1 FROM deliveries WHERE key=?')
+                .get(`${flow.id}:schedule:${due}`)
+            ))
               throw error
           }
           this.saveNext(flow.id, { signature, at: following })

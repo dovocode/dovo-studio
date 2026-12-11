@@ -139,6 +139,13 @@ export function TerminalPane({
     initialLayout.current.groups,
   )
   const [closedSessions, setClosedSessions] = useApplicationState<string[]>([])
+  const [zoomedPaneId, setZoomedPaneId] = useApplicationState<string | null>(null)
+  const [inlineFindOpen, setInlineFindOpen] = useApplicationState(false)
+  const [inlineFindQuery, setInlineFindQuery] = useApplicationState('')
+  const [commandBlocksOpen, setCommandBlocksOpen] = useApplicationState(false)
+  const [commandBlocks, setCommandBlocks] = useApplicationState<
+    Array<{ id: string; command: string; exitCode?: number; outputPreview: string }>
+  >([])
   useEffect(() => {
     closeTarget.current = null
     setClosing(null)
@@ -585,6 +592,19 @@ export function TerminalPane({
             <>
               <Button
                 size="sm"
+                variant={zoomedPaneId ? 'secondary' : 'ghost'}
+                className="h-6 px-2 text-[0.625rem]"
+                title="Zoom active pane (Cmd/Ctrl+Shift+Enter)"
+                onClick={() =>
+                  setZoomedPaneId((current) =>
+                    current && current === active?.id ? null : (active?.id ?? null),
+                  )
+                }
+              >
+                {zoomedPaneId ? 'Unzoom' : 'Zoom'}
+              </Button>
+              <Button
+                size="sm"
                 variant="ghost"
                 className="h-6 px-2 text-[0.625rem]"
                 onClick={() => {
@@ -624,6 +644,45 @@ export function TerminalPane({
             >
               <DockIcon size={12} />
             </IconButton>
+          )}
+          {active && (
+            <>
+              <Button
+                size="sm"
+                variant={inlineFindOpen ? 'secondary' : 'ghost'}
+                className="h-6 px-2 text-[0.625rem]"
+                title="Find in terminal scrollback (Cmd/Ctrl+F)"
+                onClick={() => setInlineFindOpen((v) => !v)}
+              >
+                Find
+              </Button>
+              {snapshot?.terminalCommandBlocksSupported && (
+                <Button
+                  size="sm"
+                  variant={commandBlocksOpen ? 'secondary' : 'ghost'}
+                  className="h-6 px-2 text-[0.625rem]"
+                  title="Jump between OSC 133 command blocks or send output to chat"
+                  onClick={() => {
+                    const next = !commandBlocksOpen
+                    setCommandBlocksOpen(next)
+                    if (next && connected && active) {
+                      void request(
+                        '/api/terminals/command-blocks',
+                        { terminalId: active.id },
+                        Schema.Unknown,
+                      )
+                        .then((res) => {
+                          const list = (res as { blocks?: typeof commandBlocks })?.blocks ?? []
+                          setCommandBlocks(list)
+                        })
+                        .catch(() => undefined)
+                    }
+                  }}
+                >
+                  Blocks
+                </Button>
+              )}
+            </>
           )}
           {active && (
             <span className="studio-terminal-location px-1 text-xs text-muted-foreground">
@@ -801,6 +860,78 @@ export function TerminalPane({
           </pre>
         </div>
       )}
+      {inlineFindOpen && active && (
+        <div
+          role="search"
+          aria-label="Find in terminal"
+          className="flex shrink-0 items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1 text-xs"
+        >
+          <input
+            aria-label="Find in terminal output"
+            value={inlineFindQuery}
+            onChange={(e) => setInlineFindQuery(e.target.value)}
+            placeholder="Find in terminal scrollback…"
+            className="h-6 flex-1 rounded border border-border bg-background px-2 text-xs"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-[11px]"
+            onClick={() => {
+              setInlineFindQuery('')
+              setInlineFindOpen(false)
+            }}
+          >
+            Close
+          </Button>
+        </div>
+      )}
+      {commandBlocksOpen && active && (
+        <div
+          role="region"
+          aria-label="Terminal command blocks"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1.5 text-xs"
+        >
+          {commandBlocks.length === 0 ? (
+            <span className="text-[11px] text-muted-foreground">
+              No OSC 133 command blocks captured yet in this shell.
+            </span>
+          ) : (
+            commandBlocks.slice(-6).map((block) => (
+              <span
+                key={block.id}
+                className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
+              >
+                <span className="max-w-44 truncate font-mono">{block.command}</span>
+                {block.exitCode !== undefined && (
+                  <span
+                    className={block.exitCode === 0 ? 'text-status-success' : 'text-destructive'}
+                  >
+                    ({block.exitCode})
+                  </span>
+                )}
+                {onAddSelection && block.outputPreview && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-5 px-1 text-[10px]"
+                    onClick={() =>
+                      onAddSelection(
+                        taskId,
+                        `Command \`${block.command}\` (exit ${block.exitCode ?? '?'}):\n\`\`\`text\n${block.outputPreview.slice(0, 4000)}\n\`\`\``,
+                      )
+                    }
+                  >
+                    Send to chat
+                  </Button>
+                )}
+              </span>
+            ))
+          )}
+        </div>
+      )}
       {!!sessions.length && (
         <div
           className={cn(
@@ -820,7 +951,9 @@ export function TerminalPane({
                 onFocusCapture={() => setSelected(session.id)}
                 className={cn(
                   'min-h-0 min-w-0 flex-1 flex flex-col',
-                  !group?.sessions.includes(session.id) && 'hidden',
+                  (!group?.sessions.includes(session.id) ||
+                    (zoomedPaneId && zoomedPaneId !== session.id)) &&
+                    'hidden',
                   group && group.sessions.length > 1 && 'border',
                   group &&
                     group.sessions.length > 1 &&

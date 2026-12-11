@@ -43,6 +43,22 @@ import {
   proposeProjectRuleToolInputSchema,
   envDoctorToolInputSchema,
   visualDiffToolInputSchema,
+  codeIntelToolInputSchema,
+  verifyRunToolInputSchema,
+  gitContextToolInputSchema,
+  terminalQueryToolInputSchema,
+  contextControlToolInputSchema,
+  forgeWorkToolInputSchema,
+  codeReviewToolInputSchema,
+  docExtractToolInputSchema,
+  devServersToolInputSchema,
+  worktreeOpsToolInputSchema,
+  usageTelemetryToolInputSchema,
+  semanticSearchToolInputSchema,
+  guardrailsBenchToolInputSchema,
+  workspaceIntelToolInputSchema,
+  studioLeapfrogToolInputSchema,
+  botIntelligenceToolInputSchema,
   mutableStruct,
   previewDevicesSchema,
   previewResultSchema,
@@ -65,6 +81,11 @@ import {
   workflowCommandSchema,
 } from '@dovo/protocol/agent-tools'
 import { Schema } from 'effect'
+import {
+  compactBrowserSnapshot,
+  threadGroupingToolInputSchema,
+  threadWaitBarrierToolInputSchema,
+} from '@dovo/protocol'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { fromJSONSchema } from 'zod'
 import type { JSONSchema } from 'zod/v4/core'
@@ -186,6 +207,8 @@ const callSignal = new AsyncLocalStorage<AbortSignal>()
 const compactCoreTools = new Set([
   'code',
   'vision',
+  'code_intel',
+  'verify_run',
   'ask_question',
   'secure_input',
   'todos',
@@ -211,6 +234,8 @@ const compactCoreTools = new Set([
 ])
 const subagentCompactCoreTools = new Set([
   'code',
+  'code_intel',
+  'verify_run',
   'ask_question',
   'todos',
   'terminal_run',
@@ -263,6 +288,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   const terminals = scope.terminals ?? new Set<string>()
   const closedTerminals = new Set<string>()
   const codeResults = scope.codeResults ?? new CodeResults()
+  let lastBrowserSnapshot: string | undefined
   const writable = () => {
     if (readOnly) throw new Error('This agent has read-only access to Dovo task tools')
   }
@@ -780,14 +806,14 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'browser',
       description:
-        'Isolated Chromium. batch runs 1-15 steps. wait: condition.kind. upload: checkout paths; save_download -> draft. Signed-in: studio_browsers.',
+        'Isolated Chromium. batch: 1-15 steps. filter: interactive|delta|errors. Signed-in: studio_browsers.',
       inputSchema: {
         type: 'object',
         properties: {
           action: {
             type: 'string',
             enum: readOnly
-              ? [...readBrowserActions, 'batch']
+              ? [...readBrowserActions, 'assert', 'batch']
               : [
                   'navigate',
                   'open',
@@ -811,6 +837,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                   'forward',
                   'reload',
                   'close',
+                  'assert',
                   'batch',
                 ],
           },
@@ -842,6 +869,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             maxItems: 15,
             items: { type: 'object' },
           },
+          filter: { type: 'string', enum: ['interactive', 'delta', 'errors'] },
         },
         required: ['action'],
       },
@@ -1214,6 +1242,18 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       inputSchema: strictCommandInput(diffHunksToolInputSchema),
     },
     {
+      name: 'thread_wait_barrier',
+      description:
+        'Wait for one or more threads to reach desired states ("done", "review", "settled", "failed", "waiting", "pr-merged", "checks-passed") in "all" or "any" mode, then automatically send a follow-up prompt into the current thread, a target thread, or a brand-new thread. Supports action="create", "list", "get", "cancel", and "trigger_now".',
+      inputSchema: strictCommandInput(threadWaitBarrierToolInputSchema),
+    },
+    {
+      name: 'thread_grouping',
+      description:
+        'Organize normal threads as linked subthreads under a parent thread (locally or across paired computers) and manage named cross-project Thread Groups. Use action="link_subthreads" (with taskIds, optional parentTaskId defaulting to the current thread, optional parentRuntimeId and role label), action="unlink_subthreads", action="list_tree", or action="create_group" | "update_group" | "delete_group".',
+      inputSchema: strictCommandInput(threadGroupingToolInputSchema),
+    },
+    {
       name: 'second_model_review',
       description:
         'Read existing independent second-model code review reports on this thread (action="read") or start a fresh independent verification review (action="start" with optional agentId and scope="working"|"branch").',
@@ -1284,6 +1324,102 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       description:
         'Compare two screenshot files inside this thread’s checkout and return byte/size difference metrics.',
       inputSchema: strictCommandInput(visualDiffToolInputSchema),
+    },
+    {
+      name: 'code_intel',
+      description:
+        'Multi-language code intel (LSP + 20-language fallback): outline, read_symbol, definition, references, hover, diagnostics, servers.',
+      inputSchema: strictCommandInput(codeIntelToolInputSchema),
+    },
+    {
+      name: 'verify_run',
+      description:
+        'Run test/typecheck/lint/build commands and return compact structured failures (file/line/message) instead of raw terminal logs.',
+      inputSchema: strictCommandInput(verifyRunToolInputSchema),
+    },
+    {
+      name: 'git_context',
+      description:
+        'Compact git state: summary, diff_stat, diff_file, stage_hunk/unstage_hunk, log_compact, blame_range, compare_worktrees, cherry_pick_files.',
+      inputSchema: strictCommandInput(gitContextToolInputSchema),
+    },
+    {
+      name: 'terminal_query',
+      description:
+        'Query terminal OSC 133 command blocks, regex-search scrollback, or read delta output since the last cursor.',
+      inputSchema: strictCommandInput(terminalQueryToolInputSchema),
+    },
+    {
+      name: 'context_control',
+      description:
+        'Inspect thread context token breakdown, check model fit, and reversibly apply/restore selective compaction snapshots.',
+      inputSchema: strictCommandInput(contextControlToolInputSchema),
+    },
+    {
+      name: 'forge_work',
+      description:
+        'Read compact PR summaries, unresolved PR review comments, PR diff stats, and GitHub/GitLab/Jira/Linear issues via paired forge caches.',
+      inputSchema: strictCommandInput(forgeWorkToolInputSchema),
+    },
+    {
+      name: 'code_review',
+      description:
+        'List/resolve native Dovo review findings, generate a grouped file review guide, or read AI-vs-human line attribution.',
+      inputSchema: strictCommandInput(codeReviewToolInputSchema),
+    },
+    {
+      name: 'doc_extract',
+      description:
+        'Read contained spreadsheets (.xlsx/.csv), PDFs, and RTF files with bounded pagination and zero shell scripts.',
+      inputSchema: strictCommandInput(docExtractToolInputSchema),
+    },
+    {
+      name: 'dev_servers',
+      description:
+        'List thread dev servers with LAN/Tailscale preview URLs, wait_ready on a port, tail logs, or stop a thread-owned server.',
+      inputSchema: strictCommandInput(devServersToolInputSchema),
+    },
+    {
+      name: 'worktree_ops',
+      description:
+        'List repo worktrees, compare parallel thread worktrees, cherry-pick files, spawn a shared-worktree thread, or sweep stale git locks.',
+      inputSchema: strictCommandInput(worktreeOpsToolInputSchema),
+    },
+    {
+      name: 'usage_telemetry',
+      description:
+        'Read live thread token/spend summary, ACP quota pools, and empirical model success scorecard.',
+      inputSchema: strictCommandInput(usageTelemetryToolInputSchema),
+    },
+    {
+      name: 'semantic_search',
+      description:
+        'Local-first BM25 + symbol-boosted search across repo code spans, past project threads, Memory notes, and diffs.',
+      inputSchema: strictCommandInput(semanticSearchToolInputSchema),
+    },
+    {
+      name: 'guardrails_bench',
+      description:
+        'Check living formal proof guardrails (Lean/TLA+/Bend), benchmark candidate worktrees, or check shadow CI fix eligibility.',
+      inputSchema: strictCommandInput(guardrailsBenchToolInputSchema),
+    },
+    {
+      name: 'workspace_intel',
+      description:
+        'Consolidated diagnostics: file_collisions, blast_radius, daily_digest, session_brief, linked_pr_plan, propose_project_rule, env_doctor, visual_diff.',
+      inputSchema: strictCommandInput(workspaceIntelToolInputSchema),
+    },
+    {
+      name: 'studio_leapfrog',
+      description:
+        'Mid-thread harness switch/revert, visual point-and-fix, distill thread to skill/automation/eval, offload rules, triage deck, traffic control, merge train.',
+      inputSchema: strictCommandInput(studioLeapfrogToolInputSchema),
+    },
+    {
+      name: 'bot_intelligence',
+      description:
+        'Smart Bot ops: signal_gate, scorecard, record_feedback, autonomy_list/set, world_state_list/set/sweep, typed_handoff, room_blackboard_get/set, simulate_24h, adopt_thread, rollup_quiet_runs.',
+      inputSchema: strictCommandInput(botIntelligenceToolInputSchema),
     },
     ...(memoryScopes.length
       ? [
@@ -1955,6 +2091,28 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             }),
           )
         }
+        case 'thread_wait_barrier': {
+          const command = decode(threadWaitBarrierToolInputSchema, input)
+          if (command.action !== 'list' && command.action !== 'get') writable()
+          return text(
+            await post('/api/agent/thread-wait-barrier', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
+        case 'thread_grouping': {
+          const command = decode(threadGroupingToolInputSchema, input)
+          if (command.action !== 'list_tree') writable()
+          return text(
+            await post('/api/agent/thread-grouping', {
+              taskId: task,
+              parentRunId,
+              command,
+            }),
+          )
+        }
         case 'diff_hunks': {
           const command = decode(diffHunksToolInputSchema, input)
           if (command.action !== 'list') writable()
@@ -2068,6 +2226,151 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               command: decode(visualDiffToolInputSchema, input),
             }),
           )
+        case 'code_intel':
+          return text(
+            await post('/api/agent/code-intel', {
+              taskId: task,
+              parentRunId,
+              command: decode(codeIntelToolInputSchema, input),
+            }),
+          )
+        case 'verify_run':
+          writable()
+          if (terminalsDisabled) throw new Error('verify_run requires unrestricted command access')
+          return text(
+            await post('/api/agent/verify-run', {
+              taskId: task,
+              parentRunId,
+              command: decode(verifyRunToolInputSchema, input),
+            }),
+          )
+        case 'git_context': {
+          const command = decode(gitContextToolInputSchema, input)
+          if (
+            command.action === 'stage_hunk' ||
+            command.action === 'unstage_hunk' ||
+            command.action === 'cherry_pick_files'
+          ) {
+            writable()
+          }
+          return text(await post('/api/agent/git-context', { taskId: task, parentRunId, command }))
+        }
+        case 'terminal_query':
+          return text(
+            await post('/api/agent/terminal-query', {
+              taskId: task,
+              parentRunId,
+              command: decode(terminalQueryToolInputSchema, input),
+            }),
+          )
+        case 'context_control': {
+          const command = decode(contextControlToolInputSchema, input)
+          if (command.action !== 'inspect' && command.action !== 'check_fit') writable()
+          return text(
+            await post('/api/agent/context-control', { taskId: task, parentRunId, command }),
+          )
+        }
+        case 'forge_work': {
+          const command = decode(forgeWorkToolInputSchema, input)
+          if (command.action === 'link_issue') writable()
+          return text(await post('/api/agent/forge-work', { taskId: task, parentRunId, command }))
+        }
+        case 'code_review': {
+          const command = decode(codeReviewToolInputSchema, input)
+          if (command.action === 'resolve_finding') writable()
+          return text(await post('/api/agent/code-review', { taskId: task, parentRunId, command }))
+        }
+        case 'doc_extract':
+          return text(
+            await post('/api/agent/doc-extract', {
+              taskId: task,
+              parentRunId,
+              command: decode(docExtractToolInputSchema, input),
+            }),
+          )
+        case 'dev_servers': {
+          const command = decode(devServersToolInputSchema, input)
+          if (command.action === 'stop') writable()
+          return text(await post('/api/agent/dev-servers', { taskId: task, parentRunId, command }))
+        }
+        case 'worktree_ops': {
+          const command = decode(worktreeOpsToolInputSchema, input)
+          if (
+            command.action === 'cherry_pick_files' ||
+            command.action === 'spawn_shared' ||
+            command.action === 'sweep_locks'
+          ) {
+            writable()
+          }
+          return text(await post('/api/agent/worktree-ops', { taskId: task, parentRunId, command }))
+        }
+        case 'usage_telemetry':
+          return text(
+            await post('/api/agent/usage-telemetry', {
+              taskId: task,
+              parentRunId,
+              command: decode(usageTelemetryToolInputSchema, input),
+            }),
+          )
+        case 'semantic_search':
+          return text(
+            await post('/api/agent/semantic-search', {
+              taskId: task,
+              parentRunId,
+              command: decode(semanticSearchToolInputSchema, input),
+            }),
+          )
+        case 'guardrails_bench': {
+          const command = decode(guardrailsBenchToolInputSchema, input)
+          if (command.action === 'benchmark_worktrees') writable()
+          return text(
+            await post('/api/agent/guardrails-bench', { taskId: task, parentRunId, command }),
+          )
+        }
+        case 'workspace_intel':
+          return text(
+            await post('/api/agent/workspace-intel', {
+              taskId: task,
+              parentRunId,
+              command: decode(workspaceIntelToolInputSchema, input),
+            }),
+          )
+        case 'studio_leapfrog': {
+          const command = decode(studioLeapfrogToolInputSchema, input)
+          if (
+            [
+              'switch_harness',
+              'revert_harness',
+              'run_eval',
+              'merge_train',
+              'rollback_train',
+            ].includes(command.action)
+          ) {
+            writable()
+          }
+          return text(
+            await post('/api/agent/studio-leapfrog', { taskId: task, parentRunId, command }),
+          )
+        }
+        case 'bot_intelligence': {
+          const command = decode(botIntelligenceToolInputSchema, input)
+          if (
+            [
+              'record_feedback',
+              'autonomy_set',
+              'world_state_set',
+              'world_state_sweep',
+              'typed_handoff',
+              'room_blackboard_set',
+              'adopt_thread',
+            ].includes(command.action)
+          ) {
+            writable()
+          }
+          return text(
+            await post('/api/agent/bot-intelligence', { taskId: task, parentRunId, command }),
+          )
+        }
         case 'conversation_read':
           return text(
             await post('/api/agent/conversation', { ...input, taskId: task, parentRunId }),
@@ -2249,7 +2552,59 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             ),
           )
         case 'browser': {
+          const filter = typeof input.filter === 'string' ? input.filter : undefined
+          const interactiveOnly = input.interactiveOnly === true || filter === 'interactive'
+          const diffFromLast = input.diffFromLast === true || filter === 'delta'
+          const errorsOnly = input.errorsOnly === true || filter === 'errors'
           const normalizedBrowser: Record<string, unknown> = { ...input }
+          delete normalizedBrowser.filter
+          delete normalizedBrowser.interactiveOnly
+          delete normalizedBrowser.diffFromLast
+          delete normalizedBrowser.errorsOnly
+          if (normalizedBrowser.action === 'assert') {
+            const snap = decode(
+              agentBrowserResultSchema,
+              await post('/api/previews/browser/agent', {
+                taskId: task,
+                command: {
+                  action: 'snapshot',
+                  ...(typeof input.selector === 'string' ? { selector: input.selector } : {}),
+                  ...(typeof input.frame === 'string' ? { frame: input.frame } : {}),
+                },
+              }),
+            )
+            const net = decode(
+              agentBrowserResultSchema,
+              await post('/api/previews/browser/agent', {
+                taskId: task,
+                command: { action: 'network' },
+              }),
+            )
+            const failures: string[] = []
+            const snapText = snap.snapshot ?? ''
+            if (typeof input.text === 'string' && !snapText.includes(input.text)) {
+              failures.push(`Expected text "${input.text}" not found in browser snapshot.`)
+            }
+            if (errorsOnly) {
+              const badNet = (net.network ?? []).filter(
+                (entry) =>
+                  Boolean(entry.error) || (entry.status !== undefined && entry.status >= 400),
+              )
+              if (badNet.length > 0) {
+                failures.push(
+                  `${badNet.length} failed network request(s): ${badNet
+                    .slice(0, 5)
+                    .map((e) => `${e.method} ${e.url} (${e.status ?? e.error})`)
+                    .join(', ')}`,
+                )
+              }
+            }
+            return text({
+              passed: failures.length === 0,
+              url: snap.url,
+              failures,
+            })
+          }
           if (normalizedBrowser.action === 'open') {
             normalizedBrowser.action =
               typeof normalizedBrowser.url === 'string' && normalizedBrowser.url.trim()
@@ -2282,7 +2637,32 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             agentBrowserResultSchema,
             await post('/api/previews/browser/agent', { taskId: task, command: normalizedBrowser }),
           )
-          const { image, ...state } = result
+          const { image, ...rawState } = result
+          const state: Record<string, unknown> = { ...rawState }
+          if (typeof rawState.snapshot === 'string') {
+            if (interactiveOnly || diffFromLast) {
+              const compacted = compactBrowserSnapshot(rawState.snapshot, {
+                interactiveOnly,
+                ...(diffFromLast && lastBrowserSnapshot !== undefined
+                  ? { previousSnapshot: lastBrowserSnapshot }
+                  : {}),
+              })
+              state.snapshot = compacted.text
+              state.snapshotMeta = {
+                mode: compacted.mode,
+                changed: compacted.changed,
+                totalNodes: compacted.totalNodes,
+                keptNodes: compacted.keptNodes,
+              }
+            }
+            lastBrowserSnapshot = rawState.snapshot
+          }
+          if (errorsOnly && Array.isArray(rawState.network)) {
+            state.network = rawState.network.filter(
+              (entry) =>
+                Boolean(entry.error) || (entry.status !== undefined && entry.status >= 400),
+            )
+          }
           return {
             content: [
               { type: 'text' as const, text: JSON.stringify(state) },

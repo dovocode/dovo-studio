@@ -321,6 +321,20 @@ export function buildThreadTree<Entry extends ThreadTreeEntry>(
       attach(parentKey, entry.key)
     }
   }
+  // Explicit user/MCP subthread links nest normal threads under a parent thread without altering delegation semantics.
+  for (const entry of entries) {
+    const grouped = entry.task.groupedParent
+    if (!grouped) continue
+    const ownerIdentity = knownIdentity(entry)
+    const identity = ownerIdentity ?? entry.source.runtimeId
+    const parentKey = grouped.runtimeId
+      ? resolvePortableKey(grouped.runtimeId, grouped.threadId)
+      : resolveThreadKey(identity, grouped.threadId)
+    if (grouped.label && !nodes.get(entry.key)?.activity) {
+      nodes.get(entry.key)!.activity = grouped.label
+    }
+    attach(parentKey, entry.key)
+  }
   for (const entry of entries) {
     const parent = entry.task.spawnParent
     if (!parent || parent.steering) continue

@@ -167,14 +167,12 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
           try {
             cached = await cachedRequest()
           } catch (error) {
-            if (
-              !(
-                error &&
-                typeof error === 'object' &&
-                'status' in error &&
-                (error.status === 404 || error.status === 405)
-              )
-            )
+            if (!(
+              error &&
+              typeof error === 'object' &&
+              'status' in error &&
+              (error.status === 404 || error.status === 405)
+            ))
               throw error
           }
           if (cached?.models.length && current()) {

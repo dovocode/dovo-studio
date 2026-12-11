@@ -3,15 +3,30 @@ import { Schema } from 'effect'
 import type { McpGatewayServer, McpImportCandidate } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
 
-/** Manage credential-isolating MCP gateway servers and discover existing Claude/Codex configs. */
+type PruningPolicy = {
+  enabled?: boolean
+  allowedTools?: string[]
+  deniedTools?: string[]
+  maxDescriptionChars?: number
+  maxInlineResponseBytes?: number
+}
+
+/** Manage credential-isolating MCP gateway servers, reversible schema pruning, and config imports. */
 export function McpGatewayPanel({
   supported,
+  pruningSupported = true,
   request,
 }: {
   supported?: boolean
+  pruningSupported?: boolean
   request: <A, I>(path: string, body: unknown, schema: Schema.Decoder<A, I>) => Promise<A>
 }) {
   const [servers, setServers] = useState<McpGatewayServer[]>([])
+  const [policies, setPolicies] = useState<Record<string, PruningPolicy>>({})
+  const [editingPruningId, setEditingPruningId] = useState<string | null>(null)
+  const [allowText, setAllowText] = useState('')
+  const [denyText, setDenyText] = useState('')
+  const [maxKbText, setMaxKbText] = useState('48')
   const [candidates, setCandidates] = useState<McpImportCandidate[]>([])
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
@@ -22,11 +37,42 @@ export function McpGatewayPanel({
     try {
       const res = (await request('/api/mcp-gateway/list', {}, Schema.Unknown)) as {
         servers?: McpGatewayServer[]
+        pruningPolicies?: Record<string, PruningPolicy>
       }
       setServers(res.servers ?? [])
+      setPolicies(res.pruningPolicies ?? {})
     } finally {
       setBusy(false)
     }
+  }
+
+  const savePolicy = async (serverId: string, policy: PruningPolicy | null) => {
+    setBusy(true)
+    setStatus('')
+    try {
+      await request('/api/mcp-gateway/pruning', { id: serverId, policy }, Schema.Unknown)
+      setPolicies((prev) => {
+        const next = { ...prev }
+        if (!policy) delete next[serverId]
+        else next[serverId] = policy
+        return next
+      })
+      setEditingPruningId(null)
+    } catch (cause) {
+      setStatus(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openPruningEditor = (serverId: string) => {
+    const existing = policies[serverId]
+    setAllowText((existing?.allowedTools ?? []).join(', '))
+    setDenyText((existing?.deniedTools ?? []).join(', '))
+    setMaxKbText(
+      String(Math.max(4, Math.round((existing?.maxInlineResponseBytes ?? 48 * 1024) / 1024))),
+    )
+    setEditingPruningId((prev) => (prev === serverId ? null : serverId))
   }
 
   const discover = async () => {
@@ -77,36 +123,145 @@ export function McpGatewayPanel({
 
       {servers.length > 0 && (
         <div className="space-y-1.5">
-          {servers.map((srv) => (
-            <div
-              key={srv.id}
-              className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5"
-            >
-              <div className="min-w-0">
-                <div className="truncate font-medium text-foreground">{srv.name}</div>
-                <div className="truncate text-muted-foreground">
-                  /api/mcp/up/{srv.id} → {srv.upstreamUrl} ({srv.authSource})
-                </div>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  try {
-                    await request('/api/mcp-gateway/remove', { id: srv.id }, Schema.Unknown)
-                    setServers((prev) => prev.filter((item) => item.id !== srv.id))
-                  } finally {
-                    setBusy(false)
-                  }
-                }}
+          {servers.map((srv) => {
+            const policy = policies[srv.id]
+            const pruningActive = policy?.enabled !== false
+            const isEditing = editingPruningId === srv.id
+            return (
+              <div
+                key={srv.id}
+                className="space-y-2 rounded-md border border-border/70 px-2.5 py-1.5"
               >
-                Remove
-              </Button>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-foreground">{srv.name}</div>
+                    <div className="truncate text-muted-foreground">
+                      /api/mcp/up/{srv.id} → {srv.upstreamUrl} ({srv.authSource})
+                      {pruningSupported && <span> · Pruning: {pruningActive ? 'On' : 'Off'}</span>}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {pruningSupported && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => savePolicy(srv.id, { ...policy, enabled: !pruningActive })}
+                        >
+                          {pruningActive ? 'Disable pruning' : 'Enable pruning'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => openPruningEditor(srv.id)}
+                        >
+                          Rules
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true)
+                        try {
+                          await request('/api/mcp-gateway/remove', { id: srv.id }, Schema.Unknown)
+                          setServers((prev) => prev.filter((item) => item.id !== srv.id))
+                        } finally {
+                          setBusy(false)
+                        }
+                      }}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
+                {pruningSupported && isEditing && (
+                  <div className="space-y-1.5 border-t border-border/60 pt-2">
+                    <div className="grid gap-1.5 sm:grid-cols-3">
+                      <label className="space-y-0.5">
+                        <span className="text-[11px] text-muted-foreground">
+                          Allow tools (comma-separated)
+                        </span>
+                        <input
+                          type="text"
+                          value={allowText}
+                          onChange={(e) => setAllowText(e.target.value)}
+                          placeholder="list_issues, get_issue"
+                          className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span className="text-[11px] text-muted-foreground">
+                          Hide tools (comma-separated)
+                        </span>
+                        <input
+                          type="text"
+                          value={denyText}
+                          onChange={(e) => setDenyText(e.target.value)}
+                          placeholder="delete_org"
+                          className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span className="text-[11px] text-muted-foreground">
+                          Max inline response (KB)
+                        </span>
+                        <input
+                          type="number"
+                          min={4}
+                          max={512}
+                          value={maxKbText}
+                          onChange={(e) => setMaxKbText(e.target.value)}
+                          className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => savePolicy(srv.id, null)}
+                      >
+                        Reset default
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          const parseList = (raw: string) =>
+                            raw
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                          const allowedTools = parseList(allowText)
+                          const deniedTools = parseList(denyText)
+                          const kb = Math.max(4, Math.min(512, Number(maxKbText) || 48))
+                          void savePolicy(srv.id, {
+                            enabled: true,
+                            ...(allowedTools.length ? { allowedTools } : {}),
+                            ...(deniedTools.length ? { deniedTools } : {}),
+                            maxInlineResponseBytes: kb * 1024,
+                          })
+                        }}
+                      >
+                        Save pruning rules
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
 

@@ -1,0 +1,1085 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { copyFile, mkdir, readFile, stat, unlink } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  buildMobilePreviewUrl,
+  buildUnifiedHunksFromTexts,
+  codeReviewToolInputSchema,
+  contextControlToolInputSchema,
+  decode,
+  devServersToolInputSchema,
+  docExtractToolInputSchema,
+  forgeWorkToolInputSchema,
+  gitContextToolInputSchema,
+  guardrailsBenchToolInputSchema,
+  terminalQueryToolInputSchema,
+  usageTelemetryToolInputSchema,
+  workspaceIntelToolInputSchema,
+  worktreeOpsToolInputSchema,
+} from '@dovo/protocol'
+import type { Services } from '../services.js'
+import { HttpError } from '../errors.js'
+import { resolveContainedPath, resolveToolCheckoutDir } from './code-intel-tools.js'
+import {
+  checkTaskModelFit,
+  computeTaskContextBreakdown,
+  recoverTaskContextOverflow,
+} from '../agents/tasks/context-breakdown.js'
+import { spreadsheetPreview } from '../scm/repositories/spreadsheet-preview.js'
+import { MAX_RTF_BYTES, parseRtf } from '../scm/repositories/rtf-preview.js'
+import { buildModelScorecard, evaluateShadowCiEligibility } from './empirical-oracle.js'
+import { evaluateFormalGuardrails, runQuantumBenchmarks } from './frontier-engines.js'
+import {
+  runAnalyzeBlastRadiusTool,
+  runCheckFileCollisionsTool,
+  runDailyDigestTool,
+  runEnvDoctorTool,
+  runExportSessionBriefTool,
+  runLinkedPrPlanTool,
+  runProposeProjectRuleTool,
+  runVisualDiffTool,
+} from './intelligence-tools.js'
+import { refreshTaskChanges } from '../scm/git/task-changes.js'
+
+const runExec = promisify(execFile)
+
+function unwrapCommand(raw: unknown): unknown {
+  if (raw && typeof raw === 'object' && 'command' in raw) {
+    const inner = (raw as { command: unknown }).command
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) return inner
+  }
+  return raw
+}
+
+// Per-(taskId, terminalId) delta read cursors so agents don't re-read full scrollback.
+const terminalReadCursors = new Map<string, number>()
+
+async function runGitCmd(cwd: string, args: string[], timeoutMs = 15_000): Promise<string> {
+  const { stdout } = await runExec('git', args, {
+    cwd,
+    timeout: timeoutMs,
+    maxBuffer: 2 * 1024 * 1024,
+  })
+  return stdout
+}
+
+/**
+ * `git_context` — Compact git status, diff stats, bounded file hunks, hunk stage/unstage,
+ * compact log, line-range blame, worktree compare, and cherry-pick files.
+ */
+export async function runGitContextTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
+  const command = decode(gitContextToolInputSchema, unwrapCommand(raw))
+  const cwd = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
+
+  if (command.action === 'summary') {
+    const [branchRaw, porcelain, aheadBehind] = await Promise.all([
+      runGitCmd(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => 'HEAD'),
+      runGitCmd(cwd, ['status', '--porcelain=v1']).catch(() => ''),
+      runGitCmd(cwd, ['rev-list', '--left-right', '--count', '@{u}...HEAD']).catch(() => ''),
+    ])
+    const lines = porcelain.split('\n').filter(Boolean)
+    const staged: string[] = []
+    const unstaged: string[] = []
+    const untracked: string[] = []
+    const conflicted: string[] = []
+    for (const line of lines) {
+      const xy = line.slice(0, 2)
+      const file = line.slice(3).trim()
+      if (xy.includes('U') || xy === 'AA' || xy === 'DD') conflicted.push(file)
+      else if (xy === '??') untracked.push(file)
+      else {
+        if (xy[0] !== ' ') staged.push(file)
+        if (xy[1] !== ' ') unstaged.push(file)
+      }
+    }
+    const [behindStr, aheadStr] = aheadBehind.trim().split(/\s+/)
+    return {
+      branch: branchRaw.trim(),
+      behind: Number(behindStr ?? 0) || 0,
+      ahead: Number(aheadStr ?? 0) || 0,
+      stagedCount: staged.length,
+      unstagedCount: unstaged.length,
+      untrackedCount: untracked.length,
+      conflicted,
+      staged: staged.slice(0, 40),
+      unstaged: unstaged.slice(0, 40),
+      untracked: untracked.slice(0, 40),
+    }
+  }
+
+  if (command.action === 'diff_stat') {
+    const args = command.base
+      ? ['diff', '--numstat', `${command.base}...HEAD`]
+      : ['diff', '--numstat', 'HEAD']
+    if (command.paths?.length) args.push('--', ...command.paths)
+    const numstat = await runGitCmd(cwd, args).catch(() => '')
+    const files = numstat
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const [added, removed, path] = line.split('\t')
+        return {
+          path: path ?? '',
+          added: added === '-' ? 0 : Number(added ?? 0),
+          removed: removed === '-' ? 0 : Number(removed ?? 0),
+          binary: added === '-',
+        }
+      })
+    return {
+      base: command.base ?? 'HEAD',
+      fileCount: files.length,
+      totalAdded: files.reduce((sum, f) => sum + f.added, 0),
+      totalRemoved: files.reduce((sum, f) => sum + f.removed, 0),
+      files: files.slice(0, 120),
+    }
+  }
+
+  if (command.action === 'diff_file') {
+    if (!command.path) throw new HttpError(400, 'Provide path for action="diff_file".')
+    const task = s.store.task(taskId)
+    const tracked = task.files.find((f) => f.path === command.path)
+    if (tracked) {
+      const hunks = buildUnifiedHunksFromTexts(tracked.before, tracked.after)
+      return { path: command.path, hunkCount: hunks.length, hunks }
+    }
+    const patch = await runGitCmd(cwd, ['diff', '--', command.path]).catch(() => '')
+    return { path: command.path, patch: patch.slice(0, 16_000), truncated: patch.length > 16_000 }
+  }
+
+  if (command.action === 'stage_hunk' || command.action === 'unstage_hunk') {
+    if (readOnly) throw new HttpError(403, 'Hunk staging requires write access.')
+    if (!command.path) throw new HttpError(400, 'Provide path to stage/unstage a hunk.')
+    const task = s.store.task(taskId)
+    const tracked = task.files.find((f) => f.path === command.path)
+    if (!tracked) throw new HttpError(404, `No tracked diff found for ${command.path}`)
+    const hunks = buildUnifiedHunksFromTexts(tracked.before, tracked.after)
+    const idx = command.hunkIndex ?? 0
+    const hunk = hunks[idx]
+    if (!hunk) throw new HttpError(404, `Hunk #${idx} not found in ${command.path}`)
+    const fullPatch = `--- a/${command.path}\n+++ b/${command.path}\n${hunk.header}\n${hunk.lines.join('\n')}\n`
+    const applyArgs =
+      command.action === 'stage_hunk'
+        ? ['apply', '--cached', '--unidiff-zero', '-']
+        : ['apply', '--cached', '--reverse', '--unidiff-zero', '-']
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      const child = execFile('git', applyArgs, { cwd }, (err) => {
+        if (err) rejectPromise(new HttpError(409, err.message))
+        else resolvePromise()
+      })
+      child.stdin?.end(fullPatch)
+    })
+    return { ok: true as const, action: command.action, path: command.path, hunkIndex: idx }
+  }
+
+  if (command.action === 'log_compact') {
+    const limit = command.limit ?? 15
+    const args = [
+      'log',
+      `-n`,
+      String(limit),
+      '--pretty=format:%h%x09%cs%x09%an%x09%s',
+      ...(command.path ? ['--', command.path] : []),
+    ]
+    const rawLog = await runGitCmd(cwd, args).catch(() => '')
+    const commits = rawLog
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const [hash, date, author, subject] = line.split('\t')
+        return { hash, date, author, subject }
+      })
+    return { count: commits.length, commits }
+  }
+
+  if (command.action === 'blame_range') {
+    if (!command.path) throw new HttpError(400, 'Provide path for action="blame_range".')
+    const start = command.startLine ?? 1
+    const end = command.endLine ?? start + 40
+    const rawBlame = await runGitCmd(cwd, [
+      'blame',
+      '-L',
+      `${start},${end}`,
+      '--line-porcelain',
+      '--',
+      command.path,
+    ])
+    const entries: Array<{
+      line: number
+      hash: string
+      author: string
+      summary: string
+      code: string
+    }> = []
+    let current: { line: number; hash: string; author: string; summary: string } | null = null
+    for (const line of rawBlame.split('\n')) {
+      const header = /^([0-9a-f]{40})\s+\d+\s+(\d+)/.exec(line)
+      if (header) {
+        current = { line: Number(header[2]), hash: header[1]!.slice(0, 8), author: '', summary: '' }
+      } else if (current && line.startsWith('author ')) {
+        current.author = line.slice(7).trim()
+      } else if (current && line.startsWith('summary ')) {
+        current.summary = line.slice(8).trim()
+      } else if (current && line.startsWith('\t')) {
+        entries.push({ ...current, code: line.slice(1) })
+        current = null
+      }
+    }
+    return { path: command.path, startLine: start, endLine: end, entries }
+  }
+
+  if (command.action === 'compare_worktrees') {
+    if (!command.otherTaskId) throw new HttpError(400, 'Provide otherTaskId to compare worktrees.')
+    const left = s.store.task(taskId)
+    const right = s.store.task(command.otherTaskId)
+    const files = s.dailyErgonomics.buildWorktreeCompareFiles(
+      left.files.map((f) => ({
+        path: f.path,
+        patch: f.after,
+        summary: f.before ? 'modified' : 'added',
+      })),
+      right.files.map((f) => ({
+        path: f.path,
+        patch: f.after,
+        summary: f.before ? 'modified' : 'added',
+      })),
+    )
+    return {
+      leftTaskId: left.id,
+      rightTaskId: right.id,
+      fileCount: files.length,
+      files: files.map((f) => ({
+        path: f.path,
+        status: f.status,
+        leftSummary: f.leftSummary,
+        rightSummary: f.rightSummary,
+      })),
+    }
+  }
+
+  // cherry_pick_files
+  if (readOnly) throw new HttpError(403, 'cherry_pick_files requires write access.')
+  if (!command.sourceTaskId || !command.paths?.length) {
+    throw new HttpError(400, 'Provide sourceTaskId and paths for action="cherry_pick_files".')
+  }
+  const sourceDir = await resolveToolCheckoutDir(s, command.sourceTaskId)
+  const appliedPaths: string[] = []
+  const failedPaths: string[] = []
+  for (const rel of command.paths) {
+    try {
+      const src = resolveContainedPath(sourceDir, rel)
+      const dst = resolveContainedPath(cwd, rel)
+      await mkdir(dirname(dst), { recursive: true })
+      await copyFile(src, dst)
+      appliedPaths.push(rel)
+    } catch {
+      failedPaths.push(rel)
+    }
+  }
+  await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
+  return { ok: failedPaths.length === 0, appliedPaths, failedPaths }
+}
+
+/**
+ * `terminal_query` — Structured OSC 133 command blocks, server-side regex scrollback search,
+ * and cursor-based delta reads so agents never re-read 32 KiB terminal buffers.
+ */
+export function runTerminalQueryTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(terminalQueryToolInputSchema, unwrapCommand(raw))
+  const terminalId = command.terminalId
+
+  if (command.action === 'blocks') {
+    const all = s.dailyErgonomics.listTerminalCommandBlocks(terminalId)
+    const limit = command.last ?? 10
+    const slice = all.slice(-limit)
+    return {
+      terminalId,
+      totalBlocks: all.length,
+      blocks: slice,
+    }
+  }
+
+  if (command.action === 'search') {
+    if (!command.pattern) throw new HttpError(400, 'Provide pattern for action="search".')
+    const blocks = s.dailyErgonomics.listTerminalCommandBlocks(terminalId)
+    const fallbackText = blocks.map((b) => `$ ${b.command}\n${b.outputPreview ?? ''}`).join('\n')
+    const matches = s.dailyErgonomics
+      .searchTerminalOutput(terminalId, command.pattern, fallbackText)
+      .slice(0, command.maxMatches ?? 30)
+    return { terminalId, pattern: command.pattern, matchCount: matches.length, matches }
+  }
+
+  // action === 'delta'
+  const blocks = s.dailyErgonomics.listTerminalCommandBlocks(terminalId)
+  const fullText = blocks.map((b) => `$ ${b.command}\n${b.outputPreview ?? ''}`).join('\n---\n')
+  const cursorKey = `${taskId}:${terminalId}`
+  const offset = command.sinceOffset ?? terminalReadCursors.get(cursorKey) ?? 0
+  const safeOffset = Math.min(offset, fullText.length)
+  const delta = fullText.slice(safeOffset, safeOffset + 12_000)
+  const nextOffset = safeOffset + delta.length
+  terminalReadCursors.set(cursorKey, nextOffset)
+  return {
+    terminalId,
+    offset: safeOffset,
+    nextOffset,
+    hasMore: nextOffset < fullText.length,
+    delta,
+  }
+}
+
+/**
+ * `context_control` — Inspect per-category context token budget, check model fit,
+ * and reversibly apply/restore selective compaction snapshots.
+ */
+export function runContextControlTool(s: Services, taskId: string, raw: unknown, readOnly = false) {
+  const command = decode(contextControlToolInputSchema, unwrapCommand(raw))
+
+  if (command.action === 'inspect') {
+    return computeTaskContextBreakdown(s, taskId, {
+      ...(command.contextLimit ? { contextLimit: command.contextLimit } : {}),
+    })
+  }
+
+  if (command.action === 'check_fit') {
+    return checkTaskModelFit(s, {
+      taskId,
+      modelContextLimit: command.contextLimit ?? 200_000,
+      ...(command.tpmLimit ? { tpmLimit: command.tpmLimit } : {}),
+    })
+  }
+
+  if (readOnly) throw new HttpError(403, 'Context compaction requires write access.')
+
+  if (command.action === 'selective_compact') {
+    const task = s.store.task(taskId)
+    const direction = command.direction ?? 'up_to_here'
+    const anchorId =
+      command.anchorMessageId ??
+      task.messages[Math.max(0, task.messages.length - (command.keepRecentMessages ?? 4))]?.id
+    if (!anchorId) throw new HttpError(400, 'No messages available to compact.')
+    const idx = task.messages.findIndex((m) => m.id === anchorId)
+    if (idx < 0) throw new HttpError(404, `Message "${anchorId}" not found in thread.`)
+    const compactedSlice =
+      direction === 'up_to_here' ? task.messages.slice(0, idx + 1) : task.messages.slice(idx)
+    const remaining =
+      direction === 'up_to_here' ? task.messages.slice(idx + 1) : task.messages.slice(0, idx)
+    const summaryText =
+      command.summaryText?.trim() ||
+      `[Compacted ${compactedSlice.length} message(s): ${compactedSlice
+        .slice(-3)
+        .map((m) => m.text.slice(0, 120))
+        .join(' | ')}]`
+    const snapshot = s.dailyErgonomics.saveSelectiveCompactionSnapshot({
+      taskId,
+      direction,
+      anchorMessageId: anchorId,
+      originalMessages: task.messages,
+      summaryText,
+    })
+    const summaryMessage = {
+      id: `compact-${snapshot.compactionId}`,
+      role: 'assistant' as const,
+      text: summaryText,
+      createdAt: new Date().toISOString(),
+    }
+    const nextMessages =
+      direction === 'up_to_here' ? [summaryMessage, ...remaining] : [...remaining, summaryMessage]
+    s.store.updateTaskHistory(taskId, (current) => ({ ...current, messages: nextMessages }))
+    return {
+      ok: true as const,
+      compactionId: snapshot.compactionId,
+      replacedCount: compactedSlice.length,
+      remainingCount: nextMessages.length,
+      restorable: true as const,
+    }
+  }
+
+  if (command.action === 'restore') {
+    if (!command.compactionId) {
+      throw new HttpError(400, 'Provide compactionId to restore a compaction snapshot.')
+    }
+    const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(command.compactionId)
+    if (!restored || restored.taskId !== taskId) {
+      throw new HttpError(404, 'Compaction snapshot not found for this thread.')
+    }
+    s.store.updateTaskHistory(taskId, (current) => ({
+      ...current,
+      messages: restored.originalMessages as typeof current.messages,
+    }))
+    return {
+      ok: true as const,
+      compactionId: command.compactionId,
+      restoredMessages: restored.originalMessages.length,
+    }
+  }
+
+  // overflow_recover
+  return recoverTaskContextOverflow(s, taskId, {
+    ...(command.keepRecentMessages ? { keepRecentMessages: command.keepRecentMessages } : {}),
+  })
+}
+
+/**
+ * `forge_work` — Unified PR summary, unresolved comments, PR revision diff, and issue
+ * read/search/link across GitHub, GitLab, Azure, Bitbucket, Jira, and Linear using
+ * Dovo's authenticated local forge caches.
+ */
+export async function runForgeWorkTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
+  const command = decode(forgeWorkToolInputSchema, unwrapCommand(raw))
+  const task = s.store.taskSummary(taskId)
+  const cwd = await resolveToolCheckoutDir(s, taskId)
+
+  if (
+    command.action === 'pr_summary' ||
+    command.action === 'pr_comments' ||
+    command.action === 'pr_diff_since'
+  ) {
+    const linked = task.linkedPullRequests?.[0]
+    const number = command.number ?? linked?.number
+    if (!number) {
+      const list = await s.pullCache.list(cwd, 'open', 1, false)
+      return {
+        message: 'No PR number linked or specified; returning open PRs for this repo.',
+        pulls: list.pulls.slice(0, command.limit ?? 10).map((p) => ({
+          number: p.number,
+          title: p.title,
+          state: p.state,
+          head: p.head,
+          base: p.base,
+          draft: p.draft,
+        })),
+      }
+    }
+    const detail = await s.pullCache.detail(cwd, number, false)
+    const pull = detail.pull
+    if (command.action === 'pr_summary') {
+      return {
+        number: pull.number,
+        title: pull.title,
+        state: pull.state,
+        draft: pull.draft,
+        head: pull.head,
+        base: pull.base,
+        mergeable: pull.mergeable,
+        url: pull.url,
+        checkSummary: detail.checks.slice(0, 20).map((c) => ({
+          name: c.name,
+          status: c.status,
+          summary: c.summary,
+        })),
+        changedFiles: detail.files.length,
+        bodyPreview: (pull.body ?? '').slice(0, 1200),
+      }
+    }
+    if (command.action === 'pr_comments') {
+      const comments = detail.comments ?? []
+      const filtered =
+        command.unresolvedOnly !== false
+          ? comments.filter((c) => c.resolved !== true && c.outdated !== true)
+          : comments
+      return {
+        number: pull.number,
+        totalComments: comments.length,
+        returnedComments: filtered.length,
+        comments: filtered.slice(0, command.limit ?? 30).map((c) => ({
+          id: c.id,
+          author: c.author,
+          path: c.path,
+          line: c.line,
+          resolved: c.resolved,
+          body: c.body.slice(0, 500),
+          date: c.date,
+        })),
+      }
+    }
+    // pr_diff_since
+    const baseRev = command.baseRevision ?? pull.base
+    const statOut = await runGitCmd(cwd, ['diff', '--stat', `${baseRev}...HEAD`]).catch(() => '')
+    return {
+      number: pull.number,
+      baseRevision: baseRev,
+      head: pull.head,
+      diffStat: statOut.slice(0, 8000),
+    }
+  }
+
+  if (command.action === 'issue_search' || command.action === 'issue_read') {
+    const query = command.query?.trim() ?? command.issueId?.trim() ?? ''
+    const repo = s.store.get().repositories.find((r) => r.id === task.repositoryId)
+    const rawResult = (await s.forgeWork.request(task.repositoryId, 'issues', {
+      ...(query ? { query } : {}),
+      limit: command.limit ?? 15,
+    })) as {
+      items?: Array<{ id?: string; key?: string; title?: string; state?: string; url?: string }>
+    }
+    const items = rawResult.items ?? []
+    if (command.action === 'issue_read' && command.issueId) {
+      const match = items.find(
+        (item) => item.id === command.issueId || item.key === command.issueId,
+      )
+      return {
+        repository: repo?.name ?? task.repositoryId,
+        issue: match ?? null,
+        availableCount: items.length,
+      }
+    }
+    return {
+      repository: repo?.name ?? task.repositoryId,
+      count: items.length,
+      items: items.slice(0, command.limit ?? 15).map((item) => ({
+        id: item.id,
+        key: item.key,
+        title: item.title,
+        state: item.state,
+        url: item.url,
+      })),
+    }
+  }
+
+  // link_issue
+  if (readOnly) throw new HttpError(403, 'Linking issues requires write access.')
+  if (!command.issueId) throw new HttpError(400, 'Provide issueId for action="link_issue".')
+  const key = command.issueId.trim()
+  s.store.updateTask(taskId, (current) => ({
+    ...current,
+    statusCheckpoint: {
+      status: current.statusCheckpoint?.status ?? 'in-progress',
+      summary: current.statusCheckpoint?.summary
+        ? `${current.statusCheckpoint.summary} [${key}]`.slice(0, 280)
+        : `Linked issue ${key}`,
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'agent' as const,
+    },
+  }))
+  return { ok: true as const, taskId, linkedIssueId: key }
+}
+
+/**
+ * `code_review` — Read/resolve native Dovo code review findings, organize a grouped review
+ * guide, and inspect AI-vs-human line attribution.
+ */
+export async function runCodeReviewTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
+  const command = decode(codeReviewToolInputSchema, unwrapCommand(raw))
+
+  if (command.action === 'list_findings') {
+    const report = await s.taskReviews.read(taskId)
+    const latest = command.reviewId
+      ? report.reviews.find((r) => r.id === command.reviewId)
+      : report.reviews[0]
+    if (!latest) return { taskId, reviewId: null, findings: [] }
+    const findings =
+      command.unresolvedOnly !== false
+        ? latest.findings.filter((f) => f.status === 'open')
+        : latest.findings
+    return {
+      taskId,
+      reviewId: latest.id,
+      status: latest.status,
+      totalFindings: latest.findings.length,
+      findings: findings.map((f) => ({
+        id: f.id,
+        severity: f.severity,
+        path: f.path,
+        line: f.line,
+        status: f.status,
+        title: f.title,
+        impact: f.impact.slice(0, 300),
+        suggestion: f.suggestion.slice(0, 400),
+      })),
+    }
+  }
+
+  if (command.action === 'resolve_finding') {
+    if (readOnly) throw new HttpError(403, 'Updating review findings requires write access.')
+    if (!command.findingId) throw new HttpError(400, 'Provide findingId.')
+    const report = await s.taskReviews.read(taskId)
+    const reviewId =
+      command.reviewId ??
+      report.reviews.find((r) => r.findings.some((f) => f.id === command.findingId))?.id
+    if (!reviewId) throw new HttpError(404, 'Review containing that findingId was not found.')
+    const updated = await s.taskReviews.finding(
+      taskId,
+      reviewId,
+      command.findingId,
+      command.status ?? 'resolved',
+      command.note,
+    )
+    return {
+      ok: true as const,
+      reviewId,
+      findingId: command.findingId,
+      reviewCount: updated.reviews.length,
+    }
+  }
+
+  if (command.action === 'organize_guide') {
+    const task = s.store.task(taskId)
+    const groups = new Map<string, string[]>()
+    for (const file of task.files) {
+      const area = file.path.includes('/') ? file.path.split('/').slice(0, 2).join('/') : '(root)'
+      const list = groups.get(area) ?? []
+      list.push(file.path)
+      groups.set(area, list)
+    }
+    return {
+      taskId,
+      totalFiles: task.files.length,
+      groups: [...groups.entries()].map(([area, files]) => ({ area, files })),
+    }
+  }
+
+  // attribution
+  return {
+    taskId,
+    attribution: s.lineAttributions.summarizeCheckout(taskId),
+  }
+}
+
+/**
+ * `doc_extract` — Sandboxed, bounded spreadsheet (`.xlsx`/`.csv`), PDF, and RTF extraction
+ * contained to the thread checkout without shelling out to Python/Node scripts.
+ */
+export async function runDocExtractTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(docExtractToolInputSchema, unwrapCommand(raw))
+  const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
+  const fullPath = resolveContainedPath(root, command.path)
+  const info = await stat(fullPath)
+  if (info.size > 16 * 1024 * 1024) {
+    throw new HttpError(413, 'Document exceeds 16 MB extraction limit.')
+  }
+  const bytes = await readFile(fullPath)
+
+  if (command.action === 'spreadsheet_sheets' || command.action === 'spreadsheet_slice') {
+    const preview = await spreadsheetPreview(bytes, command.sheet)
+    if (command.action === 'spreadsheet_sheets') {
+      return {
+        path: command.path,
+        sheets: preview.sheets,
+        activeSheet: preview.sheet,
+        previewRowCount: preview.rows.length,
+        truncated: preview.truncated,
+      }
+    }
+    const startRow = command.startRow ?? 0
+    const maxRows = command.maxRows ?? 50
+    const headers = preview.rows[0] ?? []
+    const colIndexes = command.columns?.length
+      ? command.columns
+          .map((col) => headers.findIndex((h) => h.toLowerCase() === col.toLowerCase()))
+          .filter((idx) => idx >= 0)
+      : null
+    const sliced = preview.rows
+      .slice(startRow, startRow + maxRows)
+      .map((row) => (colIndexes ? colIndexes.map((idx) => row[idx] ?? '') : row))
+    return {
+      path: command.path,
+      sheet: preview.sheet,
+      startRow,
+      returnedRows: sliced.length,
+      totalPreviewRows: preview.rows.length,
+      truncated: preview.truncated || startRow + maxRows < preview.rows.length,
+      rows: sliced,
+    }
+  }
+
+  if (command.action === 'rtf_text') {
+    if (bytes.byteLength > MAX_RTF_BYTES) {
+      throw new HttpError(413, 'RTF document exceeds 8 MB limit.')
+    }
+    const paragraphs = parseRtf(bytes)
+    const text = paragraphs
+      .map((spans) => spans.map((span) => span.text).join(''))
+      .join('\n')
+      .slice(0, 24_000)
+    return { path: command.path, paragraphCount: paragraphs.length, text }
+  }
+
+  // pdf_info / pdf_pages — lightweight local extraction using pdftotext if installed, else bounded ASCII stream fallback
+  const header = bytes.subarray(0, 8).toString('latin1')
+  if (!header.startsWith('%PDF-')) {
+    throw new HttpError(422, 'File does not start with a %PDF- header.')
+  }
+  const rawLatin1 = bytes.toString('latin1')
+  const pageMatches = rawLatin1.match(/\/Type\s*\/Page\b/g)
+  const estimatedPages = Math.max(1, pageMatches ? pageMatches.length : 1)
+  if (command.action === 'pdf_info') {
+    return {
+      path: command.path,
+      bytes: bytes.byteLength,
+      version: header.trim(),
+      estimatedPages,
+    }
+  }
+  const startPage = command.startPage ?? 1
+  const endPage = command.endPage ?? Math.min(estimatedPages, startPage + 4)
+  try {
+    const { stdout } = await runExec(
+      'pdftotext',
+      ['-f', String(startPage), '-l', String(endPage), fullPath, '-'],
+      { timeout: 10_000, maxBuffer: 1024 * 1024 },
+    )
+    return {
+      path: command.path,
+      startPage,
+      endPage,
+      estimatedPages,
+      extractor: 'pdftotext',
+      text: stdout.slice(0, 24_000),
+      truncated: stdout.length > 24_000,
+    }
+  } catch {
+    // Fallback: extract printable text literal tokens `(text)` from PDF streams without external binaries
+    const chunks: string[] = []
+    const literalPattern = /\(([^()\\]{2,200})\)/g
+    let match: RegExpExecArray | null
+    while ((match = literalPattern.exec(rawLatin1)) !== null && chunks.length < 400) {
+      const cleaned = match[1]!.replace(/[^\x20-\x7e]+/g, ' ').trim()
+      if (cleaned.length >= 2) chunks.push(cleaned)
+    }
+    return {
+      path: command.path,
+      startPage,
+      endPage,
+      estimatedPages,
+      extractor: 'stream-fallback',
+      text: chunks.join(' ').slice(0, 16_000),
+    }
+  }
+}
+
+/**
+ * `dev_servers` — List detected dev servers (with LAN/Tailscale preview URLs), wait for an
+ * HTTP port to become ready without `sleep` loops, tail logs, or stop a server owned by this thread.
+ */
+export async function runDevServersTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  origin?: string,
+  readOnly = false,
+) {
+  const command = decode(devServersToolInputSchema, unwrapCommand(raw))
+  const { servers } = await s.threadServers.list(taskId)
+  const runtimeOrigin = origin
+
+  if (command.action === 'list') {
+    return {
+      taskId,
+      servers: servers.map((srv) => ({
+        pid: srv.pid,
+        port: srv.port,
+        name: srv.name,
+        source: srv.source,
+        started: srv.started,
+        localUrl: `http://127.0.0.1:${srv.port}`,
+        ...(runtimeOrigin
+          ? { mobilePreviewUrl: buildMobilePreviewUrl(runtimeOrigin, taskId, srv.port) }
+          : {}),
+      })),
+    }
+  }
+
+  if (command.action === 'wait_ready') {
+    const port = command.port ?? servers[0]?.port
+    if (!port) throw new HttpError(400, 'Provide port (or start a dev server first).')
+    const urlPath = command.path?.startsWith('/') ? command.path : `/${command.path ?? ''}`
+    const targetUrl = `http://127.0.0.1:${port}${urlPath}`
+    const deadline = Date.now() + (command.timeoutMs ?? 20_000)
+    let lastError = 'unreachable'
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(targetUrl, { signal: AbortSignal.timeout(2000) })
+        return {
+          ready: true as const,
+          port,
+          url: targetUrl,
+          status: res.status,
+          ...(runtimeOrigin
+            ? { mobilePreviewUrl: buildMobilePreviewUrl(runtimeOrigin, taskId, port) }
+            : {}),
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err)
+        await delay(300)
+      }
+    }
+    return { ready: false as const, port, url: targetUrl, error: lastError }
+  }
+
+  if (command.action === 'logs_tail') {
+    const terminalId = command.terminalId
+    if (!terminalId) throw new HttpError(400, 'Provide terminalId for action="logs_tail".')
+    const blocks = s.dailyErgonomics.listTerminalCommandBlocks(terminalId)
+    const maxLines = command.lines ?? 50
+    const text = blocks
+      .map((b) => b.outputPreview ?? '')
+      .join('\n')
+      .split('\n')
+      .slice(-maxLines)
+      .join('\n')
+    return { terminalId, lines: maxLines, tail: text.slice(-8000) }
+  }
+
+  // stop
+  if (readOnly) throw new HttpError(403, 'Stopping dev servers requires write access.')
+  const target = servers.find(
+    (srv) =>
+      (command.pid !== undefined && srv.pid === command.pid) ||
+      (command.port !== undefined && srv.port === command.port),
+  )
+  if (!target) throw new HttpError(404, 'Matching thread-owned dev server not found.')
+  return s.threadServers.stop(
+    { taskId, pid: target.pid, port: target.port, started: target.started },
+    () => {},
+  )
+}
+
+/**
+ * `worktree_ops` — List repository worktrees, compare parallel thread worktrees,
+ * cherry-pick files, spawn a shared-worktree follow-up thread, or sweep stale git locks.
+ */
+export async function runWorktreeOpsTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
+  const command = decode(worktreeOpsToolInputSchema, unwrapCommand(raw))
+  const cwd = await resolveToolCheckoutDir(s, taskId)
+
+  if (command.action === 'list_worktrees') {
+    const out = await runGitCmd(cwd, ['worktree', 'list', '--porcelain']).catch(() => '')
+    const items: Array<{ path: string; branch?: string; head?: string }> = []
+    let cur: { path: string; branch?: string; head?: string } | null = null
+    for (const line of out.split('\n')) {
+      if (line.startsWith('worktree ')) {
+        if (cur) items.push(cur)
+        cur = { path: line.slice(9).trim() }
+      } else if (cur && line.startsWith('HEAD ')) {
+        cur.head = line.slice(5).trim().slice(0, 10)
+      } else if (cur && line.startsWith('branch ')) {
+        cur.branch = line
+          .slice(7)
+          .trim()
+          .replace(/^refs\/heads\//, '')
+      }
+    }
+    if (cur) items.push(cur)
+    return { count: items.length, worktrees: items }
+  }
+
+  if (command.action === 'compare') {
+    if (!command.otherTaskId) throw new HttpError(400, 'Provide otherTaskId to compare.')
+    return runGitContextTool(
+      s,
+      taskId,
+      { action: 'compare_worktrees', otherTaskId: command.otherTaskId },
+      readOnly,
+    )
+  }
+
+  if (command.action === 'cherry_pick_files') {
+    return runGitContextTool(
+      s,
+      taskId,
+      {
+        action: 'cherry_pick_files',
+        sourceTaskId: command.sourceTaskId,
+        paths: command.paths,
+      },
+      readOnly,
+    )
+  }
+
+  if (command.action === 'sweep_locks') {
+    if (readOnly) throw new HttpError(403, 'Sweeping git locks requires write access.')
+    const gitDir = (await runGitCmd(cwd, ['rev-parse', '--git-dir']).catch(() => '.git')).trim()
+    const resolvedGitDir = resolve(cwd, gitDir)
+    const lockCandidates = ['index.lock', 'HEAD.lock', 'shallow.lock']
+    const removed: string[] = []
+    for (const lockName of lockCandidates) {
+      const full = join(resolvedGitDir, lockName)
+      try {
+        const st = await stat(full)
+        if (Date.now() - st.mtimeMs > 60_000) {
+          await unlink(full)
+          removed.push(lockName)
+        }
+      } catch {
+        /* lock absent */
+      }
+    }
+    return { ok: true as const, removedLocks: removed }
+  }
+
+  // spawn_shared
+  if (readOnly) throw new HttpError(403, 'Spawning a shared-worktree thread requires write access.')
+  if (!command.prompt) throw new HttpError(400, 'Provide prompt for action="spawn_shared".')
+  const source = s.store.task(taskId)
+  const now = new Date().toISOString()
+  const nextId = randomUUID()
+  s.store.update((w) => ({
+    ...w,
+    tasks: [
+      {
+        id: nextId,
+        title: command.title?.trim() || `${source.title} (shared worktree)`,
+        repositoryId: source.repositoryId,
+        agentId: command.agentId ?? source.agentId,
+        execution: source.execution,
+        ...(source.checkoutBranch ? { checkoutBranch: source.checkoutBranch } : {}),
+        groupedParent: { threadId: source.id, label: 'Shared worktree' },
+        status: 'draft' as const,
+        draft: command.prompt!,
+        example: false,
+        messages: [],
+        files: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...w.tasks,
+    ],
+  }))
+  return {
+    ok: true as const,
+    taskId: nextId,
+    sharedWithTaskId: source.id,
+    note: 'Created shared-worktree follow-up thread with draft ready to run.',
+  }
+}
+
+/**
+ * `usage_telemetry` — Live thread token/cost summary, ACP quota pools, and empirical model scorecard.
+ */
+export function runUsageTelemetryTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(usageTelemetryToolInputSchema, unwrapCommand(raw))
+
+  if (command.action === 'quota_pools') {
+    return { pools: s.dailyErgonomics.listAcpQuotaPools() }
+  }
+
+  if (command.action === 'model_scorecard') {
+    return { scorecard: buildModelScorecard(s) }
+  }
+
+  // thread_spend
+  const targetId = command.taskId ?? taskId
+  const task = s.store.task(targetId)
+  const turns = task.turns ?? []
+  const totalEstimatedUsd = turns.reduce((sum, turn) => sum + (turn.estimatedCostUsd ?? 0), 0)
+  const breakdown = computeTaskContextBreakdown(s, targetId)
+  return {
+    taskId: targetId,
+    turnCount: turns.length,
+    estimatedTokens: breakdown.totalTokens,
+    estimatedCostUsd: Math.round(totalEstimatedUsd * 10_000) / 10_000,
+    contextBreakdown: breakdown,
+  }
+}
+
+/**
+ * `guardrails_bench` — Check living formal guardrails (Lean/TLA+/Bend), benchmark candidate
+ * worktrees head-to-head, or evaluate shadow CI fix eligibility.
+ */
+export async function runGuardrailsBenchTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  readOnly = false,
+) {
+  const command = decode(guardrailsBenchToolInputSchema, unwrapCommand(raw))
+
+  if (command.action === 'check_guardrails') {
+    const task = s.store.task(taskId)
+    const editedPaths = task.files.map((f) => f.path)
+    const cwd = await s.checkouts.reviewDirectory(taskId).catch(() => undefined)
+    const head = cwd
+      ? (await runGitCmd(cwd, ['rev-parse', 'HEAD']).catch(() => 'HEAD')).trim()
+      : 'HEAD'
+    const recorded = s.revisionChecks.listForTask(taskId)
+    return {
+      taskId,
+      revision: head,
+      ...evaluateFormalGuardrails(editedPaths, head, recorded),
+    }
+  }
+
+  if (command.action === 'shadow_ci_eligibility') {
+    return evaluateShadowCiEligibility(s, taskId)
+  }
+
+  // benchmark_worktrees
+  if (readOnly) throw new HttpError(403, 'Benchmarking worktrees requires write/command access.')
+  if (!command.benchmarkCommand) {
+    throw new HttpError(400, 'Provide benchmarkCommand for action="benchmark_worktrees".')
+  }
+  const ids = command.taskIds?.length ? command.taskIds : [taskId]
+  const candidates: Array<{ id: string; label: string; cwd: string; benchmarkCommand: string }> = []
+  for (const id of ids) {
+    const dir = await s.checkouts.reviewDirectory(id).catch(() => undefined)
+    if (!dir) continue
+    const t = s.store.taskSummary(id)
+    candidates.push({
+      id,
+      label: t.title || id,
+      cwd: dir,
+      benchmarkCommand: command.benchmarkCommand,
+    })
+  }
+  if (!candidates.length) {
+    throw new HttpError(409, 'No candidate worktree directories available to benchmark.')
+  }
+  const ranked = await runQuantumBenchmarks(candidates, command.timeoutMs ?? 30_000)
+  return { benchmarkCommand: command.benchmarkCommand, ranked }
+}
+
+/**
+ * `workspace_intel` — Consolidated action-dispatched wrapper for low-frequency diagnostics &
+ * intelligence tools (`file_collisions`, `blast_radius`, `daily_digest`, `session_brief`,
+ * `linked_pr_plan`, `propose_project_rule`, `env_doctor`, `visual_diff`).
+ */
+export async function runWorkspaceIntelTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(workspaceIntelToolInputSchema, unwrapCommand(raw))
+  switch (command.action) {
+    case 'file_collisions':
+      return runCheckFileCollisionsTool(s, taskId, {})
+    case 'blast_radius':
+      return runAnalyzeBlastRadiusTool(s, taskId, {})
+    case 'daily_digest':
+      return runDailyDigestTool(s, command.windowHours ? { windowHours: command.windowHours } : {})
+    case 'session_brief':
+      return runExportSessionBriefTool(s, taskId, {})
+    case 'linked_pr_plan':
+      return runLinkedPrPlanTool(s, taskId, {})
+    case 'propose_project_rule':
+      return runProposeProjectRuleTool(s, taskId, {
+        file: command.file ?? 'AGENTS.md',
+        rule: command.rule,
+        rationale: command.rationale,
+      })
+    case 'env_doctor':
+      return runEnvDoctorTool(s, taskId, {})
+    case 'visual_diff':
+      return runVisualDiffTool(s, taskId, {
+        beforePath: command.beforePath,
+        afterPath: command.afterPath,
+      })
+  }
+}

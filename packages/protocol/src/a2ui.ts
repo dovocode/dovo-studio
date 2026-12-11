@@ -1,6 +1,10 @@
-import { z } from 'zod3'
+import { z } from 'zod/v3'
 import { Catalog, MessageProcessor, type ComponentApi, type ActionListener } from '@a2ui/web_core'
-import { CommonSchemas } from '@a2ui/web_core/v1_0'
+
+function markChildRef<T extends z.ZodTypeAny>(schema: T, ref: 'component-id' | 'child-list'): T {
+  ;(schema._def as { a2uiChildRef?: 'component-id' | 'child-list' }).a2uiChildRef = ref
+  return schema
+}
 
 export const A2UI_CATALOG_ID = 'https://dovo.dev/a2ui/catalog/v1'
 export const A2UI_MAX_BYTES = 256 * 1024
@@ -26,7 +30,16 @@ const number = z
   .describe('REF:#/$defs/DynamicNumber')
 const tone = z.enum(['neutral', 'info', 'success', 'warning', 'danger'])
 const cell = z.union([z.string().max(4000), z.number().finite(), z.boolean(), z.null()])
-const child = CommonSchemas.ComponentId.min(1).max(120)
+const child = markChildRef(
+  z
+    .string()
+    .min(1)
+    .max(120)
+    .describe(
+      'REF:#/$defs/ComponentId|The unique identifier for a component, used for both definitions and references within the same surface.',
+    ),
+  'component-id',
+)
 const tableRows = z
   .array(z.object({ id, cells: z.record(cell), detail: child.optional() }).strict())
   .max(100)
@@ -58,7 +71,25 @@ const diffHunk = z
       (newStart !== 0 || lines.every(({ kind }) => kind === 'delete')),
     'Use a zero starting line only on an empty side of the diff',
   )
-const children = CommonSchemas.ChildList.refine(
+const children = markChildRef(
+  z
+    .union([
+      z.array(child).describe('A static list of child component IDs.'),
+      z
+        .object({
+          componentId: child,
+          path: z
+            .string()
+            .describe('The path to the list of component property objects in the data model.'),
+        })
+        .strict()
+        .describe(
+          'A template for generating a dynamic list of children from a data model list. The `componentId` is the component to use as a template.',
+        ),
+    ])
+    .describe('REF:#/$defs/ChildList'),
+  'child-list',
+).refine(
   (value) => Array.isArray(value) && value.length <= 100,
   'Use a static child list with at most 100 children',
 )
@@ -274,8 +305,8 @@ export const a2uiApis = {
     name: 'Modal',
     schema: z
       .object({
-        trigger: CommonSchemas.Child,
-        content: CommonSchemas.Child,
+        trigger: child,
+        content: child,
         title: string.optional(),
       })
       .strict(),
@@ -468,7 +499,11 @@ function modalTriggers(
     [...components].flatMap((node) => (node.type === 'Modal' ? [node.properties.trigger] : [])),
   )
 }
-export const a2uiCatalog = new Catalog(A2UI_CATALOG_ID, '1.0', Object.values(a2uiApis))
+export const a2uiCatalog: Catalog<ComponentApi> = new Catalog(
+  A2UI_CATALOG_ID,
+  '1.0',
+  Object.values(a2uiApis) as unknown as ComponentApi[],
+)
 const message = z.record(z.unknown())
 export const a2uiValuesSchema = z.record(z.record(value))
 export type A2uiValues = z.infer<typeof a2uiValuesSchema>

@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vite-plus/test'
+import Database from 'better-sqlite3'
+import type { ThreadObservedSnapshot } from '@dovo/protocol'
+import { ThreadWaitBarrierStore, runThreadWaitBarrierTool } from './thread-barriers.js'
+import type { Services } from '../../services.js'
+
+describe('ThreadWaitBarrierStore & MCP tool', () => {
+  it('waits until all selected threads reach their desired states, then starts a new follow-up thread once', async () => {
+    const db = new Database(':memory:')
+    const store = new ThreadWaitBarrierStore(db)
+    const snapshots = new Map<string, ThreadObservedSnapshot>([
+      ['t1', { taskId: 't1', status: 'running' }],
+      ['t2', { taskId: 't2', status: 'running' }],
+    ])
+    const launched: Array<{ title?: string; prompt: string; messageId: string }> = []
+
+    store.attachHooks({
+      lookupTask: (id) => snapshots.get(id),
+      resolveTaskTitle: (id) => (id === 't1' ? 'Backend API' : 'Frontend UI'),
+      sendPromptToTask: async (taskId, messageId) => ({ taskId, messageId }),
+      createThreadAndSend: async ({ title, prompt, messageId }) => {
+        launched.push({ title, prompt, messageId })
+        return { taskId: 'new-followup-1', messageId }
+      },
+    })
+
+    const barrier = store.create({
+      mode: 'all',
+      targets: [
+        { taskId: 't1', desiredStates: ['done'] },
+        { taskId: 't2', desiredStates: ['review'] },
+      ],
+      action: {
+        kind: 'new-thread',
+        title: 'Integration test sweep',
+        prompt: 'Run E2E tests now that Backend API and Frontend UI are ready.',
+      },
+    })
+    expect(barrier.status).toBe('waiting')
+    expect(launched).toHaveLength(0)
+
+    // First thread finishes -> still waiting on t2
+    snapshots.set('t1', { taskId: 't1', status: 'done' })
+    await store.evaluateAll()
+    expect(store.get(barrier.id)?.status).toBe('waiting')
+    expect(launched).toHaveLength(0)
+
+    // Second thread reaches review -> triggers once
+    snapshots.set('t2', { taskId: 't2', status: 'review' })
+    await store.evaluateAll()
+    await store.evaluateAll() // idempotent check
+    const done = store.get(barrier.id)
+    expect(done?.status).toBe('triggered')
+    expect(done?.resultTaskId).toBe('new-followup-1')
+    expect(launched).toHaveLength(1)
+    expect(launched[0]?.prompt).toContain('Run E2E tests')
+  })
+
+  it('supports cancel, triggerNow, and the thread_wait_barrier MCP tool actions', async () => {
+    const db = new Database(':memory:')
+    const store = new ThreadWaitBarrierStore(db)
+    const snapshots = new Map<string, ThreadObservedSnapshot>([
+      ['a', { taskId: 'a', status: 'running' }],
+      ['b', { taskId: 'b', status: 'running' }],
+    ])
+    const sent: Array<{ taskId: string; prompt: string }> = []
+
+    store.attachHooks({
+      lookupTask: (id) => snapshots.get(id),
+      resolveTaskTitle: (id) => `Thread ${id}`,
+      sendPromptToTask: async (taskId, messageId, prompt) => {
+        sent.push({ taskId, prompt })
+        return { taskId, messageId }
+      },
+      createThreadAndSend: async ({ messageId }) => ({ taskId: 'created', messageId }),
+    })
+
+    const mockServices = { threadBarriers: store } as unknown as Services
+
+    // Create via MCP tool targeting current_thread
+    const created = (await runThreadWaitBarrierTool(mockServices, 'coord-1', {
+      action: 'create',
+      mode: 'any',
+      targets: [
+        { taskId: 'a', desiredStates: ['done'] },
+        { taskId: 'b', desiredStates: ['failed'] },
+      ],
+      prompt: 'Summarize whichever finished first.',
+      destination: 'current_thread',
+    })) as { barrier: { id: string; status: string } }
+    expect(created.barrier.status).toBe('waiting')
+
+    // List via MCP tool
+    const listed = (await runThreadWaitBarrierTool(mockServices, 'coord-1', {
+      action: 'list',
+      status: 'waiting',
+    })) as { count: number }
+    expect(listed.count).toBe(1)
+
+    // Trigger immediately via MCP tool
+    const triggered = (await runThreadWaitBarrierTool(mockServices, 'coord-1', {
+      action: 'trigger_now',
+      barrierId: created.barrier.id,
+    })) as { barrier: { status: string } }
+    expect(triggered.barrier.status).toBe('triggered')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.taskId).toBe('coord-1')
+
+    // Cancel a fresh barrier via MCP tool
+    const b2 = (await runThreadWaitBarrierTool(mockServices, 'coord-1', {
+      action: 'create',
+      targets: [{ taskId: 'a', desiredStates: ['pr-merged'] }],
+      prompt: 'Deploy release',
+      destination: 'new_thread',
+    })) as { barrier: { id: string } }
+    const cancelled = (await runThreadWaitBarrierTool(mockServices, 'coord-1', {
+      action: 'cancel',
+      barrierId: b2.barrier.id,
+    })) as { barrier: { status: string } }
+    expect(cancelled.barrier.status).toBe('cancelled')
+  })
+})

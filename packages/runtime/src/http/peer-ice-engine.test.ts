@@ -22,9 +22,27 @@ it('preserves all TURN URL transports and their credentials through configuratio
     { urls: 'turn:two.test:3478?transport=tcp', username: 'two', credential: 'second' },
   ]
   const expected = [
-    { address: ['one.test', 3478], transport: 'udp', username: 'one', password: 'first' },
-    { address: ['one.test', 443], transport: 'tls', username: 'one', password: 'first' },
-    { address: ['two.test', 3478], transport: 'tcp', username: 'two', password: 'second' },
+    {
+      address: ['one.test', 3478],
+      transport: 'udp',
+      username: 'one',
+      password: 'first',
+      urls: ['turn:one.test:3478?transport=udp'],
+    },
+    {
+      address: ['one.test', 443],
+      transport: 'tls',
+      username: 'one',
+      password: 'first',
+      urls: ['turns:one.test:443?transport=tcp'],
+    },
+    {
+      address: ['two.test', 3478],
+      transport: 'tcp',
+      username: 'two',
+      password: 'second',
+      urls: ['turn:two.test:3478?transport=tcp'],
+    },
   ]
   expect(parseIceServers(servers).turnServers).toEqual(expected)
   const pc = new RTCPeerConnection({ iceServers: [] })
@@ -41,7 +59,12 @@ it('preserves all TURN URL transports and their credentials through configuratio
 })
 
 it('finishes failed ICE checks when the last candidate arrives after the failed pairs', async () => {
-  const connection = new Connection(true, { useIpv4: true, useIpv6: false, stunServer: undefined })
+  const connection = new Connection(true, {
+    useIpv4: true,
+    useIpv6: false,
+    stunServer: undefined,
+    useDefaultStunServer: false,
+  })
   connections.push(connection)
   await connection.gatherCandidates()
   connection.remoteUsername = 'remote'
@@ -69,7 +92,12 @@ it('finishes failed ICE checks when the last candidate arrives after the failed 
 })
 
 it('closes a peer during gathering without resurrecting its ICE state or advertising late candidates', async () => {
-  const connection = new Connection(true, { useIpv4: true, useIpv6: false, stunServer: undefined })
+  const connection = new Connection(true, {
+    useIpv4: true,
+    useIpv6: false,
+    stunServer: undefined,
+    useDefaultStunServer: false,
+  })
   connections.push(connection)
   const candidates: Candidate[] = []
   connection.onIceCandidate.subscribe((candidate) => candidates.push(candidate))

@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 export const codeFileAliases = new Map([
   ['read', 'read_file'],
+  ['readFiles', 'read_files'],
+  ['multiEdit', 'multi_edit'],
   ['grep', 'search'],
   ['ls', 'list_files'],
 ])

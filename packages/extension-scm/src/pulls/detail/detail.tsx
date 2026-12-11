@@ -8,6 +8,8 @@ import { AutomationSubjectRuns } from '@dovo/studio-ui/automation-subject-runs'
 import { AuthorAvatar } from '../author-avatar'
 import {
   buildPullReviewObjective,
+  canQuickApprovePull,
+  prQuickApproveResponseSchema,
   pullChangesRevisionPending,
   pullChangesSnapshot,
   pullReadiness,
@@ -686,6 +688,14 @@ function PullDetailContent({
                 )}
                 onOpen={openReadiness}
               >
+                <PullQuickApproveButton
+                  repositoryId={repositoryId}
+                  number={detail.pull.number}
+                  headSha={detail.pull.headSha}
+                  state={detail.pull.state}
+                  draft={detail.pull.draft}
+                  onApproved={changed}
+                />
                 <PullActions
                   repositoryId={repositoryId}
                   detail={detail}
@@ -1237,5 +1247,101 @@ function PullDetailContent({
         </>
       )}
     </Tabs>
+  )
+}
+
+/** 2-click in-place Pull Request approval pinned to the currently displayed head commit (T3 Code #53235). */
+function PullQuickApproveButton({
+  repositoryId,
+  number,
+  headSha,
+  state,
+  draft,
+  onApproved,
+}: {
+  repositoryId: string
+  number: number
+  headSha?: string
+  state?: string
+  draft?: boolean
+  onApproved: () => void
+}) {
+  const { request, connected, snapshot } = useWorkspace()
+  const [armed, setArmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const gate = canQuickApprovePull({ state, draft, headSha })
+  if (!snapshot?.prQuickApproveSupported || !gate.allowed || !headSha) return null
+
+  const submit = () => {
+    setBusy(true)
+    setNotice('')
+    void request(
+      '/api/scm/pulls/quick-approve',
+      { repositoryId, number, expectedHeadSha: headSha },
+      prQuickApproveResponseSchema,
+    )
+      .then((res) => {
+        setArmed(false)
+        if (res.staleHead) {
+          setNotice('New commits pushed — refresh before approving.')
+        } else if (res.approved) {
+          setNotice('Approved')
+          onApproved()
+        }
+      })
+      .catch((cause) => {
+        setArmed(false)
+        setNotice(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {armed ? (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 text-xs"
+            disabled={!connected || busy}
+            onClick={submit}
+          >
+            {busy ? 'Approving…' : 'Confirm approve?'}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs"
+            disabled={busy}
+            onClick={() => setArmed(false)}
+          >
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 text-xs"
+          disabled={!connected || busy}
+          title={`Approve head ${headSha.slice(0, 7)} in two clicks`}
+          onClick={() => {
+            setNotice('')
+            setArmed(true)
+          }}
+        >
+          Approve
+        </Button>
+      )}
+      {notice && (
+        <span role="status" className="text-[11px] text-muted-foreground">
+          {notice}
+        </span>
+      )}
+    </span>
   )
 }

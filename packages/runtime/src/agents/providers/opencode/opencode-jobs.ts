@@ -94,7 +94,11 @@ export function opencodeJobs(
               -64000,
             )
           }
-        } else job.output = `Image generation ${info.status}. Output: ${info.path}`
+        } else if (info.kind === 'image' || info.kind === 'video') {
+          job.output = `${info.kind === 'video' ? 'Video' : 'Image'} generation ${info.status}. Output: ${info.path}`
+        } else {
+          job.output = `Code mode ${info.status}.`
+        }
         if (before !== revision) continue
         jobs.set(info.id, job)
         if (!previous || JSON.stringify(previous) !== JSON.stringify(job)) publish(job)
@@ -118,7 +122,19 @@ export function opencodeJobs(
       if (!job) throw new Error('This job does not belong to the OpenCode session.')
       return job.info.kind === 'image'
         ? readOpencodeJob(run.agent, id, sessionID, run.cwd)
-        : [{ id, role: 'tool' as const, text: job.output, label: job.info.command }]
+        : [
+            {
+              id,
+              role: 'tool' as const,
+              text: job.output,
+              label:
+                job.info.kind === 'shell'
+                  ? job.info.command
+                  : job.info.kind === 'video'
+                    ? 'Video generation'
+                    : 'Code mode',
+            },
+          ]
     },
     async stop(id?: string) {
       // Stop uses its own deadline because the turn's signal may already be cancelled.

@@ -1,7 +1,7 @@
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useMemo } from 'react'
 import { canConnect } from './graph'
-import { addEdge, applyEdgeChanges, applyNodeChanges, ReactFlowProvider } from '@xyflow/react'
+import { addEdge, EdgeChangeset, NodeChangeset, ReactFlowProvider } from '@xyflow/react'
 import type { Automation } from '@dovo/studio-core'
 import { Canvas, Controls } from '@dovo/studio-ui/canvas'
 import { AutomationNodeView, type FlowNode } from './automation-node'
@@ -69,9 +69,10 @@ export function AutomationCanvas({
         }))}
         isValidConnection={(connection) => canConnect(flow, connection.source, connection.target)}
         nodeTypes={nodeTypes}
-        colorMode="dark"
+        forceColorMode="dark"
         fitViewOptions={fitViewOptions}
-        onNodesChange={(changes) => {
+        onNodesChange={(changeset) => {
+          const changes = changeset.toArray()
           const selection = changes.find((change) => change.type === 'select' && change.selected)
           if (selection?.type === 'select') onSelect(selection.id)
           else if (
@@ -119,14 +120,14 @@ export function AutomationCanvas({
           )
           if (!edits.length) return
           update((current) => {
-            const nodes = applyNodeChanges<FlowNode>(edits, current.nodes).map(
-              ({ id, position, data }) => ({
+            const nodes = new NodeChangeset<FlowNode>(edits)
+              .applyTo(current.nodes)
+              .map(({ id, position, data }) => ({
                 id,
                 type: 'automation' as const,
                 position,
                 data,
-              }),
-            )
+              }))
             const ids = new Set(nodes.map((node) => node.id))
             return {
               ...current,
@@ -135,7 +136,8 @@ export function AutomationCanvas({
             }
           })
         }}
-        onEdgesChange={(changes) => {
+        onEdgesChange={(changeset) => {
+          const changes = changeset.toArray()
           setSelectedEdges((current) => {
             const next = new Set(current)
             for (const change of changes) {
@@ -150,11 +152,13 @@ export function AutomationCanvas({
           if (edits.length)
             update((current) => ({
               ...current,
-              edges: applyEdgeChanges(edits, current.edges).map(({ id, source, target }) => ({
-                id,
-                source,
-                target,
-              })),
+              edges: new EdgeChangeset(edits)
+                .applyTo(current.edges)
+                .map(({ id, source, target }) => ({
+                  id,
+                  source,
+                  target,
+                })),
             }))
         }}
         onConnect={(connection) => {

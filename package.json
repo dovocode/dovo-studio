@@ -276,22 +276,22 @@
     "test:weekly-features:browser": "node scripts/check-weekly-features-browser.mjs && node scripts/check-response-replies-browser.mjs"
   },
   "devDependencies": {
-    "@babel/parser": "^7.29.14",
+    "@babel/parser": "^8.1.6",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.6",
-    "effect": "4.1.4",
+    "@types/node": "^26.6.12",
+    "effect": "4.2.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "fallow": "^3.42.0",
-    "googleapis": "190.0.0",
-    "playwright": "^1.65.0",
+    "fallow": "^3.56.0",
+    "googleapis": "191.0.0",
+    "playwright": "^1.66.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite-plus": "catalog:",
-    "ws": "^8.23.0"
+    "ws": "^8.23.2"
   },
   "engines": {
     "node": ">=26.0.0"
   },
-  "packageManager": "pnpm@12.18.0"
+  "packageManager": "pnpm@12.29.0"
 }

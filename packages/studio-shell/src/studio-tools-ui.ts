@@ -212,13 +212,11 @@ export function executeStudioUI(document: Document, command: StudioUICommand) {
     if (element.matches(':disabled')) throw new Error('Control is disabled')
     if (command.action === 'click') element.click()
     else {
-      if (
-        !(
-          element instanceof HTMLInputElement ||
-          element instanceof HTMLTextAreaElement ||
-          element instanceof HTMLSelectElement
-        )
-      )
+      if (!(
+        element instanceof HTMLInputElement ||
+        element instanceof HTMLTextAreaElement ||
+        element instanceof HTMLSelectElement
+      ))
         throw new Error('Choose an input, textarea or select')
       if (element instanceof HTMLInputElement && ['password', 'file'].includes(element.type))
         throw new Error('Use Studio directly for passwords and file uploads')

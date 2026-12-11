@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react'
-import { createComponentImplementation } from '@a2ui/react'
+import { createComponentImplementation } from './component-impl'
 import { a2uiApis, a2uiDateTimeType } from '@dovo/protocol/a2ui'
 import {
   ArrowLeft,

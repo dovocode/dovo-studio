@@ -1,0 +1,225 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { parseVoiceTriageCommand } from '@dovo/protocol'
+import { openDatabase } from './storage/database.js'
+import { WorkspaceStore } from './storage/workspace.js'
+import { LeapfrogStore } from './runtime-leapfrog.js'
+import type { Services } from './services.js'
+
+const tempDirs: string[] = []
+
+afterEach(() => {
+  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true })
+})
+
+function createLeapfrogHarness() {
+  const parentDir = mkdtempSync(join(tmpdir(), 'dovo-lf-parent-'))
+  const childDir = mkdtempSync(join(tmpdir(), 'dovo-lf-child-'))
+  tempDirs.push(parentDir, childDir)
+
+  writeFileSync(
+    join(parentDir, 'CheckoutButton.tsx'),
+    'export const CheckoutButton = () => "Old"\n',
+  )
+  writeFileSync(join(childDir, 'CheckoutButton.tsx'), 'export const CheckoutButton = () => "New"\n')
+
+  const db = openDatabase(':memory:')
+  const store = new WorkspaceStore(db)
+  const now = '2026-12-11T21:00:00Z'
+
+  store.update((w) => ({
+    ...w,
+    repositories: [{ id: 'repo-1', name: 'demo', path: parentDir, branch: 'main' }],
+    agents: [
+      {
+        id: 'agent-claude',
+        name: 'Claude',
+        provider: 'claude',
+        model: 'claude-sonnet-4-6',
+        permission: 'workspace-write',
+        instructions: '',
+        endpoint: '',
+      },
+      {
+        id: 'agent-codex',
+        name: 'Codex',
+        provider: 'codex',
+        model: 'gpt-6-sol',
+        permission: 'workspace-write',
+        instructions: '',
+        endpoint: '',
+      },
+    ],
+    tasks: [
+      {
+        id: 'parent-1',
+        title: 'Checkout redesign',
+        repositoryId: 'repo-1',
+        agentId: 'agent-claude',
+        sessionId: 'sess-claude-1',
+        execution: 'worktree',
+        status: 'review',
+        draft: '',
+        example: false,
+        messages: [
+          { id: 'm1', role: 'user', text: 'Redesign the checkout button padding', createdAt: now },
+          { id: 'm2', role: 'assistant', text: 'Updated CheckoutButton layout.', createdAt: now },
+        ],
+        files: [
+          {
+            path: 'CheckoutButton.tsx',
+            before: 'export const CheckoutButton = () => "Init"\n',
+            after: 'export const CheckoutButton = () => "Old"\n',
+            viewed: false,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'sub-1',
+        title: 'Polish CheckoutButton copy',
+        repositoryId: 'repo-1',
+        agentId: 'agent-codex',
+        execution: 'worktree',
+        status: 'running',
+        groupedParent: { threadId: 'parent-1', label: 'UI copy' },
+        draft: '',
+        example: false,
+        messages: [],
+        files: [
+          {
+            path: 'CheckoutButton.tsx',
+            before: 'export const CheckoutButton = () => "Old"\n',
+            after: 'export const CheckoutButton = () => "New"\n',
+            viewed: false,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  }))
+
+  const leapfrog = new LeapfrogStore(db)
+  const checkouts = {
+    reviewDirectory: async (taskId: string) => (taskId === 'sub-1' ? childDir : parentDir),
+  }
+  const retrievalPeers = {
+    list: () => [
+      {
+        id: 'peer-mac',
+        name: 'Mac Studio',
+        connection: { runtimeId: 'mac-studio', address: 'http://100.64.0.5:3456' },
+      },
+    ],
+  }
+  const s = { store, leapfrog, checkouts, retrievalPeers } as unknown as Services
+  return { s, leapfrog, parentDir, childDir }
+}
+
+describe('LeapfrogStore — all 6 competitive differentiators', () => {
+  it('1. switches harness mid-thread with handoff packet and reverts cleanly', () => {
+    const { s, leapfrog } = createLeapfrogHarness()
+    const switched = leapfrog.switchThreadHarness(s, {
+      taskId: 'parent-1',
+      targetAgentId: 'agent-codex',
+      reason: 'Rate limit failover',
+    })
+    expect(switched.record.fromAgentId).toBe('agent-claude')
+    expect(switched.record.toAgentId).toBe('agent-codex')
+    expect(switched.handoffPrompt).toContain('CheckoutButton.tsx')
+    expect(s.store.task('parent-1').agentId).toBe('agent-codex')
+    expect(s.store.task('parent-1').sessionId).toBeUndefined()
+
+    const reverted = leapfrog.revertThreadHarnessSwitch(s, switched.record.id)
+    expect(reverted.ok).toBe(true)
+    expect(s.store.task('parent-1').agentId).toBe('agent-claude')
+    expect(s.store.task('parent-1').sessionId).toBe('sess-claude-1')
+  })
+
+  it('2 & 3. builds Point-and-Fix visual prompts and distills threads into skills, automations, and runnable local evals', async () => {
+    const { s, leapfrog } = createLeapfrogHarness()
+    const visual = await leapfrog.createVisualFix(s, {
+      taskId: 'parent-1',
+      source: 'device',
+      note: 'Button clipped on iPhone SE',
+      x: 500,
+      y: 820,
+      accessibilityLabel: 'CheckoutButton',
+    })
+    expect(visual.stagedInDraft).toBe(true)
+    expect(visual.candidateFiles).toContain('CheckoutButton.tsx')
+    expect(s.store.task('parent-1').draft).toContain('Button clipped on iPhone SE')
+
+    const skill = (await leapfrog.distillThread(s, {
+      taskId: 'parent-1',
+      target: 'skill',
+      name: 'Checkout UI Polish',
+    })) as { filename: string; markdown: string }
+    expect(skill.filename).toBe('checkout-ui-polish/SKILL.md')
+    expect(skill.markdown).toContain('CheckoutButton.tsx')
+
+    const auto = (await leapfrog.distillThread(s, {
+      taskId: 'parent-1',
+      target: 'automation',
+    })) as { blueprint: { steps: unknown[] } }
+    expect(auto.blueprint.steps.length).toBe(2)
+
+    const evalRes = (await leapfrog.distillThread(s, {
+      taskId: 'parent-1',
+      target: 'eval',
+      verifyCommand: 'echo "Tests  2 passed"',
+    })) as { evalCase: { id: string } }
+    const ran = await leapfrog.runLocalEval(s, 'parent-1', evalRes.evalCase.id)
+    expect(ran.result.ok).toBe(true)
+    expect(ran.evalCase.lastRun?.ok).toBe(true)
+  })
+
+  it('4, 5 & 6. resolves compute offload rules, builds mobile triage deck + voice intent, detects collisions, and runs + rolls back merge train', async () => {
+    const { s, leapfrog, parentDir } = createLeapfrogHarness()
+
+    leapfrog.upsertComputeOffloadRule({
+      repositoryId: 'repo-1',
+      matchKind: 'ios-device',
+      targetRuntimeId: 'mac-studio',
+      targetLabel: 'Mac Studio (Xcode)',
+      enabled: true,
+    })
+    const offload = leapfrog.resolveComputeOffload(s, {
+      repositoryId: 'repo-1',
+      kind: 'ios-device',
+    })
+    expect(offload).toMatchObject({
+      offload: true,
+      peerAddress: 'http://100.64.0.5:3456',
+    })
+
+    const deck = leapfrog.buildMobileTriageDeck(s)
+    expect(deck.some((item) => item.taskId === 'parent-1')).toBe(true)
+
+    const voice = parseVoiceTriageCommand(
+      'approve hunk 1, ask codex to add a regression test and wait for CI',
+    )
+    expect(voice.action).toBe('follow-up')
+    expect(voice.hunkIndexes).toEqual([0])
+    expect(voice.waitForCi).toBe(true)
+
+    const traffic = leapfrog.checkTrafficControl(s, 'parent-1')
+    expect(traffic.hasCollisions).toBe(true)
+    expect(traffic.collisions[0]?.severity).toBe('conflict-risk')
+
+    const train = await leapfrog.runMergeTrain(s, {
+      parentTaskId: 'parent-1',
+      verifyCommand: 'echo "Tests  1 passed"',
+    })
+    expect(train.status).toBe('completed')
+    expect(readFileSync(join(parentDir, 'CheckoutButton.tsx'), 'utf8')).toContain('"New"')
+
+    const rolled = await leapfrog.rollbackMergeTrain(s, train.id)
+    expect(rolled.ok).toBe(true)
+    expect(readFileSync(join(parentDir, 'CheckoutButton.tsx'), 'utf8')).toContain('"Old"')
+  })
+})

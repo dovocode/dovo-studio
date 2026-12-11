@@ -110,15 +110,9 @@ detection = { type = "fileExists", pattern = "packages/studio-core/src/index.ts"
 # defineStudioExtension loads these modules through `load: () => import(...)`; StudioShell
 # consumes their default exports through React.lazy rather than a syntactic default import.
 usedExports = [
-  { pattern = "packages/extension-*/src/**/view.tsx", exports = [
-    "default",
-  ] },
-  { pattern = "packages/extension-*/src/**/*-view.tsx", exports = [
-    "default",
-  ] },
-  { pattern = "packages/extension-scm/src/connections/forge-settings.tsx", exports = [
-    "default",
-  ] },
+  { pattern = "packages/extension-*/src/**/view.tsx", exports = ["default"] },
+  { pattern = "packages/extension-*/src/**/*-view.tsx", exports = ["default"] },
+  { pattern = "packages/extension-scm/src/connections/forge-settings.tsx", exports = ["default"] },
   # Native ExtensionHost contributions read these dynamically loaded module.default exports.
   { pattern = "apps/mobile/src/screens/{tasks,artifacts,issues,pulls,repositories,settings}.tsx", exports = [
     "default",
@@ -128,13 +122,9 @@ usedExports = [
     "JiraView",
     "PipelinesView",
   ] },
-  { pattern = "packages/studio-shell/src/app-settings/*.tsx", exports = [
-    "default",
-  ] },
+  { pattern = "packages/studio-shell/src/app-settings/*.tsx", exports = ["default"] },
   # These named exports are mounted by generated browser-check entry sources.
-  { pattern = "packages/extension-agents/src/resources/view.tsx", exports = [
-    "HookSettings",
-  ] },
+  { pattern = "packages/extension-agents/src/resources/view.tsx", exports = ["HookSettings"] },
   { pattern = "packages/extension-runtime/src/remote-desktop-view.tsx", exports = [
     "RemoteDesktopViewer",
   ] },
@@ -149,13 +139,8 @@ enablers = ["vscode-jsonrpc"]
 # vscode-jsonrpc invokes these abstract transport overrides through its own
 # MessageReader/MessageWriter interfaces, outside this source graph.
 usedClassMembers = [
-  { extends = "AbstractMessageReader", members = [
-    "listen",
-  ] },
-  { extends = "AbstractMessageWriter", members = [
-    "write",
-    "end",
-  ] },
+  { extends = "AbstractMessageReader", members = ["listen"] },
+  { extends = "AbstractMessageWriter", members = ["write", "end"] },
 ]
 
 [[framework]]

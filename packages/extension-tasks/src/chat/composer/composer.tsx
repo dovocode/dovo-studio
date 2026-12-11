@@ -13,9 +13,14 @@ import { createPortal } from 'react-dom'
 import { ThreadContextPicker } from './thread-context-picker'
 import { DraftStash } from './draft-stash'
 import {
+  DOVO_THREAD_DRAG_MIME,
   canChangeTaskCheckout,
   conversationPageSchema,
+  decode,
   draftStashScope,
+  formatDraggedLinkMention,
+  formatDraggedThreadMention,
+  threadDragPayloadSchema,
   trimComposerMessage,
 } from '@dovo/protocol'
 import { Effect } from 'effect'
@@ -33,6 +38,13 @@ import {
   type Attachment,
 } from '@dovo/protocol'
 import { ComposerDictation } from './composer-dictation'
+import {
+  ComposerWaitForChip,
+  WaitForThreadsDialog,
+  type AttachedWaitCondition,
+} from '../wait-for-threads-dialog'
+import { threadWaitBarrierSingleResponseSchema } from '@dovo/protocol'
+import { Clock } from 'lucide-react'
 import { permissionPolicyUIIssue } from '@dovo/studio-ui'
 import { randomUUID, taskUndoBackupId, taskForkResultSchema, taskSchema } from '@dovo/protocol'
 import {
@@ -987,6 +999,41 @@ export function Composer({
     )
       return
     if (firstMessage && (!connected || !task.repositoryId || !agent)) return
+    if (waitCondition && waitCondition.targets.length > 0 && snapshot?.threadBarriersSupported) {
+      if (!connected) {
+        setError('Reconnect to schedule a wait-for prompt.')
+        return
+      }
+      if (!text) {
+        setError('Write a prompt to send once the selected threads are ready.')
+        return
+      }
+      sendingRequest.current = true
+      setSending(true)
+      setError('')
+      try {
+        await request(
+          '/api/tasks/barriers/create',
+          {
+            mode: waitCondition.mode,
+            targets: waitCondition.targets,
+            action: { kind: 'send', taskId: task.id, prompt: text },
+            createdByTaskId: task.id,
+          },
+          threadWaitBarrierSingleResponseSchema,
+        )
+        composerDraft.update('')
+        composerDraft.flush()
+        setWaitCondition(null)
+        window.dispatchEvent(new CustomEvent('dovo:barriers-changed'))
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      } finally {
+        sendingRequest.current = false
+        setSending(false)
+      }
+      return
+    }
     sendingRequest.current = true
     setError('')
     setSending(true)
@@ -1291,6 +1338,25 @@ export function Composer({
   }
   const [accessContainer, setAccessContainer] = useState<HTMLSpanElement | null>(null)
   const [addOpen, setAddOpen] = useState(false)
+  const [waitDialogOpen, setWaitDialogOpen] = useState(false)
+  const [waitCondition, setWaitCondition] = useState<AttachedWaitCondition | null>(null)
+  const waitDialogTasks = useWorkspaceSelector(
+    (value) => (waitDialogOpen ? value.workspace.tasks : undefined),
+    Object.is,
+  )
+  const waitCandidates = useMemo(
+    () =>
+      (waitDialogTasks ?? [])
+        .filter((t) => !t.archived && !t.archivedAt && !t.replica && t.id !== task.id)
+        .map((t) => ({
+          taskId: t.id,
+          runtimeId: connection?.runtimeId,
+          title: t.title || t.id,
+          status: t.status,
+          project: workspace.repositories.find((r) => r.id === t.repositoryId)?.name,
+        })),
+    [waitDialogTasks, workspace.repositories, task.id, connection?.runtimeId],
+  )
   const addMenuButton = useRef<HTMLButtonElement>(null)
   const projectSettings = useThreadInfoContext()
   const [infoOpen, setInfoOpen] = useState(false)
@@ -1516,7 +1582,13 @@ export function Composer({
         ref={setHandoffNoticeContainer}
         data-composer-handoff-notice=""
         className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 empty:hidden"
-      />
+      >
+        <ComposerWaitForChip
+          condition={waitCondition}
+          onEdit={() => setWaitDialogOpen(true)}
+          onClear={() => setWaitCondition(null)}
+        />
+      </div>
       <ComposerSurface
         aria-busy={submitBusy}
         collapsed={collapsed}
@@ -1571,6 +1643,21 @@ export function Composer({
                             className="z-50 w-72 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl"
                           >
                             {!task.bot && extraActions}
+                            {snapshot?.threadBarriersSupported && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="h-10 w-full justify-start gap-2 rounded-md px-3 text-sm font-normal"
+                                disabled={sending || !!task.archivedAt}
+                                onClick={() => {
+                                  setAddOpen(false)
+                                  setWaitDialogOpen(true)
+                                }}
+                              >
+                                <Clock className="size-3.5" />
+                                {waitCondition ? 'Edit wait for threads…' : 'Wait for threads…'}
+                              </Button>
+                            )}
                             {action && (
                               <Button
                                 type="button"
@@ -1874,7 +1961,10 @@ export function Composer({
           stopError || error || policyIssue || planIssue || composerDraft.error || attachments.error
         }
         onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes('Files')) return
+          const types = event.dataTransfer.types
+          const isThreadOrUrl =
+            types.includes(DOVO_THREAD_DRAG_MIME) || types.includes('text/uri-list')
+          if (!types.includes('Files') && !isThreadOrUrl) return
           event.preventDefault()
           const allowed =
             connected &&
@@ -1896,6 +1986,30 @@ export function Composer({
         }}
         onDrop={(event) => {
           setFileDrag(false)
+          const threadRaw = event.dataTransfer.getData(DOVO_THREAD_DRAG_MIME)
+          if (threadRaw) {
+            event.preventDefault()
+            try {
+              const payload = decode(threadDragPayloadSchema, JSON.parse(threadRaw))
+              composerDraft.appendOnce(formatDraggedThreadMention(payload))
+            } catch {
+              // ignore malformed drag payload
+            }
+            return
+          }
+          const uriList = event.dataTransfer.getData('text/uri-list')
+          if (!event.dataTransfer.files.length && uriList) {
+            const firstUrl = uriList
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .find((l) => l && !l.startsWith('#'))
+            const formatted = firstUrl ? formatDraggedLinkMention(firstUrl) : null
+            if (formatted) {
+              event.preventDefault()
+              composerDraft.appendOnce(formatted)
+              return
+            }
+          }
           if (!event.dataTransfer.files.length) return
           event.preventDefault()
           if (
@@ -2198,6 +2312,17 @@ export function Composer({
       ) : settingsContainer ? (
         createPortal(settings, settingsContainer)
       ) : null}
+      {waitDialogOpen && (
+        <WaitForThreadsDialog
+          open={waitDialogOpen}
+          onOpenChange={setWaitDialogOpen}
+          candidates={waitCandidates}
+          initialTargets={waitCondition?.targets}
+          initialMode={waitCondition?.mode ?? 'all'}
+          showPromptInput={false}
+          onConfirmCondition={(next) => setWaitCondition(next)}
+        />
+      )}
     </div>
   )
 }

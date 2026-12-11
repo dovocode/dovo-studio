@@ -111,6 +111,10 @@ import { AgentFeedbackStore } from './storage/agent-feedback.js'
 import { TabSnapshotDiffStore, WorkflowEnhancementStore } from './jobs/gate-and-workflows.js'
 import { Round34RuntimeStore } from './runtime-round3-4.js'
 import { CompetitiveRuntimeStore } from './runtime-competitive.js'
+import { DailyErgonomicsStore } from './runtime-daily-ergonomics.js'
+import { LeapfrogStore } from './runtime-leapfrog.js'
+import { BotIntelligenceStore } from './runtime-bot-intelligence.js'
+import { ThreadWaitBarrierStore } from './agents/tasks/thread-barriers.js'
 import { applyRuntimeOomProtection } from './diagnostics/oom-protect.js'
 import { TerminalAccountFailoverCoordinator } from './terminal/account-failover.js'
 import { OutputSecretScrubber } from './agents/execution/secret-scrubber.js'
@@ -475,6 +479,10 @@ export function createServices(
   const tabSnapshotDiffs = new TabSnapshotDiffStore()
   const round34 = new Round34RuntimeStore(db)
   const competitive = new CompetitiveRuntimeStore(db)
+  const dailyErgonomics = new DailyErgonomicsStore(db)
+  const leapfrog = new LeapfrogStore(db)
+  const botIntelligence = new BotIntelligenceStore(db)
+  const threadBarriers = new ThreadWaitBarrierStore(db)
   tasks.setTurnObserver((event) => {
     competitive.otlp.recordSpan({
       name: 'agent.turn',
@@ -965,6 +973,10 @@ export function createServices(
     tabSnapshotDiffs,
     round34,
     competitive,
+    dailyErgonomics,
+    leapfrog,
+    botIntelligence,
+    threadBarriers,
     terminalFailover,
     secretScrubber,
     browserTakeover,
@@ -1101,6 +1113,81 @@ export function createServices(
     (claim, authorize) => remoteMcpTool(services, claim, authorize),
     () => enabledStudioTools(preferences.get()).automations,
   )
+  pushNotifications.setMuteWhenDesktopFocused(
+    () => preferences.get().mutePhonePushWhenDesktopFocused,
+  )
+  threadBarriers.attachHooks({
+    lookupTask: (taskId) => {
+      const found = store.get().tasks.find((t) => t.id === taskId)
+      if (!found) return undefined
+      const hasPendingHumanInput =
+        approvals.list().some((a) => a.taskId === taskId) ||
+        questions.list().some((q) => q.taskId === taskId) ||
+        secureInputs.list().some((si) => si.taskId === taskId)
+      return {
+        taskId: found.id,
+        status: found.status,
+        hasPendingHumanInput,
+        pullState: found.pullStatus?.state,
+        pullChecks: found.pullStatus?.checks,
+      }
+    },
+    resolveTaskTitle: (taskId) => store.get().tasks.find((t) => t.id === taskId)?.title,
+    sendPromptToTask: async (taskId, messageId, prompt) => {
+      await tasks.send(taskId, messageId, prompt, [], { kind: 'system', label: 'Wait barrier' })
+      return { taskId, messageId }
+    },
+    createThreadAndSend: async ({ repositoryId, title, prompt, messageId }) => {
+      const now = new Date().toISOString()
+      const taskId = `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      const workspace = store.get()
+      const repo = repositoryId
+        ? workspace.repositories.find((r) => r.id === repositoryId)
+        : workspace.repositories[0]
+      const agentId = workspace.agents[0]?.id ?? 'default'
+      store.update((current) => ({
+        ...current,
+        tasks: [
+          {
+            id: taskId,
+            title: title?.trim() || prompt.slice(0, 72),
+            repositoryId: repo?.id ?? '',
+            agentId,
+            execution: repo ? 'worktree' : 'main',
+            status: 'draft',
+            draft: '',
+            example: false,
+            messages: [],
+            files: [],
+            createdAt: now,
+            updatedAt: now,
+          },
+          ...current.tasks,
+        ],
+      }))
+      await tasks.send(taskId, messageId, prompt)
+      return { taskId, messageId }
+    },
+  })
+  // Auto-deliver opt-in cross-thread completion watches & evaluate Thread Wait Barriers.
+  store.onCommitted(() => {
+    void threadBarriers.evaluateAll()
+    for (const task of store.get().tasks) {
+      if (task.status === 'running' || task.status === 'draft') continue
+      const summary =
+        store.latestAssistantText(task.id) || `Thread "${task.title}" finished (${task.status}).`
+      const claimed = dailyErgonomics.claimCompletionWatchesForTarget(task.id, summary)
+      for (const watch of claimed) {
+        const message = `[Completion Notice] Thread "${task.title}" (${task.id}) finished (${task.status}).\n\n${summary.slice(0, 600)}`
+        void tasks
+          .send(watch.callerTaskId, `completion-watch:${watch.id}`, message, [], {
+            kind: 'system',
+            label: 'Thread completion',
+          })
+          .catch(() => undefined)
+      }
+    }
+  })
   return services
 }
 export interface Services {
@@ -1166,6 +1253,10 @@ export interface Services {
   tabSnapshotDiffs: TabSnapshotDiffStore
   round34: Round34RuntimeStore
   competitive: CompetitiveRuntimeStore
+  dailyErgonomics: DailyErgonomicsStore
+  leapfrog: LeapfrogStore
+  botIntelligence: BotIntelligenceStore
+  threadBarriers: ThreadWaitBarrierStore
   terminalFailover: TerminalAccountFailoverCoordinator
   secretScrubber: OutputSecretScrubber
   browserTakeover: BrowserTakeoverRegistry

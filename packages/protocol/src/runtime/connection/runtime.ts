@@ -646,6 +646,44 @@ export const snapshotSchema = mutableStruct({
   carriedTurnRecoverySupported: Schema.optional(Schema.Literal(true)),
   /** Opt-in local HTTP OpenTelemetry (OTLP) trace & log export + mTLS / per-OS sandbox rules. */
   otlpExportSupported: Schema.optional(Schema.Literal(true)),
+  /** Hunk-level Git staging/unstaging (`git apply --cached`) and staged-only commit mode. */
+  hunkStagingSupported: Schema.optional(Schema.Literal(true)),
+  /** 2-click head-SHA-guarded Pull Request approval from the PR header. */
+  prQuickApproveSupported: Schema.optional(Schema.Literal(true)),
+  /** Ephemeral active-viewer presence lease suppressing mobile push while viewing on desktop/web. */
+  activeViewerPresenceSupported: Schema.optional(Schema.Literal(true)),
+  /** Opt-in `notifyOnCompletion` durable wake-ups for peer/cross-computer `studio_threads` launches. */
+  threadLaunchNotifySupported: Schema.optional(Schema.Literal(true)),
+  /** Reasoning-budget exhaustion warnings and native ACP mid-turn follow-up delivery. */
+  acpMidTurnSteerSupported: Schema.optional(Schema.Literal(true)),
+  /** OSC 133 terminal command-block extraction, scrollback search, and output-to-thread actions. */
+  terminalCommandBlocksSupported: Schema.optional(Schema.Literal(true)),
+  /** Native ACP `session/rewind`, `session/delete`, `logout`, quota URLs, and `_meta` passthrough. */
+  acpRewindAndLifecycleSupported: Schema.optional(Schema.Literal(true)),
+  /** Local cursor-glided, dead-time-trimmed shareable agent browser clips. */
+  browserSmartClipsSupported: Schema.optional(Schema.Literal(true)),
+  /** Chunked >5 min local/runtime voice dictation streaming. */
+  chunkedDictationSupported: Schema.optional(Schema.Literal(true)),
+  /** Paginated full-session thread media filmstrip index (`/api/tasks/media`). */
+  threadMediaIndexSupported: Schema.optional(Schema.Literal(true)),
+  /** Live runtime execution for Swarms, Dynamic Workflows, and reversible Selective Compaction. */
+  liveSwarmExecutionSupported: Schema.optional(Schema.Literal(true)),
+  /** Side-by-side worktree comparison and checkpoint-guarded per-file/hunk cherry-picking. */
+  worktreeCherryPickSupported: Schema.optional(Schema.Literal(true)),
+  /** Launch a clean follow-up thread sharing an existing worktree checkout. */
+  sharedWorktreeThreadSupported: Schema.optional(Schema.Literal(true)),
+  /** Durable multi-thread Wait Barriers ("wait for threads to reach state → start/send prompt") + MCP tool. */
+  threadBarriersSupported: Schema.optional(Schema.Literal(true)),
+  /** Explicit reversible linking of normal threads as subthreads under a parent thread + `thread_grouping` MCP tool. */
+  threadParentLinkingSupported: Schema.optional(Schema.Literal(true)),
+  /** Token-efficient MCP tool suite (`code_intel`, `verify_run`, `git_context`, `forge_work`, `doc_extract`, `semantic_search`, etc.). */
+  mcpEfficiencyToolsSupported: Schema.optional(Schema.Literal(true)),
+  /** MCP Gateway upstream tool allowlisting, schema slimming, and large-response retention. */
+  mcpGatewaySchemaPruningSupported: Schema.optional(Schema.Literal(true)),
+  /** Mid-thread harness switch, visual point-and-fix bridge, thread distill/evals, compute offload, mobile triage deck, and worktree merge train. */
+  leapfrogFeaturesSupported: Schema.optional(Schema.Literal(true)),
+  /** Zero-token Bot signal gate, Scout/Closer routing, Autonomy Ladder, Calibration Scorecard, World-State Memory, Typed Handoffs, 24h Dry-Run, and smart Bot thread adoption. */
+  smartBotsSupported: Schema.optional(Schema.Literal(true)),
   botExternalTrustSupported: Schema.optional(Schema.Literal(true)),
   botAccessRequests: Schema.optional(mutableArray(botAccessRequestSchema)),
   /** Agent- and human-updated live milestone checkpoints on threads (`task_checkpoint`). */
@@ -1375,6 +1413,22 @@ export const runtimePreferencesSchema = mutableStruct({
   /** Disable V8 JIT compilation inside the Code Mode JS sandbox for hardened execution. */
   disableCodeModeV8Jit: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => false)),
+  ),
+  /** Mute mobile push notifications for a thread while actively focused on desktop/web (reversible). */
+  mutePhonePushWhenDesktopFocused: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Apply 300ms cursor glide and dead-frame trimming to agent browser recordings (reversible). */
+  browserClipGlideAndTrim: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Track OSC 133 terminal command blocks for prompt jumping and copy/send output (reversible). */
+  terminalShellIntegrationBlocks: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Hold scheduled Bot wake-ups while a question or approval card is open on screen (reversible). */
+  holdBotWakesDuringOpenQuestions: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
   ),
   /** Archive a task once its pull request is merged or closed (idle tasks only). */
   archiveOnPullMerge: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),

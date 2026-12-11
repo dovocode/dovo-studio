@@ -11,6 +11,7 @@ import type { McpGatewayStore } from '../../mcp-oauth/gateway.js'
 import type { LocalConnectorManager } from '../../connectors/local-connector-runners.js'
 import type { BotSuggestionStore } from '../../storage/bot-suggestions.js'
 import type { HostResourceMonitor } from '../../diagnostics/host-resources.js'
+import type { BotIntelligenceStore } from '../../runtime-bot-intelligence.js'
 
 export interface BotAutoWakeContextDeps {
   store: WorkspaceStore
@@ -18,6 +19,7 @@ export interface BotAutoWakeContextDeps {
   localConnectors?: LocalConnectorManager
   botSuggestions?: BotSuggestionStore
   hostResources?: HostResourceMonitor
+  botIntelligence?: BotIntelligenceStore
   preferences?: { get(): { enableMcpGateway?: boolean } }
 }
 
@@ -77,11 +79,13 @@ export function resolveBotAutoWakeContext(
     }))
 
   const storedLookAround = deps.botSuggestions?.getConfig(botTask.id)
-  const proactiveRules = (
-    storedLookAround?.proactiveRules ??
-    botTask.bot?.lookAround?.proactiveRules ??
-    []
-  ).map((rule) => rule.text)
+  const worldStateHeader = deps.botIntelligence?.worldStateHeader(botTask.id)
+  const proactiveRules = [
+    ...(storedLookAround?.proactiveRules ?? botTask.bot?.lookAround?.proactiveRules ?? []).map(
+      (rule) => rule.text,
+    ),
+    ...(worldStateHeader ? [`Working world state:\n${worldStateHeader}`] : []),
+  ]
 
   const agent = resolveTaskAgent(botTask, deps.store.get().agents)
   const hostSample = deps.hostResources?.sample()

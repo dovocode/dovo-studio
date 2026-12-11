@@ -142,13 +142,11 @@ function stopLocalChild(child: ChildProcess): Promise<void> {
       try {
         process.kill(pid, kind)
       } catch (error) {
-        if (
-          !(
-            error instanceof Error &&
-            'code' in error &&
-            (error.code === 'ESRCH' || error.code === 'EPERM')
-          )
-        )
+        if (!(
+          error instanceof Error &&
+          'code' in error &&
+          (error.code === 'ESRCH' || error.code === 'EPERM')
+        ))
           throw error
       }
     }

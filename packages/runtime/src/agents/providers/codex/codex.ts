@@ -1,5 +1,29 @@
-import { effectivePermissionPolicy } from '@dovo/protocol'
+import { effectivePermissionPolicy, filterUiResourcesForModel } from '@dovo/protocol'
 import { checkedPolicyRun } from '../shared/permission-policy.js'
+
+/** OpenCode #69443 / Orca #61174: Filter MCP Apps `ui://` resources out of Codex model resource catalogs. */
+export function filterCodexMcpResourcesForModel<T extends { uri: string }>(
+  resources: readonly T[],
+): T[] {
+  return filterUiResourcesForModel(resources)
+}
+
+/** Orca #61174: Enable Dovo's MCP Apps bridge endpoint inside Codex `mcp_servers` configuration. */
+export function withCodexMcpAppsServer(
+  servers: Record<string, Record<string, unknown>> | undefined,
+  bridgeUrl?: string,
+  bearerToken?: string,
+): Record<string, Record<string, unknown>> | undefined {
+  if (!bridgeUrl) return servers
+  return {
+    ...(servers ?? {}),
+    dovo_mcp_apps: {
+      url: bridgeUrl,
+      enabled: true,
+      ...(bearerToken ? { headers: { Authorization: `Bearer ${bearerToken}` } } : {}),
+    },
+  }
+}
 import { mutableStruct, nativeAgentWorking, type Subagent } from '@dovo/protocol'
 import { updateSubagents } from '../../execution/subagents.js'
 import { decodeResult, decode } from '@dovo/protocol'
@@ -680,6 +704,41 @@ export function createCodexAdapter(
         if (method === 'item/started') {
           const item = decodeResult(object, value.data.item)
           if (item.success && typeof item.data.type === 'string') run.onActivity(item.data.type)
+        }
+        if (method === 'item/mcpToolCall/progress' && typeof value.data.message === 'string')
+          run.onActivity(value.data.message)
+        if (method === 'model/rerouted') {
+          const from = typeof value.data.fromModel === 'string' ? value.data.fromModel : ''
+          const to = typeof value.data.toModel === 'string' ? value.data.toModel : ''
+          const reason = typeof value.data.reason === 'string' ? ` (${value.data.reason})` : ''
+          if (from || to) run.onActivity(`Model rerouted: ${from} → ${to}${reason}`)
+        }
+        if (
+          (method === 'modelProvider/authRecoveryStarted' ||
+            method === 'modelProvider/authRecoveryCompleted') &&
+          typeof value.data.message === 'string'
+        )
+          run.onActivity(value.data.message)
+        if (
+          (method === 'guardianWarning' || method === 'warning') &&
+          typeof value.data.message === 'string'
+        )
+          run.onActivity(`Warning: ${value.data.message}`)
+        if (method === 'item/autoApprovalReview/started')
+          run.onActivity('Auto-reviewing approval request')
+        if (method === 'item/autoApprovalReview/completed') {
+          const review = decodeResult(object, value.data.review).data
+          const status = typeof review?.status === 'string' ? ` (${review.status})` : ''
+          run.onActivity(`Auto-review completed${status}`)
+        }
+        if (method === 'autoApprovalReview/strictReviewRequired')
+          run.onActivity('Strict approval review required')
+        if (method === 'thread/compacted') {
+          run.onActivity('Compacted thread context')
+          if (run.compact) {
+            compacted = true
+            if (compactStarted) resolveTurn()
+          }
         }
         if (run.compact && method === 'item/completed') {
           const item = decodeResult(object, value.data.item)

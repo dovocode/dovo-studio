@@ -318,6 +318,16 @@ function handleMessage(
   intermediate = false,
 ) {
   if (message.type === 'system' && message.subtype === 'compact_boundary') compacted()
+  if (message.type === 'system' && message.subtype === 'api_retry')
+    run.onActivity(`Retrying API request (${message.attempt}/${message.max_retries})`)
+  if (message.type === 'system' && message.subtype === 'model_refusal_fallback')
+    run.onActivity(`Model fallback: ${message.original_model} → ${message.fallback_model}`)
+  if (message.type === 'system' && message.subtype === 'session_writes_lost')
+    run.onActivity(
+      `Warning: Claude lost session writes (${message.error_code}: ${message.lost.join(', ')})`,
+    )
+  if (message.type === 'tool_progress')
+    run.onActivity(`${message.tool_name} (${Math.round(message.elapsed_time_seconds)}s)`)
   const rejection = rejectedContext(message)
   if (
     (message.type === 'assistant' && !contextErrorAssistant(message)) ||

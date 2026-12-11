@@ -64,10 +64,16 @@ import { botsRoute } from './endpoints/bots-routes.js'
 import { botItemsRoute } from './endpoints/bot-items-routes.js'
 import { botSuggestionsRoute } from './endpoints/bot-suggestions-routes.js'
 import { mcpGatewayRoute } from './endpoints/mcp-gateway-routes.js'
+import { leapfrogRoute } from './endpoints/leapfrog-routes.js'
+import { botIntelRoute } from './endpoints/bot-intel-routes.js'
 import { tierFeaturesRoute } from './endpoints/tier-routes.js'
 import { createRound2Route, isRound2Route } from './endpoints/round2-routes.js'
 import { createRound34Route, isRound34Route } from './endpoints/round3-4-routes.js'
 import { createCompetitiveRoute, isCompetitiveRoute } from './endpoints/competitive-routes.js'
+import {
+  createDailyErgonomicsRoute,
+  isDailyErgonomicsRoute,
+} from './endpoints/daily-ergonomics-routes.js'
 import { evaluatePreviewProxyAccess } from '@dovo/protocol'
 import {
   discoverLocalBrowserProfiles,
@@ -1259,6 +1265,8 @@ export function route(
         return yield* createRound34Route(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && isCompetitiveRoute(path))
         return yield* createCompetitiveRoute(s)(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && isDailyErgonomicsRoute(path))
+        return yield* createDailyErgonomicsRoute(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && path.startsWith('/api/bots/'))
         return yield* botsRoute(request, path, agentDeviceAccess)
       if (method === 'POST' && path.startsWith('/api/bot-items/'))
@@ -2044,6 +2052,10 @@ export function route(
         return yield* botSuggestionsRoute(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && path.startsWith('/api/mcp-gateway/'))
         return yield* mcpGatewayRoute(request, path, agentDeviceAccess)
+      if (method === 'POST' && path.startsWith('/api/leapfrog/'))
+        return yield* leapfrogRoute(request, path, agentDeviceAccess)
+      if (method === 'POST' && path.startsWith('/api/bot-intel/'))
+        return yield* botIntelRoute(request, path, agentDeviceAccess)
       if (method === 'GET' && path === '/api/notifications/status')
         return yield* serviceResult(s.pushNotifications.status(device.id))
       if (method === 'POST' && path === '/api/notifications/register')

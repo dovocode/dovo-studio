@@ -1,0 +1,645 @@
+import { useEffect, useState } from 'react'
+import {
+  appendWaveformSample,
+  formatRightPanelReference,
+  parseMcpServerJson,
+  stepMruIndex,
+  type ReasoningBudgetWarning,
+  type ThreadCompletionWatch,
+  type ThreadMediaItem,
+  type WorktreeCompareFile,
+} from '@dovo/protocol'
+import { Button, Input } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
+
+/** Interactive Ctrl+Tab MRU Thread Switcher overlay (Zed #66951). */
+export function MruThreadSwitcherOverlay({
+  open,
+  items,
+  selectedIndex,
+  onSelect,
+  onStep,
+  onClose,
+}: {
+  open: boolean
+  items: ReadonlyArray<{ id: string; title: string; status: string; project?: string }>
+  selectedIndex: number
+  onSelect: (id: string) => void
+  onStep: (nextIndex: number) => void
+  onClose: () => void
+}) {
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onClose()
+      } else if (event.key === 'ArrowDown' || (event.ctrlKey && event.key === 'n')) {
+        event.preventDefault()
+        onStep(stepMruIndex(selectedIndex, items.length, 1))
+      } else if (event.key === 'ArrowUp' || (event.ctrlKey && event.key === 'p')) {
+        event.preventDefault()
+        onStep(stepMruIndex(selectedIndex, items.length, -1))
+      } else if (event.key === 'Enter') {
+        event.preventDefault()
+        const picked = items[selectedIndex]
+        if (picked) onSelect(picked.id)
+      }
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Control') {
+        const picked = items[selectedIndex]
+        if (picked) onSelect(picked.id)
+        else onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+    }
+  }, [open, items, selectedIndex, onSelect, onStep, onClose])
+
+  if (!open || items.length === 0) return null
+  return (
+    <div
+      role="dialog"
+      aria-label="Recent threads switcher"
+      className="fixed left-1/2 top-20 z-50 w-[26rem] max-w-[92vw] -translate-x-1/2 rounded-xl border border-border bg-popover/95 p-2 shadow-2xl backdrop-blur"
+    >
+      <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] text-muted-foreground">
+        <span>Recent threads (MRU)</span>
+        <span>Ctrl+Tab / ↑↓ · Release Ctrl to jump</span>
+      </div>
+      <ul className="max-h-72 space-y-0.5 overflow-y-auto">
+        {items.map((item, idx) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(item.id)}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs ${
+                idx === selectedIndex
+                  ? 'bg-accent text-accent-foreground'
+                  : 'text-foreground hover:bg-accent/50'
+              }`}
+            >
+              <span className="truncate font-medium">{item.title}</span>
+              <span className="shrink-0 text-[10px] text-muted-foreground">
+                {item.project ? `${item.project} · ` : ''}
+                {item.status}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** One-button inline-waveform voice composer with zero-friction first-use local setup (T3 Code #52979). */
+export function InlineWaveformVoiceBar({
+  phase,
+  levels,
+  elapsedMs,
+  needsSetup,
+  onStart,
+  onStop,
+  onEnableLocalSetup,
+}: {
+  phase: 'idle' | 'recording' | 'transcribing'
+  levels: readonly number[]
+  elapsedMs: number
+  needsSetup?: boolean
+  onStart: () => void
+  onStop: () => void
+  onEnableLocalSetup?: () => void
+}) {
+  const [showSetup, setShowSetup] = useState(false)
+  const bars = levels.length > 0 ? levels : appendWaveformSample([], 0.15, 12)
+  const mins = Math.floor(elapsedMs / 60_000)
+  const secs = Math.floor((elapsedMs % 60_000) / 1000)
+    .toString()
+    .padStart(2, '0')
+
+  if (showSetup && needsSetup) {
+    return (
+      <div
+        role="region"
+        aria-label="Local dictation setup"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-xs"
+      >
+        <span>Enable 100% local voice dictation (draft stays visible while speaking).</span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            className="h-6 text-[11px]"
+            onClick={() => {
+              setShowSetup(false)
+              onEnableLocalSetup?.()
+              onStart()
+            }}
+          >
+            Enable &amp; record
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 text-[11px]"
+            onClick={() => setShowSetup(false)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  if (phase === 'idle') {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="h-7 px-2 text-xs"
+        aria-label="Start voice dictation"
+        onClick={() => {
+          if (needsSetup) setShowSetup(true)
+          else onStart()
+        }}
+      >
+        Mic
+      </Button>
+    )
+  }
+
+  return (
+    <div
+      role="status"
+      aria-label="Voice recording waveform"
+      className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 px-2.5 py-1 text-xs"
+    >
+      <div className="flex h-5 items-end gap-0.5" aria-hidden="true">
+        {bars.slice(-24).map((lvl, idx) => (
+          <span
+            key={idx}
+            className="w-1 rounded-full bg-primary transition-all"
+            style={{ height: `${Math.max(20, Math.round(lvl * 100))}%` }}
+          />
+        ))}
+      </div>
+      <span className="font-mono text-[11px] text-muted-foreground">
+        {phase === 'transcribing' ? 'Transcribing…' : `${mins}:${secs}`}
+      </span>
+      {phase === 'recording' && (
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          className="h-6 text-[11px]"
+          onClick={onStop}
+        >
+          Stop
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** Non-blocking reasoning-budget exhaustion banner with 1-click lower-effort retry (Goose #11551). */
+export function ReasoningBudgetWarningBanner({
+  warning,
+  onRetryLowerEffort,
+  onDismiss,
+}: {
+  warning: ReasoningBudgetWarning | null
+  onRetryLowerEffort?: (effort: 'medium' | 'low') => void
+  onDismiss?: () => void
+}) {
+  if (!warning) return null
+  return (
+    <div
+      role="status"
+      aria-label="Reasoning budget warning"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
+    >
+      <span className="text-foreground">{warning.message}</span>
+      <div className="flex items-center gap-1.5">
+        {onRetryLowerEffort && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 text-[11px]"
+            onClick={() => onRetryLowerEffort(warning.suggestedEffort)}
+          >
+            Retry at {warning.suggestedEffort} effort
+          </Button>
+        )}
+        {onDismiss && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 text-[11px]"
+            onClick={onDismiss}
+          >
+            Dismiss
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Full-session paginated media filmstrip drawer with side-by-side frame compare (OpenCode native preview.4). */
+export function ThreadMediaFilmstripDrawer({
+  open,
+  items,
+  total,
+  hasMore,
+  onLoadMore,
+  onAttachToReply,
+  onClose,
+}: {
+  open: boolean
+  items: readonly ThreadMediaItem[]
+  total: number
+  hasMore?: boolean
+  onLoadMore?: () => void
+  onAttachToReply?: (item: ThreadMediaItem) => void
+  onClose: () => void
+}) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  if (!open) return null
+  const compared = items.filter((item) => selectedIds.includes(item.id)).slice(0, 2)
+
+  return (
+    <section
+      aria-label="Thread media filmstrip"
+      className="space-y-2 rounded-xl border border-border bg-card p-3 text-xs shadow-sm"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-foreground">
+          Session media ({items.length} / {total})
+        </span>
+        <div className="flex items-center gap-1.5">
+          {selectedIds.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 text-[11px]"
+              onClick={() => setSelectedIds([])}
+            >
+              Clear compare
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 text-[11px]"
+            onClick={onClose}
+          >
+            Close
+          </Button>
+        </div>
+      </div>
+      {compared.length === 2 && (
+        <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/20 p-2">
+          {compared.map((item) => (
+            <div key={item.id} className="space-y-1">
+              <div className="truncate font-mono text-[11px]">{item.name}</div>
+              <div className="text-[10px] text-muted-foreground">
+                {item.kind} · {item.mimeType}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {items.length === 0 ? (
+        <p className="text-muted-foreground">No images or browser clips in this thread yet.</p>
+      ) : (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {items.map((item) => {
+            const picked = selectedIds.includes(item.id)
+            return (
+              <div
+                key={item.id}
+                className={`flex w-44 shrink-0 flex-col justify-between gap-1.5 rounded-lg border p-2 ${
+                  picked ? 'border-primary bg-primary/5' : 'border-border bg-muted/15'
+                }`}
+              >
+                <div>
+                  <div className="truncate font-medium text-foreground" title={item.name}>
+                    {item.name}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground">{item.kind}</div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-5 px-1.5 text-[10px]"
+                    onClick={() =>
+                      setSelectedIds((prev) =>
+                        prev.includes(item.id)
+                          ? prev.filter((id) => id !== item.id)
+                          : [...prev.slice(-1), item.id],
+                      )
+                    }
+                  >
+                    {picked ? 'Comparing' : 'Compare'}
+                  </Button>
+                  {onAttachToReply && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-5 px-1.5 text-[10px]"
+                      onClick={() => onAttachToReply(item)}
+                    >
+                      Attach
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {hasMore && onLoadMore && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-6 text-[11px]"
+          onClick={onLoadMore}
+        >
+          Load older media
+        </Button>
+      )}
+    </section>
+  )
+}
+
+/** Side-by-side Race/Fork worktree comparison + per-file checkpoint-guarded cherry-pick (Antigravity v2.39.0). */
+export function WorktreeCompareAndCherryPickPanel({
+  leftLabel,
+  rightLabel,
+  files,
+  busy,
+  onTakeFile,
+  onClose,
+}: {
+  leftLabel: string
+  rightLabel: string
+  files: readonly WorktreeCompareFile[]
+  busy?: boolean
+  onTakeFile: (side: 'left' | 'right', path: string) => void
+  onClose: () => void
+}) {
+  return (
+    <section
+      aria-label="Worktree comparison and cherry-pick"
+      className="space-y-2 rounded-xl border border-border bg-card p-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-foreground">
+          Compare {leftLabel} vs {rightLabel}
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-6 text-[11px]"
+          onClick={onClose}
+        >
+          Close
+        </Button>
+      </div>
+      {files.length === 0 ? (
+        <p className="text-muted-foreground">No differing files between these worktrees.</p>
+      ) : (
+        <div className="max-h-72 space-y-1.5 overflow-y-auto">
+          {files.map((file) => (
+            <div
+              key={file.path}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-2.5 py-1.5"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-mono text-[11px] text-foreground">{file.path}</div>
+                <div className="text-[10px] text-muted-foreground">
+                  {file.status}
+                  {file.overlapLines > 0 ? ` · ${file.overlapLines} overlapping lines` : ''}
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                {file.status !== 'only-right' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px]"
+                    disabled={busy}
+                    onClick={() => onTakeFile('left', file.path)}
+                  >
+                    Take from A
+                  </Button>
+                )}
+                {file.status !== 'only-left' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px]"
+                    disabled={busy}
+                    onClick={() => onTakeFile('right', file.path)}
+                  >
+                    Take from B
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Compact toolbar for Command Center split mode, same-worktree clean thread, completion watch, and copy panel ref. */
+export function ThreadErgonomicsToolbar({
+  taskId,
+  runtimeId,
+  activeWatches,
+  splitGridMode,
+  canSpawnSharedWorktree,
+  onToggleSplitGrid,
+  onOpenMediaFilmstrip,
+  onOpenWorktreeCompare,
+  onSpawnSharedWorktree,
+  onCancelWatch,
+}: {
+  taskId: string
+  runtimeId?: string
+  activeWatches: readonly ThreadCompletionWatch[]
+  splitGridMode: boolean
+  canSpawnSharedWorktree?: boolean
+  onToggleSplitGrid: () => void
+  onOpenMediaFilmstrip: () => void
+  onOpenWorktreeCompare?: () => void
+  onSpawnSharedWorktree?: () => void
+  onCancelWatch?: (watchId: string) => void
+}) {
+  const [copiedRef, setCopiedRef] = useState(false)
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 bg-muted/15 px-3 py-1 text-[11px]">
+      <Button
+        type="button"
+        size="sm"
+        variant={splitGridMode ? 'secondary' : 'ghost'}
+        className="h-6 px-2 text-[11px]"
+        onClick={onToggleSplitGrid}
+      >
+        {splitGridMode ? 'Exit Command Center' : 'Command Center'}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="h-6 px-2 text-[11px]"
+        onClick={onOpenMediaFilmstrip}
+      >
+        Media
+      </Button>
+      {onOpenWorktreeCompare && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-6 px-2 text-[11px]"
+          onClick={onOpenWorktreeCompare}
+        >
+          Compare worktrees
+        </Button>
+      )}
+      {canSpawnSharedWorktree && onSpawnSharedWorktree && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-6 px-2 text-[11px]"
+          onClick={onSpawnSharedWorktree}
+        >
+          New thread in worktree
+        </Button>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="h-6 px-2 text-[11px]"
+        onClick={() => {
+          const ref = formatRightPanelReference({ kind: 'diff', taskId, runtimeId })
+          void copyTextToClipboard(ref).then(() => {
+            setCopiedRef(true)
+            setTimeout(() => setCopiedRef(false), 1500)
+          })
+        }}
+      >
+        {copiedRef ? 'Link copied' : 'Copy panel link'}
+      </Button>
+      {activeWatches.map((watch) => (
+        <span
+          key={watch.id}
+          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[10px]"
+        >
+          <span>Will notify {watch.callerTaskId.slice(0, 8)}</span>
+          {onCancelWatch && (
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={() => onCancelWatch(watch.id)}
+            >
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** One-click MCP disable & standard MCP `server.json` paste importer (T3 Code #52997 + Goose #11934). */
+export function McpServerJsonImportAndDisableBar({
+  failingServerName,
+  onDisableServer,
+  onImportServers,
+}: {
+  failingServerName?: string
+  onDisableServer?: (serverName: string) => void
+  onImportServers?: (servers: ReturnType<typeof parseMcpServerJson>) => void
+}) {
+  const [rawJson, setRawJson] = useState('')
+  const [status, setStatus] = useState('')
+
+  return (
+    <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-2.5 text-xs">
+      {failingServerName && onDisableServer && (
+        <div className="flex items-center justify-between gap-2">
+          <span>MCP server "{failingServerName}" needs sign-in or failed.</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 text-[11px]"
+            onClick={() => onDisableServer(failingServerName)}
+          >
+            Turn off {failingServerName}
+          </Button>
+        </div>
+      )}
+      {onImportServers && (
+        <div className="flex items-center gap-1.5">
+          <Input
+            aria-label="Paste MCP server.json"
+            value={rawJson}
+            onChange={(e) => setRawJson(e.target.value)}
+            placeholder="Paste MCP registry server.json…"
+            className="h-7 flex-1 font-mono text-[11px]"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-[11px]"
+            disabled={!rawJson.trim()}
+            onClick={() => {
+              try {
+                const parsed = parseMcpServerJson(JSON.parse(rawJson))
+                if (parsed.length === 0) {
+                  setStatus('No valid MCP servers found in JSON.')
+                  return
+                }
+                onImportServers(parsed)
+                setStatus(`Imported ${parsed.length} MCP server${parsed.length === 1 ? '' : 's'}.`)
+                setRawJson('')
+              } catch {
+                setStatus('Invalid JSON syntax.')
+              }
+            }}
+          >
+            Import server.json
+          </Button>
+        </div>
+      )}
+      {status && <p className="text-[11px] text-muted-foreground">{status}</p>}
+    </div>
+  )
+}

@@ -1363,6 +1363,9 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 4000),
             ),
             push: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
+            stagedOnly: Schema.Boolean.pipe(
+              Schema.withDecodingDefaultType(Effect.sync(() => false)),
+            ),
           }),
           yield* serviceResult(body(request)),
         )
@@ -1378,17 +1381,30 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         const cwd = yield* serviceResult(s.checkouts.directory(input.id))
         let message = input.message
         if (!message) {
-          const diff = yield* serviceResult(uncommittedChanges(s.git, cwd))
-          if (!diff.trim()) throw new HttpError(409, 'There are no uncommitted changes to commit.')
+          const diff = input.stagedOnly
+            ? yield* serviceResult(s.git.readCommand(cwd, ['diff', '--cached']))
+            : yield* serviceResult(uncommittedChanges(s.git, cwd))
+          if (!diff.trim())
+            throw new HttpError(
+              409,
+              input.stagedOnly
+                ? 'There are no staged hunks to commit.'
+                : 'There are no uncommitted changes to commit.',
+            )
           message = (yield* s.titles.commitMessageEffect({ id: input.id, diff })).message
         }
         const commitMessage = message
-        // Everything in the checkout, like "Commit all" in other Git tools.
         const commit = yield* serviceResult(
           s.tasks.withCheckoutMutation(cwd, async () => {
             if (s.store.taskSummary(input.id).status === 'running')
               throw new HttpError(409, 'Wait for the agent to finish before committing.')
-            await s.git.command(cwd, ['add', '-A', '--', '.'])
+            if (input.stagedOnly) {
+              const counts = await s.git.stagedStatusCounts(cwd)
+              if (counts.stagedFiles === 0)
+                throw new HttpError(409, 'Stage at least one file or hunk before committing.')
+            } else {
+              await s.git.command(cwd, ['add', '-A', '--', '.'])
+            }
             return s.git.commit(cwd, commitMessage)
           }),
         )

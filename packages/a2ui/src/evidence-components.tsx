@@ -1,4 +1,4 @@
-import { createComponentImplementation } from '@a2ui/react'
+import { createComponentImplementation } from './component-impl'
 import { a2uiApis } from '@dovo/protocol/a2ui'
 
 export const evidenceComponents = [

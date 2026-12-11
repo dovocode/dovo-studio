@@ -1850,6 +1850,7 @@ export class WorkspaceStore {
           record.waitingForFeedback !== undefined ||
           record.threadWatches !== undefined ||
           record.spawnParent !== undefined ||
+          record.groupedParent !== undefined ||
           record.failureVersion !== undefined ||
           record.acknowledgedSubagentFailures !== undefined ||
           record.watchCounts !== undefined ||

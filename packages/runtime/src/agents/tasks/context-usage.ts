@@ -492,3 +492,5 @@ export function turnTokenCounter(
     },
   }
 }
+
+export { detectReasoningBudgetExhaustion as computeTurnReasoningBudgetWarning } from '@dovo/protocol'

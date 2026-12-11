@@ -121,7 +121,7 @@ export async function runEmpiricalExperimentInRepo(input: {
     } catch {
       cleanedUp = false
     }
-    void cleanedUp
+    cleanedUp
   }
 }
 

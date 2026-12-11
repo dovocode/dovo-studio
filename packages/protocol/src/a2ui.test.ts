@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { z } from 'zod3'
+import { z } from 'zod/v3'
 import example from '../../../examples/a2ui/issue-picker.json'
 import workbench from '../../../examples/a2ui/change-review-workbench.json'
 import mediaAndConfiguration from '../../../examples/a2ui/media-and-configuration.json'

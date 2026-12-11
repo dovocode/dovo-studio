@@ -16,6 +16,7 @@ import {
 import { clientTaskScope, useWorkspace, useSettingsDraft, useStudioHost } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { LifecycleLink } from './lifecycle-link'
+import { WorkspacePowerToolsSettings } from './power-tools-settings'
 import {
   Input,
   Select,
@@ -981,6 +982,60 @@ export function StudioToolsPreferences() {
           </SettingRow>
         ))}
       </SettingsGroup>
+      <SettingsGroup
+        title="Daily workflow ergonomics"
+        description="Reversible controls for cross-device push quietness, terminal OSC 133 command blocks, browser clips, and Bot wake-up pacing."
+      >
+        <SettingRow
+          label="Mute phone notifications while viewing on desktop"
+          description="Suppresses redundant mobile push alerts for the thread currently focused on a paired desktop/web window."
+        >
+          <Toggle
+            label="Mute phone notifications while viewing on desktop"
+            checked={value?.mutePhonePushWhenDesktopFocused ?? true}
+            disabled={disabled}
+            onChange={(mutePhonePushWhenDesktopFocused) =>
+              save({ mutePhonePushWhenDesktopFocused })
+            }
+          />
+        </SettingRow>
+        <SettingRow
+          label="Smooth cursor glide & dead-time trim on agent browser clips"
+          description="Eases the drawn cursor over 300ms and compresses long model-thinking pauses locally."
+        >
+          <Toggle
+            label="Smooth cursor glide & dead-time trim on agent browser clips"
+            checked={value?.browserClipGlideAndTrim ?? true}
+            disabled={disabled}
+            onChange={(browserClipGlideAndTrim) => save({ browserClipGlideAndTrim })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Terminal OSC 133 command blocks"
+          description="Tracks command boundaries for prompt jumping and 1-click Send output to thread."
+        >
+          <Toggle
+            label="Terminal OSC 133 command blocks"
+            checked={value?.terminalShellIntegrationBlocks ?? true}
+            disabled={disabled}
+            onChange={(terminalShellIntegrationBlocks) => save({ terminalShellIntegrationBlocks })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Hold Bot wake-ups while a question or approval card is open"
+          description="Prevents scheduled Bot routines from interrupting while you are answering a prompt."
+        >
+          <Toggle
+            label="Hold Bot wake-ups while a question or approval card is open"
+            checked={value?.holdBotWakesDuringOpenQuestions ?? true}
+            disabled={disabled}
+            onChange={(holdBotWakesDuringOpenQuestions) =>
+              save({ holdBotWakesDuringOpenQuestions })
+            }
+          />
+        </SettingRow>
+      </SettingsGroup>
+      <WorkspacePowerToolsSettings />
     </>
   )
 }

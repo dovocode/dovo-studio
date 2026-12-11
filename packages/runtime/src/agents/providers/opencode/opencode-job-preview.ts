@@ -48,10 +48,20 @@ export async function readOpencodeJob(
       },
     ]
   }
+  if (info.kind !== 'image' && info.kind !== 'video') {
+    return [
+      {
+        id,
+        role: 'tool',
+        label: 'Code mode',
+        text: `Status: ${info.status}`,
+      },
+    ]
+  }
   const entry: NativeThreadEntry = {
     id,
     role: 'tool',
-    label: 'Image generation',
+    label: info.kind === 'video' ? 'Video generation' : 'Image generation',
     text: `${info.status}. Output: ${info.path}`,
   }
   if (info.status !== 'completed') return [entry]

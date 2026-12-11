@@ -58,15 +58,15 @@
     "@dovo/design": "workspace:*",
     "@dovo/durable-connections": "workspace:*",
     "@dovo/protocol": "workspace:*",
-    "@effect/atom-react": "4.1.4",
-    "@noble/hashes": "2.4.0",
-    "@pierre/highlights": "0.5.1",
-    "effect": "4.1.4",
-    "fflate": "0.8.3",
+    "@effect/atom-react": "4.2.1",
+    "@noble/hashes": "2.5.0",
+    "@pierre/highlights": "0.7.0",
+    "effect": "4.2.1",
+    "fflate": "0.8.4",
     "jsonc-parser": "3.3.1",
     "react": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0"
+    "@types/react": "^19.3.3"
   }
 }

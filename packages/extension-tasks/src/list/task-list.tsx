@@ -8,11 +8,16 @@ import {
   addRecentSearch,
   taskSnoozeMenuChoices,
   taskIsWorking,
+  threadWaitBarrierSingleResponseSchema,
   watchRuntimeSettled,
   settledSummaryPageSize,
   supportsSettledSummaryPaging,
   omittedSettledCount,
 } from '@dovo/protocol'
+import { WaitForThreadsDialog } from '../chat/wait-for-threads-dialog'
+import { LinkSubthreadsDialog } from './link-subthreads-dialog'
+import { ActiveBarriersPill } from './active-barriers-pill'
+import { Schema } from 'effect'
 import { orderThreadSections, settledThreadPreviewLimit } from '@dovo/protocol'
 import { SectionOrderDialog } from './section-order-dialog'
 import { useTaskSearch } from './use-task-search'
@@ -33,7 +38,7 @@ import {
 import { compareTasks, isSnoozed } from '@dovo/studio-core'
 import { SidebarHeader, ChoicePicker } from '@dovo/studio-ui'
 import { ProjectsMenu } from '@dovo/extension-scm/projects'
-import { SquarePen, ChevronDown, Monitor, SlidersHorizontal } from 'lucide-react'
+import { SquarePen, ChevronDown, Monitor, SlidersHorizontal, Clock } from 'lucide-react'
 import {
   useCallback,
   useDeferredValue,
@@ -130,6 +135,18 @@ export function TaskList({
   const selectionAnchor = useRef<string | null>(null)
   const bulkLock = useRef(false)
   const [bulkBusy, setBulkBusy] = useApplicationState(false)
+  const [barrierDialogOpen, setBarrierDialogOpen] = useState(false)
+  const [barrierBusy, setBarrierBusy] = useState(false)
+  const [barrierError, setBarrierError] = useState('')
+  const canCreateBarriers = sources.some(
+    (source) => source.online && source.snapshot?.threadBarriersSupported === true,
+  )
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
+  const [linkBusy, setLinkBusy] = useState(false)
+  const [linkError, setLinkError] = useState('')
+  const canLinkParents = sources.some(
+    (source) => source.online && source.snapshot?.threadParentLinkingSupported === true,
+  )
   const allEntries = useMemo(() => {
     const entries = collectTasks(sources)
     return temporaryEntry && !entries.some((entry) => entry.key === temporaryEntry.key)
@@ -371,6 +388,7 @@ export function TaskList({
     threadTree,
   ])
   const selectedEntries = entries.filter((entry) => selected.has(entry.key))
+  const hasLinkedSelected = selectedEntries.some((entry) => Boolean(entry.task.groupedParent))
   const confirm = useConfirmation(
     JSON.stringify([scope, selectedEntries.map((entry) => entry.key)]),
   )
@@ -825,6 +843,52 @@ export function TaskList({
           {selectedCount} threads selected
           {selectedComputerCount > 1 && ` across ${selectedComputerCount} computers`}
         </ContextMenu.Label>
+        {canCreateBarriers && (
+          <ContextMenu.Item
+            className="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium outline-none data-[highlighted]:bg-accent/65"
+            onSelect={() => {
+              setBarrierError('')
+              setBarrierDialogOpen(true)
+            }}
+          >
+            <Clock className="size-3.5" />
+            When done, start prompt…
+          </ContextMenu.Item>
+        )}
+        {canLinkParents && (
+          <ContextMenu.Item
+            className="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65"
+            onSelect={() => {
+              setLinkError('')
+              setLinkDialogOpen(true)
+            }}
+          >
+            Group under thread…
+          </ContextMenu.Item>
+        )}
+        {canLinkParents && hasLinkedSelected && (
+          <ContextMenu.Item
+            className="flex cursor-default items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65"
+            onSelect={() => {
+              const targetSource =
+                selectedEntries.find(
+                  (e) => e.source.online && e.source.snapshot?.threadParentLinkingSupported,
+                )?.source ??
+                sources.find((s) => s.online && s.snapshot?.threadParentLinkingSupported)
+              if (!targetSource) return
+              void taskActionClient(store, targetSource)
+                .request(
+                  '/api/tasks/group-parent/unlink',
+                  { taskIds: selectedEntries.map((e) => e.task.id) },
+                  Schema.Unknown,
+                )
+                .then(() => setSelected(new Set()))
+                .catch(() => undefined)
+            }}
+          >
+            Unlink from parent
+          </ContextMenu.Item>
+        )}
         {selectionActions.map(({ id, label }, index) =>
           id === 'snooze' ? (
             <ContextMenu.Sub key={id}>
@@ -1256,6 +1320,195 @@ export function TaskList({
             </div>
           )}
         </div>
+        {selecting && (canCreateBarriers || canLinkParents) && (
+          <div
+            role="region"
+            aria-label="Multi-thread actions"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-border-hairline bg-muted/30 px-3 py-2 text-xs"
+          >
+            <span className="truncate font-medium text-foreground">{selectedCount} selected</span>
+            <div className="flex shrink-0 flex-wrap items-center gap-1">
+              {canCreateBarriers && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 px-2 text-[11px]"
+                  onClick={() => {
+                    setBarrierError('')
+                    setBarrierDialogOpen(true)
+                  }}
+                >
+                  <Clock className="size-3" />
+                  When done → Prompt
+                </Button>
+              )}
+              {canLinkParents && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    setLinkError('')
+                    setLinkDialogOpen(true)
+                  }}
+                >
+                  Group under…
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 px-1.5 text-[11px]"
+                onClick={() => setSelected(new Set())}
+              >
+                Clear
+              </Button>
+            </div>
+          </div>
+        )}
+        {(() => {
+          const barrierSource = sources.find(
+            (s) => s.online && s.snapshot?.threadBarriersSupported === true,
+          )
+          if (!barrierSource) return null
+          return (
+            <ActiveBarriersPill
+              supported={canCreateBarriers}
+              connected={barrierSource.online}
+              request={(path, body, schema) =>
+                taskActionClient(store, barrierSource).request(path, body, schema)
+              }
+            />
+          )
+        })()}
+        {linkDialogOpen && (
+          <LinkSubthreadsDialog
+            open={linkDialogOpen}
+            onOpenChange={setLinkDialogOpen}
+            childTitles={selectedEntries.map((e) => e.task.title || e.task.id)}
+            candidates={allEntries
+              .filter(
+                (e) =>
+                  !e.task.archived &&
+                  !e.task.archivedAt &&
+                  !e.task.replica &&
+                  !selectedEntries.some((s) => s.task.id === e.task.id),
+              )
+              .map((e) => ({
+                taskId: e.task.id,
+                ...(e.source.runtimeId ? { runtimeId: e.source.runtimeId } : {}),
+                title: e.task.title || e.task.id,
+                status: e.task.status,
+                project: e.source.workspace.repositories.find((r) => r.id === e.task.repositoryId)
+                  ?.name,
+              }))}
+            busy={linkBusy}
+            error={linkError}
+            onConfirm={(input) => {
+              const targetSource =
+                selectedEntries.find(
+                  (e) => e.source.online && e.source.snapshot?.threadParentLinkingSupported,
+                )?.source ??
+                sources.find((s) => s.online && s.snapshot?.threadParentLinkingSupported)
+              if (!targetSource) {
+                setLinkError('No online computer supporting subthread linking is available.')
+                return
+              }
+              setLinkBusy(true)
+              setLinkError('')
+              void taskActionClient(store, targetSource)
+                .request(
+                  '/api/tasks/group-parent/link',
+                  {
+                    taskIds: selectedEntries.map((e) => e.task.id),
+                    parentTaskId: input.parentTaskId,
+                    ...(input.parentRuntimeId && input.parentRuntimeId !== targetSource.runtimeId
+                      ? { parentRuntimeId: input.parentRuntimeId }
+                      : {}),
+                    ...(input.label ? { label: input.label } : {}),
+                  },
+                  Schema.Unknown,
+                )
+                .then(() => {
+                  setLinkDialogOpen(false)
+                  setSelected(new Set())
+                })
+                .catch((cause) =>
+                  setLinkError(cause instanceof Error ? cause.message : String(cause)),
+                )
+                .finally(() => setLinkBusy(false))
+            }}
+          />
+        )}
+        {barrierDialogOpen && (
+          <WaitForThreadsDialog
+            open={barrierDialogOpen}
+            onOpenChange={setBarrierDialogOpen}
+            candidates={allEntries
+              .filter((e) => !e.task.archived && !e.task.archivedAt && !e.task.replica)
+              .map((e) => ({
+                taskId: e.task.id,
+                ...(e.source.runtimeId ? { runtimeId: e.source.runtimeId } : {}),
+                title: e.task.title || e.task.id,
+                status: e.task.status,
+                project: e.source.workspace.repositories.find((r) => r.id === e.task.repositoryId)
+                  ?.name,
+              }))}
+            initialTargets={selectedEntries.map((e) => ({
+              taskId: e.task.id,
+              ...(e.source.runtimeId ? { runtimeId: e.source.runtimeId } : {}),
+              title: e.task.title || e.task.id,
+              desiredStates: ['done'],
+            }))}
+            showPromptInput
+            busy={barrierBusy}
+            error={barrierError}
+            onSchedulePrompt={(input) => {
+              const targetSource =
+                selectedEntries.find(
+                  (e) => e.source.online && e.source.snapshot?.threadBarriersSupported,
+                )?.source ?? sources.find((s) => s.online && s.snapshot?.threadBarriersSupported)
+              if (!targetSource) {
+                setBarrierError('No online computer supporting wait barriers is available.')
+                return
+              }
+              setBarrierBusy(true)
+              setBarrierError('')
+              void taskActionClient(store, targetSource)
+                .request(
+                  '/api/tasks/barriers/create',
+                  {
+                    mode: input.mode,
+                    targets: input.targets,
+                    action:
+                      input.destination === 'send' && input.destinationTaskId
+                        ? { kind: 'send', taskId: input.destinationTaskId, prompt: input.prompt }
+                        : {
+                            kind: 'new-thread',
+                            ...(selectedEntries[0]?.task.repositoryId
+                              ? { repositoryId: selectedEntries[0].task.repositoryId }
+                              : {}),
+                            ...(input.title ? { title: input.title } : {}),
+                            prompt: input.prompt,
+                          },
+                  },
+                  threadWaitBarrierSingleResponseSchema,
+                )
+                .then(() => {
+                  setBarrierDialogOpen(false)
+                  setSelected(new Set())
+                  window.dispatchEvent(new CustomEvent('dovo:barriers-changed'))
+                })
+                .catch((cause) =>
+                  setBarrierError(cause instanceof Error ? cause.message : String(cause)),
+                )
+                .finally(() => setBarrierBusy(false))
+            }}
+          />
+        )}
       </div>
     </aside>
   )

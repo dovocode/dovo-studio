@@ -200,9 +200,9 @@ function checks(settings: CommandSettings, agents: AgentDiscovery[]): Check[] {
     ['cursor', '@cursor/sdk', 'Cursor SDK', 'https://cursor.com/docs/sdk/typescript'],
     [
       'copilot',
-      '@github/copilot-sdk',
+      '@microsoft/copilot-sdk',
       'GitHub Copilot SDK',
-      'https://github.com/github/copilot-sdk',
+      'https://github.com/microsoft/copilot-sdk',
     ],
     [
       'muse',

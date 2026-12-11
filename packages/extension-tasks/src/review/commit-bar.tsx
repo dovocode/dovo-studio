@@ -9,7 +9,7 @@ import {
 } from '@dovo/protocol'
 import { useWorkspace, type Task } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { Button, Textarea } from '@dovo/studio-ui'
+import { Button, Checkbox, Textarea } from '@dovo/studio-ui'
 import { useReviewDraftText } from './review-drafts'
 
 const messageSchema = mutableStruct({ message: Schema.String })
@@ -35,6 +35,8 @@ export function CommitBar({ task }: { task: Task }) {
   const [status, setStatus] = useState('')
   const [suggestion, setSuggestion] = useState('')
   const [pushPending, setPushPending] = useState(false)
+  const [stagedOnly, setStagedOnly] = useState(false)
+  const canStageOnly = snapshot?.hunkStagingSupported === true
   if (!task.files.length && !status) return null
   const idle = connected && !busy && task.status !== 'running'
   const write = () => {
@@ -58,7 +60,11 @@ export function CommitBar({ task }: { task: Task }) {
     const submitted = readDraft()
     setBusy('commit')
     setStatus('')
-    void request('/api/tasks/commit', { id: task.id, message, push }, commitSchema)
+    void request(
+      '/api/tasks/commit',
+      { id: task.id, message, push, ...(canStageOnly && stagedOnly ? { stagedOnly: true } : {}) },
+      commitSchema,
+    )
       .then((result) => {
         setMessage((current) => (readDraft() === submitted ? '' : current))
         setSuggestion('')
@@ -145,15 +151,30 @@ export function CommitBar({ task }: { task: Task }) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        {canStageOnly && (
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
+            <Checkbox
+              aria-label="Commit staged hunks only"
+              checked={stagedOnly}
+              onCheckedChange={(checked) => setStagedOnly(Boolean(checked))}
+            />
+            <span>Staged only</span>
+          </label>
+        )}
         <Button
           size="sm"
           variant="outline"
           className="h-7 gap-1 text-xs"
           disabled={!idle || !message.trim() || !task.files.length}
-          title="Stages every change in this checkout, then commits (⌘/Ctrl+Enter)"
+          title={
+            canStageOnly && stagedOnly
+              ? 'Commits only currently staged files and hunks (⌘/Ctrl+Enter)'
+              : 'Stages every change in this checkout, then commits (⌘/Ctrl+Enter)'
+          }
           onClick={() => commit(false)}
         >
-          <GitCommitHorizontal className="size-3.5" /> Commit all
+          <GitCommitHorizontal className="size-3.5" />{' '}
+          {canStageOnly && stagedOnly ? 'Commit staged' : 'Commit all'}
         </Button>
         <Button
           size="sm"

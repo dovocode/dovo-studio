@@ -8,6 +8,7 @@ import {
   notificationTestTaskId,
   connectServiceOrigin,
   decode,
+  isViewerPresenceSuppressingPush,
   mutableStruct,
   pushRegistrationSchema,
   relayResultSchema,
@@ -19,6 +20,7 @@ import {
   type RelayNotification,
   type RelayMessage,
   type TaskSummary,
+  type ViewerPresenceLease,
 } from '@dovo/protocol'
 import type { WorkspaceChange, WorkspaceStore } from '../storage/workspace.js'
 import type { Devices } from '../auth/devices.js'
@@ -115,6 +117,48 @@ export class PushNotifications {
   private pending?: Promise<void>
   private stopped = false
   private error: string | null
+  private readonly viewerLeases = new Map<string, ViewerPresenceLease>()
+  private muteWhenDesktopFocused = () => true
+  /** Configure preference lookup for reversible active-viewer push suppression. */
+  setMuteWhenDesktopFocused(read: () => boolean) {
+    this.muteWhenDesktopFocused = read
+  }
+  /** Record or release an ephemeral active-viewer focus lease for a desktop/web client. */
+  setViewerPresence(input: {
+    clientId: string
+    taskId: string | null
+    focused: boolean
+    surface?: 'desktop' | 'web' | 'mobile'
+    ttlMs?: number
+    nowMs?: number
+  }): { expiresAt?: string } {
+    const now = input.nowMs ?? Date.now()
+    if (!input.focused || !input.taskId) {
+      this.viewerLeases.delete(input.clientId)
+      return {}
+    }
+    const ttl = Math.max(5_000, Math.min(120_000, input.ttlMs ?? 30_000))
+    const expiresAtMs = now + ttl
+    this.viewerLeases.set(input.clientId, {
+      clientId: input.clientId,
+      taskId: input.taskId,
+      surface: input.surface ?? 'desktop',
+      expiresAtMs,
+    })
+    return { expiresAt: new Date(expiresAtMs).toISOString() }
+  }
+  /** True when a non-mobile client currently has `taskId` focused and suppression is enabled. */
+  isSuppressedByActiveViewer(taskId: string, nowMs = Date.now()): boolean {
+    for (const [clientId, lease] of this.viewerLeases) {
+      if (lease.expiresAtMs <= nowMs) this.viewerLeases.delete(clientId)
+    }
+    return isViewerPresenceSuppressingPush(
+      [...this.viewerLeases.values()],
+      taskId,
+      nowMs,
+      this.muteWhenDesktopFocused(),
+    )
+  }
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
@@ -365,6 +409,7 @@ export class PushNotifications {
             kinds.push({ kind: current.failed ? 'failed' : 'done' })
         for (const { kind, input } of kinds) {
           if (!registrations.length) break
+          if (this.isSuppressedByActiveViewer(task.id)) continue
           const detail = kind === 'input' ? input?.preview : this.store.latestAssistantText(task.id)
           for (const registration of registrations) {
             const id = createHash('sha256')

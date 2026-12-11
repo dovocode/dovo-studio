@@ -27,7 +27,25 @@ import { TaskSecureInputs } from '../chat/thread/task-secure-inputs'
 import { RunControls } from '../chat/actions/run-controls'
 import { ActiveSessionGrantsBanner } from '../chat/approval-action-card'
 import { FloatingMiniComposer, SelectiveCompactionBanner } from '../chat/competitive-workspace-ui'
-import type { SelectiveCompactionRecord } from '@dovo/protocol'
+import {
+  ReasoningBudgetWarningBanner,
+  ThreadErgonomicsToolbar,
+  ThreadMediaFilmstripDrawer,
+  WorktreeCompareAndCherryPickPanel,
+} from '../chat/daily-ergonomics-ui'
+import { ActiveThreadBarriersBanner } from '../chat/wait-for-threads-dialog'
+import { LinkSubthreadsDialog } from '../list/link-subthreads-dialog'
+import { LeapfrogControls } from './leapfrog-controls'
+import {
+  detectReasoningBudgetExhaustion,
+  threadWaitBarrierListResponseSchema,
+  threadWaitBarrierSingleResponseSchema,
+  type SelectiveCompactionRecord,
+  type ThreadCompletionWatch,
+  type ThreadMediaItem,
+  type ThreadWaitBarrier,
+  type WorktreeCompareFile,
+} from '@dovo/protocol'
 import { Schema } from 'effect'
 import {
   useAppPreferences,
@@ -157,6 +175,21 @@ export function TaskConversation({
       setComposerCollapsed(true)
   }, [collapseComposerOnScroll, minimalComposer])
   const [managePullTask, setManagePullTask] = useState<string | null>(null)
+  const [mediaOpen, setMediaOpen] = useState(false)
+  const [mediaItems, setMediaItems] = useState<ThreadMediaItem[]>([])
+  const [mediaTotal, setMediaTotal] = useState(0)
+  const [mediaCursor, setMediaCursor] = useState<string | undefined>(undefined)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [compareFiles, setCompareFiles] = useState<WorktreeCompareFile[]>([])
+  const [compareBusy, setCompareBusy] = useState(false)
+  const [completionWatches, setCompletionWatches] = useState<ThreadCompletionWatch[]>([])
+  const [threadBarriers, setThreadBarriers] = useState<ThreadWaitBarrier[]>([])
+  const [linkParentDialogOpen, setLinkParentDialogOpen] = useState(false)
+  const [linkParentBusy, setLinkParentBusy] = useState(false)
+  const [linkParentError, setLinkParentError] = useState('')
+  const [splitGridMode, setSplitGridMode] = useState(false)
+  const [dismissedReasoningWarnTurn, setDismissedReasoningWarnTurn] = useState('')
+  const viewerClientId = useRef(`desk-${randomUUID()}`)
   const [followRequest, setFollowRequest] = useState(0)
   const followLatest = useCallback(() => setFollowRequest((revision) => revision + 1), [])
   const [pending, setPending] = useApplicationState<(PendingMessage & { scope: string })[]>([])
@@ -178,6 +211,17 @@ export function TaskConversation({
       activeRuntimeId: store.activeRuntimeId,
       actionApprovalsSupported: store.snapshot?.actionApprovalsSupported === true,
       selectiveCompactionSupported: store.snapshot?.selectiveCompactionSupported === true,
+      activeViewerPresenceSupported: store.snapshot?.activeViewerPresenceSupported === true,
+      threadLaunchNotifySupported: store.snapshot?.threadLaunchNotifySupported === true,
+      threadMediaIndexSupported: store.snapshot?.threadMediaIndexSupported === true,
+      worktreeCherryPickSupported: store.snapshot?.worktreeCherryPickSupported === true,
+      sharedWorktreeThreadSupported: store.snapshot?.sharedWorktreeThreadSupported === true,
+      threadBarriersSupported: store.snapshot?.threadBarriersSupported === true,
+      threadParentLinkingSupported: store.snapshot?.threadParentLinkingSupported === true,
+      leapfrogFeaturesSupported: store.snapshot?.leapfrogFeaturesSupported === true,
+      smartBotsSupported: store.snapshot?.smartBotsSupported === true,
+      workspaceAgents: store.snapshot?.workspace.agents ?? [],
+      workspaceTasks: store.workspace.tasks,
       activeSessionGrants: (store.snapshot?.activeSessionGrants ?? []).filter(
         (g) => g.taskId === task.id,
       ),
@@ -195,6 +239,17 @@ export function TaskConversation({
     activeRuntimeId,
     actionApprovalsSupported,
     selectiveCompactionSupported,
+    activeViewerPresenceSupported,
+    threadLaunchNotifySupported,
+    threadMediaIndexSupported,
+    worktreeCherryPickSupported,
+    sharedWorktreeThreadSupported,
+    threadBarriersSupported,
+    threadParentLinkingSupported,
+    leapfrogFeaturesSupported,
+    smartBotsSupported,
+    workspaceAgents,
+    workspaceTasks,
     activeSessionGrants,
   } = useSelectedWorkspace(selectConversationWorkspace)
   const [compactionRecords, setCompactionRecords] = useState<SelectiveCompactionRecord[]>([])
@@ -239,6 +294,149 @@ export function TaskConversation({
     [pendingScope],
   )
   const { id, messages, queue, turns, status, compactions } = task
+
+  // Active-viewer push suppression lease (Tier 1 #3): mute phone pushes while focused on desktop/web.
+  useEffect(() => {
+    if (!connected || !activeViewerPresenceSupported) return
+    const sendLease = (focused: boolean) => {
+      void request(
+        '/api/notifications/viewer-presence',
+        {
+          clientId: viewerClientId.current,
+          taskId: focused ? task.id : null,
+          focused,
+          surface: 'desktop',
+          ttlMs: 30_000,
+        },
+        Schema.Unknown,
+      ).catch(() => undefined)
+    }
+    const sync = () =>
+      sendLease(visible && document.visibilityState === 'visible' && document.hasFocus())
+    sync()
+    const timer = window.setInterval(sync, 20_000)
+    const onBlur = () => sendLease(false)
+    window.addEventListener('focus', sync)
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', sync)
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', sync)
+      sendLease(false)
+    }
+  }, [connected, activeViewerPresenceSupported, task.id, visible, request])
+
+  // Load active completion watches for this thread when supported.
+  useEffect(() => {
+    if (!connected || !threadBarriersSupported || !visible) return
+    let active = true
+    const loadBarriers = () => {
+      void request(
+        '/api/tasks/barriers/list',
+        { status: 'waiting', destinationTaskId: task.id },
+        threadWaitBarrierListResponseSchema,
+      )
+        .then((res) => {
+          if (active) setThreadBarriers(res.barriers)
+        })
+        .catch(() => undefined)
+    }
+    loadBarriers()
+    window.addEventListener('dovo:barriers-changed', loadBarriers)
+    return () => {
+      active = false
+      window.removeEventListener('dovo:barriers-changed', loadBarriers)
+    }
+  }, [connected, threadBarriersSupported, task.id, visible, request, workspaceTasks])
+
+  useEffect(() => {
+    if (!connected || !threadLaunchNotifySupported || !visible) return
+    let active = true
+    void request(
+      '/api/tasks/completion-watch/list',
+      { targetTaskId: task.id, onlyActive: true },
+      Schema.Unknown,
+    )
+      .then((res) => {
+        if (!active) return
+        const list = (res as { watches?: ThreadCompletionWatch[] })?.watches ?? []
+        setCompletionWatches(list)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [connected, threadLaunchNotifySupported, task.id, visible, request])
+
+  const siblingCompareTask = useMemo(() => {
+    if (!task.repositoryId) return undefined
+    return workspaceTasks.find(
+      (candidate) =>
+        candidate.id !== task.id &&
+        !candidate.archived &&
+        candidate.repositoryId === task.repositoryId &&
+        ((task.raceId && candidate.raceId === task.raceId) ||
+          candidate.checkoutBranch !== task.checkoutBranch),
+    )
+  }, [workspaceTasks, task.id, task.repositoryId, task.raceId, task.checkoutBranch])
+
+  const latestTurn = turns?.at(-1)
+  const reasoningWarning = useMemo(() => {
+    if (!latestTurn || dismissedReasoningWarnTurn === latestTurn.id) return null
+    const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
+    const usage = (
+      latestTurn as { usage?: { reasoning?: number; output?: number; maxOutput?: number } }
+    ).usage
+    if (!usage?.reasoning || !usage?.maxOutput) return null
+    return detectReasoningBudgetExhaustion({
+      reasoningTokens: usage.reasoning,
+      outputTokens: usage.output ?? 0,
+      maxOutputTokens: usage.maxOutput,
+      replyText: lastAssistant?.text ?? '',
+    })
+  }, [latestTurn, messages, dismissedReasoningWarnTurn])
+
+  const loadMediaPage = useCallback(
+    (cursor?: string) => {
+      if (!connected || !threadMediaIndexSupported) return
+      void request(
+        '/api/tasks/media',
+        { taskId: task.id, ...(cursor ? { cursor } : {}), limit: 24 },
+        Schema.Unknown,
+      )
+        .then((res) => {
+          const data = res as {
+            items?: ThreadMediaItem[]
+            total?: number
+            nextCursor?: string
+          }
+          const next = data.items ?? []
+          setMediaItems((prev) => (cursor ? [...prev, ...next] : next))
+          setMediaTotal(data.total ?? next.length)
+          setMediaCursor(data.nextCursor)
+        })
+        .catch(() => undefined)
+    },
+    [connected, threadMediaIndexSupported, task.id, request],
+  )
+
+  const openCompare = useCallback(() => {
+    if (!connected || !siblingCompareTask || !worktreeCherryPickSupported) return
+    setCompareOpen(true)
+    setCompareBusy(true)
+    void request(
+      '/api/tasks/compare-worktrees',
+      { leftTaskId: task.id, rightTaskId: siblingCompareTask.id },
+      Schema.Unknown,
+    )
+      .then((res) => {
+        setCompareFiles((res as { files?: WorktreeCompareFile[] })?.files ?? [])
+      })
+      .catch(() => undefined)
+      .finally(() => setCompareBusy(false))
+  }, [connected, siblingCompareTask, worktreeCherryPickSupported, task.id, request])
   const savedPending = useMemo(() => savedMessages?.(task) ?? [], [savedMessages, task])
   const visiblePending = useMemo(
     () =>
@@ -597,6 +795,278 @@ export function TaskConversation({
               <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
               <ActiveSubagentsStrip task={task} onOpenAgents={onOpenAgents} />
+              <div className="space-y-2 px-5 pb-2">
+                <ThreadErgonomicsToolbar
+                  taskId={task.id}
+                  runtimeId={connection?.runtimeId}
+                  activeWatches={completionWatches}
+                  splitGridMode={splitGridMode}
+                  canSpawnSharedWorktree={
+                    Boolean(task.existingWorktreePath || task.execution === 'worktree') &&
+                    sharedWorktreeThreadSupported
+                  }
+                  onToggleSplitGrid={() => {
+                    const next = !splitGridMode
+                    setSplitGridMode(next)
+                    window.dispatchEvent(
+                      new CustomEvent('dovo:open-split-thread', {
+                        detail: { taskId: task.id, mode: next ? 'grid' : 'focus' },
+                      }),
+                    )
+                  }}
+                  onOpenMediaFilmstrip={() => {
+                    const next = !mediaOpen
+                    setMediaOpen(next)
+                    if (next) loadMediaPage()
+                  }}
+                  onOpenWorktreeCompare={
+                    siblingCompareTask && worktreeCherryPickSupported ? openCompare : undefined
+                  }
+                  onSpawnSharedWorktree={() => {
+                    if (!connected) return
+                    void request(
+                      '/api/tasks/spawn-shared-worktree',
+                      { sourceTaskId: task.id },
+                      Schema.Unknown,
+                    ).catch(() => undefined)
+                  }}
+                  onCancelWatch={(watchId) => {
+                    void request('/api/tasks/completion-watch/cancel', { watchId }, Schema.Unknown)
+                      .then(() =>
+                        setCompletionWatches((prev) => prev.filter((w) => w.id !== watchId)),
+                      )
+                      .catch(() => undefined)
+                  }}
+                />
+                <ActiveThreadBarriersBanner
+                  barriers={threadBarriers}
+                  onTriggerNow={(barrierId) => {
+                    void request(
+                      '/api/tasks/barriers/trigger-now',
+                      { barrierId },
+                      threadWaitBarrierSingleResponseSchema,
+                    )
+                      .then(() => window.dispatchEvent(new CustomEvent('dovo:barriers-changed')))
+                      .catch(() => undefined)
+                  }}
+                  onCancel={(barrierId) => {
+                    void request(
+                      '/api/tasks/barriers/cancel',
+                      { barrierId },
+                      threadWaitBarrierSingleResponseSchema,
+                    )
+                      .then(() => window.dispatchEvent(new CustomEvent('dovo:barriers-changed')))
+                      .catch(() => undefined)
+                  }}
+                />
+                {threadParentLinkingSupported && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                    {task.groupedParent ? (
+                      <>
+                        <span>
+                          Subthread of{' '}
+                          <strong className="font-medium text-foreground">
+                            {workspaceTasks.find((t) => t.id === task.groupedParent?.threadId)
+                              ?.title ?? task.groupedParent.threadId.slice(0, 8)}
+                          </strong>
+                          {task.groupedParent.label ? ` · ${task.groupedParent.label}` : ''}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-5 px-1.5 text-[10px]"
+                          onClick={() => {
+                            if (!connected) return
+                            void request(
+                              '/api/tasks/group-parent/unlink',
+                              { taskIds: [task.id] },
+                              Schema.Unknown,
+                            ).catch(() => undefined)
+                          }}
+                        >
+                          Unlink
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-5 px-1.5 text-[10px]"
+                        disabled={!connected}
+                        onClick={() => {
+                          setLinkParentError('')
+                          setLinkParentDialogOpen(true)
+                        }}
+                      >
+                        Group under another thread…
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {smartBotsSupported && task.botJob && (
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-muted/20 px-2 py-1 text-[11px] text-muted-foreground">
+                    <span>
+                      Started by Bot{' '}
+                      <strong className="font-medium text-foreground">
+                        {workspaceTasks.find((t) => t.id === task.botJob?.botId)?.title ??
+                          task.botJob.botId.slice(0, 8)}
+                      </strong>
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-5 px-1.5 text-[10px]"
+                      disabled={!connected}
+                      onClick={() => {
+                        void request(
+                          '/api/bot-intel/thread/adopt',
+                          { taskId: task.id },
+                          Schema.Unknown,
+                        ).catch(() => undefined)
+                      }}
+                    >
+                      Adopt as thread
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-5 px-1.5 text-[10px]"
+                      disabled={!connected}
+                      onClick={() => {
+                        void request(
+                          '/api/bot-intel/tier/escalate',
+                          { taskId: task.id },
+                          Schema.Unknown,
+                        ).catch(() => undefined)
+                      }}
+                    >
+                      Escalate to Closer
+                    </Button>
+                  </div>
+                )}
+                {leapfrogFeaturesSupported && (
+                  <LeapfrogControls
+                    taskId={task.id}
+                    currentAgentId={task.agentId}
+                    agents={workspaceAgents.map((agent) => ({
+                      id: agent.id,
+                      name: agent.name,
+                      provider: agent.provider,
+                    }))}
+                    subthreadCount={
+                      workspaceTasks.filter(
+                        (t) =>
+                          !t.archived &&
+                          (t.groupedParent?.threadId === task.id ||
+                            t.spawnParent?.threadId === task.id),
+                      ).length
+                    }
+                    collisionCount={
+                      workspaceTasks.filter(
+                        (other) =>
+                          other.id !== task.id &&
+                          !other.archived &&
+                          other.repositoryId === task.repositoryId &&
+                          other.status === 'running' &&
+                          other.files.some((f) => task.files.some((mine) => mine.path === f.path)),
+                      ).length
+                    }
+                    connected={connected}
+                    request={request}
+                  />
+                )}
+                {linkParentDialogOpen && (
+                  <LinkSubthreadsDialog
+                    open={linkParentDialogOpen}
+                    onOpenChange={setLinkParentDialogOpen}
+                    childTitles={[task.title || task.id]}
+                    candidates={workspaceTasks
+                      .filter((t) => !t.archived && !t.archivedAt && !t.replica && t.id !== task.id)
+                      .map((t) => ({
+                        taskId: t.id,
+                        title: t.title || t.id,
+                        status: t.status,
+                      }))}
+                    busy={linkParentBusy}
+                    error={linkParentError}
+                    onConfirm={(input) => {
+                      if (!connected) return
+                      setLinkParentBusy(true)
+                      setLinkParentError('')
+                      void request(
+                        '/api/tasks/group-parent/link',
+                        {
+                          taskIds: [task.id],
+                          parentTaskId: input.parentTaskId,
+                          ...(input.label ? { label: input.label } : {}),
+                        },
+                        Schema.Unknown,
+                      )
+                        .then(() => setLinkParentDialogOpen(false))
+                        .catch((cause) =>
+                          setLinkParentError(
+                            cause instanceof Error ? cause.message : String(cause),
+                          ),
+                        )
+                        .finally(() => setLinkParentBusy(false))
+                    }}
+                  />
+                )}
+                <ReasoningBudgetWarningBanner
+                  warning={reasoningWarning}
+                  onDismiss={() => latestTurn && setDismissedReasoningWarnTurn(latestTurn.id)}
+                  onRetryLowerEffort={(effort) => {
+                    if (!connected) return
+                    void request(
+                      '/api/tasks/message',
+                      {
+                        id: task.id,
+                        messageId: randomUUID(),
+                        text: `Please retry the last step with ${effort} reasoning effort and provide a concise final answer.`,
+                        attachmentIds: [],
+                      },
+                      responses.ok,
+                    ).catch(() => undefined)
+                  }}
+                />
+                <ThreadMediaFilmstripDrawer
+                  open={mediaOpen}
+                  items={mediaItems}
+                  total={mediaTotal}
+                  hasMore={Boolean(mediaCursor)}
+                  onLoadMore={() => loadMediaPage(mediaCursor)}
+                  onClose={() => setMediaOpen(false)}
+                />
+                {compareOpen && siblingCompareTask && (
+                  <WorktreeCompareAndCherryPickPanel
+                    leftLabel={task.checkoutBranch ?? task.title}
+                    rightLabel={siblingCompareTask.checkoutBranch ?? siblingCompareTask.title}
+                    files={compareFiles}
+                    busy={compareBusy}
+                    onTakeFile={(side, path) => {
+                      if (!connected || side === 'left') return
+                      setCompareBusy(true)
+                      void request(
+                        '/api/tasks/cherry-pick-files',
+                        {
+                          targetTaskId: task.id,
+                          sourceTaskId: siblingCompareTask.id,
+                          paths: [path],
+                          createCheckpoint: true,
+                        },
+                        Schema.Unknown,
+                      )
+                        .then(() => openCompare())
+                        .finally(() => setCompareBusy(false))
+                    }}
+                    onClose={() => setCompareOpen(false)}
+                  />
+                )}
+              </div>
             </>
           )}
           <div

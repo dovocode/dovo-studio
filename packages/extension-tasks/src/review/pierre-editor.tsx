@@ -159,7 +159,7 @@ export function PierreEditor({
         navigationFrame.current = requestAnimationFrame(() => {
           navigationFrame.current = null
           if (!node.isConnected) return
-          if (!instance.isLineRenderable(focusedLine)) {
+          if (instance.isLineInCollapsedContext(focusedLine)) {
             instance.revealLine(focusedLine)
             return
           }

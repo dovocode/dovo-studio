@@ -31,7 +31,14 @@ import { Alert, Pressable, ScrollView, View } from 'react-native'
 import { Icon } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
-import { responses, type Task } from '@dovo/protocol'
+import {
+  buildSingleHunkPatch,
+  buildUnifiedHunksFromTexts,
+  hunkStageResponseSchema,
+  responses,
+  type Task,
+} from '@dovo/protocol'
+import { MobileHunkStageBar } from '../daily-ergonomics-mobile'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Action } from '../../ui/controls/action'
 import { Field } from '../../ui/controls/field'
@@ -268,6 +275,8 @@ export function TaskReview({
     [toolsOpen, setToolsOpen] = useState(false),
     [wrapLines, setWrapLines] = useState(false)
   const [hideTests, setHideTests] = useState(false)
+  const [stagedOnly, setStagedOnly] = useState(false)
+  const [hunkStatus, setHunkStatus] = useState('')
   const hasTests = sourceFiles.some((file) => pullFileKind(file) === 'tests')
   const files = useMemo(
     () =>
@@ -328,6 +337,33 @@ export function TaskReview({
         : '',
     [file?.path, file?.preview, file?.before, file?.after],
   )
+  const hunks = useMemo(
+    () => (file && !file.preview ? buildUnifiedHunksFromTexts(file.before, file.after) : []),
+    [file?.path, file?.preview, file?.before, file?.after],
+  )
+  const stageHunk = (index: number, mode: 'stage' | 'unstage') => {
+    const hunk = hunks[index]
+    if (!file || !hunk || !connected) return
+    const hunkPatch = buildSingleHunkPatch({
+      path: file.path,
+      oldStart: hunk.oldStart,
+      oldLines: hunk.oldLines,
+      newStart: hunk.newStart,
+      newLines: hunk.newLines,
+      lines: hunk.lines,
+    })
+    act(async () => {
+      const res = await call(
+        mode === 'stage' ? '/api/tasks/hunk/stage' : '/api/tasks/hunk/unstage',
+        { id: task.id, path: file.path, patch: hunkPatch, mode },
+        hunkStageResponseSchema,
+      )
+      setHunkStatus(
+        `${mode === 'stage' ? 'Staged' : 'Unstaged'} #${index + 1} (${res.stagedFiles} staged)`,
+      )
+      await refresh()
+    })
+  }
   const refresh = async () => {
     if (checkoutId) {
       const result = await call(
@@ -952,48 +988,75 @@ export function TaskReview({
             focusedLine={focusedLine}
           />
         ) : (
-          <DiffView
-            key={`${commit?.sha ?? ''}:${checkpoint}:${checkoutId}:${file?.path}:${since?.id ?? ''}`}
-            patch={patch}
-            wrapLines={wrapLines}
-            path={file?.path}
-            before={file?.before}
-            after={file?.after}
-            focusedLine={focusedLine}
-            onLinePress={
-              !commit && !checkpoint && !checkoutId && !since && scope === 'working'
-                ? (line, side) => {
-                    setFocusedLine(line)
-                    setComment({ line, side, body: '' })
-                  }
-                : undefined
-            }
-            annotations={
-              file && !commit && !checkpoint && !since && !checkoutId && scope === 'working'
-                ? pendingReviewComments(task)
-                    .filter(
-                      (message) =>
-                        message.file === file.path &&
-                        message.diffComment &&
-                        (message.diffComment.side === 'additions' ? file.after : file.before)
-                          .split('\n')
-                          .slice(message.diffComment.start - 1, message.diffComment.end)
-                          .join('\n') === message.diffComment.excerpt,
-                    )
-                    .flatMap((message) =>
-                      message.diffComment
-                        ? [
-                            {
-                              line: message.diffComment.start,
-                              side: message.diffComment.side,
-                              text: message.diffComment.body,
-                            },
-                          ]
-                        : [],
-                    )
-                : []
-            }
-          />
+          <View style={{ flex: 1 }}>
+            {snapshot?.hunkStagingSupported === true &&
+              !commit &&
+              !checkpoint &&
+              !checkoutId &&
+              !since &&
+              scope === 'working' &&
+              file &&
+              !file.preview &&
+              hunks.length > 0 && (
+                <View style={{ paddingHorizontal: 12 }}>
+                  <MobileHunkStageBar
+                    supported
+                    hunkCount={hunks.length}
+                    stagedOnly={stagedOnly}
+                    onToggleStagedOnly={setStagedOnly}
+                    onStageHunk={(idx) => stageHunk(idx, 'stage')}
+                    onUnstageHunk={(idx) => stageHunk(idx, 'unstage')}
+                  />
+                  {!!hunkStatus && (
+                    <Text style={[styles.muted, { fontSize: 11, paddingBottom: 4 }]}>
+                      {hunkStatus}
+                    </Text>
+                  )}
+                </View>
+              )}
+            <DiffView
+              key={`${commit?.sha ?? ''}:${checkpoint}:${checkoutId}:${file?.path}:${since?.id ?? ''}`}
+              patch={patch}
+              wrapLines={wrapLines}
+              path={file?.path}
+              before={file?.before}
+              after={file?.after}
+              focusedLine={focusedLine}
+              onLinePress={
+                !commit && !checkpoint && !checkoutId && !since && scope === 'working'
+                  ? (line, side) => {
+                      setFocusedLine(line)
+                      setComment({ line, side, body: '' })
+                    }
+                  : undefined
+              }
+              annotations={
+                file && !commit && !checkpoint && !since && !checkoutId && scope === 'working'
+                  ? pendingReviewComments(task)
+                      .filter(
+                        (message) =>
+                          message.file === file.path &&
+                          message.diffComment &&
+                          (message.diffComment.side === 'additions' ? file.after : file.before)
+                            .split('\n')
+                            .slice(message.diffComment.start - 1, message.diffComment.end)
+                            .join('\n') === message.diffComment.excerpt,
+                      )
+                      .flatMap((message) =>
+                        message.diffComment
+                          ? [
+                              {
+                                line: message.diffComment.start,
+                                side: message.diffComment.side,
+                                text: message.diffComment.body,
+                              },
+                            ]
+                          : [],
+                      )
+                  : []
+              }
+            />
+          </View>
         )}
       </View>
       {contextPreview && (

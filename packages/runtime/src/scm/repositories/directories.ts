@@ -62,13 +62,11 @@ export async function listDirectories(value: unknown): Promise<DirectoryPage> {
         try {
           directory = (await stat(join(path, entry.name))).isDirectory()
         } catch (error) {
-          if (
-            !(
-              error instanceof Error &&
-              'code' in error &&
-              ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(String(error.code))
-            )
-          )
+          if (!(
+            error instanceof Error &&
+            'code' in error &&
+            ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(String(error.code))
+          ))
             throw error
         }
       }

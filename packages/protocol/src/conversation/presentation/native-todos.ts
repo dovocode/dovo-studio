@@ -39,16 +39,14 @@ export function nativeTodos(
   current: NativeTodo[] = [],
   sessionId?: string,
 ): NativeTodo[] | undefined {
-  if (
-    !(
-      (provider === 'muse' && name === 'session/todoListChanged') ||
-      (provider === 'codex' && name === 'turn/plan/updated') ||
-      (provider === 'claude' && name === 'claude/checklist') ||
-      (provider === 'opencode' && name === 'todo.updated') ||
-      ((provider === 'acp' || provider === 'grok') && name === 'plan') ||
-      (provider === 'vibe' && name === 'vibe/effect')
-    )
-  )
+  if (!(
+    (provider === 'muse' && name === 'session/todoListChanged') ||
+    (provider === 'codex' && name === 'turn/plan/updated') ||
+    (provider === 'claude' && name === 'claude/checklist') ||
+    (provider === 'opencode' && name === 'todo.updated') ||
+    ((provider === 'acp' || provider === 'grok') && name === 'plan') ||
+    (provider === 'vibe' && name === 'vibe/effect')
+  ))
     return
   const data = object(payload)
   if (provider === 'muse' && name === 'session/todoListChanged') return list(data.items, 'text')

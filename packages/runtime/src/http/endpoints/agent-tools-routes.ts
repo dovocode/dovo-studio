@@ -16,6 +16,8 @@ import {
   runRecallContextTool,
   runSecondModelReviewTool,
 } from '../../agent-tools/workflow-tools.js'
+import { runThreadWaitBarrierTool } from '../../agents/tasks/thread-barriers.js'
+import { runThreadGroupingTool } from '../../agents/tasks/thread-grouping.js'
 import {
   runAnalyzeBlastRadiusTool,
   runCheckFileCollisionsTool,
@@ -26,6 +28,24 @@ import {
   runProposeProjectRuleTool,
   runVisualDiffTool,
 } from '../../agent-tools/intelligence-tools.js'
+import {
+  runCodeIntelTool,
+  runSemanticSearchTool,
+  runVerifyRunTool,
+} from '../../agent-tools/code-intel-tools.js'
+import {
+  runCodeReviewTool,
+  runContextControlTool,
+  runDevServersTool,
+  runDocExtractTool,
+  runForgeWorkTool,
+  runGitContextTool,
+  runGuardrailsBenchTool,
+  runTerminalQueryTool,
+  runUsageTelemetryTool,
+  runWorkspaceIntelTool,
+  runWorktreeOpsTool,
+} from '../../agent-tools/mcp-efficiency-tools.js'
 
 const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/bot-mcp',
@@ -33,6 +53,8 @@ const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/task-checkpoint',
   '/api/agent/bot-suggest',
   '/api/agent/model-race',
+  '/api/agent/thread-wait-barrier',
+  '/api/agent/thread-grouping',
   '/api/agent/diff-hunks',
   '/api/agent/second-model-review',
   '/api/agent/recall-context',
@@ -46,6 +68,22 @@ const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/propose-project-rule',
   '/api/agent/env-doctor',
   '/api/agent/visual-diff',
+  '/api/agent/code-intel',
+  '/api/agent/verify-run',
+  '/api/agent/git-context',
+  '/api/agent/terminal-query',
+  '/api/agent/context-control',
+  '/api/agent/forge-work',
+  '/api/agent/code-review',
+  '/api/agent/doc-extract',
+  '/api/agent/dev-servers',
+  '/api/agent/worktree-ops',
+  '/api/agent/usage-telemetry',
+  '/api/agent/semantic-search',
+  '/api/agent/guardrails-bench',
+  '/api/agent/workspace-intel',
+  '/api/agent/studio-leapfrog',
+  '/api/agent/bot-intelligence',
 ])
 
 export function isAgentToolsRoute(method: string | undefined, path: string): boolean {
@@ -82,6 +120,16 @@ export function agentToolsRoute(
         return yield* serviceResult(
           runModelRaceTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
         )
+      }
+      if (path === '/api/agent/thread-wait-barrier') {
+        if (!run) throw new HttpError(403, 'Thread wait barriers require an active agent run.')
+        return yield* serviceResult(
+          runThreadWaitBarrierTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+        )
+      }
+      if (path === '/api/agent/thread-grouping') {
+        if (!run) throw new HttpError(403, 'Thread grouping requires an active agent run.')
+        return runThreadGroupingTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024)))
       }
       if (path === '/api/agent/diff-hunks') {
         if (!run) throw new HttpError(403, 'Diff hunk tools require an active agent run.')
@@ -161,6 +209,144 @@ export function agentToolsRoute(
         if (!run) throw new HttpError(403, 'Visual diff requires an active agent run.')
         return yield* serviceResult(
           runVisualDiffTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024))),
+        )
+      }
+      if (path === '/api/agent/code-intel') {
+        if (!run) throw new HttpError(403, 'Code intelligence requires an active agent run.')
+        return yield* serviceResult(
+          runCodeIntelTool(s, run.taskId, yield* serviceResult(body(request, 64 * 1024))),
+        )
+      }
+      if (path === '/api/agent/verify-run') {
+        if (!run) throw new HttpError(403, 'Verify runs require an active agent run.')
+        return yield* serviceResult(
+          runVerifyRunTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024)), {
+            readOnly: Boolean(run.readOnly),
+          }),
+        )
+      }
+      if (path === '/api/agent/git-context') {
+        if (!run) throw new HttpError(403, 'Git context requires an active agent run.')
+        return yield* serviceResult(
+          runGitContextTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/terminal-query') {
+        if (!run) throw new HttpError(403, 'Terminal query requires an active agent run.')
+        return runTerminalQueryTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024)))
+      }
+      if (path === '/api/agent/context-control') {
+        if (!run) throw new HttpError(403, 'Context control requires an active agent run.')
+        return runContextControlTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 64 * 1024)),
+          Boolean(run.readOnly),
+        )
+      }
+      if (path === '/api/agent/forge-work') {
+        if (!run) throw new HttpError(403, 'Forge work requires an active agent run.')
+        return yield* serviceResult(
+          runForgeWorkTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/code-review') {
+        if (!run) throw new HttpError(403, 'Code review requires an active agent run.')
+        return yield* serviceResult(
+          runCodeReviewTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/doc-extract') {
+        if (!run) throw new HttpError(403, 'Document extraction requires an active agent run.')
+        return yield* serviceResult(
+          runDocExtractTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024))),
+        )
+      }
+      if (path === '/api/agent/dev-servers') {
+        if (!run) throw new HttpError(403, 'Dev server controls require an active agent run.')
+        const host = request.headers.host
+        const origin = host ? `http://${host}` : undefined
+        return yield* serviceResult(
+          runDevServersTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            origin,
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/worktree-ops') {
+        if (!run) throw new HttpError(403, 'Worktree operations require an active agent run.')
+        return yield* serviceResult(
+          runWorktreeOpsTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/usage-telemetry') {
+        if (!run) throw new HttpError(403, 'Usage telemetry requires an active agent run.')
+        return runUsageTelemetryTool(s, run.taskId, yield* serviceResult(body(request, 16 * 1024)))
+      }
+      if (path === '/api/agent/semantic-search') {
+        if (!run) throw new HttpError(403, 'Semantic search requires an active agent run.')
+        return yield* serviceResult(
+          runSemanticSearchTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024))),
+        )
+      }
+      if (path === '/api/agent/guardrails-bench') {
+        if (!run) throw new HttpError(403, 'Guardrails & bench requires an active agent run.')
+        return yield* serviceResult(
+          runGuardrailsBenchTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 32 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/workspace-intel') {
+        if (!run) throw new HttpError(403, 'Workspace intel requires an active agent run.')
+        return yield* serviceResult(
+          runWorkspaceIntelTool(s, run.taskId, yield* serviceResult(body(request, 32 * 1024))),
+        )
+      }
+      if (path === '/api/agent/studio-leapfrog') {
+        if (!run) throw new HttpError(403, 'Studio leapfrog requires an active agent run.')
+        return yield* serviceResult(
+          s.leapfrog.runMcpTool(
+            s,
+            run.taskId,
+            yield* serviceResult(body(request, 64 * 1024)),
+            Boolean(run.readOnly),
+          ),
+        )
+      }
+      if (path === '/api/agent/bot-intelligence') {
+        if (!run) throw new HttpError(403, 'Bot intelligence requires an active agent run.')
+        return s.botIntelligence.runMcpTool(
+          s,
+          run.taskId,
+          yield* serviceResult(body(request, 64 * 1024)),
+          Boolean(run.readOnly),
         )
       }
       throw new HttpError(404, 'Not found')

@@ -69,7 +69,7 @@ export function ApprovalActionCard({
         </span>
       </div>
       {formatted.rows.length > 0 && (
-        <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-3 gap-y-1 text-[11px]">
+        <dl className="grid max-h-56 grid-cols-[minmax(96px,auto)_1fr] gap-x-3 gap-y-1 overflow-y-auto pr-1 text-[11px]">
           {formatted.rows.map((row) => (
             <div key={row.label} className="contents">
               <dt className="text-muted-foreground">{row.label}</dt>
@@ -83,7 +83,7 @@ export function ApprovalActionCard({
           High-risk action: always requires one-time approval and never inherits session grants.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2 pt-1">
+      <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border/60 bg-card/95 pt-2 backdrop-blur">
         <Button type="button" size="sm" onClick={onAllowOnce}>
           Allow once
         </Button>

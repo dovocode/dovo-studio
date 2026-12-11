@@ -183,13 +183,11 @@ async function executableAvailable(name: string) {
       await access(path, constants.X_OK)
       return true
     } catch (error) {
-      if (
-        !(
-          error instanceof Error &&
-          'code' in error &&
-          ['ENOENT', 'EACCES', 'ENOTDIR'].includes(String(error.code))
-        )
-      )
+      if (!(
+        error instanceof Error &&
+        'code' in error &&
+        ['ENOENT', 'EACCES', 'ENOTDIR'].includes(String(error.code))
+      ))
         throw error
     }
   }

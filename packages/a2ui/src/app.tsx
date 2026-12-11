@@ -1,11 +1,13 @@
-import { useContext, useId } from 'react'
+import { useContext, useId, type ComponentProps } from 'react'
 import { disabledContext, workbenchComponents } from './workbench'
 import { basicComponents, modalTriggerContext } from './basic-components'
 import { createRoot } from 'react-dom/client'
 import { App } from '@dovo/studio-ui/mcp-app-sdk'
-import { A2uiSurface, createComponentImplementation, type ReactCatalogComponent } from '@a2ui/react'
+import { A2uiSurface } from '@a2ui/react'
+import { createComponentImplementation } from './component-impl'
 import {
   Catalog,
+  type ComponentApi,
   type MessageProcessor,
   type ActionPayload,
   type ResolvedChildRef,
@@ -142,10 +144,10 @@ const implementations = [
     )
   }),
 ]
-const catalog = new Catalog<ReactCatalogComponent>(A2UI_CATALOG_ID, '1.0', implementations)
+const catalog = new Catalog(A2UI_CATALOG_ID, '1.0', implementations as unknown as ComponentApi[])
 const root = createRoot(document.getElementById('root')!)
 let state: A2uiState | undefined
-let processor: MessageProcessor<ReactCatalogComponent> | undefined
+let processor: MessageProcessor | undefined
 let subscriptions: Array<{ unsubscribe: () => void }> = []
 let busy = false
 let loading = false
@@ -168,7 +170,10 @@ function render() {
       <disabledContext.Provider value={busy || loading || !!state?.submitted || !!state?.readOnly}>
         {processor &&
           [...processor.model.surfacesMap.values()].map((surface) => (
-            <A2uiSurface key={surface.id} surface={surface} />
+            <A2uiSurface
+              key={surface.id}
+              surface={surface as unknown as ComponentProps<typeof A2uiSurface>['surface']}
+            />
           ))}
       </disabledContext.Provider>
       {busy && <p role="status">Waiting for approval…</p>}

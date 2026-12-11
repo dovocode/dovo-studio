@@ -110,7 +110,7 @@ it('bundles every marked mobile message and prevents new untranslated JSX copy',
       continue
     const tree = parse(readFileSync(file, 'utf8'), {
       sourceType: 'module',
-      plugins: ['typescript', 'jsx'],
+      plugins: file.endsWith('x') ? ['typescript', 'jsx'] : ['typescript'],
     })
     walk(tree, (node) => {
       if (node.type === 'CallExpression' && object(node.callee).name === 'uiText')

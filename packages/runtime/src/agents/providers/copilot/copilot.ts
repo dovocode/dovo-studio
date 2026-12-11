@@ -3,9 +3,9 @@ import { homedir } from 'node:os'
 import { relative, isAbsolute, delimiter, join, resolve, dirname } from 'node:path'
 import { access, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { CopilotClient, RuntimeConnection } from '@github/copilot-sdk'
+import { CopilotClient, RuntimeConnection } from '@microsoft/copilot-sdk'
 import { sandboxLaunch, type SandboxSession } from '../../../sandbox/launcher.js'
-import type { SessionConfig, MCPServerConfig, PermissionHandler } from '@github/copilot-sdk'
+import type { SessionOptionsBase, MCPServerConfig, PermissionHandler } from '@microsoft/copilot-sdk'
 import { Schema } from 'effect'
 import { decode, questionPromptSchema } from '@dovo/protocol'
 import type { AgentDiscovery } from '@dovo/protocol'
@@ -31,13 +31,11 @@ export async function copilotExecutable(command: string, env: NodeJS.ProcessEnv,
         await access(candidate, process.platform === 'win32' ? constants.F_OK : constants.X_OK)
         return candidate
       } catch (error) {
-        if (
-          !(
-            error instanceof Error &&
-            'code' in error &&
-            ['ENOENT', 'ENOTDIR', 'EACCES'].includes(String(error.code))
-          )
-        )
+        if (!(
+          error instanceof Error &&
+          'code' in error &&
+          ['ENOENT', 'ENOTDIR', 'EACCES'].includes(String(error.code))
+        ))
           throw error
       }
     }
@@ -84,18 +82,24 @@ async function clientFor(agent: AgentDiscovery, cwd: string, sandbox?: SandboxSe
       cwd,
     })
   const client = new CopilotClient({
-    connection: RuntimeConnection.forStdio(
+    runtime: RuntimeConnection.forSpawnedStdio(
       wrapped
-        ? { path: wrapped.command, args: wrapped.args, env: stringEnvironment(wrapped.env) }
+        ? {
+            path: wrapped.command,
+            args: wrapped.args,
+            env: stringEnvironment(wrapped.env),
+            workingDirectory: cwd,
+            baseDirectory: agent.configDirectory || undefined,
+          }
         : {
             path: await copilotExecutable(agent.endpoint || 'copilot', env, cwd),
             args: agent.args,
             env: stringEnvironment(env),
+            workingDirectory: cwd,
+            baseDirectory: agent.configDirectory || undefined,
           },
     ),
-    workingDirectory: cwd,
-    baseDirectory: agent.configDirectory || undefined,
-    mode: 'copilot-cli',
+    mode: 'coding-agent',
   })
   if (wrapped) sandboxReleases.set(client, wrapped.release)
   return client
@@ -159,7 +163,7 @@ export const copilotPermission =
       ? { kind: 'reject' }
       : { kind: 'approve-once', approvedInteractively: !automatic }
   }
-function configuration(run: AgentRun, signal: AbortSignal): SessionConfig {
+function configuration(run: AgentRun, signal: AbortSignal): SessionOptionsBase {
   const mcpServers: Record<string, MCPServerConfig> = {}
   if (run.tools !== 'none')
     for (const server of run.agent.resources?.mcpServers ?? []) {
@@ -179,41 +183,45 @@ function configuration(run: AgentRun, signal: AbortSignal): SessionConfig {
     : undefined
   return {
     model: run.agent.model || undefined,
-    reasoningEffort: effort,
-    streaming: true,
+    ...(effort ? { inference: { reasoningEffort: effort } } : {}),
+    events: { streaming: true },
     workingDirectory: run.cwd,
-    mcpServers,
+    mcp: { servers: mcpServers },
     ...(run.tools === 'none'
       ? {
-          availableTools: [],
-          excludedTools: ['builtin:*', 'mcp:*', 'custom:*'],
+          tools: {
+            availableTools: [],
+            excludedTools: ['builtin:*', 'mcp:*', 'custom:*'],
+          },
           enableConfigDiscovery: false,
         }
       : {}),
     systemMessage: run.agent.instructions
       ? { mode: 'append', content: run.agent.instructions }
       : undefined,
-    onPermissionRequest: copilotPermission(run, signal),
-    onUserInputRequest: async (request) => {
-      const answers = await run.ask(
-        decode(questionPromptSchema, {
-          title: 'Copilot needs your input',
-          questions: [
-            {
-              id: 'answer',
-              header: 'Question',
-              question: request.question,
-              options: (request.choices ?? []).map((label) => ({ value: label, label })),
-              custom: request.allowFreeform !== false,
-              multiple: false,
-            },
-          ],
-        }),
-        signal,
-      )
-      if (!answers || signal.aborted) throw new Error('Copilot input request cancelled')
-      const answer = answers.answer?.[0] ?? ''
-      return { answer, wasFreeform: !request.choices?.includes(answer) }
+    permissions: { onRequest: copilotPermission(run, signal) },
+    interaction: {
+      onUserInputRequest: async (request) => {
+        const answers = await run.ask(
+          decode(questionPromptSchema, {
+            title: 'Copilot needs your input',
+            questions: [
+              {
+                id: 'answer',
+                header: 'Question',
+                question: request.question,
+                options: (request.choices ?? []).map((label) => ({ value: label, label })),
+                custom: request.allowFreeform !== false,
+                multiple: false,
+              },
+            ],
+          }),
+          signal,
+        )
+        if (!answers || signal.aborted) throw new Error('Copilot input request cancelled')
+        const answer = answers.answer?.[0] ?? ''
+        return { answer, wasFreeform: !request.choices?.includes(answer) }
+      },
     },
   }
 }

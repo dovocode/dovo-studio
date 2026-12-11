@@ -1,4 +1,3 @@
-import './novnc-types'
 import { useEffect, useRef, useState } from 'react'
 import type RFB from '@novnc/novnc'
 import { Button } from '@dovo/web-ui/button'

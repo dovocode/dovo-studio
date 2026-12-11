@@ -51,6 +51,33 @@ export async function runBotLookAround(
     return { started: false, skippedReason: 'Unattended spend limit reached.' }
   }
 
+  // Zero-token pre-wake signal gate on scheduled polls: skip spawning an LLM worker when nothing changed.
+  let signalDeltaSummary = ''
+  if (!options.manual && s.botIntelligence) {
+    const workspace = s.store.get()
+    const dueBotItemIds = (s.botItems?.list?.(botId) ?? [])
+      .filter((item) => item.status !== 'done' && item.status !== 'canceled')
+      .map((item) => item.id)
+    const openPrStates: Record<string, string> = {}
+    for (const t of workspace.tasks) {
+      if (t.archived || !t.linkedPullRequests?.length) continue
+      for (const pr of t.linkedPullRequests) {
+        openPrStates[`${pr.repositoryUrl}#${pr.number}`] = `${t.status}:${t.files.length}`
+      }
+    }
+    const gate = s.botIntelligence.checkSignalGate(botId, {
+      dueBotItemIds,
+      openPrStates,
+    })
+    if (!gate.changed) {
+      return {
+        started: false,
+        skippedReason: 'No signal changes since last check (0 tokens spent).',
+      }
+    }
+    signalDeltaSummary = gate.summary
+  }
+
   // Deterministic slot deduplication so restarts never double-fire a Look Around window.
   const slotKey = options.slotId ? `look-around-slot:${botId}:${options.slotId}` : undefined
   if (slotKey) {
@@ -64,7 +91,16 @@ export async function runBotLookAround(
   const workerId = randomUUID()
   const runId = `look-around:${options.slotId ?? workerId}`
   const wakeContext = resolveBotAutoWakeContext(s, botTask)
-  const prompt = buildBotAutoWakePrompt(wakeContext, { mode: 'look-around' })
+  const basePrompt = buildBotAutoWakePrompt(wakeContext, { mode: 'look-around' })
+  const prompt = signalDeltaSummary
+    ? `[Signal Delta: ${signalDeltaSummary}]\n\n${basePrompt}`
+    : basePrompt
+  const tierConfig = s.botIntelligence?.getTierConfig(botId)
+  const workerAgentId = tierConfig?.scoutAgentId ?? botTask.agentId
+  const targetRepoId =
+    botTask.repositoryId && botTask.repositoryId !== SCRATCH_PROJECT_ID
+      ? botTask.repositoryId
+      : SCRATCH_PROJECT_ID
 
   const baseHarness = botTask.harness
   const baseCaps = baseHarness ? permissionPolicyCapabilities(baseHarness.provider) : undefined
@@ -86,8 +122,8 @@ export async function runBotLookAround(
   const workerTask: Task = {
     id: workerId,
     title: `Look around · ${botTask.title}`.slice(0, 120),
-    repositoryId: SCRATCH_PROJECT_ID,
-    agentId: botTask.agentId,
+    repositoryId: targetRepoId,
+    agentId: workerAgentId,
     ...(readOnlyHarness ? { harness: readOnlyHarness } : {}),
     status: 'draft',
     createdAt: now,

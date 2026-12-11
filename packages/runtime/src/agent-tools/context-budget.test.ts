@@ -99,6 +99,22 @@ it.each([false, true])(
         },
         visual_diff: { beforePath: 'before.png', afterPath: 'after.png' },
         task_checkpoint: { action: 'set', status: 'in-progress', summary: 'Working on ACP parity' },
+        code_intel: { action: 'outline', path: 'src/index.ts' },
+        verify_run: { kind: 'typecheck' },
+        git_context: { action: 'summary' },
+        terminal_query: { action: 'blocks', terminalId: 'term-1' },
+        context_control: { action: 'inspect' },
+        forge_work: { action: 'pr_summary' },
+        code_review: { action: 'list_findings' },
+        doc_extract: { action: 'spreadsheet_sheets', path: 'data.xlsx' },
+        dev_servers: { action: 'list' },
+        worktree_ops: { action: 'list_worktrees' },
+        usage_telemetry: { action: 'thread_spend' },
+        semantic_search: { query: 'auth middleware' },
+        guardrails_bench: { action: 'check_guardrails' },
+        workspace_intel: { action: 'env_doctor' },
+        studio_leapfrog: { action: 'triage_deck' },
+        bot_intelligence: { action: 'signal_gate' },
       }
       for (const [name, input] of Object.entries(strictCalls)) {
         const tool = tools.find((tool) => tool.name === name)
@@ -251,7 +267,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 75 : 46)
+      expect(tools).toHaveLength(full ? 93 : 64)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -284,6 +300,42 @@ it.each([false, true])(
       const dryRunText = ' dryRun tests automation with sample input; changes nothing.'
       const studioAutomations = tools.find((tool) => tool.name === 'studio_automations')
       expect(studioAutomations?.description?.includes(dryRunText) ?? false).toBe(full)
+      // Account for the MCP efficiency & orchestration suite separately so it cannot hide growth elsewhere.
+      const efficiencyToolNames = [
+        'thread_wait_barrier',
+        'thread_grouping',
+        'code_intel',
+        'verify_run',
+        'git_context',
+        'terminal_query',
+        'context_control',
+        'forge_work',
+        'code_review',
+        'doc_extract',
+        'dev_servers',
+        'worktree_ops',
+        'usage_telemetry',
+        'semantic_search',
+        'guardrails_bench',
+        'workspace_intel',
+        'studio_leapfrog',
+        'bot_intelligence',
+      ] as const
+      const efficiencyTools = efficiencyToolNames.map((name) => {
+        const tool = tools.find((item) => item.name === name)
+        if (!tool) throw new Error(`Missing efficiency tool: ${name}`)
+        return tool
+      })
+      const efficiencyCharacters = efficiencyTools.reduce(
+        (total, tool) => total + JSON.stringify(tool).length + 1,
+        0,
+      )
+      const efficiencyDescriptionCharacters = efficiencyTools.reduce(
+        (total, tool) => total + (tool.description?.length ?? 0),
+        0,
+      )
+      expect(efficiencyCharacters).toBeLessThanOrEqual(26500)
+      expect(efficiencyDescriptionCharacters).toBeLessThanOrEqual(3100)
       expect(
         descriptionCharacters -
           (a2ui?.description?.length ?? 0) -
@@ -294,7 +346,8 @@ it.each([false, true])(
           deploymentDescription -
           dashboardDescriptionCharacters -
           eventDescriptionCharacters -
-          extensionDescription,
+          extensionDescription -
+          efficiencyDescriptionCharacters,
       ).toBeLessThanOrEqual(full ? 13500 : 7500)
       const terminalRename = tools.find((tool) => tool.name === 'terminal_rename')
       expect(terminalRename).toBeDefined()
@@ -515,7 +568,8 @@ it.each([false, true])(
           dashboardCharacters -
           eventCharacters -
           extensionCharacters -
-          workflowToolSchemaCharacters,
+          workflowToolSchemaCharacters -
+          efficiencyCharacters,
       ).toBeLessThanOrEqual(full ? 56000 : 15500)
       expect(
         descriptionCharacters -
@@ -533,6 +587,7 @@ it.each([false, true])(
           dashboardDescriptionCharacters -
           eventDescriptionCharacters -
           extensionDescription -
+          efficiencyDescriptionCharacters -
           automationTools.reduce((total, tool) => total + (tool?.description?.length ?? 0), 0),
       ).toBeLessThanOrEqual(full ? 12900 : 4800)
       expect(tools.map((tool) => tool.name)).toEqual(
@@ -770,7 +825,7 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
   try {
     const fullChars = JSON.stringify(full.tools).length
     const compactChars = JSON.stringify(compact.tools).length
-    expect(compact.tools.length).toBeLessThanOrEqual(19)
+    expect(compact.tools.length).toBeLessThanOrEqual(21)
     expect(compactChars).toBeLessThan(fullChars * 0.35)
     expect(subagentCompact.tools.length).toBeLessThan(compact.tools.length)
     const subagentNames = subagentCompact.tools.map((tool) => tool.name)

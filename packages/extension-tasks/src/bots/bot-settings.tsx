@@ -37,6 +37,7 @@ import { ComposerHarnessControls } from '../chat/composer/composer-harness-contr
 import { taskActionClient, taskRowPatch } from '../list/task-row-actions'
 import { BotMemory } from './bot-memory'
 import { BotRoutines } from './bot-routines'
+import { BotIntelligencePanel } from './bot-intelligence-panel'
 
 type Draft = {
   name: string
@@ -719,6 +720,7 @@ export function BotSettings({
           }}
         />
       )}
+      {section === 'settings' && <BotIntelligencePanel botId={task.id} />}
       {section === 'memory' && <BotMemory key={scope} taskId={task.id} />}
       {section === 'routines' && <BotRoutines taskId={task.id} />}
     </div>

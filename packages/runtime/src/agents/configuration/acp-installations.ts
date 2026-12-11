@@ -236,14 +236,7 @@ async function extractTar(file: string, root: string, signal: AbortSignal) {
         invalidEntry = new Error('Agent archive contains too many entries')
         return false
       }
-      const type =
-        'type' in entry
-          ? entry.type
-          : entry.isDirectory()
-            ? 'Directory'
-            : entry.isSymbolicLink()
-              ? 'SymbolicLink'
-              : 'File'
+      const type = entry.type
       if ((path === '.' || path === './') && type === 'Directory') return true
       try {
         safeArchivePath(root, path)

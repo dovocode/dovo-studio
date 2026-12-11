@@ -289,13 +289,11 @@ export class ProjectBrowser {
       visited >= DIRECTORY_LIMIT
     const skipDisappeared = (error: unknown) => {
       signal?.throwIfAborted()
-      if (
-        !(
-          error instanceof Error &&
-          'code' in error &&
-          (error.code === 'ENOENT' || error.code === 'ENOTDIR')
-        )
-      )
+      if (!(
+        error instanceof Error &&
+        'code' in error &&
+        (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+      ))
         throw error
       result.skippedFiles++
       result.truncated = true

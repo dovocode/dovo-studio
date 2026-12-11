@@ -243,7 +243,7 @@ try {
     for (const mode of ['light', 'dark']) {
       await page.evaluate(async (mode) => {
         document.documentElement.dataset.theme = mode
-        void document.body.offsetHeight
+        document.body.offsetHeight
         await Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
       }, mode)
       await screenshot(`${name}-${mode}`)
@@ -452,13 +452,13 @@ try {
   await screenshot('general-dark')
   await page.evaluate(async () => {
     document.documentElement.dataset.theme = 'light'
-    void document.body.offsetHeight
+    document.body.offsetHeight
     await Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
   })
   await screenshot('general-light')
   await page.evaluate(async () => {
     document.documentElement.dataset.theme = 'dark'
-    void document.body.offsetHeight
+    document.body.offsetHeight
     await Promise.allSettled(document.getAnimations().map((animation) => animation.finished))
   })
   const choose = async (label, option) => {

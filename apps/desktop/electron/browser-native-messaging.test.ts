@@ -16,6 +16,7 @@ const f = vi.hoisted(() => ({ userData: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => f.userData } }))
 const extension: Electron.Extension = {
   id: 'a'.repeat(32),
+  dynamicId: 'a'.repeat(32),
   name: 'Fixture',
   version: '1',
   path: '/managed/fixture',

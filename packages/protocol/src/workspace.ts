@@ -21,6 +21,7 @@ import { subagentSchema } from './conversation/workflow/subagents.js'
 import { agentSecretReferencesSchema } from './tasks/secret-references.js'
 import { botSchema } from './tasks/bots.js'
 import { spendPauseSchema } from './tasks/spend-limit.js'
+import { threadGroupedParentSchema } from './tasks/thread-groups.js'
 import { taskStatusCheckpointSchema } from './tasks/task-checkpoints.js'
 import { maxThreadActions, threadActionSchema } from './tasks/thread-actions.js'
 import { agentTodosSchema } from './conversation/workflow/agent-interactions.js'
@@ -1031,6 +1032,8 @@ export const taskSchema = mutableStruct({
   threadWatches: Schema.optional(mutableArray(threadWatchSummarySchema)),
   /** Navigation provenance, never an authorization or permission grant. */
   spawnParent: Schema.optional(threadParentSchema),
+  /** Explicit reversible parent link grouping a normal thread as a subthread under another thread. */
+  groupedParent: Schema.optional(threadGroupedParentSchema),
   /** Runtime-owned identity of a terminal failure; unchanged by metadata/finalization updates. */
   failureVersion: Schema.optional(maxValue(Schema.String, 64)),
   acknowledgedSubagentFailures: Schema.optional(

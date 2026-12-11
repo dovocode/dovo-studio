@@ -181,7 +181,7 @@ export const harnessProfiles: Record<Provider, HarnessProfile> = {
     note: 'OpenCode runs its own server in the sandbox. It needs network access.',
   },
   pi: {
-    tool: 'npm:@mariozechner/pi-coding-agent',
+    tool: 'npm:@earendil-works/pi-coding-agent',
     executables: ['pi'],
     homes: (env, home) => [
       {

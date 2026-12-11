@@ -11,7 +11,7 @@ import {
   taskInputVisible,
   taskRemoteHumanInputs,
 } from '@dovo/protocol'
-import { View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { Effect } from 'effect'
 import { Text } from '../../ui/content/text'
 import { responses } from '@dovo/protocol'
@@ -214,7 +214,9 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
                 {'Permission request · {value0}{value1}'}
               </InterfaceText>
             </Text>
-            <ApprovalDetails key={item.id} detail={item.detail} />
+            <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
+              <ApprovalDetails key={item.id} detail={item.detail} />
+            </ScrollView>
             <View style={{ borderTopWidth: 1, borderColor: colors.border, paddingTop: 8, gap: 4 }}>
               {[immediate, scoped]
                 .filter((group) => group.length)

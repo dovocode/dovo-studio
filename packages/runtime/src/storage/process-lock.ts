@@ -52,13 +52,11 @@ export function acquireProcessLock(path: string) {
           )
         } catch (cause) {
           // EPERM: the PID belongs to another user's process, never to this runtime.
-          if (
-            !(
-              cause instanceof Error &&
-              'code' in cause &&
-              (cause.code === 'ESRCH' || cause.code === 'EPERM')
-            )
-          )
+          if (!(
+            cause instanceof Error &&
+            'code' in cause &&
+            (cause.code === 'ESRCH' || cause.code === 'EPERM')
+          ))
             throw cause
         }
       unlinkSync(path)

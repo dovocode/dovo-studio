@@ -36,6 +36,7 @@ import { BotEditor } from './bot-editor'
 import { BotResources } from './bot-resources'
 import { BotMemory } from './bot-memory'
 import { BotWakeupsSection } from './bot-wakeups'
+import { BotIntelligenceCard } from './bot-intelligence-card'
 import { useAction } from '../ui/controls/use-action'
 
 export type BotSection = 'settings' | 'mcp' | 'skill' | 'memory' | 'routines'
@@ -388,7 +389,7 @@ function BotSettingsEditor({
                   }
                   disabled={!connected || busy}
                   onPress={() =>
-                    void act(async () => {
+                    act(async () => {
                       const base = bot.lookAround ?? defaultBotLookAroundConfig('UTC')
                       await runClientEffect(
                         callEffect(
@@ -409,7 +410,7 @@ function BotSettingsEditor({
                   label={uiText('Run Look around now')}
                   disabled={!connected || busy || bot.state === 'paused'}
                   onPress={() =>
-                    void act(async () => {
+                    act(async () => {
                       await runClientEffect(
                         callEffect('/api/bots/look-around/run', { id: task.id }, Schema.Unknown),
                       )
@@ -418,6 +419,7 @@ function BotSettingsEditor({
                 />
               </>
             )}
+            <BotIntelligenceCard botId={task.id} />
             <Action
               destructive
               label={uiText('Delete Bot…')}

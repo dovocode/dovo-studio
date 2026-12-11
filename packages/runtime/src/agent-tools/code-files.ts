@@ -25,6 +25,23 @@ const schemas = {
       maxLines: z.number().int().min(1).max(5000).optional(),
     })
     .strict(),
+  read_files: z
+    .object({
+      ...scope,
+      files: z
+        .array(
+          z
+            .object({
+              path,
+              startLine: z.number().int().min(1).optional(),
+              maxLines: z.number().int().min(1).max(2000).optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(20),
+    })
+    .strict(),
   write_file: z
     .object({
       ...scope,
@@ -47,6 +64,26 @@ const schemas = {
       newText: z.string().max(1024 * 1024),
     })
     .strict(),
+  multi_edit: z
+    .object({
+      ...scope,
+      path,
+      edits: z
+        .array(
+          z
+            .object({
+              oldText: z
+                .string()
+                .min(1)
+                .max(256 * 1024),
+              newText: z.string().max(256 * 1024),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(40),
+    })
+    .strict(),
   list_files: z
     .object({
       ...scope,
@@ -59,19 +96,32 @@ const schemas = {
       ...scope,
       query: z.string().min(1).max(256),
       kind: z.enum(['content', 'paths']).optional(),
+      glob: z.string().max(200).optional(),
+      maxMatches: z.number().int().min(1).max(200).optional(),
     })
     .strict(),
 }
 const descriptions = {
   read_file: 'Read a contained text file. Optional line range. Maximum 1 MB.',
+  read_files: 'Batch-read up to 20 contained text file slices in one call.',
   write_file:
     'Create or replace a contained text file. Pass its exact prior contents, or null to create. Uses edit permissions and conflict checks.',
   edit: 'Replace one exact occurrence of oldText in a contained text file. Empty newText deletes it. Missing or repeated text stops the edit.',
+  multi_edit:
+    'Atomically apply up to 40 exact {oldText, newText} replacements to one contained text file.',
   list_files:
     'List one directory in the run checkout or a linked checkout. Returns a bounded page and cursor.',
   search: 'Search file content or paths in the run checkout or an inherited linked checkout.',
 }
-const fileToolName = z.enum(['read_file', 'write_file', 'edit', 'list_files', 'search'])
+const fileToolName = z.enum([
+  'read_file',
+  'read_files',
+  'write_file',
+  'edit',
+  'multi_edit',
+  'list_files',
+  'search',
+])
 export const codeFileTools = fileToolName.options.map((name) => ({
   source: 'harness',
   origin: 'studio-equivalent',
@@ -136,7 +186,66 @@ export async function codeFileCall(
       ? s.projectFiles.pathSearch(root, args.query, plain)
       : s.projectFiles.contentSearch(root, args.query, plain, signal))
     check()
+    if (args.glob || args.maxMatches) {
+      const globSuffix = args.glob?.replace(/^\*\*\/|\*/g, '').toLowerCase()
+      if ('matches' in result && Array.isArray(result.matches)) {
+        const filtered = globSuffix
+          ? result.matches.filter((m) => m.path.toLowerCase().includes(globSuffix))
+          : result.matches
+        return {
+          ...result,
+          matches: args.maxMatches ? filtered.slice(0, args.maxMatches) : filtered,
+        }
+      }
+      if ('files' in result && Array.isArray(result.files)) {
+        const filtered = globSuffix
+          ? result.files.filter((f) => f.toLowerCase().includes(globSuffix))
+          : result.files
+        return {
+          ...result,
+          files: args.maxMatches ? filtered.slice(0, args.maxMatches) : filtered,
+        }
+      }
+    }
     return result
+  }
+  if (key === 'read_files') {
+    const batchArgs = schemas.read_files.parse(input)
+    const results = []
+    for (const item of batchArgs.files) {
+      try {
+        const { handle } = await openContainedPreview(root, item.path)
+        try {
+          if ((await handle.stat()).size > 1024 * 1024) {
+            results.push({ path: item.path, error: 'Text file exceeds 1 MB' })
+            continue
+          }
+          const bytes = await readBoundedFile(handle, 1024 * 1024)
+          if (!isUtf8(bytes)) {
+            results.push({ path: item.path, error: 'Not a UTF-8 text file' })
+            continue
+          }
+          const contents = bytes.toString('utf8')
+          const lines = contents.split('\n')
+          const start = item.startLine ?? 1
+          results.push({
+            path: item.path,
+            startLine: start,
+            totalLines: lines.length,
+            contents: lines.slice(start - 1, start - 1 + (item.maxLines ?? 200)).join('\n'),
+          })
+        } finally {
+          await handle.close()
+        }
+      } catch (err) {
+        results.push({
+          path: item.path,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+    check()
+    return { files: results }
   }
   if (key === 'read_file') {
     const args = schemas.read_file.parse(input)
@@ -201,7 +310,9 @@ export async function codeFileCall(
   const change =
     key === 'edit'
       ? { kind: 'edit' as const, args: schemas.edit.parse(input) }
-      : { kind: 'write' as const, args: schemas.write_file.parse(input) }
+      : key === 'multi_edit'
+        ? { kind: 'multi_edit' as const, args: schemas.multi_edit.parse(input) }
+        : { kind: 'write' as const, args: schemas.write_file.parse(input) }
   const policy = effectivePermissionPolicy(grant.permissions)
   if (grant.readOnly || policy.readOnly || link?.access === 'read-only')
     throw new HttpError(403, 'File edits are disabled in this scope')
@@ -209,14 +320,17 @@ export async function codeFileCall(
     if (text.includes('\0') || Buffer.byteLength(text) > 1024 * 1024)
       throw new HttpError(413, 'Choose a text file up to 1 MB')
   }
-  checkContents(change.kind === 'edit' ? change.args.newText : change.args.contents)
+  if (change.kind === 'edit') checkContents(change.args.newText)
+  else if (change.kind === 'multi_edit') {
+    for (const item of change.args.edits) checkContents(item.newText)
+  } else checkContents(change.args.contents)
   const filename = await safeFile(root, change.args.path)
   if (
     policy.approvalPolicy !== 'never' &&
     !policy.autoAcceptEdits &&
     (await s.approvals.request(
       grant.taskId,
-      change.kind === 'edit' ? 'Code mode edit file' : 'Code mode write file',
+      change.kind === 'write' ? 'Code mode write file' : 'Code mode edit file',
       JSON.stringify(change.args),
       signal,
     )) === 'deny'
@@ -276,6 +390,20 @@ export async function codeFileCall(
                     'oldText must occur exactly once. Read the file and use more context.',
                   )
                 contents = current.slice(0, match) + newText + current.slice(match + oldText.length)
+                checkContents(contents)
+              } else if (change.kind === 'multi_edit') {
+                let next = current
+                for (let idx = 0; idx < change.args.edits.length; idx++) {
+                  const { oldText, newText } = change.args.edits[idx]!
+                  const match = next.indexOf(oldText)
+                  if (match < 0 || next.includes(oldText, match + 1))
+                    throw new HttpError(
+                      409,
+                      `multi_edit[${idx}]: oldText must occur exactly once. Read the file and use more context.`,
+                    )
+                  next = next.slice(0, match) + newText + next.slice(match + oldText.length)
+                }
+                contents = next
                 checkContents(contents)
               } else {
                 if (current !== change.args.expectedContents)

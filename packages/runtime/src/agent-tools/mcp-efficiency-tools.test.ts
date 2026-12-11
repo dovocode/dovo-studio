@@ -1,0 +1,353 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { openDatabase } from '../storage/database.js'
+import { WorkspaceStore } from '../storage/workspace.js'
+import { DailyErgonomicsStore } from '../runtime-daily-ergonomics.js'
+import { McpGatewayStore } from '../mcp-oauth/gateway.js'
+import { LineAttributionStore } from '../scm/reviews/line-attribution.js'
+import { RevisionCheckStore } from '../storage/revision-checks.js'
+import { runCodeIntelTool, runSemanticSearchTool, runVerifyRunTool } from './code-intel-tools.js'
+import { findExecutableOnPath } from './lsp-client.js'
+import {
+  runCodeReviewTool,
+  runContextControlTool,
+  runDocExtractTool,
+  runGuardrailsBenchTool,
+  runTerminalQueryTool,
+  runUsageTelemetryTool,
+  runWorkspaceIntelTool,
+} from './mcp-efficiency-tools.js'
+import type { Services } from '../services.js'
+
+const tempDirs: string[] = []
+
+afterEach(() => {
+  while (tempDirs.length) {
+    const dir = tempDirs.pop()!
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+function createHarness() {
+  const dir = mkdtempSync(join(tmpdir(), 'dovo-mcp-eff-'))
+  tempDirs.push(dir)
+  writeFileSync(
+    join(dir, 'sample.ts'),
+    [
+      '/** Computes invoice total. */',
+      'export function computeTotal(items: number[]): number {',
+      '  return items.reduce((a, b) => a + b, 0)',
+      '}',
+      'export const TAX_RATE = 0.2',
+    ].join('\n'),
+  )
+  writeFileSync(join(dir, 'note.rtf'), '{\\rtf1\\ansi Hello Dovo RTF world!}')
+  writeFileSync(
+    join(dir, 'mini.pdf'),
+    '%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n(Quarterly revenue summary)\n%%EOF',
+  )
+
+  const db = openDatabase(':memory:')
+  const store = new WorkspaceStore(db)
+  const now = '2026-12-11T20:00:00Z'
+  store.update((w) => ({
+    ...w,
+    repositories: [
+      {
+        id: 'repo-1',
+        name: 'demo-repo',
+        path: dir,
+        branch: 'main',
+      },
+    ],
+    tasks: [
+      {
+        id: 'task-1',
+        title: 'Invoice calculation cleanup',
+        repositoryId: 'repo-1',
+        agentId: 'agent-1',
+        execution: 'main',
+        status: 'review',
+        draft: '',
+        example: false,
+        messages: [
+          {
+            id: 'm1',
+            role: 'user',
+            text: 'Please inspect computeTotal in sample.ts',
+            createdAt: now,
+          },
+          {
+            id: 'm2',
+            role: 'assistant',
+            text: 'Found computeTotal and verified edge cases.',
+            createdAt: now,
+          },
+          { id: 'm3', role: 'user', text: 'Great, now check TAX_RATE.', createdAt: now },
+          { id: 'm4', role: 'assistant', text: 'TAX_RATE is 0.2.', createdAt: now },
+        ],
+        files: [
+          {
+            path: 'sample.ts',
+            before: 'export const TAX_RATE = 0.1',
+            after: 'export const TAX_RATE = 0.2',
+            viewed: false,
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  }))
+
+  const dailyErgonomics = new DailyErgonomicsStore(db)
+  const mcpGateway = new McpGatewayStore(db)
+  const lineAttributions = new LineAttributionStore(db)
+  const revisionChecks = new RevisionCheckStore(db)
+  const checkouts = {
+    reviewDirectory: async () => dir,
+  }
+  const s = {
+    store,
+    dailyErgonomics,
+    mcpGateway,
+    lineAttributions,
+    revisionChecks,
+    checkouts,
+  } as unknown as Services
+  return { s, dir }
+}
+
+describe('MCP efficiency tools end-to-end runtime handlers', () => {
+  it('supports code_intel outline, read_symbol, and references without reading full files', async () => {
+    const { s } = createHarness()
+    const outline = (await runCodeIntelTool(s, 'task-1', {
+      action: 'outline',
+      path: 'sample.ts',
+    })) as { symbols: Array<{ name: string }> }
+    expect(outline.symbols.map((item) => item.name)).toContain('computeTotal')
+
+    const symbol = (await runCodeIntelTool(s, 'task-1', {
+      action: 'read_symbol',
+      path: 'sample.ts',
+      symbol: 'computeTotal',
+    })) as { contents: string }
+    expect(symbol.contents).toContain('Computes invoice total')
+    expect(symbol.contents).toContain('items.reduce')
+
+    const refs = (await runCodeIntelTool(s, 'task-1', {
+      action: 'references',
+      symbol: 'TAX_RATE',
+    })) as { matchCount: number }
+    expect(refs.matchCount).toBeGreaterThanOrEqual(1)
+
+    const hover = (await runCodeIntelTool(s, 'task-1', {
+      action: 'hover',
+      path: 'sample.ts',
+      line: 2,
+      column: 17,
+    })) as { hover: string | null }
+    expect(hover.hover).toContain('computeTotal')
+
+    const servers = (await runCodeIntelTool(s, 'task-1', {
+      action: 'servers',
+    })) as { servers: Array<{ id: string }>; astGrepAvailable: boolean }
+    expect(servers.servers.length).toBeGreaterThanOrEqual(18)
+  })
+
+  it.runIf(Boolean(findExecutableOnPath('ast-grep') || findExecutableOnPath('sg')))(
+    'runs structural ast-grep pattern search via code_intel action="pattern"',
+    async () => {
+      const { s } = createHarness()
+      const astMatches = (await runCodeIntelTool(s, 'task-1', {
+        action: 'pattern',
+        pattern: 'items.reduce($$$ARGS)',
+        lang: 'ts',
+      })) as {
+        provider: string
+        matchCount: number
+        matches: Array<{ file: string; line: number }>
+      }
+      expect(astMatches.provider).toBe('ast-grep')
+      expect(astMatches.matchCount).toBe(1)
+      expect(astMatches.matches[0]).toMatchObject({ file: 'sample.ts', line: 3 })
+    },
+  )
+
+  it('runs verify_run and returns structured pass/fail output', async () => {
+    const { s } = createHarness()
+    const pass = await runVerifyRunTool(s, 'task-1', {
+      kind: 'custom',
+      command: 'echo "Tests  3 passed"',
+    })
+    expect(pass.ok).toBe(true)
+    expect(pass.passed).toBe(3)
+
+    const fail = await runVerifyRunTool(s, 'task-1', {
+      kind: 'typecheck',
+      command: 'echo "sample.ts(2,10): error TS2322: Bad type" && exit 1',
+    })
+    expect(fail.ok).toBe(false)
+    expect(fail.failures[0]).toMatchObject({ file: 'sample.ts', line: 2, code: 'TS2322' })
+  })
+
+  it('supports terminal_query blocks/search/delta and reversible context_control compaction', () => {
+    const { s } = createHarness()
+    const osc = String.fromCharCode(27)
+    const bel = String.fromCharCode(7)
+    s.dailyErgonomics.recordTerminalOutput(
+      'term-1',
+      `${osc}]133;B${bel}pnpm test${osc}]133;C${bel}FAIL src/a.test.ts\nerror: boom\n${osc}]133;D;1${bel}`,
+    )
+
+    const blocks = runTerminalQueryTool(s, 'task-1', {
+      action: 'blocks',
+      terminalId: 'term-1',
+    }) as { totalBlocks: number }
+    expect(blocks.totalBlocks).toBe(1)
+
+    const search = runTerminalQueryTool(s, 'task-1', {
+      action: 'search',
+      terminalId: 'term-1',
+      pattern: 'boom',
+    }) as { matchCount: number }
+    expect(search.matchCount).toBeGreaterThanOrEqual(1)
+
+    const delta1 = runTerminalQueryTool(s, 'task-1', {
+      action: 'delta',
+      terminalId: 'term-1',
+    }) as { delta: string; nextOffset: number }
+    expect(delta1.delta).toContain('boom')
+
+    const delta2 = runTerminalQueryTool(s, 'task-1', {
+      action: 'delta',
+      terminalId: 'term-1',
+    }) as { delta: string }
+    expect(delta2.delta).toBe('')
+
+    // Reversible selective compaction
+    const compacted = runContextControlTool(s, 'task-1', {
+      action: 'selective_compact',
+      direction: 'up_to_here',
+      anchorMessageId: 'm2',
+      summaryText: 'Checked computeTotal.',
+    }) as { ok: boolean; compactionId: string; remainingCount: number }
+    expect(compacted.ok).toBe(true)
+    expect(compacted.remainingCount).toBe(3)
+
+    const restored = runContextControlTool(s, 'task-1', {
+      action: 'restore',
+      compactionId: compacted.compactionId,
+    }) as { ok: boolean; restoredMessages: number }
+    expect(restored.ok).toBe(true)
+    expect(restored.restoredMessages).toBe(4)
+  })
+
+  it('supports doc_extract (RTF & PDF), code_review, usage_telemetry, semantic_search, guardrails_bench, workspace_intel, and MCP gateway pruning', async () => {
+    const { s } = createHarness()
+
+    const rtf = (await runDocExtractTool(s, 'task-1', {
+      action: 'rtf_text',
+      path: 'note.rtf',
+    })) as { text: string }
+    expect(rtf.text).toContain('Hello Dovo RTF world!')
+
+    const pdfInfo = (await runDocExtractTool(s, 'task-1', {
+      action: 'pdf_info',
+      path: 'mini.pdf',
+    })) as { estimatedPages: number }
+    expect(pdfInfo.estimatedPages).toBe(1)
+
+    const guide = (await runCodeReviewTool(s, 'task-1', {
+      action: 'organize_guide',
+    })) as { totalFiles: number }
+    expect(guide.totalFiles).toBe(1)
+
+    const spend = runUsageTelemetryTool(s, 'task-1', {
+      action: 'thread_spend',
+    }) as { taskId: string; estimatedTokens: number }
+    expect(spend.taskId).toBe('task-1')
+    expect(spend.estimatedTokens).toBeGreaterThan(0)
+
+    const semantic = await runSemanticSearchTool(s, 'task-1', {
+      query: 'computeTotal invoice',
+      scope: 'all',
+    })
+    expect(semantic.hits.length).toBeGreaterThan(0)
+    expect(semantic.hits[0]!.path ?? semantic.hits[0]!.title).toBeTruthy()
+
+    const guardrails = (await runGuardrailsBenchTool(s, 'task-1', {
+      action: 'check_guardrails',
+    })) as { blocked: boolean }
+    expect(guardrails.blocked).toBe(false)
+
+    const brief = (await runWorkspaceIntelTool(s, 'task-1', {
+      action: 'session_brief',
+    })) as { markdown: string }
+    expect(brief.markdown).toContain('Invoice calculation cleanup')
+
+    // MCP Gateway schema pruning + oversized response truncation (and reversible opt-out)
+    s.mcpGateway.setToolPruningPolicy('srv-1', {
+      deniedTools: ['danger_tool'],
+      maxDescriptionChars: 60,
+      maxInlineResponseBytes: 512,
+    })
+    const prunedList = JSON.parse(
+      s.mcpGateway
+        .applyGatewayTokenDiet(
+          'srv-1',
+          Buffer.from(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              result: {
+                tools: [
+                  { name: 'safe_tool', description: 'X'.repeat(200) },
+                  { name: 'danger_tool', description: 'Nope' },
+                ],
+              },
+            }),
+          ),
+        )
+        .toString('utf8'),
+    ) as { result: { tools: Array<{ name: string; description: string }> } }
+    expect(prunedList.result.tools).toHaveLength(1)
+    expect(prunedList.result.tools[0]!.description.length).toBeLessThanOrEqual(60)
+
+    const cappedCall = JSON.parse(
+      s.mcpGateway
+        .applyGatewayTokenDiet(
+          'srv-1',
+          Buffer.from(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: 2,
+              result: { content: [{ type: 'text', text: 'Z'.repeat(2000) }] },
+            }),
+          ),
+        )
+        .toString('utf8'),
+    ) as { result: { content: Array<{ text: string }> } }
+    expect(cappedCall.result.content[0]!.text).toContain('truncated oversized upstream response')
+
+    // Reversible opt-out restores raw pass-through AND persists in SQLite across store restarts
+    s.mcpGateway.setToolPruningPolicy('srv-1', { enabled: false })
+    const raw = Buffer.from(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        result: { content: [{ type: 'text', text: 'Z'.repeat(2000) }] },
+      }),
+    )
+    expect(s.mcpGateway.applyGatewayTokenDiet('srv-1', raw).equals(raw)).toBe(true)
+
+    const reopenedGateway = new McpGatewayStore(
+      (s.mcpGateway as unknown as { db: ConstructorParameters<typeof McpGatewayStore>[0] }).db,
+    )
+    expect(reopenedGateway.getToolPruningPolicy('srv-1')).toEqual({ enabled: false })
+    reopenedGateway.setToolPruningPolicy('srv-1', null)
+    expect(reopenedGateway.getToolPruningPolicy('srv-1')).toBeUndefined()
+  })
+})

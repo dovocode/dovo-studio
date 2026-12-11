@@ -4,7 +4,14 @@ import { botScope } from './bots/bot-scope'
 import type { WorkspaceControls } from './chat/composer/composer-workspace'
 import type { SelectRemoteProject } from './chat/composer/composer-project'
 import type { CodeFinding } from '@dovo/protocol'
-import { randomUUID, checkpointFileCount, automaticChangesFileCount } from '@dovo/protocol'
+import {
+  randomUUID,
+  checkpointFileCount,
+  automaticChangesFileCount,
+  pushMruThread,
+  stepMruIndex,
+} from '@dovo/protocol'
+import { MruThreadSwitcherOverlay } from './chat/daily-ergonomics-ui'
 import { forgePullTarget, pullRepositoryIdentity } from '@dovo/protocol'
 import { FloatingPreview, type PreviewPlacement } from './detail/floating-preview'
 import { ResizableSidebar } from './detail/resizable-sidebar'
@@ -806,6 +813,9 @@ export default function TasksView({
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [choosingProject, setChoosingProject] = useApplicationState(false)
+  const [mruOpen, setMruOpen] = useState(false)
+  const [mruIndex, setMruIndex] = useState(0)
+  const [mruHistory, setMruHistory] = useState<string[]>([])
   const [projectQuery, setProjectQuery] = useApplicationState('')
   const [suggestedProject, setSuggestedProject] = useApplicationState('')
   const mounted = useRef(true)
@@ -1452,28 +1462,37 @@ export default function TasksView({
         return run(() =>
           current.selectSurface(current.surface === 'changes' ? 'chat' : 'changes', true),
         )
-      // Ctrl+Tab, ⌘⇧]/⌘⇧[, and Alt+Up/Down move through the visible thread list.
+      // Ctrl+Tab opens the interactive MRU thread switcher; ⌘⇧]/⌘⇧[ and Alt+Up/Down move linearly.
+      const isCtrlTab = e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab'
+      if (isCtrlTab) {
+        const entries = order.current
+        if (!entries.length) return
+        e.preventDefault()
+        const delta = e.shiftKey ? -1 : 1
+        setMruOpen((wasOpen) => {
+          if (!wasOpen) {
+            setMruIndex(stepMruIndex(0, Math.min(entries.length, 16), delta))
+            return true
+          }
+          setMruIndex((idx) => stepMruIndex(idx, Math.min(entries.length, 16), delta))
+          return true
+        })
+        return
+      }
       const step =
-        e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab'
-          ? e.shiftKey
-            ? -1
-            : 1
-          : mod &&
-              e.shiftKey &&
-              !e.altKey &&
-              (e.code === 'BracketRight' || e.code === 'BracketLeft')
-            ? e.code === 'BracketRight'
+        mod && e.shiftKey && !e.altKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')
+          ? e.code === 'BracketRight'
+            ? 1
+            : -1
+          : e.altKey &&
+              !e.metaKey &&
+              !e.ctrlKey &&
+              !e.shiftKey &&
+              (e.key === 'ArrowDown' || e.key === 'ArrowUp')
+            ? e.key === 'ArrowDown'
               ? 1
               : -1
-            : e.altKey &&
-                !e.metaKey &&
-                !e.ctrlKey &&
-                !e.shiftKey &&
-                (e.key === 'ArrowDown' || e.key === 'ArrowUp')
-              ? e.key === 'ArrowDown'
-                ? 1
-                : -1
-              : 0
+            : 0
       if (step) {
         const entries = order.current
         if (!entries.length) return
@@ -1513,6 +1532,25 @@ export default function TasksView({
   const selectedKey = task
     ? taskCollectionKey(activeRuntimeId, task.id)
     : (temporaryEntry?.key ?? '')
+  useEffect(() => {
+    if (!selectedKey) return
+    setMruHistory((prev) => pushMruThread(prev, selectedKey, 16))
+  }, [selectedKey])
+  const mruItems = useMemo(() => {
+    const byKey = new Map(order.current.map((entry) => [entry.key, entry]))
+    const orderedKeys = [
+      ...mruHistory.filter((key) => byKey.has(key)),
+      ...order.current.map((entry) => entry.key).filter((key) => !mruHistory.includes(key)),
+    ].slice(0, 16)
+    return orderedKeys.map((key) => {
+      const entry = byKey.get(key)!
+      return {
+        id: entry.key,
+        title: entry.task.title || entry.task.id,
+        status: entry.task.status,
+      }
+    })
+  }, [mruHistory, mruOpen])
   const renderThread = (
     currentTask: Task,
     workspaceControls?: WorkspaceControls,
@@ -2760,6 +2798,18 @@ export default function TasksView({
           />
         </Suspense>
       )}
+      <MruThreadSwitcherOverlay
+        open={mruOpen}
+        items={mruItems}
+        selectedIndex={mruIndex}
+        onStep={setMruIndex}
+        onClose={() => setMruOpen(false)}
+        onSelect={(key) => {
+          setMruOpen(false)
+          const entry = order.current.find((item) => item.key === key)
+          if (entry) selectTask(entry)
+        }}
+      />
     </>
   )
 }

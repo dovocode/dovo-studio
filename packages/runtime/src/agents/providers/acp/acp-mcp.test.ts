@@ -23,6 +23,8 @@ function context(signal = new AbortController().signal) {
     protocolVersion: MCP_PROTOCOL_VERSION,
     clientCapabilities: {},
     clientInfo: undefined,
+    sessionId: undefined,
+    toolCallId: undefined,
     envelopeMeta: undefined,
     signal,
     notify: vi.fn<McpOperationContext['notify']>(async () => {}),

@@ -77,13 +77,11 @@ export async function detectCua(command: string) {
         await access(candidate, process.platform === 'win32' ? constants.F_OK : constants.X_OK)
         if ((await stat(candidate)).isFile()) return candidate
       } catch (error) {
-        if (
-          !(
-            error instanceof Error &&
-            'code' in error &&
-            ['ENOENT', 'ENOTDIR', 'EACCES'].includes(String(error.code))
-          )
-        )
+        if (!(
+          error instanceof Error &&
+          'code' in error &&
+          ['ENOENT', 'ENOTDIR', 'EACCES'].includes(String(error.code))
+        ))
           throw error
       }
     }

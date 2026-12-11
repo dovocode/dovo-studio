@@ -76,6 +76,8 @@ import { SpendPauseNotice } from './spend-pause-notice'
 import { QuotaResumeNotice } from './quota-resume-notice'
 import { LinkedProjects } from './linked-projects'
 import { RenameThread } from './rename-thread'
+import { MobileSubthreadLinkBanner } from '../daily-ergonomics-mobile'
+import { MobilePowerBar } from '../mobile-power-bar'
 import { useTaskLifecycle } from './use-task-lifecycle'
 import {
   AccessibilityInfo,
@@ -1716,6 +1718,38 @@ function TaskDetailContent({
                     <QuotaResumeNotice task={task} />
                   )}
                   <SpendPauseNotice task={task} />
+                  {task.groupedParent && snapshot?.threadParentLinkingSupported && (
+                    <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+                      <MobileSubthreadLinkBanner
+                        parentTitle={
+                          snapshot.workspace.tasks.find(
+                            (candidate) => candidate.id === task.groupedParent?.threadId,
+                          )?.title ?? task.groupedParent.threadId
+                        }
+                        label={task.groupedParent.label}
+                        disabled={!connected}
+                        borderColor={colors.border}
+                        textColor={colors.muted}
+                        accentColor={colors.accent}
+                        onUnlink={() => {
+                          if (!connected) return
+                          void Effect.runPromise(
+                            callEffect(
+                              '/api/tasks/group-parent/unlink',
+                              { taskIds: [task.id] },
+                              Schema.Unknown,
+                            ),
+                          ).catch(() => {})
+                        }}
+                      />
+                    </View>
+                  )}
+                  <MobilePowerBar
+                    task={task}
+                    snapshot={snapshot}
+                    connected={connected}
+                    callEffect={callEffect}
+                  />
                   <TaskQuestions taskId={task.id} questionId={questionId} />
                   {focused && pane === 'chat' && <TaskSecureInputs taskId={task.id} />}
                   {(budget.tokenExceeded || budget.timeExceeded) && (

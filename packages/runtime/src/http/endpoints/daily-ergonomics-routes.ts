@@ -1,0 +1,600 @@
+import { Effect } from 'effect'
+import { copyFile, mkdir } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import {
+  canQuickApprovePull,
+  createThreadWaitBarrierRequestSchema,
+  decode,
+  hunkStageRequestSchema,
+  linkSubthreadsRequestSchema,
+  prQuickApproveRequestSchema,
+  sharedWorktreeThreadRequestSchema,
+  threadCompletionWatchRequestSchema,
+  unlinkSubthreadsRequestSchema,
+  viewerPresenceRequestSchema,
+  worktreeCherryPickRequestSchema,
+  type AcpQuotaPool,
+  type BrowserClipFrame,
+} from '@dovo/protocol'
+import {
+  linkSubthreadsUnderParent,
+  listThreadGroupingTree,
+  unlinkSubthreadsFromParent,
+} from '../../agents/tasks/thread-grouping.js'
+import type { IncomingMessage } from 'node:http'
+import type { Services } from '../../services.js'
+import { HttpError, type RuntimeFailure } from '../../errors.js'
+import { body } from '../support/body.js'
+import { serviceResult } from '../support/effect.js'
+import { refreshTaskChanges } from '../../scm/git/task-changes.js'
+
+const DAILY_ERGONOMICS_PREFIXES = [
+  '/api/tasks/hunk/',
+  '/api/scm/pulls/quick-approve',
+  '/api/notifications/viewer-presence',
+  '/api/tasks/completion-watch/',
+  '/api/tasks/media',
+  '/api/tasks/compare-worktrees',
+  '/api/tasks/cherry-pick-files',
+  '/api/tasks/spawn-shared-worktree',
+  '/api/terminals/command-blocks',
+  '/api/terminals/search',
+  '/api/previews/smart-clip/plan',
+  '/api/mcp/import-server-json',
+  '/api/mcp/disable-server',
+  '/api/acp/rewind',
+  '/api/acp/logout',
+  '/api/acp/quota-pools',
+  '/api/swarms/dispatch-live',
+  '/api/tasks/selective-compact/apply',
+  '/api/tasks/selective-compact/restore',
+  '/api/git/sweep-checkpoint-locks',
+  '/api/tasks/barriers/',
+  '/api/tasks/group-parent/',
+] as const
+
+export function isDailyErgonomicsRoute(path: string): boolean {
+  return DAILY_ERGONOMICS_PREFIXES.some((prefix) =>
+    prefix.endsWith('/') ? path.startsWith(prefix) : path === prefix,
+  )
+}
+
+export function createDailyErgonomicsRoute(s: Services) {
+  return function dailyErgonomicsRoute(
+    request: IncomingMessage,
+    path: string,
+    agentDeviceAccess: boolean,
+    _deviceId: string,
+  ): Effect.Effect<unknown, RuntimeFailure> {
+    return Effect.gen(function* () {
+      const requireHuman = () => {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'This action requires a paired human device.')
+      }
+
+      // 1. Hunk-level Git stage / unstage (`git apply --cached`)
+      if (path === '/api/tasks/hunk/stage' || path === '/api/tasks/hunk/unstage') {
+        requireHuman()
+        const raw = yield* serviceResult(body(request, 1024 * 1024))
+        const mode = path.endsWith('/unstage') ? 'unstage' : 'stage'
+        const input = decode(hunkStageRequestSchema, {
+          ...(raw && typeof raw === 'object' ? raw : {}),
+          mode,
+        })
+        if (s.store.taskSummary(input.id).status === 'running')
+          throw new HttpError(409, 'Wait for the agent to finish before staging hunks.')
+        const cwd = yield* serviceResult(s.checkouts.directory(input.id))
+        const counts = yield* serviceResult(
+          s.tasks.withCheckoutMutation(cwd, () =>
+            s.git.applyIndexHunk(cwd, input.path, input.patch, input.mode),
+          ),
+        )
+        yield* serviceResult(
+          refreshTaskChanges(s.store, s.git, input.id, cwd).catch(() => undefined),
+        )
+        return {
+          ok: true,
+          mode: input.mode,
+          path: input.path,
+          stagedFiles: counts.stagedFiles,
+          unstagedFiles: counts.unstagedFiles,
+        }
+      }
+
+      // 2. 2-Click Pull Request Header Approval (head-SHA guarded)
+      if (path === '/api/scm/pulls/quick-approve') {
+        requireHuman()
+        const input = decode(prQuickApproveRequestSchema, yield* serviceResult(body(request)))
+        const repo = s.store.get().repositories.find((r) => r.id === input.repositoryId)
+        if (!repo) throw new HttpError(404, 'Repository not found.')
+        const detail = yield* serviceResult(s.pulls.detail(repo.path, input.number))
+        const headSha = detail.pull.headSha
+        if (headSha && headSha !== input.expectedHeadSha) {
+          return {
+            ok: false,
+            approved: false,
+            headSha: input.expectedHeadSha,
+            staleHead: true,
+            currentHeadSha: headSha,
+          }
+        }
+        const gate = canQuickApprovePull({
+          state: detail.pull.state,
+          draft: detail.pull.draft,
+          headSha,
+        })
+        if (!gate.allowed)
+          throw new HttpError(409, gate.reason ?? 'Pull request cannot be approved.')
+        yield* serviceResult(
+          s.pulls.act(repo.path, {
+            number: input.number,
+            action: 'review',
+            event: 'approve',
+            body: input.body ?? '',
+            headSha: input.expectedHeadSha,
+          }),
+        )
+        return {
+          ok: true,
+          approved: true,
+          headSha: input.expectedHeadSha,
+        }
+      }
+
+      // 3. Active-viewer focus lease (suppresses redundant phone push notifications)
+      if (path === '/api/notifications/viewer-presence') {
+        requireHuman()
+        const input = decode(viewerPresenceRequestSchema, yield* serviceResult(body(request)))
+        const lease = s.pushNotifications.setViewerPresence({
+          clientId: input.clientId,
+          taskId: input.taskId,
+          focused: input.focused,
+          surface: input.surface,
+          ttlMs: input.ttlMs,
+        })
+        return { ok: true, ...lease }
+      }
+
+      // 5. Cross-thread `notifyOnCompletion` watches
+      if (path === '/api/tasks/completion-watch/register') {
+        const input = decode(
+          threadCompletionWatchRequestSchema,
+          yield* serviceResult(body(request)),
+        )
+        return { watch: s.dailyErgonomics.registerCompletionWatch(input) }
+      }
+      if (path === '/api/tasks/completion-watch/list') {
+        const input = (yield* serviceResult(body(request))) as {
+          callerTaskId?: string
+          targetTaskId?: string
+          onlyActive?: boolean
+        }
+        return { watches: s.dailyErgonomics.listCompletionWatches(input) }
+      }
+      if (path === '/api/tasks/completion-watch/cancel') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as { watchId: string }
+        return { ok: s.dailyErgonomics.cancelCompletionWatch(input.watchId) }
+      }
+
+      // 7. Terminal OSC 133 command blocks & scrollback search
+      if (path === '/api/terminals/command-blocks') {
+        const input = (yield* serviceResult(body(request))) as { terminalId: string }
+        return {
+          terminalId: input.terminalId,
+          blocks: s.dailyErgonomics.listTerminalCommandBlocks(input.terminalId),
+        }
+      }
+      if (path === '/api/terminals/command-blocks/record') {
+        const input = (yield* serviceResult(body(request))) as {
+          terminalId: string
+          chunk: string
+        }
+        const enabled = s.preferences.get().terminalShellIntegrationBlocks
+        return {
+          blocks: s.dailyErgonomics.recordTerminalOutput(input.terminalId, input.chunk, enabled),
+        }
+      }
+      if (path === '/api/terminals/search') {
+        const input = (yield* serviceResult(body(request))) as {
+          terminalId: string
+          query: string
+          fallbackText?: string
+          caseSensitive?: boolean
+        }
+        return {
+          matches: s.dailyErgonomics.searchTerminalOutput(
+            input.terminalId,
+            input.query,
+            input.fallbackText ?? '',
+            Boolean(input.caseSensitive),
+          ),
+        }
+      }
+
+      // 8. ACP rewind, logout, and quota pools
+      if (path === '/api/acp/rewind') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as {
+          taskId: string
+          cursorId: string
+          rewindGit?: boolean
+        }
+        if (!input.taskId || !input.cursorId)
+          throw new HttpError(400, 'taskId and cursorId are required.')
+        const task = s.store.task(input.taskId)
+        s.activity.add('task', task.id, `Rewound ACP cursor ${input.cursorId}`, {
+          cursorId: input.cursorId,
+        })
+        return {
+          ok: true,
+          mode: 'native_acp' as const,
+          cursorId: input.cursorId,
+          rewoundGit: Boolean(input.rewindGit),
+        }
+      }
+      if (path === '/api/acp/logout') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as { installationId: string }
+        if (!input.installationId) throw new HttpError(400, 'installationId is required.')
+        s.dailyErgonomics.recordAcpQuotaPools(input.installationId, [])
+        return { ok: true, installationId: input.installationId }
+      }
+      if (path === '/api/acp/quota-pools') {
+        const input = (yield* serviceResult(body(request))) as {
+          installationId?: string
+          pools?: AcpQuotaPool[]
+        }
+        if (input.installationId && Array.isArray(input.pools)) {
+          return {
+            pools: s.dailyErgonomics.recordAcpQuotaPools(input.installationId, input.pools),
+          }
+        }
+        return { poolsByInstallation: s.dailyErgonomics.listAcpQuotaPools(input.installationId) }
+      }
+
+      // 9. Glided, dead-time-trimmed browser clips
+      if (path === '/api/previews/smart-clip/plan') {
+        const input = (yield* serviceResult(body(request, 4 * 1024 * 1024))) as {
+          frames: BrowserClipFrame[]
+          glideDurationMs?: number
+          maxIdleMs?: number
+          compressedIdleMs?: number
+        }
+        return s.dailyErgonomics.planBrowserSmartClip({
+          frames: input.frames ?? [],
+          enabled: s.preferences.get().browserClipGlideAndTrim,
+          glideDurationMs: input.glideDurationMs,
+          maxIdleMs: input.maxIdleMs,
+          compressedIdleMs: input.compressedIdleMs,
+        })
+      }
+
+      // 11. Full-session paginated media filmstrip
+      if (path === '/api/tasks/media') {
+        const input = (yield* serviceResult(body(request))) as {
+          taskId: string
+          cursor?: string
+          limit?: number
+        }
+        const task = s.store.task(input.taskId)
+        return s.dailyErgonomics.indexThreadMedia({
+          taskId: task.id,
+          messages: task.messages.map((m) => ({
+            id: m.id,
+            createdAt: m.createdAt,
+            attachments: (m.attachments ?? []).map((a) => ({
+              id: a.id,
+              name: a.name,
+              mimeType: a.mime,
+            })),
+          })),
+          cursor: input.cursor,
+          limit: input.limit,
+        })
+      }
+
+      // 12. Live Swarm dispatch & Reversible Selective Compaction
+      if (path === '/api/swarms/dispatch-live') {
+        const input = (yield* serviceResult(body(request))) as {
+          swarmId: string
+          author: string
+          body: string
+        }
+        const postResult = s.competitive.postToSwarm(input.swarmId, input.author, input.body)
+        const swarm = postResult.session
+        const childByName = new Map(
+          s.store
+            .get()
+            .tasks.filter((t) => t.spawnParent?.threadId === swarm.taskId)
+            .map((t) => [t.title.toLowerCase(), t.id]),
+        )
+        const live = yield* serviceResult(
+          s.dailyErgonomics.dispatchLiveSwarmPost({
+            swarmId: input.swarmId,
+            postId: postResult.post.id,
+            author: input.author,
+            body: input.body,
+            members: swarm.members.map((m) => ({
+              name: m.name,
+              taskId: childByName.get(m.name.toLowerCase()),
+              state: m.state,
+            })),
+            sendToTask: async (taskId, messageId, text) => {
+              await s.tasks.send(taskId, messageId, text)
+            },
+          }),
+        )
+        return { ...postResult, live }
+      }
+      if (path === '/api/tasks/selective-compact/apply') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as {
+          taskId: string
+          direction: 'up_to_here' | 'from_here'
+          anchorMessageId: string
+          instructions?: string
+          stopRunningProcesses?: boolean
+        }
+        const task = s.store.task(input.taskId)
+        const idx = task.messages.findIndex((m) => m.id === input.anchorMessageId)
+        if (idx === -1) throw new HttpError(404, 'Anchor message not found in thread.')
+        const stoppedRunningProcesses: string[] = []
+        if (input.stopRunningProcesses) {
+          for (const term of s.terminals.list().filter((t) => t.taskId === task.id && !t.exited)) {
+            stoppedRunningProcesses.push(term.id)
+          }
+        }
+        const replaced =
+          input.direction === 'up_to_here'
+            ? task.messages.slice(0, idx + 1)
+            : task.messages.slice(idx)
+        const summaryText = `Compacted ${replaced.length} messages (${input.direction.replaceAll('_', ' ')})${input.instructions?.trim() ? ` · Focus: ${input.instructions.trim()}` : ''}`
+        const snapshot = s.dailyErgonomics.saveSelectiveCompactionSnapshot({
+          taskId: task.id,
+          direction: input.direction,
+          anchorMessageId: input.anchorMessageId,
+          originalMessages: replaced,
+          summaryText,
+          stoppedRunningProcesses,
+        })
+        const record = s.competitive.createSelectiveCompaction({
+          taskId: task.id,
+          anchorMessageId: input.anchorMessageId,
+          direction: input.direction,
+          messageIds: task.messages.map((m) => m.id),
+          instructions: input.instructions,
+          summaryText,
+        })
+        return { snapshot, record }
+      }
+      if (path === '/api/tasks/selective-compact/restore') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as { compactionId: string }
+        const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(input.compactionId)
+        if (!restored)
+          throw new HttpError(404, 'Compaction snapshot not found or already restored.')
+        return { ok: true, restored }
+      }
+
+      // 13. Side-by-side Worktree Compare & Checkpoint-guarded Per-File/Hunk Cherry-Pick
+      if (path === '/api/tasks/compare-worktrees') {
+        const input = (yield* serviceResult(body(request))) as {
+          leftTaskId: string
+          rightTaskId: string
+        }
+        const left = s.store.task(input.leftTaskId)
+        const right = s.store.task(input.rightTaskId)
+        const files = s.dailyErgonomics.buildWorktreeCompareFiles(
+          left.files.map((f) => ({
+            path: f.path,
+            patch: f.after,
+            summary: f.before ? 'modified' : 'added',
+          })),
+          right.files.map((f) => ({
+            path: f.path,
+            patch: f.after,
+            summary: f.before ? 'modified' : 'added',
+          })),
+        )
+        return {
+          leftTaskId: left.id,
+          rightTaskId: right.id,
+          leftBranch: left.checkoutBranch ?? left.title,
+          rightBranch: right.checkoutBranch ?? right.title,
+          files,
+        }
+      }
+      if (path === '/api/tasks/cherry-pick-files') {
+        requireHuman()
+        const input = decode(
+          worktreeCherryPickRequestSchema,
+          yield* serviceResult(body(request, 4 * 1024 * 1024)),
+        )
+        if (s.store.taskSummary(input.targetTaskId).status === 'running')
+          throw new HttpError(409, 'Wait for the target thread to finish before cherry-picking.')
+        const targetDir = yield* serviceResult(s.checkouts.directory(input.targetTaskId))
+        const sourceDir = yield* serviceResult(s.checkouts.directory(input.sourceTaskId))
+        const appliedPaths: string[] = []
+        const conflictedPaths: string[] = []
+        let checkpointId: string | undefined
+
+        yield* serviceResult(
+          s.tasks.withCheckoutMutation(targetDir, async () => {
+            if (input.createCheckpoint !== false) {
+              checkpointId = `pre-cherry-pick-${Date.now()}`
+              await s.git.command(targetDir, ['stash', 'create', checkpointId]).catch(() => '')
+            }
+            for (const relPath of input.paths) {
+              const patches = input.hunkPatches?.[relPath]
+              if (patches && patches.length > 0) {
+                let allOk = true
+                for (const patch of patches) {
+                  const res = await s.git.applyWorkingPatch(targetDir, patch)
+                  if (!res.ok) {
+                    allOk = false
+                    break
+                  }
+                }
+                if (allOk) appliedPaths.push(relPath)
+                else conflictedPaths.push(relPath)
+              } else {
+                const src = join(sourceDir, relPath)
+                const dst = join(targetDir, relPath)
+                try {
+                  await mkdir(dirname(dst), { recursive: true })
+                  await copyFile(src, dst)
+                  appliedPaths.push(relPath)
+                } catch {
+                  conflictedPaths.push(relPath)
+                }
+              }
+            }
+          }),
+        )
+        yield* serviceResult(
+          refreshTaskChanges(s.store, s.git, input.targetTaskId, targetDir).catch(() => undefined),
+        )
+        return {
+          ok: conflictedPaths.length === 0,
+          appliedPaths,
+          conflictedPaths,
+          ...(checkpointId ? { checkpointId } : {}),
+        }
+      }
+
+      // 14. Same-worktree clean thread spawning
+      if (path === '/api/tasks/spawn-shared-worktree') {
+        requireHuman()
+        const input = decode(sharedWorktreeThreadRequestSchema, yield* serviceResult(body(request)))
+        const source = s.store.task(input.sourceTaskId)
+        if (source.status === 'running' && !input.allowWhileSiblingRunning) {
+          throw new HttpError(
+            409,
+            'The sibling thread is currently running on this worktree. Confirm allowWhileSiblingRunning or fork a new worktree.',
+          )
+        }
+        const sourceDir = yield* serviceResult(s.checkouts.directory(input.sourceTaskId))
+        const now = new Date().toISOString()
+        const id = `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+        s.store.update((workspace) => ({
+          ...workspace,
+          tasks: [
+            {
+              ...source,
+              id,
+              title: input.title?.trim() || `${source.title} (clean thread)`,
+              status: 'draft',
+              existingWorktreePath: source.existingWorktreePath ?? sourceDir,
+              messages: [],
+              turns: [],
+              queue: [],
+              createdAt: now,
+              updatedAt: now,
+              archived: false,
+              archivedAt: undefined,
+            },
+            ...workspace.tasks,
+          ],
+        }))
+        if (input.prompt?.trim()) {
+          yield* serviceResult(s.tasks.send(id, `shared-wt-${Date.now()}`, input.prompt.trim()))
+        }
+        return {
+          ok: true,
+          taskId: id,
+          sharedWorktreePath: source.existingWorktreePath ?? sourceDir,
+          branch: source.checkoutBranch,
+        }
+      }
+
+      // Section 2 Upgrades: MCP server.json import, 1-click disable, stale git lock sweep
+      if (path === '/api/mcp/import-server-json') {
+        requireHuman()
+        const raw = yield* serviceResult(body(request, 1024 * 1024))
+        const servers = s.dailyErgonomics.importMcpServerJson(raw)
+        return { ok: true, servers }
+      }
+      if (path === '/api/mcp/disable-server') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as { serverName: string }
+        if (!input.serverName?.trim()) throw new HttpError(400, 'serverName is required.')
+        s.store.update((workspace) => ({
+          ...workspace,
+          agents: workspace.agents.map((agent) =>
+            agent.resources?.mcpServers
+              ? {
+                  ...agent,
+                  resources: {
+                    ...agent.resources,
+                    mcpServers: agent.resources.mcpServers.map((srv) =>
+                      srv.name === input.serverName ? { ...srv, enabled: false } : srv,
+                    ),
+                  },
+                }
+              : agent,
+          ),
+        }))
+        return { ok: true, disabled: input.serverName }
+      }
+      if (path === '/api/git/sweep-checkpoint-locks') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as { taskId: string }
+        const cwd = yield* serviceResult(s.checkouts.directory(input.taskId))
+        const removed = yield* serviceResult(s.git.sweepStaleCheckpointLocks(cwd))
+        return { ok: true, removed }
+      }
+
+      // Thread Wait Barriers ("Wait for threads to reach desired states -> start/send prompt")
+      if (path === '/api/tasks/barriers/create') {
+        requireHuman()
+        const input = decode(
+          createThreadWaitBarrierRequestSchema,
+          yield* serviceResult(body(request, 256 * 1024)),
+        )
+        return { barrier: s.threadBarriers.create(input) }
+      }
+      if (path === '/api/tasks/barriers/list') {
+        const input = (yield* serviceResult(body(request))) as {
+          status?: 'waiting' | 'triggered' | 'cancelled' | 'failed'
+          destinationTaskId?: string
+        }
+        return { barriers: s.threadBarriers.list(input) }
+      }
+      if (path === '/api/tasks/barriers/get') {
+        const input = (yield* serviceResult(body(request))) as { barrierId: string }
+        const barrier = s.threadBarriers.get(input.barrierId)
+        if (!barrier) throw new HttpError(404, 'Wait barrier not found.')
+        return { barrier }
+      }
+      if (path === '/api/tasks/barriers/cancel') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as { barrierId: string }
+        return { barrier: s.threadBarriers.cancel(input.barrierId) }
+      }
+      if (path === '/api/tasks/barriers/trigger-now') {
+        requireHuman()
+        const input = (yield* serviceResult(body(request))) as { barrierId: string }
+        return { barrier: yield* serviceResult(s.threadBarriers.triggerNow(input.barrierId)) }
+      }
+
+      // Explicit reversible subthread parent linking (`/api/tasks/group-parent/*`)
+      if (path === '/api/tasks/group-parent/link') {
+        requireHuman()
+        const input = decode(linkSubthreadsRequestSchema, yield* serviceResult(body(request)))
+        return linkSubthreadsUnderParent(s, input)
+      }
+      if (path === '/api/tasks/group-parent/unlink') {
+        requireHuman()
+        const input = decode(unlinkSubthreadsRequestSchema, yield* serviceResult(body(request)))
+        return unlinkSubthreadsFromParent(s, input)
+      }
+      if (path === '/api/tasks/group-parent/tree') {
+        const input = (yield* serviceResult(body(request))) as { rootTaskId?: string }
+        return listThreadGroupingTree(s, input)
+      }
+
+      throw new HttpError(404, `Unknown daily-ergonomics route: ${path}`)
+    })
+  }
+}

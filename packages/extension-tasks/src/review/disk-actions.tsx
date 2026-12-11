@@ -4,9 +4,11 @@ import { useMemo } from 'react'
 import {
   analyzeBlastRadius,
   buildSessionBriefMarkdown,
+  buildSingleHunkPatch,
   buildUnifiedHunksFromTexts,
   detectFileCollisions,
   discardUnifiedHunk,
+  hunkStageResponseSchema,
   type UnifiedDiffHunk,
 } from '@dovo/protocol'
 import { responses, useWorkspace, updateTask, type Task, type ChangedFile } from '@dovo/studio-core'
@@ -15,12 +17,41 @@ import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
   const uiText = useInterfaceText()
 
-  const { connected, request, setWorkspace, workspace } = useWorkspace(),
+  const { connected, request, setWorkspace, workspace, snapshot } = useWorkspace(),
     [error, setError] = useApplicationState(''),
     [busy, setBusy] = useApplicationState(false),
     [confirming, setConfirming] = useApplicationState(false),
     [showHunks, setShowHunks] = useApplicationState(false),
-    [copiedBrief, setCopiedBrief] = useApplicationState(false)
+    [copiedBrief, setCopiedBrief] = useApplicationState(false),
+    [hunkStatus, setHunkStatus] = useApplicationState('')
+  const canStageHunks = snapshot?.hunkStagingSupported === true
+  const stageOrUnstageHunk = (hunk: UnifiedDiffHunk, mode: 'stage' | 'unstage') => {
+    const patch = buildSingleHunkPatch({
+      path: file.path,
+      oldStart: hunk.oldStart,
+      oldLines: hunk.oldLines,
+      newStart: hunk.newStart,
+      newLines: hunk.newLines,
+      lines: hunk.lines,
+    })
+    setBusy(true)
+    setError('')
+    setHunkStatus('')
+    void request(
+      mode === 'stage' ? '/api/tasks/hunk/stage' : '/api/tasks/hunk/unstage',
+      { id: task.id, path: file.path, patch, mode },
+      hunkStageResponseSchema,
+    )
+      .then((res) => {
+        setHunkStatus(
+          mode === 'stage'
+            ? `Staged hunk #${hunk.index + 1} (${res.stagedFiles} staged file${res.stagedFiles === 1 ? '' : 's'})`
+            : `Unstaged hunk #${hunk.index + 1} (${res.stagedFiles} staged file${res.stagedFiles === 1 ? '' : 's'})`,
+        )
+      })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setBusy(false))
+  }
   const hunks = useMemo(
     () => buildUnifiedHunksFromTexts(file.before, file.after),
     [file.before, file.after],
@@ -220,22 +251,55 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
         )}
       </div>
       {showHunks && hunks.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {hunks.map((hunk) => (
-            <Button
-              key={hunk.index}
-              size="sm"
-              variant="outline"
-              className="h-6 text-[0.625rem]"
-              disabled={!connected || task.example || busy || task.status === 'running'}
-              onClick={() => discardHunk(hunk)}
-            >
-              {uiText('Discard hunk #{value0} (L{value1})', {
-                value0: hunk.index + 1,
-                value1: hunk.newStart,
-              })}
-            </Button>
-          ))}
+        <div className="space-y-1 pt-1">
+          <div className="flex flex-wrap gap-1.5">
+            {hunks.map((hunk) => (
+              <div
+                key={hunk.index}
+                className="inline-flex items-center gap-1 rounded border border-border/70 bg-muted/20 px-1.5 py-0.5"
+              >
+                <span className="text-[0.625rem] text-muted-foreground">
+                  #{hunk.index + 1} (L{hunk.newStart})
+                </span>
+                {canStageHunks && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-5 px-1.5 text-[0.625rem]"
+                      disabled={!connected || task.example || busy || task.status === 'running'}
+                      onClick={() => stageOrUnstageHunk(hunk, 'stage')}
+                    >
+                      Stage
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-5 px-1.5 text-[0.625rem]"
+                      disabled={!connected || task.example || busy || task.status === 'running'}
+                      onClick={() => stageOrUnstageHunk(hunk, 'unstage')}
+                    >
+                      Unstage
+                    </Button>
+                  </>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-5 px-1.5 text-[0.625rem] text-destructive"
+                  disabled={!connected || task.example || busy || task.status === 'running'}
+                  onClick={() => discardHunk(hunk)}
+                >
+                  Discard
+                </Button>
+              </div>
+            ))}
+          </div>
+          {hunkStatus && (
+            <p role="status" className="text-[0.625rem] text-muted-foreground">
+              {hunkStatus}
+            </p>
+          )}
         </div>
       )}
       {error && (

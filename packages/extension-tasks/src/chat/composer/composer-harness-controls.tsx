@@ -50,7 +50,9 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
     [snapshot?.defaults, workspace.repositories, workspace.agents, task.repositoryId, task.bot],
   )
   const providerLock = lockedTaskProvider(task, agents)
-  const canDefer = !!task.bot && snapshot?.pendingBotHarnessSupported === true
+  const canDefer = task.bot
+    ? snapshot?.pendingBotHarnessSupported === true
+    : snapshot?.threadPendingHarnessSupported === true
   const handoff = useInlineHarnessHandoff(task, !disabled)
   const installationLock = lockedAcpInstallationId(task, agents)
   const value = useMemo(() => {

@@ -72,3 +72,21 @@ export {
   envDoctorToolInputSchema,
   visualDiffToolInputSchema,
 } from './tasks/agent-workflow-tools-schema.js'
+export {
+  codeIntelToolInputSchema,
+  verifyRunToolInputSchema,
+  gitContextToolInputSchema,
+  terminalQueryToolInputSchema,
+  contextControlToolInputSchema,
+  forgeWorkToolInputSchema,
+  codeReviewToolInputSchema,
+  docExtractToolInputSchema,
+  devServersToolInputSchema,
+  worktreeOpsToolInputSchema,
+  usageTelemetryToolInputSchema,
+  semanticSearchToolInputSchema,
+  guardrailsBenchToolInputSchema,
+  workspaceIntelToolInputSchema,
+} from './tasks/mcp-efficiency-tools-schema.js'
+export { studioLeapfrogToolInputSchema } from './tasks/leapfrog-features.js'
+export { botIntelligenceToolInputSchema } from './tasks/bot-intelligence.js'

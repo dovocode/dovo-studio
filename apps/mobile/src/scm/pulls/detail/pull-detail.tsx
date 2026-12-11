@@ -4,6 +4,8 @@ import { PullRevisionComparisonView } from './revision-comparison'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { PullReadinessPanel } from './readiness'
 import { MobilePullCodeReview } from './code-review'
+import { MobileQuickApprovePullButton } from '../../../tasks/daily-ergonomics-mobile'
+import { prQuickApproveResponseSchema } from '@dovo/protocol'
 import { PullAgentChat } from './agent-chat'
 import { PullLinkedThreads } from './linked-threads'
 import { AutomationSubjectRuns } from '../../../jobs/automation-subject-runs'
@@ -96,7 +98,9 @@ export function PullDetail({
 
   const { colors, styles, highContrast } = useTheme()
 
-  const { connected, snapshot, profile, readCache, connection, readEffect } = useRuntime()
+  const { connected, snapshot, profile, readCache, connection, readEffect, callEffect } =
+    useRuntime()
+  const [quickApproveBusy, setQuickApproveBusy] = useState(false)
   const origin = useLinkOrigin(undefined, repositoryId)
   const repository = snapshot?.workspace.repositories.find((repo) => repo.id === repositoryId)
   const [account, setAccount] = useApplicationState(connectionId)
@@ -890,6 +894,28 @@ export function PullDetail({
                 )}
                 <PullSectionStatus label={uiText('Checks')} section={sections.checks} />
                 <PullSectionStatus label={uiText('Reviews')} section={sections.discussion} />
+                <MobileQuickApprovePullButton
+                  supported={snapshot?.prQuickApproveSupported === true}
+                  headSha={detail.pull.headSha}
+                  state={detail.pull.state}
+                  draft={detail.pull.draft}
+                  busy={quickApproveBusy || !connected}
+                  onApprove={(expectedHeadSha) => {
+                    setQuickApproveBusy(true)
+                    void runClientEffect(
+                      callEffect(
+                        '/api/scm/pulls/quick-approve',
+                        { repositoryId, number, expectedHeadSha },
+                        prQuickApproveResponseSchema,
+                      ),
+                    )
+                      .then(() => {
+                        refresh()
+                      })
+                      .catch(() => undefined)
+                      .finally(() => setQuickApproveBusy(false))
+                  }}
+                />
                 {sections.checks.ready && (
                   <PullStatus
                     reviewsReady={sections.discussion.ready}

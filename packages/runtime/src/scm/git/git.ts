@@ -3138,6 +3138,98 @@ export class GitService {
     if (names.length)
       await this.command(root, ['--literal-pathspecs', 'reset', '-q', '--', ...names])
   }
+  /** Stage or unstage a single unified diff hunk directly against the Git index. */
+  async applyIndexHunk(
+    path: string,
+    fileName: string,
+    patch: string,
+    mode: 'stage' | 'unstage',
+  ): Promise<{ stagedFiles: number; unstagedFiles: number }> {
+    const { path: root } = await this.inspect(path)
+    await safeFile(root, fileName)
+    const args =
+      mode === 'stage'
+        ? ['apply', '--cached', '--unidiff-zero', '--recount', '-']
+        : ['apply', '--cached', '--reverse', '--unidiff-zero', '--recount', '-']
+    const executable = this.settings().git
+    const call = await this.hardenedCall(root, args, processEnvironment())
+    try {
+      await this.readWithInput(root, executable, args, call, {
+        input: patch.endsWith('\n') ? patch : `${patch}\n`,
+        timeout: 15_000,
+      })
+    } catch (error) {
+      const detail =
+        error instanceof ProcessError ? String(error.stderr || error.message) : String(error)
+      throw new HttpError(
+        409,
+        `Could not ${mode} hunk for ${fileName}: ${detail.trim() || 'patch did not apply cleanly.'}`,
+      )
+    }
+    return this.stagedStatusCounts(root)
+  }
+  /** Apply a unified diff patch to a working tree after checking cleanly with `--check`. */
+  async applyWorkingPatch(path: string, patch: string): Promise<{ ok: boolean; error?: string }> {
+    const { path: root } = await this.inspect(path)
+    const executable = this.settings().git
+    const normalized = patch.endsWith('\n') ? patch : `${patch}\n`
+    const checkArgs = ['apply', '--check', '--unidiff-zero', '-']
+    const checkCall = await this.hardenedCall(root, checkArgs, processEnvironment())
+    try {
+      await this.readWithInput(root, executable, checkArgs, checkCall, {
+        input: normalized,
+        timeout: 15_000,
+      })
+    } catch (error) {
+      return {
+        ok: false,
+        error:
+          error instanceof ProcessError ? String(error.stderr || error.message) : String(error),
+      }
+    }
+    const applyArgs = ['apply', '--unidiff-zero', '-']
+    const applyCall = await this.hardenedCall(root, applyArgs, processEnvironment())
+    await this.readWithInput(root, executable, applyArgs, applyCall, {
+      input: normalized,
+      timeout: 15_000,
+    })
+    return { ok: true }
+  }
+  /** Count files with staged vs unstaged index changes. */
+  async stagedStatusCounts(path: string): Promise<{ stagedFiles: number; unstagedFiles: number }> {
+    const { path: root } = await this.inspect(path)
+    const out = await this.readCommand(root, ['status', '--porcelain=v1', '-z'], {
+      maxBuffer: 2 * 1024 * 1024,
+    })
+    let stagedFiles = 0
+    let unstagedFiles = 0
+    for (const entry of out.split('\0')) {
+      if (entry.length < 3) continue
+      const x = entry[0] ?? ' '
+      const y = entry[1] ?? ' '
+      if (x !== ' ' && x !== '?') stagedFiles += 1
+      if (y !== ' ' || x === '?') unstagedFiles += 1
+    }
+    return { stagedFiles, unstagedFiles }
+  }
+  /** Sweep stale temporary Dovo checkpoint index lock files left behind after crashes (Orca #64218). */
+  async sweepStaleCheckpointLocks(path: string, maxAgeMs = 10 * 60 * 1000): Promise<string[]> {
+    const { path: root } = await this.inspect(path)
+    const gitDir = (await this.readCommand(root, ['rev-parse', '--absolute-git-dir'])).trim()
+    if (!gitDir) return []
+    const removed: string[] = []
+    const cutoff = Date.now() - Math.max(60_000, maxAgeMs)
+    const entries = await readdir(gitDir).catch(() => [] as string[])
+    for (const name of entries) {
+      if (!/^(?:dovo-checkpoint|index\.dovo).*\.lock$/.test(name)) continue
+      const full = join(gitDir, name)
+      const info = await stat(full).catch(() => undefined)
+      if (!info || !info.isFile() || info.mtimeMs > cutoff) continue
+      await rm(full, { force: true }).catch(() => undefined)
+      removed.push(name)
+    }
+    return removed
+  }
   async commit(path: string, message: string) {
     const { path: root } = await this.inspect(path)
     await this.command(root, ['commit', '-m', message])

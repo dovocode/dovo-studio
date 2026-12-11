@@ -13,12 +13,12 @@
     "@dovo/protocol": "workspace:*",
     "@dovo/studio-core": "workspace:*",
     "@dovo/studio-ui": "workspace:*",
-    "@xyflow/react": "12.12.1",
-    "effect": "4.1.4",
-    "lucide-react": "^1.72.0",
+    "@xyflow/react": "13.1.0",
+    "effect": "4.2.1",
+    "lucide-react": "^1.89.0",
     "react": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0"
+    "@types/react": "^19.3.3"
   }
 }

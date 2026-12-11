@@ -7,6 +7,7 @@ import { MiddleTruncate } from './middle-truncate'
 import type { NestedThread } from './thread-tree'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 import {
+  DOVO_THREAD_DRAG_MIME,
   builtInAgentDefinition,
   prepareRuntimeTask,
   threadChildCount,
@@ -517,6 +518,18 @@ function TaskRowView({
                   ? 'border-transparent bg-accent/70 hover:bg-accent/80 group-hover/task:bg-accent/80'
                   : 'hover:bg-accent/40 group-hover/task:bg-accent/40',
               )}
+              draggable={!disabled}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'copy'
+                event.dataTransfer.setData(
+                  DOVO_THREAD_DRAG_MIME,
+                  JSON.stringify({
+                    taskId: task.id,
+                    ...(owner.runtimeId ? { runtimeId: owner.runtimeId } : {}),
+                    title: task.title || task.id,
+                  }),
+                )
+              }}
               onClick={onSelect}
               onMouseEnter={schedulePrefetch}
               onMouseLeave={cancelPrefetch}

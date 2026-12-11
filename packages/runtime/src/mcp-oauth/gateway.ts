@@ -9,10 +9,12 @@ import {
   mcpGatewayServerSchema,
   mcpGatewayUpsertSchema,
   normalizeMcpGatewayId,
+  pruneUpstreamMcpTools,
   substituteHeaderCredentialPlaceholders,
   type McpGatewayServer,
   type McpGatewayUpsert,
   type McpImportCandidate,
+  type UpstreamMcpToolSummary,
 } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
 
@@ -240,6 +242,25 @@ export class McpGatewayStore {
       payload TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`)
+    db.exec(`CREATE TABLE IF NOT EXISTS mcp_gateway_pruning_policies (
+      server_id TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`)
+    this.loadPersistedPruningPolicies()
+  }
+
+  private loadPersistedPruningPolicies(): void {
+    const rows = this.db
+      .prepare('SELECT server_id, payload FROM mcp_gateway_pruning_policies')
+      .all() as Array<{ server_id: string; payload: string }>
+    for (const row of rows) {
+      try {
+        this.pruningPolicies.set(row.server_id, JSON.parse(row.payload))
+      } catch {
+        /* ignore malformed policy row */
+      }
+    }
   }
 
   list(): McpGatewayServer[] {
@@ -393,13 +414,107 @@ export class McpGatewayStore {
         continue
       outHeaders[k] = v
     }
-    const body = Buffer.from(await response.arrayBuffer())
+    let body: Buffer = Buffer.from(await response.arrayBuffer())
     if (response.status === 401 || response.status === 403) {
       this.rejectedAuthServers.add(server.id)
     } else if (response.ok) {
       this.rejectedAuthServers.delete(server.id)
+      const contentType = (
+        outHeaders['content-type'] ??
+        outHeaders['Content-Type'] ??
+        ''
+      ).toLowerCase()
+      if (contentType.includes('application/json') && body.byteLength > 0) {
+        body = this.applyGatewayTokenDiet(server.id, body)
+        outHeaders['content-length'] = String(body.byteLength)
+      }
     }
     return { status: response.status, headers: outHeaders, body }
+  }
+
+  private readonly pruningPolicies = new Map<
+    string,
+    {
+      enabled?: boolean
+      allowedTools?: string[]
+      deniedTools?: string[]
+      maxDescriptionChars?: number
+      maxInlineResponseBytes?: number
+    }
+  >()
+
+  /** Configure reversible upstream MCP schema pruning & large-response capping per server (persisted in SQLite). */
+  setToolPruningPolicy(
+    serverId: string,
+    policy: {
+      enabled?: boolean
+      allowedTools?: string[]
+      deniedTools?: string[]
+      maxDescriptionChars?: number
+      maxInlineResponseBytes?: number
+    } | null,
+  ): void {
+    if (!policy) {
+      this.pruningPolicies.delete(serverId)
+      this.db.prepare('DELETE FROM mcp_gateway_pruning_policies WHERE server_id = ?').run(serverId)
+    } else {
+      this.pruningPolicies.set(serverId, policy)
+      this.db
+        .prepare(
+          `INSERT INTO mcp_gateway_pruning_policies (server_id, payload, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(server_id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
+        )
+        .run(serverId, JSON.stringify(policy), new Date().toISOString())
+    }
+  }
+
+  getToolPruningPolicy(serverId: string) {
+    return this.pruningPolicies.get(serverId)
+  }
+
+  /** Apply schema slimming to `tools/list` responses and cap oversized `tools/call` text blocks. */
+  applyGatewayTokenDiet(serverId: string, rawBody: Buffer): Buffer {
+    const policy = this.pruningPolicies.get(serverId)
+    if (policy?.enabled === false) return rawBody
+    try {
+      const parsed = JSON.parse(rawBody.toString('utf8')) as {
+        result?: {
+          tools?: UpstreamMcpToolSummary[]
+          content?: Array<{ type?: string; text?: string }>
+        }
+      }
+      if (!parsed || typeof parsed !== 'object' || !parsed.result) return rawBody
+      let mutated = false
+      if (Array.isArray(parsed.result.tools)) {
+        const pruned = pruneUpstreamMcpTools(parsed.result.tools, {
+          ...(policy?.allowedTools ? { allowedTools: policy.allowedTools } : {}),
+          ...(policy?.deniedTools ? { deniedTools: policy.deniedTools } : {}),
+          maxDescriptionChars: policy?.maxDescriptionChars ?? 220,
+        })
+        if (pruned.hiddenCount > 0 || pruned.estimatedCharsSaved > 0) {
+          parsed.result.tools = pruned.tools
+          mutated = true
+        }
+      }
+      const maxInline = policy?.maxInlineResponseBytes ?? 48 * 1024
+      if (Array.isArray(parsed.result.content) && maxInline > 0) {
+        for (const block of parsed.result.content) {
+          if (
+            block?.type === 'text' &&
+            typeof block.text === 'string' &&
+            Buffer.byteLength(block.text) > maxInline
+          ) {
+            const totalBytes = Buffer.byteLength(block.text)
+            block.text = `${block.text.slice(0, Math.min(block.text.length, maxInline - 256))}\n\n[Dovo MCP Gateway truncated oversized upstream response (${totalBytes} bytes -> ${maxInline} byte limit). Re-query with narrower filters or paginate.]`
+            mutated = true
+          }
+        }
+      }
+      return mutated ? Buffer.from(JSON.stringify(parsed), 'utf8') : rawBody
+    } catch {
+      return rawBody
+    }
   }
 
   private readonly poolOptOut = new Set<string>()

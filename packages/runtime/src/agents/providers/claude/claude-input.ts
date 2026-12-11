@@ -7,6 +7,7 @@ export function claudeMessage(run: AgentRun): SDKUserMessage {
   return {
     type: 'user',
     parent_tool_use_id: null,
+    origin: { kind: 'human' },
     ...(run.sessionId
       ? {
           session_id: run.sessionId,

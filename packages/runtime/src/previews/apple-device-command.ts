@@ -150,13 +150,11 @@ async function cleanupCommand(
         process.kill(processGroup ? -child : child, 'SIGTERM')
     }
   } catch (error) {
-    if (
-      !(
-        error instanceof Error &&
-        'code' in error &&
-        ['ENOENT', 'ESRCH'].includes(String(error.code))
-      )
-    )
+    if (!(
+      error instanceof Error &&
+      'code' in error &&
+      ['ENOENT', 'ESRCH'].includes(String(error.code))
+    ))
       throw error
   } finally {
     await rm(directory, { recursive: true, force: true })

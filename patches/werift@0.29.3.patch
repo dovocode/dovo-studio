@@ -1,0 +1,266 @@
+diff --git a/lib/ice/src/ice.js b/lib/ice/src/ice.js
+index 0e9062db3..e9793cd5d 100644
+--- a/lib/ice/src/ice.js
++++ b/lib/ice/src/ice.js
+@@ -2246,8 +2246,7 @@ class Connection {
+         let res = iceBase_1.ICE_FAILED;
+         // The nomination may still wait for a pair an incoming check forms
+         // (`NominationHint`), even with an empty checklist.
+-        while ((this.checkList.length > 0 || this.nomination.waiting) &&
+-            res === iceBase_1.ICE_FAILED) {
++        if ((this.checkList.length > 0 || this.nomination.waiting) && this.state !== "closed") {
+             res = await Promise.race([queue.get(), untilEnded]);
+             // Before cancelling "remaining checks": after a restart `checkList`
+             // is the new generation's.
+@@ -2407,6 +2406,10 @@ class Connection {
+         if (!this.remoteCandidatesEnd || !this.localCandidatesEnd) {
+             return !this.checkListDone;
+         }
++        if (!this.checkListDone && !this.nomination.waiting && this.checkList.every((pair) => pair.state === iceBase_1.CandidatePairState.FAILED)) {
++          this.checkListDone = true;
++          this.checkListState.put(Promise.resolve(iceBase_1.ICE_FAILED));
++        }
+         return false;
+     }
+     /**
+@@ -3050,6 +3053,7 @@ class Connection {
+         if (!this.checkListDone &&
+             this.localCandidatesEnd &&
+             this.remoteCandidatesEnd) {
++            this.checkListDone = true;
+             log("ICE failed");
+             this.checkListState.put(new Promise((r) => {
+                 r(iceBase_1.ICE_FAILED);
+diff --git a/lib/index.mjs b/lib/index.mjs
+index e52dc3e21..0bdfd914b 100644
+--- a/lib/index.mjs
++++ b/lib/index.mjs
+@@ -31472,7 +31472,7 @@ var Connection = class {
+     }
+     this.schedulingStopped = true;
+     let res = ICE_FAILED;
+-    while ((this.checkList.length > 0 || this.nomination.waiting) && res === ICE_FAILED) {
++    if ((this.checkList.length > 0 || this.nomination.waiting) && this.state !== "closed") {
+       res = await Promise.race([queue.get(), untilEnded]);
+       if (ended.aborted) throw this.connectError();
+       log33("checkListState", res);
+@@ -31600,6 +31600,10 @@ var Connection = class {
+     if (!this.remoteCandidatesEnd || !this.localCandidatesEnd) {
+       return !this.checkListDone;
+     }
++    if (!this.checkListDone && !this.nomination.waiting && this.checkList.every((pair) => pair.state === CandidatePairState.FAILED)) {
++      this.checkListDone = true;
++      this.checkListState.put(Promise.resolve(ICE_FAILED));
++    }
+     return false;
+   }
+   /**
+@@ -32143,6 +32147,7 @@ var Connection = class {
+       }
+     }
+     if (!this.checkListDone && this.localCandidatesEnd && this.remoteCandidatesEnd) {
++      this.checkListDone = true;
+       log33("ICE failed");
+       this.checkListState.put(
+         new Promise((r) => {
+@@ -59142,14 +59147,14 @@ var RTCPeerConnection = class extends EventTarget {
+       });
+     }
+   }
+-  async setLocalDescription(sessionDescription) {
++  async setLocalDescription(sessionDescription, { trickle = false } = {}) {
+     return this.enqueueDescriptionOperation(
+       () => this.holdTrackEvents(
+-        () => this.applyLocalDescription(sessionDescription)
++        () => this.applyLocalDescription(sessionDescription, trickle)
+       )
+     );
+   }
+-  async applyLocalDescription(sessionDescription) {
++  async applyLocalDescription(sessionDescription, trickle = false) {
+     const implicitOfferState = [
+       "stable",
+       "have-local-offer",
+@@ -59451,9 +59456,11 @@ var RTCPeerConnection = class extends EventTarget {
+       this.releaseTrackEvents();
+     }
+     this.markDescriptionApplied();
+-    await this.gatherCandidates().catch((e) => {
++    const gathering = this.gatherCandidates().catch((e) => {
+       log52("gatherCandidates failed", e);
+     });
++
++    if (!trickle) await gathering;
+     this.assertOpenAfterYield();
+     if (description.type === "answer" || description.type === "pranswer") {
+       if (description.type === "pranswer") {
+diff --git a/lib/polyfill/dom.mjs b/lib/polyfill/dom.mjs
+index 62b8a1737..e2b7db20f 100644
+--- a/lib/polyfill/dom.mjs
++++ b/lib/polyfill/dom.mjs
+@@ -29214,7 +29214,7 @@ var Connection = class {
+     }
+     this.schedulingStopped = true;
+     let res = ICE_FAILED;
+-    while ((this.checkList.length > 0 || this.nomination.waiting) && res === ICE_FAILED) {
++    if ((this.checkList.length > 0 || this.nomination.waiting) && this.state !== "closed") {
+       res = await Promise.race([queue.get(), untilEnded]);
+       if (ended.aborted) throw this.connectError();
+       log33("checkListState", res);
+@@ -29342,6 +29342,10 @@ var Connection = class {
+     if (!this.remoteCandidatesEnd || !this.localCandidatesEnd) {
+       return !this.checkListDone;
+     }
++    if (!this.checkListDone && !this.nomination.waiting && this.checkList.every((pair) => pair.state === CandidatePairState.FAILED)) {
++      this.checkListDone = true;
++      this.checkListState.put(Promise.resolve(ICE_FAILED));
++    }
+     return false;
+   }
+   /**
+@@ -29885,6 +29889,7 @@ var Connection = class {
+       }
+     }
+     if (!this.checkListDone && this.localCandidatesEnd && this.remoteCandidatesEnd) {
++      this.checkListDone = true;
+       log33("ICE failed");
+       this.checkListState.put(
+         new Promise((r) => {
+@@ -54210,14 +54215,14 @@ var RTCPeerConnection = class extends EventTarget2 {
+       });
+     }
+   }
+-  async setLocalDescription(sessionDescription) {
++  async setLocalDescription(sessionDescription, { trickle = false } = {}) {
+     return this.enqueueDescriptionOperation(
+       () => this.holdTrackEvents(
+-        () => this.applyLocalDescription(sessionDescription)
++        () => this.applyLocalDescription(sessionDescription, trickle)
+       )
+     );
+   }
+-  async applyLocalDescription(sessionDescription) {
++  async applyLocalDescription(sessionDescription, trickle = false) {
+     const implicitOfferState = [
+       "stable",
+       "have-local-offer",
+@@ -54519,9 +54524,11 @@ var RTCPeerConnection = class extends EventTarget2 {
+       this.releaseTrackEvents();
+     }
+     this.markDescriptionApplied();
+-    await this.gatherCandidates().catch((e) => {
++    const gathering = this.gatherCandidates().catch((e) => {
+       log51("gatherCandidates failed", e);
+     });
++
++    if (!trickle) await gathering;
+     this.assertOpenAfterYield();
+     if (description.type === "answer" || description.type === "pranswer") {
+       if (description.type === "pranswer") {
+diff --git a/lib/polyfill/index.mjs b/lib/polyfill/index.mjs
+index 8a20b03f7..e24ab3852 100644
+--- a/lib/polyfill/index.mjs
++++ b/lib/polyfill/index.mjs
+@@ -28537,7 +28537,7 @@ var Connection = class {
+     }
+     this.schedulingStopped = true;
+     let res = ICE_FAILED;
+-    while ((this.checkList.length > 0 || this.nomination.waiting) && res === ICE_FAILED) {
++    if ((this.checkList.length > 0 || this.nomination.waiting) && this.state !== "closed") {
+       res = await Promise.race([queue.get(), untilEnded]);
+       if (ended.aborted) throw this.connectError();
+       log32("checkListState", res);
+@@ -28665,6 +28665,10 @@ var Connection = class {
+     if (!this.remoteCandidatesEnd || !this.localCandidatesEnd) {
+       return !this.checkListDone;
+     }
++    if (!this.checkListDone && !this.nomination.waiting && this.checkList.every((pair) => pair.state === CandidatePairState.FAILED)) {
++      this.checkListDone = true;
++      this.checkListState.put(Promise.resolve(ICE_FAILED));
++    }
+     return false;
+   }
+   /**
+@@ -29208,6 +29212,7 @@ var Connection = class {
+       }
+     }
+     if (!this.checkListDone && this.localCandidatesEnd && this.remoteCandidatesEnd) {
++      this.checkListDone = true;
+       log32("ICE failed");
+       this.checkListState.put(
+         new Promise((r) => {
+@@ -54210,14 +54215,14 @@ var RTCPeerConnection = class extends EventTarget2 {
+       });
+     }
+   }
+-  async setLocalDescription(sessionDescription) {
++  async setLocalDescription(sessionDescription, { trickle = false } = {}) {
+     return this.enqueueDescriptionOperation(
+       () => this.holdTrackEvents(
+-        () => this.applyLocalDescription(sessionDescription)
++        () => this.applyLocalDescription(sessionDescription, trickle)
+       )
+     );
+   }
+-  async applyLocalDescription(sessionDescription) {
++  async applyLocalDescription(sessionDescription, trickle = false) {
+     const implicitOfferState = [
+       "stable",
+       "have-local-offer",
+@@ -54519,9 +54524,11 @@ var RTCPeerConnection = class extends EventTarget2 {
+       this.releaseTrackEvents();
+     }
+     this.markDescriptionApplied();
+-    await this.gatherCandidates().catch((e) => {
++    const gathering = this.gatherCandidates().catch((e) => {
+       log51("gatherCandidates failed", e);
+     });
++
++    if (!trickle) await gathering;
+     this.assertOpenAfterYield();
+     if (description.type === "answer" || description.type === "pranswer") {
+       if (description.type === "pranswer") {
+diff --git a/lib/webrtc/src/peerConnection.d.ts b/lib/webrtc/src/peerConnection.d.ts
+index 73b6cde24..a4a10d408 100644
+--- a/lib/webrtc/src/peerConnection.d.ts
++++ b/lib/webrtc/src/peerConnection.d.ts
+@@ -411,7 +411,7 @@ export declare class RTCPeerConnection extends EventTarget {
+     setLocalDescription(sessionDescription: {
+         type: "rollback";
+     }): Promise<void>;
+-    setLocalDescription(sessionDescription?: RTCLocalSessionDescriptionInit): Promise<SessionDescription>;
++    setLocalDescription(sessionDescription?: RTCLocalSessionDescriptionInit, options?: { trickle?: boolean }): Promise<SessionDescription>;
+     private applyLocalDescription;
+     private gatherCandidates;
+     /**
+diff --git a/lib/webrtc/src/peerConnection.js b/lib/webrtc/src/peerConnection.js
+index 1650646f1..c6a8fe8dc 100644
+--- a/lib/webrtc/src/peerConnection.js
++++ b/lib/webrtc/src/peerConnection.js
+@@ -1264,10 +1264,10 @@ class RTCPeerConnection extends helper_1.EventTarget {
+             });
+         }
+     }
+-    async setLocalDescription(sessionDescription) {
+-        return this.enqueueDescriptionOperation(() => this.holdTrackEvents(() => this.applyLocalDescription(sessionDescription)));
++    async setLocalDescription(sessionDescription, { trickle = false } = {}) {
++        return this.enqueueDescriptionOperation(() => this.holdTrackEvents(() => this.applyLocalDescription(sessionDescription, trickle)));
+     }
+-    async applyLocalDescription(sessionDescription) {
++    async applyLocalDescription(sessionDescription, trickle = false) {
+         // https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/setLocalDescription#type
+         const implicitOfferState = [
+             "stable",
+@@ -1640,9 +1640,11 @@ class RTCPeerConnection extends helper_1.EventTarget {
+         // for the gathering below.
+         this.markDescriptionApplied();
+         // テスト: iceGatheringError.test.ts「of a mocked agent: setLocalDescription succeeds」
+-        await this.gatherCandidates().catch((e) => {
++        const gathering = this.gatherCandidates().catch((e) => {
+             log("gatherCandidates failed", e);
+         });
++
++        if (!trickle) await gathering;
+         this.assertOpenAfterYield();
+         // connect transports
+         if (description.type === "answer" || description.type === "pranswer") {

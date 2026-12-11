@@ -36,7 +36,7 @@ const PROVIDER_SETUP_COMMANDS: Partial<
   },
   pi: {
     label: 'Install Pi coding agent',
-    command: 'npm install -g @mariozechner/pi-coding-agent',
+    command: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
   },
   hermes: {
     label: 'Sign in to Hermes CLI',

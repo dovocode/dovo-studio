@@ -65,3 +65,74 @@ export function computeThreadGroupDifferences(rows: readonly ThreadGroupRowSumma
     showModel: unique(rows.map((r) => r.model)),
   }
 }
+
+/** Explicit user- or MCP-managed parent link for grouping a normal thread as a subthread. */
+export const threadGroupedParentSchema = mutableStruct({
+  threadId: maxValue(minValue(Schema.String, 1), 200),
+  /** Optional runtime identity when linking under a parent thread on another paired computer. */
+  runtimeId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  /** Optional short label shown on the subthread row (e.g. "UI", "Tests", "Follow-up"). */
+  label: Schema.optional(maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 80)),
+})
+export type ThreadGroupedParent = Schema.Schema.Type<typeof threadGroupedParentSchema>
+
+export const linkSubthreadsRequestSchema = mutableStruct({
+  taskIds: maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 200)), 50),
+  parentTaskId: maxValue(minValue(Schema.String, 1), 200),
+  parentRuntimeId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  label: Schema.optional(maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 80)),
+})
+export type LinkSubthreadsRequest = Schema.Schema.Type<typeof linkSubthreadsRequestSchema>
+
+export const unlinkSubthreadsRequestSchema = mutableStruct({
+  taskIds: maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 200)), 50),
+})
+export type UnlinkSubthreadsRequest = Schema.Schema.Type<typeof unlinkSubthreadsRequestSchema>
+
+/** Input schema for the `thread_grouping` MCP tool exposed on `dovo_task`. */
+export const threadGroupingToolInputSchema = mutableStruct({
+  action: Schema.Literals([
+    'link_subthreads',
+    'unlink_subthreads',
+    'list_tree',
+    'create_group',
+    'update_group',
+    'delete_group',
+  ]),
+  taskIds: Schema.optional(maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 200)), 50)),
+  parentTaskId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  parentRuntimeId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  label: Schema.optional(maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 80)),
+  rootTaskId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+  groupId: Schema.optional(uuidSchema),
+  name: Schema.optional(
+    maxValue(minValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 1), 120),
+  ),
+  pinned: Schema.optional(Schema.Boolean),
+  members: Schema.optional(maxValue(mutableArray(threadGroupMemberSchema), 50)),
+})
+export type ThreadGroupingToolInput = Schema.Schema.Type<typeof threadGroupingToolInputSchema>
+
+/** Detect whether linking `childIds` under `parentTaskId` would create a self-link or cycle. */
+export function wouldCreateThreadParentCycle(
+  tasks: ReadonlyArray<{ id: string; groupedParent?: { threadId: string } }>,
+  childIds: readonly string[],
+  parentTaskId: string,
+): { cycle: boolean; offendingTaskId?: string } {
+  const childSet = new Set(childIds)
+  if (childSet.has(parentTaskId)) {
+    return { cycle: true, offendingTaskId: parentTaskId }
+  }
+  const parentById = new Map<string, string>()
+  for (const t of tasks) {
+    if (t.groupedParent?.threadId) parentById.set(t.id, t.groupedParent.threadId)
+  }
+  const visited = new Set<string>()
+  let cursor: string | undefined = parentTaskId
+  while (cursor && !visited.has(cursor)) {
+    if (childSet.has(cursor)) return { cycle: true, offendingTaskId: cursor }
+    visited.add(cursor)
+    cursor = parentById.get(cursor)
+  }
+  return { cycle: false }
+}

@@ -48,7 +48,7 @@
     "@dovo/protocol": "workspace:*",
     "@dovo/runtime": "workspace:*",
     "better-sqlite3": "^13.1.1",
-    "effect": "4.1.4",
+    "effect": "4.2.1",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

@@ -45,6 +45,7 @@ import {
   IconButton,
   Input,
 } from '@dovo/studio-ui'
+import { AUTOMATION_STARTER_EXAMPLES, type AutomationStarterExample } from '@dovo/protocol'
 import { AutomationDetail } from './automation-detail'
 import { CachedAutomation } from './cached-automation'
 import { aggregateAutomations, liveAutomationRuntimes, type FleetAutomation } from './fleet'
@@ -689,30 +690,29 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                             {uiText('Retry loading automations')}
                           </Button>
                         ) : entries.length ? (
-                          <div className="flex flex-col items-center gap-2">
+                          <div className="flex w-full max-w-2xl flex-col items-center gap-3">
                             <Button size="sm" disabled={busy} onClick={() => create()}>
                               {uiText('New automation')}
                             </Button>
-                            <div className="flex flex-wrap justify-center gap-1.5">
-                              {(
-                                [
-                                  'Daily repo digest',
-                                  'PR review check',
-                                  'Test & build sweep',
-                                ] as const
-                              ).map((template) => (
-                                <Button
-                                  key={template}
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 px-2 text-xs"
-                                  disabled={busy}
-                                  onClick={() => create(template)}
-                                >
-                                  {template}
-                                </Button>
-                              ))}
+                            <div className="grid w-full grid-cols-1 gap-2 text-left sm:grid-cols-3">
+                              {AUTOMATION_STARTER_EXAMPLES.map(
+                                (starter: AutomationStarterExample) => (
+                                  <button
+                                    key={starter.id}
+                                    type="button"
+                                    disabled={busy}
+                                    className="rounded-lg border border-border bg-card p-2.5 text-left text-xs transition-colors hover:bg-accent/50 disabled:opacity-50"
+                                    onClick={() => create(starter.name)}
+                                  >
+                                    <div className="font-medium text-foreground">
+                                      {starter.name}
+                                    </div>
+                                    <div className="mt-1 text-[11px] text-muted-foreground">
+                                      {starter.summary}
+                                    </div>
+                                  </button>
+                                ),
+                              )}
                             </div>
                           </div>
                         ) : undefined

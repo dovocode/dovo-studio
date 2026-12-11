@@ -18,7 +18,7 @@ const reply=(id,result)=>send({id,result});let sid='';let count=0;
 const event=(type,data={},extra={})=>send({method:'session.event',params:{sessionId:sid,event:{id:'event-'+(++count),timestamp:new Date().toISOString(),type,data,...extra}}});
 function handle(v){if(process.env.COPILOT_AUTO_UPDATE!=='false')throw Error('Automatic updates must be disabled');messages.push(v);writeFileSync(process.env.TEST_RECORD,JSON.stringify(messages));const p=v.params||{};
  if(!v.method&&v.id==='question'){event('session.idle');return}
- if(v.method==='connect'||v.method==='ping')return reply(v.id,{protocolVersion:3});
+ if(v.method==='connect'||v.method==='ping')return reply(v.id,{protocolVersion:4});
  if(v.method==='models.list')return reply(v.id,{models:[{id:'a',name:'A',supportedReasoningEfforts:['low','high']}]});
  if(v.method==='auth.getStatus')return reply(v.id,{isAuthenticated:true});
  if(v.method==='session.create'||v.method==='session.resume'){sid=p.sessionId||'session';return reply(v.id,{sessionId:sid})}
@@ -93,8 +93,10 @@ it('disables all tools for utilities and injects MCP only into coding sessions',
   await f.adapter.run({ ...f.run, tools: 'none', ephemeral: true })
   const wire = await f.messages()
   expect(wire.find((frame) => frame.method === 'session.create')?.params).toMatchObject({
-    availableTools: [],
-    excludedTools: ['builtin:*', 'mcp:*', 'custom:*'],
+    tools: {
+      availableTools: [],
+      excludedTools: ['builtin:*', 'mcp:*', 'custom:*'],
+    },
   })
   expect(wire.some((frame) => frame.method === 'session.delete')).toBe(true)
 })

@@ -1,0 +1,720 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join, relative, resolve, sep } from 'node:path'
+import { promisify } from 'node:util'
+import {
+  codeIntelToolInputSchema,
+  decode,
+  extractCodeOutline,
+  parseVerifyOutput,
+  rankSemanticSpans,
+  readSymbolFromSource,
+  semanticSearchToolInputSchema,
+  verifyRunToolInputSchema,
+  type SemanticCandidate,
+  type VerifyFailureItem,
+} from '@dovo/protocol'
+import type { Services } from '../services.js'
+import { HttpError } from '../errors.js'
+import { findExecutableOnPath, listInstalledLspServers, sharedLspPool } from './lsp-client.js'
+
+const runExec = promisify(execFile)
+
+function unwrapCommand(raw: unknown): unknown {
+  if (raw && typeof raw === 'object' && 'command' in raw) {
+    const inner = (raw as { command: unknown }).command
+    if (inner && typeof inner === 'object' && !Array.isArray(inner)) return inner
+  }
+  return raw
+}
+
+export async function resolveToolCheckoutDir(
+  s: Services,
+  taskId: string,
+  checkoutId?: string,
+): Promise<string> {
+  if (checkoutId) {
+    const task = s.store.taskSummary(taskId)
+    const link = task.linkedCheckouts?.find((entry) => entry.id === checkoutId)
+    if (!link)
+      throw new HttpError(403, `Linked checkout "${checkoutId}" is not attached to this thread.`)
+    if (link.existingWorktreePath) return resolve(link.existingWorktreePath)
+    const repo = s.store.get().repositories.find((entry) => entry.id === link.repositoryId)
+    if (!repo?.path) throw new HttpError(404, 'Linked checkout directory is not available.')
+    return resolve(repo.path)
+  }
+  const cwd = await s.checkouts.reviewDirectory(taskId)
+  if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
+  return resolve(cwd)
+}
+
+export function resolveContainedPath(root: string, relPath: string): string {
+  const normalizedRoot = resolve(root)
+  const full = resolve(normalizedRoot, relPath)
+  if (full !== normalizedRoot && !full.startsWith(`${normalizedRoot}${sep}`)) {
+    throw new HttpError(400, `Path "${relPath}" escapes the checkout directory.`)
+  }
+  return full
+}
+
+async function readContainedUtf8(
+  root: string,
+  relPath: string,
+  maxBytes = 1024 * 1024,
+): Promise<string> {
+  const full = resolveContainedPath(root, relPath)
+  const buf = await readFile(full)
+  if (buf.byteLength > maxBytes) {
+    throw new HttpError(413, `File "${relPath}" exceeds ${Math.round(maxBytes / 1024)} KB limit.`)
+  }
+  return buf.toString('utf8')
+}
+
+async function runRipgrep(
+  cwd: string,
+  args: string[],
+  timeoutMs = 15_000,
+): Promise<{ stdout: string; exitCode: number }> {
+  try {
+    const { stdout } = await runExec('rg', args, {
+      cwd,
+      timeout: timeoutMs,
+      maxBuffer: 2 * 1024 * 1024,
+    })
+    return { stdout, exitCode: 0 }
+  } catch (error: unknown) {
+    const err = error as { code?: number | string; stdout?: string; message?: string }
+    if (err.code === 1) return { stdout: err.stdout ?? '', exitCode: 1 }
+    if (err.code === 'ENOENT') {
+      return { stdout: '', exitCode: 127 }
+    }
+    return { stdout: err.stdout ?? '', exitCode: typeof err.code === 'number' ? err.code : 2 }
+  }
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Multi-language CLI diagnostics auto-detection when no LSP server is installed for the target.
+ * Covers TS/JS, Rust, Go, Python, Swift, Dart, Zig, C#, Ruby, PHP.
+ */
+function detectCliDiagnosticsCommand(
+  root: string,
+): { tool: string; cmd: string; args: string[] } | null {
+  if (existsSync(join(root, 'tsconfig.json'))) {
+    const tscBin = existsSync(join(root, 'node_modules/.bin/tsc'))
+      ? join(root, 'node_modules/.bin/tsc')
+      : findExecutableOnPath('tsc', root)
+    if (tscBin) return { tool: 'tsc', cmd: tscBin, args: ['--noEmit', '--pretty', 'false'] }
+  }
+  if (existsSync(join(root, 'Cargo.toml'))) {
+    const cargo = findExecutableOnPath('cargo')
+    if (cargo) return { tool: 'cargo', cmd: cargo, args: ['check', '--message-format=short'] }
+  }
+  if (existsSync(join(root, 'go.mod'))) {
+    const go = findExecutableOnPath('go')
+    if (go) return { tool: 'go', cmd: go, args: ['vet', './...'] }
+  }
+  if (
+    existsSync(join(root, 'pyproject.toml')) ||
+    existsSync(join(root, 'requirements.txt')) ||
+    existsSync(join(root, 'setup.py'))
+  ) {
+    const pyright = findExecutableOnPath('pyright', root)
+    if (pyright) return { tool: 'pyright', cmd: pyright, args: [] }
+    const ruff = findExecutableOnPath('ruff', root)
+    if (ruff) return { tool: 'ruff', cmd: ruff, args: ['check', '--output-format=concise', '.'] }
+    const mypy = findExecutableOnPath('mypy', root)
+    if (mypy) return { tool: 'mypy', cmd: mypy, args: ['--no-color-output', '.'] }
+  }
+  if (existsSync(join(root, 'Package.swift'))) {
+    const swift = findExecutableOnPath('swift')
+    if (swift) return { tool: 'swift', cmd: swift, args: ['build'] }
+  }
+  if (existsSync(join(root, 'pubspec.yaml'))) {
+    const dart = findExecutableOnPath('dart')
+    if (dart) return { tool: 'dart', cmd: dart, args: ['analyze'] }
+  }
+  if (existsSync(join(root, 'build.zig'))) {
+    const zig = findExecutableOnPath('zig')
+    if (zig) return { tool: 'zig', cmd: zig, args: ['build'] }
+  }
+  if (existsSync(join(root, 'composer.json'))) {
+    const phpstan = findExecutableOnPath('phpstan', root)
+    if (phpstan) return { tool: 'phpstan', cmd: phpstan, args: ['analyse', '--no-progress'] }
+  }
+  if (existsSync(join(root, 'Gemfile'))) {
+    const rubocop = findExecutableOnPath('rubocop', root)
+    if (rubocop) return { tool: 'rubocop', cmd: rubocop, args: ['--format', 'simple'] }
+  }
+  return null
+}
+
+/**
+ * `code_intel` — Language-agnostic, token-efficient code intelligence backed by a warm
+ * multi-language LSP pool (18 languages) with automatic fallback to multi-language structural
+ * outlines (20+ languages), ripgrep symbol search, and auto-detected compiler diagnostics.
+ */
+export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(codeIntelToolInputSchema, unwrapCommand(raw))
+  const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
+
+  if (command.action === 'servers') {
+    const servers = listInstalledLspServers(root)
+    return {
+      installedCount: servers.filter((srv) => srv.installed).length,
+      astGrepAvailable: Boolean(findExecutableOnPath('ast-grep') || findExecutableOnPath('sg')),
+      servers,
+    }
+  }
+
+  if (command.action === 'pattern') {
+    if (!command.pattern) {
+      throw new HttpError(400, 'Provide pattern for action="pattern" (structural AST search).')
+    }
+    const bin = findExecutableOnPath('ast-grep') ?? findExecutableOnPath('sg')
+    if (!bin) {
+      throw new HttpError(
+        409,
+        'ast-grep (sg) is not installed on PATH. Install ast-grep for structural AST pattern search, or use action="references".',
+      )
+    }
+    const args = [
+      'run',
+      '--pattern',
+      command.pattern,
+      '--json=compact',
+      ...(command.lang ? ['--lang', command.lang] : []),
+      ...(command.paths?.length ? command.paths : command.path ? [command.path] : ['.']),
+    ]
+    let stdout = ''
+    try {
+      const res = await runExec(bin, args, {
+        cwd: root,
+        timeout: 20_000,
+        maxBuffer: 2 * 1024 * 1024,
+      })
+      stdout = res.stdout
+    } catch (error: unknown) {
+      const err = error as { code?: number; stdout?: string; stderr?: string; message?: string }
+      if (err.code === 1 && !err.stderr) {
+        stdout = err.stdout ?? '[]'
+      } else if (err.stdout?.trim().startsWith('[')) {
+        stdout = err.stdout
+      } else {
+        throw new HttpError(
+          400,
+          `ast-grep failed: ${(err.stderr || err.message || 'unknown error').slice(0, 300)}`,
+        )
+      }
+    }
+    const limit = command.limit ?? 50
+    let parsed: Array<{
+      file?: string
+      text?: string
+      range?: { start?: { line?: number; column?: number } }
+    }> = []
+    try {
+      const json = JSON.parse(stdout || '[]')
+      if (Array.isArray(json)) parsed = json
+    } catch {
+      parsed = []
+    }
+    const matches = parsed.slice(0, limit).map((item) => ({
+      file: (item.file ?? '').replace(/^\.\//, ''),
+      line: (item.range?.start?.line ?? 0) + 1,
+      column: (item.range?.start?.column ?? 0) + 1,
+      match: (item.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 220),
+    }))
+    return {
+      action: 'pattern' as const,
+      provider: 'ast-grep' as const,
+      pattern: command.pattern,
+      ...(command.lang ? { lang: command.lang } : {}),
+      matchCount: matches.length,
+      truncated: parsed.length > matches.length,
+      matches,
+    }
+  }
+
+  if (command.action === 'outline') {
+    const targets = command.paths?.length ? command.paths : command.path ? [command.path] : []
+    if (!targets.length) throw new HttpError(400, 'Provide path or paths for action="outline".')
+    const files = await Promise.all(
+      targets.slice(0, 20).map(async (relPath) => {
+        const fullPath = resolveContainedPath(root, relPath)
+        const source = await readContainedUtf8(root, relPath)
+        const totalLines = source.split('\n').length
+        const lsp = sharedLspPool.getForFile(root, fullPath)
+        if (lsp) {
+          try {
+            const lspSymbols = await lsp.documentSymbols(fullPath, command.limit ?? 120)
+            if (lspSymbols.length > 0) {
+              return {
+                path: relPath,
+                totalLines,
+                provider: `lsp:${lsp.serverId}`,
+                symbols: lspSymbols,
+              }
+            }
+          } catch {
+            /* fall back to structural outline if LSP is still indexing or unavailable */
+          }
+        }
+        const symbols = extractCodeOutline(relPath, source, { maxSymbols: command.limit ?? 120 })
+        return { path: relPath, totalLines, provider: 'structural', symbols }
+      }),
+    )
+    return targets.length === 1 ? files[0]! : { files }
+  }
+
+  if (command.action === 'hover') {
+    if (!command.path || !command.line) {
+      throw new HttpError(400, 'Provide path and line (and optional column) for action="hover".')
+    }
+    const fullPath = resolveContainedPath(root, command.path)
+    const lsp = sharedLspPool.getForFile(root, fullPath)
+    if (lsp) {
+      try {
+        const hoverText = await lsp.hover(fullPath, command.line, command.column ?? 1)
+        if (hoverText) {
+          return {
+            path: command.path,
+            line: command.line,
+            column: command.column ?? 1,
+            provider: `lsp:${lsp.serverId}`,
+            hover: hoverText,
+          }
+        }
+      } catch {
+        /* fall back to structural outline lookup */
+      }
+    }
+    const source = await readContainedUtf8(root, command.path)
+    const outline = extractCodeOutline(command.path, source, { maxSymbols: 200 })
+    const containing = outline.find(
+      (sym) => command.line! >= sym.startLine && command.line! <= sym.endLine,
+    )
+    return {
+      path: command.path,
+      line: command.line,
+      column: command.column ?? 1,
+      provider: 'structural',
+      hover: containing ? containing.signature : null,
+      ...(containing ? { symbol: containing } : {}),
+    }
+  }
+
+  if (command.action === 'read_symbol') {
+    if (!command.path || !command.symbol) {
+      throw new HttpError(400, 'Provide path and symbol for action="read_symbol".')
+    }
+    const source = await readContainedUtf8(root, command.path)
+    const found = readSymbolFromSource(command.path, source, command.symbol)
+    if (!found) {
+      const available = extractCodeOutline(command.path, source, { maxSymbols: 40 }).map(
+        (item) => item.name,
+      )
+      throw new HttpError(
+        404,
+        `Symbol "${command.symbol}" not found in ${command.path}. Available: ${available.slice(0, 15).join(', ') || '(none)'}`,
+      )
+    }
+    return {
+      path: command.path,
+      symbol: found.symbol,
+      contents: found.contents,
+    }
+  }
+
+  if (command.action === 'references' || command.action === 'definition') {
+    const limit = command.limit ?? 50
+    // Tier 1: True semantic LSP lookup when path + line are provided and a local LSP is installed
+    if (command.path && command.line) {
+      const fullPath = resolveContainedPath(root, command.path)
+      const lsp = sharedLspPool.getForFile(root, fullPath)
+      if (lsp) {
+        try {
+          const locations =
+            command.action === 'definition'
+              ? await lsp.definition(fullPath, command.line, command.column ?? 1, limit)
+              : await lsp.references(fullPath, command.line, command.column ?? 1, limit)
+          if (locations.length > 0) {
+            return {
+              action: command.action,
+              provider: `lsp:${lsp.serverId}`,
+              matchCount: locations.length,
+              truncated: locations.length >= limit,
+              matches: locations,
+            }
+          }
+        } catch {
+          /* fall back cleanly to ripgrep symbol search */
+        }
+      }
+    }
+
+    let symbol = command.symbol?.trim()
+    if (!symbol && command.path && command.line) {
+      const source = await readContainedUtf8(root, command.path)
+      const targetLine = source.split('\n')[command.line - 1] ?? ''
+      const col = Math.max(0, (command.column ?? 1) - 1)
+      const before = targetLine.slice(0, col).match(/[A-Za-z0-9_$]+$/)?.[0] ?? ''
+      const after = targetLine.slice(col).match(/^[A-Za-z0-9_$]+/)?.[0] ?? ''
+      symbol = `${before}${after}`.trim()
+    }
+    if (!symbol) {
+      throw new HttpError(400, 'Provide symbol (or path + line + column) for symbol lookup.')
+    }
+    const pattern =
+      command.action === 'definition'
+        ? `(?:export\\s+|pub(?:\\([^)]*\\))?\\s+|public\\s+|private\\s+|internal\\s+)?(?:async\\s+)?(?:function|class|interface|type|enum|const|let|def|defmodule|struct|trait|protocol|actor|record|fn|fun|func|mod)\\s+${escapeRegex(symbol)}\\b`
+        : `\\b${escapeRegex(symbol)}\\b`
+    const rg = await runRipgrep(root, [
+      '--line-number',
+      '--column',
+      '--no-heading',
+      '--color=never',
+      '--max-count=10',
+      '-e',
+      pattern,
+      ...(command.paths?.length ? command.paths : ['.']),
+    ])
+    const matches: Array<{ file: string; line: number; column: number; preview: string }> = []
+    for (const rawLine of rg.stdout.split('\n')) {
+      if (!rawLine.trim()) continue
+      const parsed = /^([^:]+):(\d+):(\d+):(.*)$/.exec(rawLine)
+      if (!parsed) continue
+      matches.push({
+        file: parsed[1]!.replace(/^\.\//, ''),
+        line: Number(parsed[2]),
+        column: Number(parsed[3]),
+        preview: parsed[4]!.trim().slice(0, 200),
+      })
+      if (matches.length >= limit) break
+    }
+    return {
+      action: command.action,
+      provider: 'ripgrep',
+      symbol,
+      matchCount: matches.length,
+      truncated: rg.stdout.split('\n').filter(Boolean).length > matches.length,
+      matches,
+    }
+  }
+
+  // action === 'diagnostics'
+  // Tier 1: Live LSP diagnostics for explicitly targeted file(s)
+  const targetPaths = command.paths?.length ? command.paths : command.path ? [command.path] : []
+  if (targetPaths.length > 0) {
+    const lspDiags: VerifyFailureItem[] = []
+    const usedServers = new Set<string>()
+    for (const rel of targetPaths.slice(0, 10)) {
+      const fullPath = resolveContainedPath(root, rel)
+      const lsp = sharedLspPool.getForFile(root, fullPath)
+      if (!lsp) continue
+      try {
+        const items = await lsp.diagnostics(fullPath)
+        usedServers.add(lsp.serverId)
+        lspDiags.push(...items)
+      } catch {
+        /* fall back to CLI compiler check below */
+      }
+    }
+    if (usedServers.size > 0) {
+      const limit = command.limit ?? 40
+      return {
+        ok: lspDiags.length === 0,
+        tool: `lsp:${[...usedServers].join(',')}`,
+        diagnosticCount: lspDiags.length,
+        truncated: lspDiags.length > limit,
+        diagnostics: lspDiags.slice(0, limit),
+      }
+    }
+  }
+
+  // Tier 2: Auto-detected multi-language CLI compiler/linter diagnostics
+  const detected = detectCliDiagnosticsCommand(root)
+  if (!detected) {
+    return {
+      ok: true,
+      tool: 'none',
+      diagnostics: [],
+      note: 'No supported compiler/linter or installed LSP server detected for this checkout.',
+    }
+  }
+  let combined = ''
+  let exitCode = 0
+  try {
+    const { stdout, stderr } = await runExec(detected.cmd, detected.args, {
+      cwd: root,
+      timeout: 45_000,
+      maxBuffer: 2 * 1024 * 1024,
+    })
+    combined = `${stdout}\n${stderr}`
+  } catch (error: unknown) {
+    const err = error as { code?: number; stdout?: string; stderr?: string; message?: string }
+    exitCode = typeof err.code === 'number' ? err.code : 1
+    combined = `${err.stdout ?? ''}\n${err.stderr ?? ''}\n${err.message ?? ''}`
+  }
+  const parsed = parseVerifyOutput('typecheck', combined, exitCode, command.limit ?? 40)
+  const filterSet = targetPaths.length ? new Set(targetPaths) : undefined
+  const diagnostics = filterSet
+    ? parsed.failures.filter((item) => item.file && filterSet.has(item.file))
+    : parsed.failures
+  return {
+    ok: diagnostics.length === 0 && parsed.ok,
+    tool: detected.tool,
+    diagnosticCount: diagnostics.length,
+    truncated: parsed.truncatedFailures,
+    diagnostics,
+  }
+}
+
+async function detectDefaultVerifyCommand(
+  root: string,
+  kind: 'test' | 'typecheck' | 'lint' | 'build',
+  paths?: readonly string[],
+  filter?: string,
+): Promise<string> {
+  const pkgPath = join(root, 'package.json')
+  let scripts: Record<string, string> = {}
+  if (existsSync(pkgPath)) {
+    try {
+      const parsed = JSON.parse(await readFile(pkgPath, 'utf8')) as {
+        scripts?: Record<string, string>
+      }
+      scripts = parsed.scripts ?? {}
+    } catch {
+      /* ignore malformed package.json */
+    }
+  }
+  const runner = existsSync(join(root, 'pnpm-lock.yaml'))
+    ? 'pnpm'
+    : existsSync(join(root, 'bun.lock')) || existsSync(join(root, 'bun.lockb'))
+      ? 'bun'
+      : existsSync(join(root, 'yarn.lock'))
+        ? 'yarn'
+        : 'npm'
+  const runPrefix = runner === 'npm' ? 'npm run' : runner
+  const pathSuffix = paths?.length ? ` ${paths.map((p) => JSON.stringify(p)).join(' ')}` : ''
+  const filterSuffix = filter ? ` -t ${JSON.stringify(filter)}` : ''
+
+  if (kind === 'typecheck') {
+    if (scripts.typecheck) return `${runPrefix} typecheck`
+    if (scripts['type-check']) return `${runPrefix} type-check`
+    if (existsSync(join(root, 'tsconfig.json'))) return 'npx --no-install tsc --noEmit'
+    if (existsSync(join(root, 'Cargo.toml'))) return 'cargo check'
+    if (existsSync(join(root, 'go.mod'))) return 'go vet ./...'
+    throw new HttpError(400, 'Could not auto-detect typecheck command; pass command explicitly.')
+  }
+  if (kind === 'lint') {
+    if (scripts.lint) return `${runPrefix} lint${pathSuffix}`
+    if (existsSync(join(root, 'Cargo.toml'))) return 'cargo clippy'
+    throw new HttpError(400, 'Could not auto-detect lint command; pass command explicitly.')
+  }
+  if (kind === 'build') {
+    if (scripts.build) return `${runPrefix} build`
+    if (existsSync(join(root, 'Cargo.toml'))) return 'cargo build'
+    if (existsSync(join(root, 'go.mod'))) return 'go build ./...'
+    throw new HttpError(400, 'Could not auto-detect build command; pass command explicitly.')
+  }
+  // test
+  if (scripts.test) return `${runPrefix} test${pathSuffix}${filterSuffix}`
+  if (existsSync(join(root, 'Cargo.toml')))
+    return `cargo test${filter ? ` ${JSON.stringify(filter)}` : ''}`
+  if (existsSync(join(root, 'go.mod')))
+    return `go test ./...${filter ? ` -run ${JSON.stringify(filter)}` : ''}`
+  if (existsSync(join(root, 'pyproject.toml')) || existsSync(join(root, 'pytest.ini'))) {
+    return `pytest${pathSuffix}${filter ? ` -k ${JSON.stringify(filter)}` : ''}`
+  }
+  throw new HttpError(400, 'Could not auto-detect test command; pass command explicitly.')
+}
+
+/**
+ * `verify_run` — Runs test/typecheck/lint/build commands and returns a compact structured
+ * pass/fail summary (only failures + line/code/message) instead of 30 KB of raw terminal logs.
+ */
+export async function runVerifyRunTool(
+  s: Services,
+  taskId: string,
+  raw: unknown,
+  options?: { readOnly?: boolean; terminalsDisabled?: boolean },
+) {
+  if (options?.readOnly || options?.terminalsDisabled) {
+    throw new HttpError(403, 'verify_run requires write/command access in this thread.')
+  }
+  const command = decode(verifyRunToolInputSchema, unwrapCommand(raw))
+  const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
+  const cmdString =
+    command.command?.trim() ||
+    (command.kind === 'custom'
+      ? (() => {
+          throw new HttpError(400, 'Provide command when kind="custom".')
+        })()
+      : await detectDefaultVerifyCommand(root, command.kind, command.paths, command.filter))
+
+  const started = Date.now()
+  let combined = ''
+  let exitCode = 0
+  try {
+    const { stdout, stderr } = await runExec('bash', ['-lc', cmdString], {
+      cwd: root,
+      timeout: command.timeoutMs ?? 90_000,
+      maxBuffer: 4 * 1024 * 1024,
+      env: { ...process.env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' },
+    })
+    combined = `${stdout}\n${stderr}`
+  } catch (error: unknown) {
+    const err = error as {
+      code?: number | string
+      stdout?: string
+      stderr?: string
+      killed?: boolean
+      message?: string
+    }
+    exitCode = typeof err.code === 'number' ? err.code : 1
+    combined = `${err.stdout ?? ''}\n${err.stderr ?? ''}${err.killed ? '\n[timed out]' : ''}`
+    if (!combined.trim() && err.message) combined = err.message
+  }
+
+  const durationMs = Date.now() - started
+  const parsed = parseVerifyOutput(command.kind, combined, exitCode, command.maxFailures ?? 25)
+  const rawTail = combined.trim().slice(-1200)
+  return {
+    kind: command.kind,
+    command: cmdString,
+    durationMs,
+    ...parsed,
+    ...(parsed.ok ? {} : { rawTail }),
+  }
+}
+
+/**
+ * `semantic_search` — Local-first hybrid BM25 + symbol-boosted search over repository code
+ * spans, past project threads, Memory notes, and current task diffs (zero cloud APIs).
+ */
+export async function runSemanticSearchTool(s: Services, taskId: string, raw: unknown) {
+  const command = decode(semanticSearchToolInputSchema, unwrapCommand(raw))
+  const scope = command.scope ?? 'all'
+  const limit = command.limit ?? 12
+  const task = s.store.task(taskId)
+  const candidates: SemanticCandidate[] = []
+
+  // 1. Current thread diffs
+  if (scope === 'all' || scope === 'diffs') {
+    for (const file of task.files.slice(0, 60)) {
+      candidates.push({
+        id: `diff:${file.path}`,
+        kind: 'diff',
+        title: `Diff: ${file.path}`,
+        path: file.path,
+        text: `${file.path}\n${(file.after || file.before || '').slice(0, 6000)}`,
+      })
+    }
+  }
+
+  // 2. Project threads (past decisions, summaries, user prompts)
+  if (scope === 'all' || scope === 'threads') {
+    const projectTasks = s.store
+      .get()
+      .tasks.filter((entry) => entry.repositoryId === task.repositoryId && !entry.archived)
+      .slice(0, 60)
+    for (const entry of projectTasks) {
+      let msgText = ''
+      try {
+        const full = s.store.task(entry.id)
+        msgText = full.messages
+          .slice(-6)
+          .map((m) => m.text)
+          .join('\n')
+          .slice(0, 4000)
+      } catch {
+        /* ignore if full conversation unavailable */
+      }
+      candidates.push({
+        id: `thread:${entry.id}`,
+        kind: 'thread',
+        title: entry.title || entry.id,
+        text: `${entry.title}\n${entry.statusCheckpoint?.summary ?? ''}\n${msgText}`,
+      })
+    }
+  }
+
+  // 3. Memory notes
+  if (scope === 'all' || scope === 'memory') {
+    try {
+      const memScope = s.memory.agentScope(taskId, 'project')
+      const memPages = s.memory.list({ ...memScope, query: command.query }, true)
+      for (const note of memPages.entries.slice(0, 25)) {
+        candidates.push({
+          id: `memory:${note.scope}:${note.key}`,
+          kind: 'memory',
+          title: `Memory: ${note.key}`,
+          text: `${note.key}\n${note.content.slice(0, 3000)}`,
+        })
+      }
+    } catch {
+      /* memory scope may not be available in minimal test harness */
+    }
+  }
+
+  // 4. Repository code spans via fast ripgrep candidate harvesting + symbol outline extraction
+  if (scope === 'all' || scope === 'code') {
+    try {
+      const root = await resolveToolCheckoutDir(s, taskId, command.checkoutId)
+      const terms = command.query
+        .split(/[^A-Za-z0-9_]+/)
+        .filter((t) => t.length >= 3)
+        .slice(0, 5)
+      if (terms.length) {
+        const rg = await runRipgrep(root, [
+          '--files-with-matches',
+          '--ignore-case',
+          '--max-count=1',
+          ...(command.glob ? ['--glob', command.glob] : []),
+          '-e',
+          terms.map(escapeRegex).join('|'),
+          '.',
+        ])
+        const matchedFiles = rg.stdout
+          .split('\n')
+          .map((line) => line.trim().replace(/^\.\//, ''))
+          .filter(Boolean)
+          .slice(0, 25)
+        for (const relPath of matchedFiles) {
+          try {
+            const source = await readContainedUtf8(root, relPath, 256 * 1024)
+            const outline = extractCodeOutline(relPath, source, { maxSymbols: 60 })
+            const fullRel = relative(root, resolveContainedPath(root, relPath)).split(sep).join('/')
+            candidates.push({
+              id: `code:${fullRel}`,
+              kind: 'code',
+              title: fullRel,
+              path: fullRel,
+              startLine: 1,
+              endLine: source.split('\n').length,
+              symbols: outline.map((sym) => sym.name),
+              text: `${outline.map((sym) => `${sym.startLine}: ${sym.signature}`).join('\n')}\n${source.slice(0, 6000)}`,
+            })
+          } catch {
+            /* skip binary or oversized file */
+          }
+        }
+      }
+    } catch {
+      /* checkout may not exist on general threads */
+    }
+  }
+
+  const hits = rankSemanticSpans(command.query, candidates, limit)
+  return {
+    query: command.query,
+    scope,
+    searchedCandidates: candidates.length,
+    hits,
+  }
+}
