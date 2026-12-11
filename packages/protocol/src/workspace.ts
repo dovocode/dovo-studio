@@ -29,6 +29,7 @@ import { taskWorkItemSchema } from './scm/work/work-task.js'
 import { resourceSettingsSchema } from './shared/resources.js'
 import { containerSandboxSchema } from './tasks/container-sandbox.js'
 import { attachmentSchema, MAX_ATTACHMENTS } from './shared/attachments.js'
+import { messageCitationsSchema, replyToReferenceSchema } from './conversation/citations.js'
 import { Schema, Struct } from 'effect'
 import { forgeBindingSchema, forgeProviderSchema } from './scm/forges/forges.js'
 import type { TaskSummary, TaskTurnSummary } from './tasks/task-summary.js'
@@ -539,6 +540,10 @@ export const messageSchema = mutableStruct({
   plan: Schema.optional(Schema.Boolean),
   /** A request for the agent to review its changes; its reply lists findings. */
   review: Schema.optional(Schema.Boolean),
+  /** Structured quoted excerpts from earlier assistant replies or proposed plans. */
+  citations: Schema.optional(messageCitationsSchema),
+  /** Direct reference to a specific earlier assistant message this prompt replies to. */
+  replyTo: Schema.optional(replyToReferenceSchema),
 })
 export const taskPullSchema = mutableStruct({
   provider: Schema.optional(forgeProviderSchema),
@@ -995,7 +1000,7 @@ export const taskSchema = mutableStruct({
     mutableStruct({
       id: Schema.String,
       harness: taskHarnessSchema,
-      botRevision: Schema.String,
+      botRevision: Schema.optional(Schema.String),
       from: Schema.String,
       createdAt: Schema.String,
     }),
@@ -1183,6 +1188,10 @@ export const taskSchema = mutableStruct({
   raceId: Schema.optional(Schema.String),
   /** Short competitor label shown in the in-thread Model Race comparison bar. */
   raceLabel: Schema.optional(Schema.String),
+  /** User-defined thread tags used for organization and Recording Mode privacy filtering. */
+  tags: Schema.optional(maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 40)), 24)),
+  /** Opt-in: clear provider session before each scheduled run while keeping thread history. */
+  freshSessionEachRun: Schema.optional(Schema.Boolean),
   snoozedUntil: Schema.optional(Schema.NullOr(isoDateTime(Schema.String))),
   agentOverrides: Schema.optional(taskModelSchema),
   harness: Schema.optional(Schema.NullOr(taskHarnessSchema)),

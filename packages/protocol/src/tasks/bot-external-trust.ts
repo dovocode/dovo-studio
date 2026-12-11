@@ -15,6 +15,9 @@ export const localConnectorKindSchema = Schema.Literals([
   'linear-poll',
   'signed-webhook',
   'mcp-event',
+  'whatsapp-local',
+  'signal-local',
+  'telegram-local',
 ])
 export type LocalConnectorKind = Schema.Schema.Type<typeof localConnectorKindSchema>
 

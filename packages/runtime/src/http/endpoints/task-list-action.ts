@@ -9,6 +9,7 @@ import {
 import { HttpError } from '../../errors.js'
 import type { Services } from '../../services.js'
 import { taskListFamily, taskListUndoMatches } from '../../storage/task-list-undo.js'
+import { stopSettledThreadServers } from '../../previews/settle-cleanup.js'
 
 const actionSchema = Schema.Union([
   mutableStruct({
@@ -110,6 +111,9 @@ function applyTaskListAction(s: Services, owner: string, input: unknown) {
       after: taskListFamily(s.store.get().tasks, request.id),
       runToken: taskFamilyRunToken(s.store.get().tasks, request.id),
     })
+    if (request.action === 'settle' && s.preferences.get().autoStopServersOnSettle) {
+      void stopSettledThreadServers(s, request.id).catch(() => {})
+    }
     return { ok: true, undo }
   })
 }

@@ -10,6 +10,7 @@ import { isRunToken } from '../auth/run-credentials.js'
 import { authorizeRunTerminal, authenticateRuntimeOperation } from '../auth/run-authorization.js'
 import { serveTaskFile } from './endpoints/task-files.js'
 import { handleAgentToolsMcpRequest } from '../agent-tools/http-mcp.js'
+import { handleMcpGatewayUpstream } from './endpoints/mcp-gateway-routes.js'
 import { browserDownloadPath, serveBrowserDownload } from './endpoints/browser-downloads.js'
 import { assertForeignDeviceScope } from '../previews/device-hosts.js'
 import { attachRuntimeSync } from './support/runtime-sync.js'
@@ -160,6 +161,10 @@ export function createRuntimeServer(
         }
         if (url.pathname === '/api/agent-tools/mcp' && !peer)
           return handleAgentToolsMcpRequest(services, request, response)
+        if (url.pathname.startsWith('/api/mcp/up/') && !peer) {
+          const serverId = decodeURIComponent(url.pathname.slice('/api/mcp/up/'.length))
+          return handleMcpGatewayUpstream(services, request, response, serverId)
+        }
         if (request.method === 'GET' && url.pathname.startsWith(browserDownloadPath))
           return serveBrowserDownload(services, response, url, peer)
         if (
@@ -500,6 +505,85 @@ export function createRuntimeServer(
         sockets.handleUpgrade(request, socket, head, (client) => {
           track(client, ticket.token)
           attachBrowserSocket(client, taskId, ticket.token, services, true, ticket.resourceId)
+        })
+        return
+      }
+      if (url.pathname === '/ws/preview-tunnel') {
+        const ticket = services.tickets.consume(url.searchParams.get('ticket') ?? '')
+        if (isRunToken(ticket.token)) throw new HttpError(403, 'A paired device is required.')
+        let value: unknown
+        try {
+          value = JSON.parse(ticket.resourceId)
+        } catch {
+          throw new HttpError(403, 'Invalid preview tunnel ticket.')
+        }
+        if (
+          !Array.isArray(value) ||
+          value.length !== 3 ||
+          value[0] !== 'preview-tunnel' ||
+          (value[1] !== '127.0.0.1' && value[1] !== '::1') ||
+          typeof value[2] !== 'number' ||
+          !Number.isInteger(value[2]) ||
+          value[2] < 1 ||
+          value[2] > 65535
+        )
+          throw new HttpError(403, 'Invalid preview tunnel ticket.')
+        const [host, port] = [value[1], value[2]]
+        const device = services.devices.authenticate(ticket.token)
+        bind(ticket.token)
+        const active = localPreviews.get(device.id) ?? 0
+        if (active >= 64) throw new HttpError(429, 'Too many preview tunnel connections.')
+        localPreviews.set(device.id, active + 1)
+        const release = () => {
+          const remaining = (localPreviews.get(device.id) ?? 1) - 1
+          if (remaining) localPreviews.set(device.id, remaining)
+          else localPreviews.delete(device.id)
+        }
+        const origin = host === '::1' ? `http://[::1]:${port}` : `http://127.0.0.1:${port}`
+        if (stopping || socket.destroyed) {
+          release()
+          socket.destroy()
+          return
+        }
+        sockets.handleUpgrade(request, socket, head, (client) => {
+          track(client, ticket.token)
+          client.once('close', release)
+          attachLocalPreviewSocket(client, origin)
+        })
+        return
+      }
+      if (url.pathname === '/ws/preview-tunnel') {
+        const ticket = services.tickets.consume(url.searchParams.get('ticket') ?? '')
+        if (isRunToken(ticket.token)) throw new HttpError(403, 'A paired device is required.')
+        const value: unknown = JSON.parse(ticket.resourceId)
+        if (
+          !Array.isArray(value) ||
+          value.length !== 3 ||
+          value[0] !== 'preview-tunnel' ||
+          (value[1] !== '127.0.0.1' && value[1] !== '::1') ||
+          typeof value[2] !== 'number' ||
+          !Number.isInteger(value[2]) ||
+          value[2] < 1 ||
+          value[2] > 65535
+        )
+          throw new HttpError(403, 'Invalid preview tunnel ticket.')
+        const host = value[1]
+        const port = value[2]
+        const device = services.devices.authenticate(ticket.token)
+        bind(ticket.token)
+        const active = localPreviews.get(device.id) ?? 0
+        if (active >= 64) throw new HttpError(429, 'Too many preview tunnel connections.')
+        localPreviews.set(device.id, active + 1)
+        const release = () => {
+          const remaining = (localPreviews.get(device.id) ?? 1) - 1
+          if (remaining) localPreviews.set(device.id, remaining)
+          else localPreviews.delete(device.id)
+        }
+        const origin = host === '::1' ? `http://[::1]:${port}` : `http://127.0.0.1:${port}`
+        sockets.handleUpgrade(request, socket, head, (client) => {
+          track(client, ticket.token)
+          client.once('close', release)
+          attachLocalPreviewSocket(client, origin)
         })
         return
       }

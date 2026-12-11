@@ -538,6 +538,52 @@ export function BotHomePanel({
                     >
                       {uiText('Track as item')}
                     </Button>
+                    {snapshot?.botDigestSupported && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!connected || busyId === suggestion.id}
+                          onClick={async () => {
+                            setBusyId(suggestion.id)
+                            try {
+                              await request(
+                                '/api/bots/suggestions/feedback',
+                                { id: suggestion.id, feedback: 'useful' },
+                                Schema.Unknown,
+                              )
+                            } catch (cause) {
+                              setError(cause instanceof Error ? cause.message : String(cause))
+                            } finally {
+                              setBusyId('')
+                            }
+                          }}
+                        >
+                          {uiText('Useful')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!connected || busyId === suggestion.id}
+                          onClick={async () => {
+                            setBusyId(suggestion.id)
+                            try {
+                              await request(
+                                '/api/bots/suggestions/feedback',
+                                { id: suggestion.id, feedback: 'not_useful' },
+                                Schema.Unknown,
+                              )
+                            } catch (cause) {
+                              setError(cause instanceof Error ? cause.message : String(cause))
+                            } finally {
+                              setBusyId('')
+                            }
+                          }}
+                        >
+                          {uiText('Not useful')}
+                        </Button>
+                      </>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

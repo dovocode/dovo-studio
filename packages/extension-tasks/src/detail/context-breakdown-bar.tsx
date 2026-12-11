@@ -1,0 +1,69 @@
+import type { ContextCategoryBreakdown, ModelFitCheck } from '@dovo/protocol'
+import { Button } from '@dovo/studio-ui'
+
+const SLICE_COLORS: Record<string, string> = {
+  system: 'bg-sky-500',
+  mcpToolSchemas: 'bg-violet-500',
+  files: 'bg-amber-500',
+  history: 'bg-emerald-500',
+  other: 'bg-slate-400',
+}
+
+/** Per-category context window meter (System / MCP / Files / History) + model-fit pre-check warning. */
+export function ContextBreakdownBar({
+  breakdown,
+  fit,
+  onCompact,
+}: {
+  breakdown?: ContextCategoryBreakdown
+  fit?: ModelFitCheck
+  onCompact?: () => void
+}) {
+  if (!breakdown) return null
+  return (
+    <section
+      aria-label="Context window breakdown"
+      className="space-y-2 rounded-lg border border-border p-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-foreground">Context usage</span>
+        <span className="text-muted-foreground">
+          {breakdown.totalTokens.toLocaleString()} tokens
+          {breakdown.contextLimit ? ` / ${breakdown.contextLimit.toLocaleString()}` : ''}
+          {breakdown.utilizationPercent !== undefined ? ` (${breakdown.utilizationPercent}%)` : ''}
+        </span>
+      </div>
+      <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
+        {breakdown.categories.map((slice) => (
+          <div
+            key={slice.id}
+            title={`${slice.label}: ${slice.tokens.toLocaleString()} tokens (${slice.percent}%)`}
+            className={SLICE_COLORS[slice.id] ?? 'bg-slate-400'}
+            style={{ width: `${Math.max(1, Math.min(100, slice.percent))}%` }}
+          />
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+        {breakdown.categories.map((slice) => (
+          <span key={slice.id} className="inline-flex items-center gap-1">
+            <span
+              className={`inline-block h-2 w-2 rounded-full ${SLICE_COLORS[slice.id] ?? 'bg-slate-400'}`}
+            />
+            <span>{slice.label}:</span>
+            <strong className="font-medium text-foreground">{slice.tokens.toLocaleString()}</strong>
+          </span>
+        ))}
+      </div>
+      {fit && fit.recommendation !== 'ok' && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+          <span>{fit.reason}</span>
+          {onCompact && (
+            <Button type="button" size="sm" variant="outline" onClick={onCompact}>
+              Compact earlier turns
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

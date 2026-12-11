@@ -63,6 +63,9 @@ import { threadStartReplay } from './endpoints/thread-start.js'
 import { botsRoute } from './endpoints/bots-routes.js'
 import { botItemsRoute } from './endpoints/bot-items-routes.js'
 import { botSuggestionsRoute } from './endpoints/bot-suggestions-routes.js'
+import { mcpGatewayRoute } from './endpoints/mcp-gateway-routes.js'
+import { tierFeaturesRoute } from './endpoints/tier-routes.js'
+import { createRound2Route, isRound2Route } from './endpoints/round2-routes.js'
 import {
   discoverLocalBrowserProfiles,
   readLocalChromiumCookies,
@@ -143,6 +146,7 @@ import { minValue, maxValue, decode } from '@dovo/protocol'
 import {
   previewActionSchema,
   browserProfilesSaveSchema,
+  previewTunnelTicketRequestSchema,
   remoteBrowserOpenSchema,
   remoteBrowserCloseSchema,
   messageObservationsRequestSchema,
@@ -1232,6 +1236,22 @@ export function route(
         s.store.updateTask(input.taskId, (task) => ({ ...task, statusCheckpoint: checkpoint }))
         return { checkpoint }
       }
+      if (
+        method === 'POST' &&
+        (path === '/api/diagnostics/host-resources' ||
+          path.startsWith('/api/thread-groups/') ||
+          path === '/api/jobs/test-condition' ||
+          path === '/api/jobs/draft-from-prompt' ||
+          path === '/api/bots/digest/preview' ||
+          path === '/api/bots/suggestions/feedback' ||
+          path === '/api/bots/proactive-rules/set' ||
+          path.startsWith('/api/previews/browser/takeover/') ||
+          path === '/api/previews/browser/history-import' ||
+          path === '/api/connectors/messaging/local-ingest')
+      )
+        return yield* tierFeaturesRoute(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && isRound2Route(path))
+        return yield* createRound2Route(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && path.startsWith('/api/bots/'))
         return yield* botsRoute(request, path, agentDeviceAccess)
       if (method === 'POST' && path.startsWith('/api/bot-items/'))
@@ -2015,6 +2035,8 @@ export function route(
       }
       if (method === 'POST' && path.startsWith('/api/bot-suggestions/'))
         return yield* botSuggestionsRoute(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && path.startsWith('/api/mcp-gateway/'))
+        return yield* mcpGatewayRoute(request, path, agentDeviceAccess)
       if (method === 'GET' && path === '/api/notifications/status')
         return yield* serviceResult(s.pushNotifications.status(device.id))
       if (method === 'POST' && path === '/api/notifications/register')
@@ -2171,15 +2193,36 @@ export function route(
         }
         if (command.action === 'save_download')
           return yield* serviceResult(saveAgentBrowserDownload(s, taskId, command, authorize))
-        if (command.action === 'batch')
+        if (command.action === 'batch') {
+          s.browserTakeover.assertAgentAllowed(taskId)
           return yield* serviceResult(
             runBrowserBatch(
               command.steps,
-              (step) => s.browsers.agentCommand(taskId, step, authorize),
+              (step) => {
+                s.browserTakeover.assertAgentAllowed(taskId)
+                return s.browsers.agentCommand(taskId, step, authorize)
+              },
               authorize,
             ),
           )
+        }
+        s.browserTakeover.assertAgentAllowed(taskId)
         return yield* serviceResult(s.browsers.agentCommand(taskId, command, authorize))
+      }
+      if (method === 'POST' && path === '/api/preview-tunnel/ticket') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Open preview tunnels from a paired human client.')
+        const input = decode(
+          previewTunnelTicketRequestSchema,
+          yield* serviceResult(body(request, 8192)),
+        )
+        const host = input.host ?? '127.0.0.1'
+        s.devices.authenticate(token)
+        return {
+          ticket: s.tickets.issue(token, JSON.stringify(['preview-tunnel', host, input.port])),
+          port: input.port,
+          host,
+        }
       }
       if (method === 'POST' && path === '/api/previews/browser/local-preview/ticket') {
         if (agentDeviceAccess)

@@ -14,7 +14,7 @@ import { continueHarness } from './thread-handoff.js'
 const hash = (input: unknown) => createHash('sha256').update(JSON.stringify(input)).digest('hex')
 const current = (s: Services, id: string) => {
   const agent = resolveTaskAgent(s.store.taskSummary(id), s.store.get().agents)
-  if (!agent) throw new HttpError(409, 'Choose a harness for this Bot.')
+  if (!agent) throw new HttpError(409, 'Choose a harness for this thread.')
   return hash(decode(taskHarnessSchema, agent))
 }
 
@@ -29,22 +29,27 @@ export function savePendingHarness(s: Services, input: typeof pendingHarnessSche
       return { ok: true as const }
     }
     const task = s.store.taskSummary(input.id)
-    if (!task.bot || task.replica || task.archivedAt || task.machineHandoff)
-      throw new HttpError(409, 'This Bot is unavailable for a model change.')
+    if (task.replica || task.archivedAt || task.machineHandoff)
+      throw new HttpError(409, 'This thread is unavailable for a model change.')
     if (
-      task.bot.revision !== input.expectedBotRevision ||
+      (task.bot &&
+        input.expectedBotRevision !== undefined &&
+        task.bot.revision !== input.expectedBotRevision) ||
+      (task.bot &&
+        input.expectedBotRevision === undefined &&
+        task.pendingHarness?.botRevision !== undefined) ||
       task.pendingHarness?.id !== input.expectedPendingId
     )
       throw new HttpError(
         409,
-        'The Bot or its pending selection changed. Review the current settings.',
+        'The thread or its pending selection changed. Review the current settings.',
       )
     if (input.harness) validateDefaultHarness(input.harness)
     const selection = input.harness
       ? {
           id: input.requestId,
           harness: input.harness,
-          botRevision: task.bot.revision,
+          ...(task.bot ? { botRevision: task.bot.revision } : {}),
           from: current(s, task.id),
           createdAt: new Date().toISOString(),
         }

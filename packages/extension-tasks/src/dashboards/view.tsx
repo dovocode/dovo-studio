@@ -34,7 +34,16 @@ import {
   Terminal,
 } from 'lucide-react'
 import { DataSource } from './data-source'
-import { LayoutEditor, grid, tileCell, tileIcons, tileLayout } from './layout'
+import {
+  LayoutEditor,
+  TileHeaderActions,
+  TileHeaderPortalContext,
+  grid,
+  isFullCanvasTile,
+  tileCell,
+  tileIcons,
+  tileLayout,
+} from './layout'
 import { lazy, Suspense, useId, useRef, useState } from 'react'
 import {
   STUDIO_BROWSER_SCOPE,
@@ -219,7 +228,7 @@ export default function DashboardsView() {
   return (
     <main className="studio-page-pane studio-page-surface flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <PageHeader title={uiText('Dashboards')} />
-      <div className="@container min-h-0 flex-1 overflow-auto px-4 pb-8 pt-4 md:px-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {selected ? (
           <WorkspaceScope
             key={clientScopeKey(selected.profile.connection)}
@@ -235,13 +244,15 @@ export default function DashboardsView() {
             />
           </WorkspaceScope>
         ) : (
-          <div className="mx-auto mt-8 flex max-w-md flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
-            <span className="flex size-10 items-center justify-center rounded-xl border border-border-hairline bg-surface-l2 text-ink-tertiary">
-              <Server className="size-5" aria-hidden="true" />
-            </span>
-            <p className="text-sm text-ink-secondary">
-              {uiText('Connect a computer with dashboard support.')}
-            </p>
+          <div className="flex flex-1 items-center justify-center p-6">
+            <div className="flex max-w-md flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
+              <span className="flex size-10 items-center justify-center rounded-xl border border-border-hairline bg-surface-l2 text-ink-tertiary">
+                <Server className="size-5" aria-hidden="true" />
+              </span>
+              <p className="text-sm text-ink-secondary">
+                {uiText('Connect a computer with dashboard support.')}
+              </p>
+            </div>
           </div>
         )}
       </div>
@@ -380,509 +391,532 @@ function Board({
     }
   }
   return (
-    <div className="mx-auto w-full max-w-[90rem]">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-3.5 py-2.5">
-        {!draft ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {computers.length === 1 && (
-              <span className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/80 px-2.5 text-xs text-ink-secondary">
-                <Server className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
-                <span className="truncate">{computers[0].name}</span>
-              </span>
-            )}
-            {computers.length > 1 && (
-              <Select
-                disabled={state.pending || readingFile}
-                value={owner}
-                onValueChange={setOwner}
-              >
-                <SelectTrigger aria-label={uiText('Computer')} className="h-8 w-44 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {computers.map((entry) => (
-                    <SelectItem key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {state.dashboards.length > 0 && (
-              <Select
-                disabled={state.pending || readingFile}
-                value={dashboard?.id || EMPTY_SELECT}
-                onValueChange={(next) => {
-                  if (next !== EMPTY_SELECT) state.select(next)
-                }}
-              >
-                <SelectTrigger
-                  aria-label={uiText('Dashboard')}
-                  className="h-8 w-56 max-w-full text-xs font-medium"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {state.dashboards.map((entry) => (
-                    <SelectItem key={entry.id} value={entry.id}>
-                      {entry.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {dashboard && (
-              <span className="hidden rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] tabular-nums text-ink-tertiary sm:inline-flex">
-                {dashboard.tiles.length} {dashboard.tiles.length === 1 ? 'tile' : 'tiles'}
-              </span>
-            )}
-          </div>
-        ) : (
-          <label className="grid max-w-md grow gap-1 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-            {uiText('Dashboard title')}
-            <Input
-              className="h-8 text-sm font-medium text-ink-primary"
-              maxLength={100}
-              value={draft.title}
-              disabled={state.pending}
-              onChange={(event) => state.edit({ ...draft, title: event.target.value })}
-            />
-          </label>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          {draft ? (
-            <>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={state.pending}
-                onClick={async () => {
-                  if (await confirmNavigation()) state.edit(undefined)
-                }}
-              >
-                Cancel edits
-              </Button>
-              {draft.revision > 0 && state.error && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={state.pending}
-                  onClick={state.copyDraft}
-                >
-                  Keep as new dashboard
-                </Button>
-              )}
-              <Button
-                size="sm"
-                disabled={!connected || state.pending || needsUpdate}
-                onClick={() => void state.save()}
-              >
-                Save dashboard
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                size="sm"
-                variant={dashboard ? 'outline' : 'default'}
-                disabled={state.pending || readingFile}
-                onClick={() => {
-                  setEditingTile(undefined)
-                  state.create()
-                }}
-              >
-                <Plus className="size-3.5" aria-hidden="true" /> New dashboard
-              </Button>
-              {dashboard && (
-                <Button size="sm" disabled={state.pending || readingFile} onClick={editBoard}>
-                  <Pencil className="size-3.5" aria-hidden="true" /> Edit dashboard
-                </Button>
-              )}
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-8"
-                    aria-label="Dashboard actions"
-                    disabled={state.pending || readingFile}
-                  >
-                    <MoreHorizontal className="size-4" aria-hidden="true" />
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
-                    <DropdownMenu.Item
-                      className={menuItem}
-                      onSelect={() => picker.current?.click()}
-                    >
-                      Import dashboard
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      className={menuItem}
-                      onSelect={() => {
-                        setTemplate('')
-                        setTemplateError('')
-                      }}
-                    >
-                      Paste template
-                    </DropdownMenu.Item>
-                    {dashboard && (
-                      <>
-                        <DropdownMenu.Item
-                          className={menuItem}
-                          onSelect={() => exportFile(dashboard)}
-                        >
-                          Export dashboard
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          className={menuItem}
-                          onSelect={() => {
-                            setTemplate(dashboardTemplate(dashboard))
-                            setTemplateError('')
-                          }}
-                        >
-                          View template
-                        </DropdownMenu.Item>
-                      </>
-                    )}
-                    <DropdownMenu.Item
-                      className={menuItem}
-                      disabled={!connected}
-                      onSelect={() => void state.load()}
-                    >
-                      Reload
-                    </DropdownMenu.Item>
-                    {dashboard && (
-                      <>
-                        <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                        <DropdownMenu.Item
-                          className={`${menuItem} text-destructive`}
-                          disabled={!connected}
-                          onSelect={async () => {
-                            if (
-                              await confirm({
-                                title: uiText('Delete dashboard?'),
-                                description: uiText('Delete "{title}"?', {
-                                  title: dashboard.title,
-                                }),
-                                confirmLabel: uiText('Delete dashboard'),
-                                destructive: true,
-                              })
-                            )
-                              void state.remove()
-                          }}
-                        >
-                          {uiText('Delete dashboard')}
-                        </DropdownMenu.Item>
-                      </>
-                    )}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            </>
-          )}
-        </div>
-        <input
-          ref={picker}
-          aria-label="Dashboard file"
-          hidden
-          type="file"
-          accept=".json,application/json"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0]
-            event.currentTarget.value = ''
-            if (file) void importFile(file)
-          }}
-        />
-      </div>
-      {!draft && state.dashboards.length > 1 && (
-        <div
-          aria-label={uiText('Switch dashboard')}
-          className="mb-4 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]"
-        >
-          {state.dashboards.map((entry) => {
-            const active = entry.id === dashboard?.id
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                aria-current={active ? 'page' : undefined}
-                disabled={state.pending || readingFile}
-                onClick={() => state.select(entry.id)}
-                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-medium motion-safe:transition-colors ${
-                  active
-                    ? 'bg-surface-selection text-ink-primary'
-                    : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'
-                }`}
-              >
-                <span className="max-w-44 truncate">{entry.title}</span>
-                <span className="text-[11px] tabular-nums text-ink-tertiary">
-                  {entry.tiles.length}
+    <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
+      <div className="shrink-0 border-b border-border-hairline bg-surface-l2/55 px-4 py-2 md:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {!draft ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {computers.length === 1 && (
+                <span className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3/80 px-2.5 text-xs text-ink-secondary">
+                  <Server className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
+                  <span className="truncate">{computers[0].name}</span>
                 </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-      {!draft && template !== undefined && (
-        <div className="mb-4 grid max-w-2xl gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4">
-          <label className="grid gap-1.5 text-xs font-medium text-ink-secondary">
-            {uiText('Dashboard template (JSON)')}
-            <Textarea
-              rows={8}
-              className="font-mono text-xs"
-              value={template}
-              onChange={(event) => setTemplate(event.target.value)}
-            />
-          </label>
-          <div className="flex gap-2">
-            <Button size="sm" disabled={!template.trim() || readingFile} onClick={importTemplate}>
-              {uiText('Open as draft')}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setTemplate(undefined)}>
-              {uiText('Close template')}
-            </Button>
-          </div>
-        </div>
-      )}
-      {needsUpdate && (
-        <p
-          role="alert"
-          className="mb-3 rounded-[var(--radius-control)] border border-status-warning/25 bg-status-warning/10 px-3.5 py-2 text-xs text-status-warning"
-        >
-          Update the paired computer to use these data displays.
-        </p>
-      )}
-      {templateError && (
-        <p
-          role="alert"
-          className="mb-3 rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
-        >
-          {templateError}
-        </p>
-      )}
-      {!connected && (
-        <p
-          role="status"
-          className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2 text-xs text-ink-secondary"
-        >
-          Computer offline. Save your edits when it reconnects.
-        </p>
-      )}
-      {state.cacheError && (
-        <p
-          role="status"
-          className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2 text-xs text-ink-secondary"
-        >
-          {state.cacheError}
-        </p>
-      )}
-      {state.error && (
-        <p
-          role="alert"
-          className="mb-3 rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
-        >
-          {state.error}
-        </p>
-      )}
-      {draft && draft.id === importedId && (
-        <p className="mb-3 rounded-[var(--radius-control)] border border-ink-accent/30 bg-surface-selection/55 px-3.5 py-2 text-xs text-ink-primary">
-          Review the imported tiles and bind sources on this computer before you save.
-        </p>
-      )}
-      {draft ? (
-        <fieldset data-dashboard-editing disabled={state.pending} className="min-w-0">
-          <LayoutEditor
-            tiles={draft.tiles}
-            selected={editingTile}
-            select={selectTile}
-            reorder={(tiles) => state.edit({ ...draft, tiles })}
-            addTile={
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={state.pending || draft.tiles.length >= 32}
-                  >
-                    <Plus className="size-3.5" aria-hidden="true" /> Add tile
-                  </Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
-                    {tileGroups.map(({ label, kinds }) => (
-                      <DropdownMenu.Group key={label}>
-                        <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-                          {label}
-                        </DropdownMenu.Label>
-                        {kinds.map((kind) => {
-                          const Icon = tileIcons[kind]
-                          return (
-                            <DropdownMenu.Item
-                              key={kind}
-                              className={`${menuItem} flex items-center gap-2`}
-                              onSelect={() => {
-                                const tile = newDashboardTile(kind)
-                                state.edit({ ...draft, tiles: [...draft.tiles, tile] })
-                                selectTile(tile.id)
-                              }}
-                            >
-                              <Icon size={15} className="text-ink-tertiary" aria-hidden="true" />
-                              {dashboardTileLabels[kind]}
-                            </DropdownMenu.Item>
-                          )
-                        })}
-                      </DropdownMenu.Group>
+              )}
+              {computers.length > 1 && (
+                <Select
+                  disabled={state.pending || readingFile}
+                  value={owner}
+                  onValueChange={setOwner}
+                >
+                  <SelectTrigger aria-label={uiText('Computer')} className="h-8 w-44 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {computers.map((entry) => (
+                      <SelectItem key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </SelectItem>
                     ))}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            }
-            settings={
-              selectedTile && (
-                <aside
-                  ref={inspector}
-                  aria-label="Tile settings"
-                  className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 @min-[64rem]:sticky @min-[64rem]:top-0 @min-[64rem]:max-h-[calc(100dvh-8rem)] @min-[64rem]:overflow-auto"
+                  </SelectContent>
+                </Select>
+              )}
+              {state.dashboards.length > 0 && (
+                <Select
+                  disabled={state.pending || readingFile}
+                  value={dashboard?.id || EMPTY_SELECT}
+                  onValueChange={(next) => {
+                    if (next !== EMPTY_SELECT) state.select(next)
+                  }}
                 >
-                  <div className="border-b border-border-hairline bg-surface-l2/60 px-4 py-3">
-                    <h2 className="text-sm font-medium text-ink-primary">Tile settings</h2>
-                    <p className="mt-0.5 text-xs text-ink-secondary">
-                      {dashboardTileLabels[selectedTile.kind]}
-                    </p>
-                  </div>
-                  <TileEditor
-                    key={selectedTile.id}
-                    extensionOptions={extensionOptions}
-                    tile={selectedTile}
-                    change={(tile) =>
-                      state.edit({
-                        ...draft,
-                        tiles: draft.tiles.map((entry) => (entry.id === tile.id ? tile : entry)),
-                      })
-                    }
-                    move={(offset) =>
-                      state.edit({
-                        ...draft,
-                        tiles: moveDashboardTile(draft.tiles, selectedIndex, offset),
-                      })
-                    }
-                    first={selectedIndex === 0}
-                    last={selectedIndex === draft.tiles.length - 1}
-                    remove={() => {
-                      const remaining = draft.tiles.filter((entry) => entry.id !== selectedTile.id)
-                      state.edit({ ...draft, tiles: remaining })
-                      setEditingTile(remaining[Math.min(selectedIndex, remaining.length - 1)]?.id)
-                    }}
-                  />
-                </aside>
-              )
-            }
-          />
-        </fieldset>
-      ) : dashboard?.tiles.length ? (
-        <div className={grid} aria-label={dashboard.title} role="group">
-          {dashboard.tiles.map((tile) => (
-            <BoardTile
-              key={`${dashboard.id}:${tile.id}:${dashboard.revision}`}
-              dashboard={dashboard}
-              tile={tile}
-              expanded={expandedTile === tile.id}
-              toggle={() => setExpandedTile((id) => (id === tile.id ? '' : tile.id))}
-            />
-          ))}
-        </div>
-      ) : dashboard ? (
-        <div className="mx-auto flex max-w-2xl flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-12 text-center">
-          <span className="flex size-11 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
-            <LayoutGrid className="size-5" aria-hidden="true" />
-          </span>
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-ink-primary">This dashboard has no tiles yet.</p>
-            <p className="text-xs text-ink-secondary">
-              Add a live tile below or open the layout editor to arrange your grid.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button size="sm" onClick={editBoard}>
-              <Plus className="size-3.5" aria-hidden="true" /> Add tiles
-            </Button>
-            {(['threads', 'jobs', 'pipelines', 'api', 'command'] as const).map((kind) => {
-              const Icon = tileIcons[kind]
-              return (
+                  <SelectTrigger
+                    aria-label={uiText('Dashboard')}
+                    className="h-8 w-56 max-w-full text-xs font-medium"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {state.dashboards.map((entry) => (
+                      <SelectItem key={entry.id} value={entry.id}>
+                        {entry.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {dashboard && (
+                <span className="hidden rounded-full border border-border-hairline bg-surface-l3/70 px-2 py-0.5 text-[11px] tabular-nums text-ink-tertiary sm:inline-flex">
+                  {dashboard.tiles.length} {dashboard.tiles.length === 1 ? 'tile' : 'tiles'}
+                </span>
+              )}
+            </div>
+          ) : (
+            <label className="grid max-w-md grow gap-1 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+              {uiText('Dashboard title')}
+              <Input
+                className="h-8 text-sm font-medium text-ink-primary"
+                maxLength={100}
+                value={draft.title}
+                disabled={state.pending}
+                onChange={(event) => state.edit({ ...draft, title: event.target.value })}
+              />
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {draft ? (
+              <>
                 <Button
-                  key={kind}
                   size="sm"
-                  variant="outline"
-                  className="gap-1.5"
-                  onClick={() => quickAddTile(kind)}
+                  variant="ghost"
+                  disabled={state.pending}
+                  onClick={async () => {
+                    if (await confirmNavigation()) state.edit(undefined)
+                  }}
                 >
-                  <Icon className="size-3.5 text-ink-tertiary" aria-hidden="true" />
-                  {dashboardTileLabels[kind]}
+                  Cancel edits
                 </Button>
+                {draft.revision > 0 && state.error && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={state.pending}
+                    onClick={state.copyDraft}
+                  >
+                    Keep as new dashboard
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  disabled={!connected || state.pending || needsUpdate}
+                  onClick={() => void state.save()}
+                >
+                  Save dashboard
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  variant={dashboard ? 'ghost' : 'default'}
+                  className={dashboard ? 'text-ink-secondary hover:text-ink-primary' : undefined}
+                  disabled={state.pending || readingFile}
+                  onClick={() => {
+                    setEditingTile(undefined)
+                    state.create()
+                  }}
+                >
+                  <Plus className="size-3.5" aria-hidden="true" /> New dashboard
+                </Button>
+                {dashboard && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={state.pending || readingFile}
+                    onClick={editBoard}
+                  >
+                    <Pencil className="size-3.5" aria-hidden="true" /> Edit dashboard
+                  </Button>
+                )}
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger asChild>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="size-8"
+                      aria-label="Dashboard actions"
+                      disabled={state.pending || readingFile}
+                    >
+                      <MoreHorizontal className="size-4" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
+                      <DropdownMenu.Item
+                        className={menuItem}
+                        onSelect={() => picker.current?.click()}
+                      >
+                        Import dashboard
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        className={menuItem}
+                        onSelect={() => {
+                          setTemplate('')
+                          setTemplateError('')
+                        }}
+                      >
+                        Paste template
+                      </DropdownMenu.Item>
+                      {dashboard && (
+                        <>
+                          <DropdownMenu.Item
+                            className={menuItem}
+                            onSelect={() => exportFile(dashboard)}
+                          >
+                            Export dashboard
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item
+                            className={menuItem}
+                            onSelect={() => {
+                              setTemplate(dashboardTemplate(dashboard))
+                              setTemplateError('')
+                            }}
+                          >
+                            View template
+                          </DropdownMenu.Item>
+                        </>
+                      )}
+                      <DropdownMenu.Item
+                        className={menuItem}
+                        disabled={!connected}
+                        onSelect={() => void state.load()}
+                      >
+                        Reload
+                      </DropdownMenu.Item>
+                      {dashboard && (
+                        <>
+                          <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                          <DropdownMenu.Item
+                            className={`${menuItem} text-destructive`}
+                            disabled={!connected}
+                            onSelect={async () => {
+                              if (
+                                await confirm({
+                                  title: uiText('Delete dashboard?'),
+                                  description: uiText('Delete "{title}"?', {
+                                    title: dashboard.title,
+                                  }),
+                                  confirmLabel: uiText('Delete dashboard'),
+                                  destructive: true,
+                                })
+                              )
+                                void state.remove()
+                            }}
+                          >
+                            {uiText('Delete dashboard')}
+                          </DropdownMenu.Item>
+                        </>
+                      )}
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              </>
+            )}
+          </div>
+          <input
+            ref={picker}
+            aria-label="Dashboard file"
+            hidden
+            type="file"
+            accept=".json,application/json"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) void importFile(file)
+            }}
+          />
+        </div>
+        {!draft && state.dashboards.length > 1 && (
+          <div
+            aria-label={uiText('Switch dashboard')}
+            className="mt-2 flex items-center gap-1 overflow-x-auto border-t border-border-hairline/70 pt-2 [scrollbar-width:none]"
+          >
+            {state.dashboards.map((entry) => {
+              const active = entry.id === dashboard?.id
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  disabled={state.pending || readingFile}
+                  onClick={() => state.select(entry.id)}
+                  className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-medium motion-safe:transition-colors ${
+                    active
+                      ? 'bg-surface-selection text-ink-primary'
+                      : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary'
+                  }`}
+                >
+                  <span className="max-w-44 truncate">{entry.title}</span>
+                  <span className="text-[11px] tabular-nums text-ink-tertiary">
+                    {entry.tiles.length}
+                  </span>
+                </button>
               )
             })}
           </div>
-        </div>
-      ) : (
-        <div className="mx-auto max-w-4xl space-y-5">
-          <div className="flex flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
+        )}
+      </div>
+      <div className="@container flex min-h-0 flex-1 flex-col overflow-auto bg-surface-l1/35 bg-[radial-gradient(color-mix(in_srgb,var(--border-hairline)_55%,transparent)_1px,transparent_1px)] [background-size:20px_20px] p-4 md:p-5">
+        {!draft && template !== undefined && (
+          <div className="mb-4 grid max-w-2xl gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4">
+            <label className="grid gap-1.5 text-xs font-medium text-ink-secondary">
+              {uiText('Dashboard template (JSON)')}
+              <Textarea
+                rows={8}
+                className="font-mono text-xs"
+                value={template}
+                onChange={(event) => setTemplate(event.target.value)}
+              />
+            </label>
+            <div className="flex gap-2">
+              <Button size="sm" disabled={!template.trim() || readingFile} onClick={importTemplate}>
+                {uiText('Open as draft')}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setTemplate(undefined)}>
+                {uiText('Close template')}
+              </Button>
+            </div>
+          </div>
+        )}
+        {needsUpdate && (
+          <p
+            role="alert"
+            className="mb-3 rounded-[var(--radius-control)] border border-status-warning/25 bg-status-warning/10 px-3.5 py-2 text-xs text-status-warning"
+          >
+            Update the paired computer to use these data displays.
+          </p>
+        )}
+        {templateError && (
+          <p
+            role="alert"
+            className="mb-3 rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
+          >
+            {templateError}
+          </p>
+        )}
+        {!connected && (
+          <p
+            role="status"
+            className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2 text-xs text-ink-secondary"
+          >
+            Computer offline. Save your edits when it reconnects.
+          </p>
+        )}
+        {state.cacheError && (
+          <p
+            role="status"
+            className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2 text-xs text-ink-secondary"
+          >
+            {state.cacheError}
+          </p>
+        )}
+        {state.error && (
+          <p
+            role="alert"
+            className="mb-3 rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
+          >
+            {state.error}
+          </p>
+        )}
+        {draft && draft.id === importedId && (
+          <p className="mb-3 rounded-[var(--radius-control)] border border-ink-accent/30 bg-surface-selection/55 px-3.5 py-2 text-xs text-ink-primary">
+            Review the imported tiles and bind sources on this computer before you save.
+          </p>
+        )}
+        {draft ? (
+          <fieldset data-dashboard-editing disabled={state.pending} className="min-w-0">
+            <LayoutEditor
+              tiles={draft.tiles}
+              selected={editingTile}
+              select={selectTile}
+              reorder={(tiles) => state.edit({ ...draft, tiles })}
+              addTile={
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger asChild>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={state.pending || draft.tiles.length >= 32}
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" /> Add tile
+                    </Button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
+                      {tileGroups.map(({ label, kinds }) => (
+                        <DropdownMenu.Group key={label}>
+                          <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                            {label}
+                          </DropdownMenu.Label>
+                          {kinds.map((kind) => {
+                            const Icon = tileIcons[kind]
+                            return (
+                              <DropdownMenu.Item
+                                key={kind}
+                                className={`${menuItem} flex items-center gap-2`}
+                                onSelect={() => {
+                                  const tile = newDashboardTile(kind)
+                                  state.edit({ ...draft, tiles: [...draft.tiles, tile] })
+                                  selectTile(tile.id)
+                                }}
+                              >
+                                <Icon size={15} className="text-ink-tertiary" aria-hidden="true" />
+                                {dashboardTileLabels[kind]}
+                              </DropdownMenu.Item>
+                            )
+                          })}
+                        </DropdownMenu.Group>
+                      ))}
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              }
+              settings={
+                selectedTile && (
+                  <aside
+                    ref={inspector}
+                    aria-label="Tile settings"
+                    className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 @min-[64rem]:sticky @min-[64rem]:top-0 @min-[64rem]:max-h-[calc(100dvh-8rem)] @min-[64rem]:overflow-auto"
+                  >
+                    <div className="border-b border-border-hairline bg-surface-l2/60 px-4 py-3">
+                      <h2 className="text-sm font-medium text-ink-primary">Tile settings</h2>
+                      <p className="mt-0.5 text-xs text-ink-secondary">
+                        {dashboardTileLabels[selectedTile.kind]}
+                      </p>
+                    </div>
+                    <TileEditor
+                      key={selectedTile.id}
+                      extensionOptions={extensionOptions}
+                      tile={selectedTile}
+                      change={(tile) =>
+                        state.edit({
+                          ...draft,
+                          tiles: draft.tiles.map((entry) => (entry.id === tile.id ? tile : entry)),
+                        })
+                      }
+                      move={(offset) =>
+                        state.edit({
+                          ...draft,
+                          tiles: moveDashboardTile(draft.tiles, selectedIndex, offset),
+                        })
+                      }
+                      first={selectedIndex === 0}
+                      last={selectedIndex === draft.tiles.length - 1}
+                      remove={() => {
+                        const remaining = draft.tiles.filter(
+                          (entry) => entry.id !== selectedTile.id,
+                        )
+                        state.edit({ ...draft, tiles: remaining })
+                        setEditingTile(remaining[Math.min(selectedIndex, remaining.length - 1)]?.id)
+                      }}
+                    />
+                  </aside>
+                )
+              }
+            />
+          </fieldset>
+        ) : dashboard?.tiles.length ? (
+          <div
+            className={
+              dashboard.tiles.length === 1 && isFullCanvasTile(dashboard.tiles[0]!)
+                ? 'flex min-h-full flex-1 flex-col'
+                : grid
+            }
+            aria-label={dashboard.title}
+            role="group"
+          >
+            {dashboard.tiles.map((tile) => (
+              <BoardTile
+                key={`${dashboard.id}:${tile.id}:${dashboard.revision}`}
+                dashboard={dashboard}
+                tile={tile}
+                solo={dashboard.tiles.length === 1 && isFullCanvasTile(tile)}
+                expanded={expandedTile === tile.id}
+                toggle={() => setExpandedTile((id) => (id === tile.id ? '' : tile.id))}
+              />
+            ))}
+          </div>
+        ) : dashboard ? (
+          <div className="mx-auto flex max-w-2xl flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-12 text-center">
             <span className="flex size-11 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
               <LayoutGrid className="size-5" aria-hidden="true" />
             </span>
             <div className="space-y-1">
-              <p className="text-base font-semibold text-ink-primary">
-                {uiText('Build your workspace dashboard')}
+              <p className="text-sm font-medium text-ink-primary">
+                This dashboard has no tiles yet.
               </p>
-              <p className="max-w-lg text-xs leading-relaxed text-ink-secondary">
-                {uiText(
-                  'Create a dashboard to add your first tile. Pin live threads, automations, pipelines, metrics, commands, and browser panes on one grid.',
-                )}
+              <p className="text-xs text-ink-secondary">
+                Add a live tile below or open the layout editor to arrange your grid.
               </p>
             </div>
-          </div>
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2 px-1">
-              <Sparkles className="size-3.5 text-ink-accent" aria-hidden="true" />
-              <p className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
-                {uiText('Start from a template')}
-              </p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {DASHBOARD_STARTERS.map((starter) => {
-                const Icon = starter.icon
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button size="sm" onClick={editBoard}>
+                <Plus className="size-3.5" aria-hidden="true" /> Add tiles
+              </Button>
+              {(['threads', 'jobs', 'pipelines', 'api', 'command'] as const).map((kind) => {
+                const Icon = tileIcons[kind]
                 return (
-                  <button
-                    key={starter.id}
-                    type="button"
-                    disabled={state.pending || readingFile}
-                    onClick={() => startFromTemplate(starter)}
-                    className="group flex flex-col items-start gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4 text-left motion-safe:transition-colors hover:border-border-default hover:bg-control-hover/60 focus-visible:outline-2 focus-visible:outline-primary"
+                  <Button
+                    key={kind}
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => quickAddTile(kind)}
                   >
-                    <span className="flex size-8 items-center justify-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 text-ink-accent">
-                      <Icon className="size-4" aria-hidden="true" />
-                    </span>
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium text-ink-primary">{starter.title}</p>
-                      <p className="text-xs leading-relaxed text-ink-secondary">
-                        {starter.description}
-                      </p>
-                    </div>
-                    <span className="mt-auto inline-flex items-center gap-1 pt-1 text-xs font-medium text-ink-accent">
-                      {uiText('Use template')}
-                      <ChevronRight
-                        className="size-3.5 motion-safe:transition-transform group-hover:translate-x-0.5"
-                        aria-hidden="true"
-                      />
-                    </span>
-                  </button>
+                    <Icon className="size-3.5 text-ink-tertiary" aria-hidden="true" />
+                    {dashboardTileLabels[kind]}
+                  </Button>
                 )
               })}
             </div>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="mx-auto max-w-4xl space-y-5">
+            <div className="flex flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
+              <span className="flex size-11 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
+                <LayoutGrid className="size-5" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <p className="text-base font-semibold text-ink-primary">
+                  {uiText('Build your workspace dashboard')}
+                </p>
+                <p className="max-w-lg text-xs leading-relaxed text-ink-secondary">
+                  {uiText(
+                    'Create a dashboard to add your first tile. Pin live threads, automations, pipelines, metrics, commands, and browser panes on one grid.',
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2 px-1">
+                <Sparkles className="size-3.5 text-ink-accent" aria-hidden="true" />
+                <p className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                  {uiText('Start from a template')}
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {DASHBOARD_STARTERS.map((starter) => {
+                  const Icon = starter.icon
+                  return (
+                    <button
+                      key={starter.id}
+                      type="button"
+                      disabled={state.pending || readingFile}
+                      onClick={() => startFromTemplate(starter)}
+                      className="group flex flex-col items-start gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4 text-left motion-safe:transition-colors hover:border-border-default hover:bg-control-hover/60 focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      <span className="flex size-8 items-center justify-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 text-ink-accent">
+                        <Icon className="size-4" aria-hidden="true" />
+                      </span>
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium text-ink-primary">{starter.title}</p>
+                        <p className="text-xs leading-relaxed text-ink-secondary">
+                          {starter.description}
+                        </p>
+                      </div>
+                      <span className="mt-auto inline-flex items-center gap-1 pt-1 text-xs font-medium text-ink-accent">
+                        {uiText('Use template')}
+                        <ChevronRight
+                          className="size-3.5 motion-safe:transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -890,56 +924,59 @@ function Board({
 function BoardTile({
   dashboard,
   tile,
+  solo = false,
   expanded,
   toggle,
 }: {
   dashboard: Dashboard
   tile: DashboardTile
+  solo?: boolean
   expanded: boolean
   toggle: () => void
 }) {
   const id = useId()
   const Icon = tileIcons[tile.kind]
+  const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null)
   return (
     <section
       aria-labelledby={id}
-      className={`${tileCell} flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 text-ink-primary`}
+      className={`${solo ? 'flex min-h-[calc(100dvh-10rem)] w-full flex-1' : `${tileCell} flex ${expanded ? 'min-h-[calc(100dvh-11rem)]' : ''}`} min-h-0 min-w-0 flex-col overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 text-ink-primary shadow-[0_1px_2px_rgba(0,0,0,0.2)]`}
       style={tileLayout(tile, expanded)}
     >
-      <div className="flex items-center gap-2.5 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
-        <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 text-ink-accent">
-          <Icon className="size-3.5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 id={id} className="truncate text-sm font-medium text-ink-primary" title={tile.title}>
-            {tile.title}
-          </h2>
-          {tile.title !== dashboardTileLabels[tile.kind] && (
-            <p className="truncate text-[11px] text-ink-tertiary">
-              {dashboardTileLabels[tile.kind]}
-            </p>
-          )}
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-7 text-ink-tertiary hover:text-ink-primary"
-          aria-label={`${expanded ? 'Collapse' : 'Expand'} ${tile.title}`}
-          aria-expanded={expanded}
-          onClick={toggle}
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border-hairline bg-surface-l2/65 px-3">
+        <Icon className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
+        <h2
+          id={id}
+          className="min-w-0 flex-1 truncate text-xs font-semibold text-ink-primary"
+          title={tile.title}
         >
-          {expanded ? (
-            <Minimize2 className="size-3.5" aria-hidden="true" />
-          ) : (
-            <Maximize2 className="size-3.5" aria-hidden="true" />
-          )}
-        </Button>
+          {tile.title}
+        </h2>
+        <div ref={setHeaderActions} className="flex shrink-0 items-center gap-1 empty:hidden" />
+        {!solo && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-6 text-ink-tertiary hover:text-ink-primary"
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${tile.title}`}
+            aria-expanded={expanded}
+            onClick={toggle}
+          >
+            {expanded ? (
+              <Minimize2 className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="size-3.5" aria-hidden="true" />
+            )}
+          </Button>
+        )}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <Suspense fallback={<p className="p-3.5 text-xs text-ink-secondary">Loading tile…</p>}>
-          <TileContent dashboard={dashboard} tile={tile} />
-        </Suspense>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+        <TileHeaderPortalContext.Provider value={headerActions}>
+          <Suspense fallback={<p className="p-3.5 text-xs text-ink-secondary">Loading tile…</p>}>
+            <TileContent dashboard={dashboard} tile={tile} />
+          </Suspense>
+        </TileHeaderPortalContext.Provider>
       </div>
     </section>
   )
@@ -1332,11 +1369,21 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
     return <ExtensionTile id={tile.extensionId} contributionId={tile.contributionId} />
   if (tile.kind === 'app' && embedded)
     return (
-      <div className="space-y-2 p-3.5">
-        <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
-          {uiText('Close app')}
-        </Button>
-        <McpAppView reference={{ id: tile.appId, taskId: tile.taskId, title: tile.title }} />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <TileHeaderActions>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+            onClick={() => setEmbedded(false)}
+          >
+            {uiText('Close app')}
+          </Button>
+        </TileHeaderActions>
+        <McpAppView
+          embedded
+          reference={{ id: tile.appId, taskId: tile.taskId, title: tile.title }}
+        />
       </div>
     )
   if (tile.kind === 'browser' && embedded)
@@ -1355,27 +1402,36 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
     )
   if (tile.kind === 'gui' && embedded)
     return (
-      <div className="space-y-2 p-3.5">
-        <Button size="sm" variant="outline" onClick={() => setEmbedded(false)}>
-          {uiText('Close viewer')}
-        </Button>
-        <RemoteDesktopViewer />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <TileHeaderActions>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+            onClick={() => setEmbedded(false)}
+          >
+            {uiText('Close viewer')}
+          </Button>
+        </TileHeaderActions>
+        <div className="min-h-0 flex-1">
+          <RemoteDesktopViewer />
+        </div>
       </div>
     )
   if (tile.kind === 'terminal') return <TerminalSession id={tile.terminalId} active inset />
   if (tile.kind === 'iframe')
     return embedded ? (
-      <div className="flex h-full flex-col">
-        <div className="border-b border-border-hairline bg-surface-l2/50 px-3 py-1.5">
+      <div className="flex h-full min-h-0 flex-1 flex-col">
+        <TileHeaderActions>
           <Button
             size="sm"
-            variant="outline"
-            className="h-7 text-xs"
+            variant="ghost"
+            className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
             onClick={() => setEmbedded(false)}
           >
             {uiText('Close iframe')}
           </Button>
-        </div>
+        </TileHeaderActions>
         <iframe
           title={tile.title}
           src={tile.url}
@@ -1615,21 +1671,20 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       )}
       {tile.kind === 'jobs' && (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] tabular-nums text-ink-tertiary">
-              {workspace.automations.length}{' '}
-              {workspace.automations.length === 1 ? 'automation' : 'automations'}
+          <TileHeaderActions>
+            <span className="mr-1 text-[11px] tabular-nums text-ink-tertiary">
+              {workspace.automations.length}
             </span>
             <Button
               size="sm"
-              variant="outline"
-              className="h-7 gap-1 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
+              variant="ghost"
+              className="h-6 gap-1 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
               onClick={() => host.navigate({ viewId: 'jobs' })}
             >
               {uiText('Open automations')}
               <ArrowUpRight className="size-3" aria-hidden="true" />
             </Button>
-          </div>
+          </TileHeaderActions>
           {workspace.automations.length ? (
             <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/45">
               {workspace.automations.slice(0, 8).map((entry) => (
@@ -1668,20 +1723,20 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       )}
       {tile.kind === 'threads' && (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] tabular-nums text-ink-tertiary">
-              {tileTasks.length} {tileTasks.length === 1 ? 'thread' : 'threads'}
+          <TileHeaderActions>
+            <span className="mr-1 text-[11px] tabular-nums text-ink-tertiary">
+              {tileTasks.length}
             </span>
             <Button
               size="sm"
-              variant="outline"
-              className="h-7 gap-1 rounded-[var(--radius-control)] border-border-default bg-surface-l2/80 px-2.5 text-xs hover:bg-control-hover"
+              variant="ghost"
+              className="h-6 gap-1 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
               onClick={() => host.navigate({ viewId: 'tasks' })}
             >
               {uiText('Open threads')}
               <ArrowUpRight className="size-3" aria-hidden="true" />
             </Button>
-          </div>
+          </TileHeaderActions>
           {tileTasks.length ? (
             <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/45">
               {tileTasks.map((entry) => (

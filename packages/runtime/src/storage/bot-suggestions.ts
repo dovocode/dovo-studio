@@ -178,6 +178,75 @@ export class BotSuggestionStore {
     return updated
   }
 
+  /** Record Useful / Not useful feedback, update learned proactive rules, and auto-pause noisy Look Around. */
+  recordFeedback(
+    id: string,
+    feedback: 'useful' | 'not_useful',
+    ruleText?: string,
+    nowMs = Date.now(),
+  ): { suggestion: BotSuggestion; config: BotLookAroundConfig } {
+    const current = this.get(id)
+    if (!current) throw new HttpError(404, 'Suggestion not found.')
+    const now = new Date(nowMs).toISOString()
+    const updated: BotSuggestion = {
+      ...current,
+      feedback,
+      ...(feedback === 'not_useful'
+        ? {
+            status: 'dismissed',
+            suppressedUntil: new Date(nowMs + BOT_SUGGESTION_SUPPRESSION_MS).toISOString(),
+          }
+        : {}),
+      updatedAt: now,
+    }
+    this.persist(updated)
+
+    const config = this.getConfig(current.botId)
+    const existingRules = [...(config.proactiveRules ?? [])]
+    const learnedText =
+      ruleText?.trim() ||
+      (feedback === 'useful'
+        ? `Keep raising items like: ${current.title}`
+        : `Do not raise items like: ${current.title}`)
+    if (!existingRules.some((r) => r.text.toLowerCase() === learnedText.toLowerCase())) {
+      existingRules.push({
+        id: randomUUID(),
+        text: learnedText.slice(0, 300),
+        source: 'feedback',
+        createdAt: now,
+      })
+    }
+    const nextIgnored = feedback === 'useful' ? 0 : (config.consecutiveIgnoredCount ?? 0) + 1
+    const autoPaused = nextIgnored >= 5 && config.enabled
+    const nextConfig = this.setConfig(current.botId, {
+      ...config,
+      enabled: autoPaused ? false : config.enabled,
+      proactiveRules: existingRules.slice(-50),
+      consecutiveIgnoredCount: nextIgnored,
+      ...(autoPaused
+        ? {
+            autoPausedReason:
+              'Paused after 5 consecutive Not useful suggestions. Re-enable anytime in Look around.',
+          }
+        : feedback === 'useful'
+          ? { autoPausedReason: undefined }
+          : {}),
+    })
+    return { suggestion: updated, config: nextConfig }
+  }
+
+  /** Replace a Bot's editable plain-language proactive rules list. */
+  setProactiveRules(
+    botId: string,
+    rules: NonNullable<BotLookAroundConfig['proactiveRules']>,
+  ): BotLookAroundConfig {
+    const config = this.getConfig(botId)
+    return this.setConfig(botId, {
+      ...config,
+      proactiveRules: rules.slice(0, 50),
+    })
+  }
+
   deleteByBot(botId: string): void {
     this.db.prepare('DELETE FROM bot_suggestions WHERE bot_id = ?').run(botId)
     this.db.prepare('DELETE FROM bot_look_around_configs WHERE bot_id = ?').run(botId)

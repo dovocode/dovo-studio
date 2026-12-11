@@ -27,8 +27,10 @@ export function DataView({
   if (panels) return <DataGrid value={value} panels={panels} />
   if (chart === 'number')
     return (
-      <div className="flex flex-col justify-center py-1">
-        <output className="text-3xl font-semibold tracking-tight tabular-nums text-ink-primary">
+      <div className="flex flex-col justify-center py-2">
+        <output
+          className={`${compact ? 'text-2xl' : 'text-4xl'} font-semibold tracking-tight tabular-nums text-ink-primary`}
+        >
           {typeof value === 'number' ? value : 'Select a numeric field'}
         </output>
       </div>

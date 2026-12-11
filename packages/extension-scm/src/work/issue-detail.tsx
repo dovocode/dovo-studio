@@ -6,6 +6,7 @@ import {
   CircleCheck,
   CircleDot,
   ExternalLink,
+  Loader2,
   MessageSquare,
   MessageSquarePlus,
   Pencil,
@@ -78,59 +79,60 @@ export function IssueDetail({
   )
   return (
     <article
-      className="@container/issue-detail mx-auto max-w-4xl space-y-5"
+      className="@container/issue-detail mx-auto max-w-4xl space-y-4"
       aria-label="Issue details"
     >
       <header className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
-        <div className="space-y-4 p-5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${issueStatusPillClass(tone)}`}
-            >
-              {tone === 'done' ? (
-                <CircleCheck aria-hidden="true" className="size-3.5 shrink-0" />
-              ) : (
-                <CircleDot aria-hidden="true" className="size-3.5 shrink-0" />
-              )}
-              {issue.state}
-            </span>
-            <span className="rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-primary">
-              {issueLabel(issue.id)}
-            </span>
-            {issue.type && (
+        <div className="space-y-3.5 p-4 @lg/issue-detail:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span
-                className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issueTypePillClass(issue.type)}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${issueStatusPillClass(tone)}`}
               >
-                {issue.type}
+                {tone === 'done' ? (
+                  <CircleCheck aria-hidden="true" className="size-3.5 shrink-0" />
+                ) : (
+                  <CircleDot aria-hidden="true" className="size-3.5 shrink-0" />
+                )}
+                {issue.state}
               </span>
-            )}
-            {issue.author && <span className="text-ink-tertiary">by {issue.author}</span>}
+              <span className="rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-primary">
+                {issueLabel(issue.id)}
+              </span>
+              {issue.type && (
+                <span
+                  className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issueTypePillClass(issue.type)}`}
+                >
+                  {issue.type}
+                </span>
+              )}
+              {issue.priority && (
+                <span
+                  className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issuePriorityPillClass(issue.priority)}`}
+                >
+                  {issue.priority}
+                </span>
+              )}
+            </div>
             <a
               href={issue.url}
               target="_blank"
               rel="noreferrer"
-              className="ml-auto inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-2.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
             >
               Open on {provider ? (provider === 'jira' ? 'Jira' : forgeLabels[provider]) : 'server'}{' '}
-              <ExternalLink aria-hidden="true" className="size-3.5" />
+              <ExternalLink aria-hidden="true" className="size-3" />
             </a>
           </div>
-          <h2 className="break-words text-lg font-semibold leading-snug tracking-tight text-ink-primary sm:text-xl">
+          <h2 className="break-words text-base font-semibold leading-snug tracking-tight text-ink-primary @lg/issue-detail:text-xl">
             {issue.title}
           </h2>
-          {(issue.priority || !!issue.labels.length) && (
+          {!!issue.labels.length && (
             <div className="flex flex-wrap items-center gap-1.5" aria-label="Labels">
-              {issue.priority && (
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${issuePriorityPillClass(issue.priority)}`}
-                >
-                  Priority: {issue.priority}
-                </span>
-              )}
               {issue.labels.map((label) => (
                 <span
                   key={label}
-                  className="max-w-full break-words rounded-full border border-border-default bg-surface-l2 px-2.5 py-0.5 text-xs text-ink-secondary"
+                  className="max-w-full break-words rounded-full border border-border-hairline bg-surface-l2 px-2.5 py-0.5 text-[11px] text-ink-secondary"
                 >
                   {label}
                 </span>
@@ -159,60 +161,65 @@ export function IssueDetail({
                 Edit details
               </Button>
             )}
-            {preview && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1.5 text-xs"
-                disabled={!connected || busy || stale || !actionsReady}
-                onClick={onComment}
-              >
-                <MessageSquarePlus aria-hidden="true" className="size-3.5" />
-                Comment
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 gap-1.5 text-xs"
+              disabled={!connected || busy || stale || !actionsReady}
+              onClick={onComment}
+            >
+              <MessageSquarePlus aria-hidden="true" className="size-3.5" />
+              Comment
+            </Button>
           </div>
         </div>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border-hairline bg-surface-l2/50 px-5 py-3.5 text-xs @2xl/issue-detail:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-hairline bg-surface-l2/45 px-4 py-3 text-xs @lg/issue-detail:px-5 @xl/issue-detail:grid-cols-4">
           <div className="min-w-0">
-            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
               Assigned to
             </dt>
-            <dd className="mt-1 break-words font-medium text-ink-primary">{assignees}</dd>
-          </div>
-          <div className="min-w-0">
-            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-              Type
-            </dt>
-            <dd className="mt-1 font-medium text-ink-primary">{issue.type || '—'}</dd>
-          </div>
-          <div className="min-w-0">
-            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-              Updated
-            </dt>
-            <dd className="mt-1 font-medium tabular-nums text-ink-primary">
-              {formatDate(issue.updatedAt) || '—'}
+            <dd className="mt-0.5 truncate font-medium text-ink-primary" title={assignees}>
+              {assignees}
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
+              Reported by
+            </dt>
+            <dd
+              className="mt-0.5 truncate font-medium text-ink-primary"
+              title={issue.author || undefined}
+            >
+              {issue.author || '—'}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
+              Updated
+            </dt>
+            <dd className="mt-0.5 truncate font-medium tabular-nums text-ink-primary">
+              {formatDate(issue.updatedAt) || (busy ? 'Checking…' : '—')}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
               Discussion
             </dt>
-            <dd className="mt-1 font-medium text-ink-primary">
+            <dd className="mt-0.5 truncate font-medium text-ink-primary">
               {discussionState && !discussionState.ready
                 ? 'Loading…'
-                : `${comments.length}${next ? '+' : ''} comments loaded`}
+                : `${comments.length}${next ? '+' : ''} ${comments.length === 1 && !next ? 'comment' : 'comments'}`}
             </dd>
           </div>
         </dl>
         {!preview && (
-          <div className="space-y-3 border-t border-border-hairline px-5 py-4">
+          <div className="space-y-2.5 border-t border-border-hairline px-4 py-3 @lg/issue-detail:px-5">
             {taskLinks}
             <AutomationSubjectRuns subject={{ kind: 'url', url: issue.url }} />
           </div>
         )}
       </header>
-      {notice && (
+      {notice && provider !== 'jira' && (
         <p
           role="status"
           className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary"
@@ -220,30 +227,30 @@ export function IssueDetail({
           {notice}
         </p>
       )}
-      {issue.bodyNotice && (
-        <p
-          role="status"
-          className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary"
-        >
-          {issue.bodyNotice}
-        </p>
-      )}
       <section
         aria-label="Issue description"
         className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
       >
-        <div className="border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5">
+        <div className="border-b border-border-hairline bg-surface-l2/50 px-4 py-2">
           <h3 className="text-xs font-semibold text-ink-secondary">{uiText('Description')}</h3>
         </div>
-        <div className="px-5 py-4 text-sm leading-7 text-ink-primary">
+        <div className="min-w-0 overflow-x-auto px-4 py-3.5 text-sm leading-6 text-ink-primary @lg/issue-detail:px-5 @lg/issue-detail:py-4 [&_h1]:mb-1.5 [&_h1]:mt-3 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-1.5 [&_h2]:mt-3 [&_h2]:text-[15px] [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:mt-2.5 [&_h3]:text-sm [&_h3]:font-semibold [&_h4]:text-xs [&_h4]:font-semibold [&_.studio-markdown>*:first-child]:mt-0">
           {issue.preview || issue.body ? (
             <MessageResponse baseURL={issue.url}>{issue.preview ?? issue.body}</MessageResponse>
           ) : (
             <p className="text-xs italic text-ink-tertiary">No description provided.</p>
           )}
         </div>
+        {issue.bodyNotice && (
+          <p
+            role="status"
+            className="border-t border-border-hairline bg-surface-l2/40 px-4 py-1.5 text-[11px] text-ink-tertiary @lg/issue-detail:px-5"
+          >
+            {issue.bodyNotice}
+          </p>
+        )}
       </section>
-      <section className="space-y-3.5" aria-label="Discussion">
+      <section className="space-y-3" aria-label="Discussion">
         <div className="flex items-center justify-between gap-3">
           <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-ink-primary">
             <MessageSquare aria-hidden="true" className="size-4 text-ink-tertiary" />
@@ -273,6 +280,15 @@ export function IssueDetail({
             connected={readConnected}
           />
         )}
+        {discussionState &&
+          !discussionState.ready &&
+          !discussionState.error &&
+          !comments.length && (
+            <div className="flex items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40 px-4 py-4 text-xs text-ink-secondary">
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-ink-tertiary" />
+              <span>Loading comments…</span>
+            </div>
+          )}
         {discussionNotice && (
           <p
             role="status"
@@ -283,7 +299,7 @@ export function IssueDetail({
         )}
         {!comments.length &&
           (!discussionState || (discussionState.ready && !discussionState.error)) && (
-            <div className="rounded-[var(--radius-card)] border border-dashed border-border-hairline bg-surface-l2/40 px-5 py-6 text-center text-xs text-ink-secondary">
+            <div className="rounded-[var(--radius-card)] border border-dashed border-border-hairline bg-surface-l2/40 px-5 py-5 text-center text-xs text-ink-secondary">
               No comments yet. Add context or start a linked thread.
             </div>
           )}
@@ -294,13 +310,13 @@ export function IssueDetail({
                 key={comment.id}
                 className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3"
               >
-                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs">
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/50 px-4 py-2 text-xs">
                   <strong className="font-medium text-ink-primary">{comment.author}</strong>
                   <span className="text-[11px] tabular-nums text-ink-tertiary">
                     {formatDate(comment.createdAt)}
                   </span>
                 </header>
-                <div className="min-w-0 px-4 py-3.5 text-sm leading-relaxed text-ink-primary">
+                <div className="min-w-0 overflow-x-auto px-4 py-3 text-sm leading-6 text-ink-primary [&_h1]:mb-1 [&_h1]:mt-2.5 [&_h1]:text-sm [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-2.5 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:mt-2 [&_h3]:text-xs [&_h3]:font-semibold [&_.studio-markdown>*:first-child]:mt-0">
                   <MessageResponse baseURL={comment.url ?? issue.url}>
                     {comment.body}
                   </MessageResponse>

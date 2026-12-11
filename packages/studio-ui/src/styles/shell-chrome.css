@@ -98,6 +98,11 @@
     :is(.studio-page-header, .studio-task-thread-header, .studio-browser-header)[data-window-edge] {
     -webkit-app-region: drag;
   }
+  .studio-settings-dialog
+    .studio-header-layout[data-inline-header='true']
+    :is(.studio-page-header, .studio-task-thread-header, .studio-browser-header)[data-window-edge] {
+    -webkit-app-region: no-drag;
+  }
   .studio-header-layout
     :is(.studio-page-header, .studio-task-thread-header, .studio-browser-header)
     :is(button, a, input, select) {

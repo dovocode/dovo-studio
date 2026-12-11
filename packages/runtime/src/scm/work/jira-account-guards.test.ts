@@ -269,3 +269,20 @@ it('shares Jira data reads with the verified account while keeping account probe
   expect(read.mock.calls.some(([request]) => request.args.includes('auth'))).toBe(false)
   expect(read.mock.calls.some(([request]) => request.args.includes('project'))).toBe(false)
 })
+
+it('reuses verified project metadata across pure reads without skipping fresh verification on mutations', async () => {
+  const f = setup()
+  await f.work.requestJira('jira', 'issues/list', {})
+  await f.work.requestJira('jira', 'issues/list', {})
+  await f.work.requestJira('jira', 'options', {})
+  const projectViewsAfterReads = f.run.mock.calls.filter(([, args]) =>
+    args.includes('project'),
+  ).length
+  expect(projectViewsAfterReads).toBe(1)
+  // Refresh bypasses cached project metadata.
+  await f.work.requestJira('jira', 'options', { refresh: true })
+  const projectViewsAfterRefresh = f.run.mock.calls.filter(([, args]) =>
+    args.includes('project'),
+  ).length
+  expect(projectViewsAfterRefresh).toBe(2)
+})

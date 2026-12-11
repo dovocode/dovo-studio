@@ -24,9 +24,11 @@ const documentVisible = () => document.visibilityState === 'visible'
 export const McpAppView = memo(function McpAppView({
   reference,
   extension,
+  embedded = false,
 }: {
   reference: McpAppReference
   extension?: { id: string; contributionId: string }
+  embedded?: boolean
 }) {
   const { id: extensionId, contributionId } = extension ?? {}
   const paneVisible = useContext(ConversationVisibilityContext)
@@ -319,49 +321,74 @@ export const McpAppView = memo(function McpAppView({
     extensionId,
     contributionId,
   ])
+  const disconnected = !connected || app?.connected === false
   return (
     <div
       className={
         full
-          ? 'fixed inset-4 z-50 rounded-lg border bg-background p-3 shadow-xl'
-          : inline
-            ? 'min-w-0'
-            : 'min-w-0 rounded-lg border bg-background p-2'
+          ? 'fixed inset-4 z-50 flex flex-col rounded-lg border bg-background p-3 shadow-xl'
+          : embedded
+            ? 'flex min-h-0 flex-1 flex-col'
+            : inline
+              ? 'min-w-0'
+              : 'min-w-0 rounded-lg border bg-background p-2'
       }
     >
-      <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-        <span>
-          {reference.title}
-          {!connected || app?.connected === false ? ' · disconnected' : ''}
-        </span>
-        {!inline && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                window.dispatchEvent(
-                  new CustomEvent('dovo:pin-mcp-app', {
-                    detail: { appId: reference.id, title: reference.title },
-                  }),
-                )
-                setNotice('Ready to pin to a dashboard.')
-              }}
-            >
-              Pin
-            </button>
-            <button type="button" onClick={() => setFull(!full)}>
-              {full ? 'Close expanded view' : 'Expand'}
-            </button>
-          </div>
-        )}
-      </div>
+      {(!embedded || full) && (
+        <div className="mb-2 flex shrink-0 items-center justify-between gap-2 text-xs">
+          <span>
+            {reference.title}
+            {disconnected ? ' · disconnected' : ''}
+          </span>
+          {!inline && (
+            <div className="flex items-center gap-2">
+              {!embedded && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent('dovo:pin-mcp-app', {
+                        detail: { appId: reference.id, title: reference.title },
+                      }),
+                    )
+                    setNotice('Ready to pin to a dashboard.')
+                  }}
+                >
+                  Pin
+                </button>
+              )}
+              <button type="button" onClick={() => setFull(!full)}>
+                {full ? 'Close expanded view' : 'Expand'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {embedded && !full && disconnected && (
+        <p
+          role="status"
+          className="shrink-0 border-b border-border-hairline bg-status-warning/10 px-3 py-1 text-[11px] text-status-warning"
+        >
+          App disconnected
+        </p>
+      )}
       {notice ? (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p
+          role="status"
+          className={
+            embedded
+              ? 'shrink-0 border-b border-border-hairline bg-surface-l2/60 px-3 py-1 text-xs text-muted-foreground'
+              : 'text-xs text-muted-foreground'
+          }
+        >
           {notice}
         </p>
       ) : null}
       {error && !app ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p
+          role="alert"
+          className={embedded ? 'p-3.5 text-xs text-destructive' : 'text-xs text-destructive'}
+        >
           {error}
         </p>
       ) : app ? (
@@ -370,16 +397,30 @@ export const McpAppView = memo(function McpAppView({
           srcDoc={html}
           sandbox="allow-scripts"
           title={reference.title}
-          className="block w-full border-0 bg-transparent"
-          scrolling={inline && !full ? 'no' : 'auto'}
-          style={{ height: full ? 'calc(100% - 32px)' : height, colorScheme: theme }}
+          className={
+            embedded || full
+              ? 'block min-h-0 w-full flex-1 border-0 bg-transparent'
+              : 'block w-full border-0 bg-transparent'
+          }
+          scrolling={inline && !full && !embedded ? 'no' : 'auto'}
+          style={{
+            height: full ? 'calc(100% - 32px)' : embedded ? '100%' : height,
+            minHeight: embedded && !full ? (inline ? Math.max(160, height) : 260) : undefined,
+            colorScheme: theme,
+          }}
           onLoad={() => {
             ready.current = true
             send()
           }}
         />
       ) : (
-        <p className="text-xs text-muted-foreground">Loading app…</p>
+        <p
+          className={
+            embedded ? 'p-3.5 text-xs text-muted-foreground' : 'text-xs text-muted-foreground'
+          }
+        >
+          Loading app…
+        </p>
       )}
     </div>
   )

@@ -465,11 +465,11 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                     )
                   }
                   style={({ pressed }) => ({
-                    minHeight: 34,
+                    minHeight: 38,
                     flexDirection: 'row',
-                    gap: 6,
+                    gap: 7,
                     alignItems: 'center',
-                    paddingVertical: 6,
+                    paddingVertical: 7,
                     paddingHorizontal: 8,
                     borderRadius: 8,
                     opacity: pressed ? 0.65 : 1,
@@ -477,15 +477,15 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                 >
                   <Icon
                     name={preferences.collapsedThreadSections.includes(row.id) ? 'next' : 'down'}
-                    size={11}
+                    size={13}
                     color={colors.muted}
                   />
                   {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(row.id) && (
                     <View
                       style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: 3,
+                        width: 7,
+                        height: 7,
+                        borderRadius: 3.5,
                         backgroundColor:
                           row.id === 'needs-input' || row.id === 'waiting'
                             ? colors.warning
@@ -504,8 +504,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                       {
                         flexShrink: 1,
                         fontWeight: '500',
-                        fontSize: 12,
-                        lineHeight: 16,
+                        fontSize: 14,
+                        lineHeight: 19,
                       },
                     ]}
                   >
@@ -515,10 +515,10 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                     style={[
                       styles.muted,
                       {
-                        fontSize: 11.5,
-                        lineHeight: 16,
+                        fontSize: 13,
+                        lineHeight: 19,
                         fontWeight: '500',
-                        opacity: highContrast ? 1 : 0.65,
+                        opacity: highContrast ? 1 : 0.72,
                         fontVariant: ['tabular-nums'],
                       },
                     ]}

@@ -10,6 +10,7 @@ import {
   botTemplateText,
   botLifecyclePresentation,
   defaultBotLookAroundConfig,
+  inferBotAutoWakeChecks,
   nextBotDraftRevision,
   responses,
   workspacePatchResultSchema,
@@ -515,9 +516,47 @@ export function BotSettings({
             <h2 className="font-semibold">{uiText('Look around (read-only)')}</h2>
             <p className="text-xs text-muted-foreground">
               {uiText(
-                'Proactively inspects open work strictly read-only and surfaces deduplicated Suggestions in Bot Home.',
+                'Proactively inspects connected MCP servers, mail, server updates, skills, and open work strictly read-only and surfaces deduplicated Suggestions in Bot Home.',
               )}
             </p>
+            {(() => {
+              const checks = inferBotAutoWakeChecks({
+                botTitle: task.title,
+                role: hostBot.role,
+                responsibilities: hostBot.responsibilities,
+                instructions: task.harness?.instructions,
+                focus: hostBot.lookAround?.focus,
+                mcpServers: (hostBot.resources?.mcpServers ?? [])
+                  .filter((srv) => srv.enabled)
+                  .map((srv) => ({
+                    name: srv.name,
+                    transport: srv.transport,
+                    target: srv.transport === 'http' ? srv.url : srv.command,
+                  })),
+                skills: (hostBot.resources?.skills ?? [])
+                  .filter((skill) => skill.enabled)
+                  .map((skill) => ({ name: skill.name, description: skill.description })),
+                connectors: [],
+                host: store.snapshot?.hostResources
+                  ? {
+                      pressure: store.snapshot.hostResources.pressure,
+                      reasons: store.snapshot.hostResources.reasons,
+                    }
+                  : undefined,
+              })
+              return checks.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {checks.slice(0, 6).map((check) => (
+                    <span
+                      key={check.id}
+                      className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.6875rem] text-secondary-foreground"
+                    >
+                      {check.label}
+                    </span>
+                  ))}
+                </div>
+              ) : null
+            })()}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant={hostBot.lookAround?.enabled ? 'default' : 'outline'}

@@ -9,7 +9,12 @@ import {
   opaqueIdentity,
   type SourceContext,
 } from '../forges/integration/source-context.js'
-import { JiraWork, jiraIssuePage, jiraOffset } from '../forges/providers/jira.js'
+import {
+  JiraWork,
+  jiraIssuePage,
+  jiraOffset,
+  type JiraProjectCache,
+} from '../forges/providers/jira.js'
 import { Schema } from 'effect'
 import type Database from 'better-sqlite3'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -59,9 +64,11 @@ const jiraPrefixSchema = mutableStruct({
 export class ForgeWork {
   retrieval?: RetrievalHook
   private workflowYaml = new Map<string, string>()
+  private jiraProjects: JiraProjectCache = new Map()
   invalidateShared() {
     this.cache.clear()
     this.workflowYaml.clear()
+    this.jiraProjects.clear()
   }
   private scopedWorkflowYamlCache(scope: SourceContext, bypassRead = false) {
     const prefix = `${scope.readerIdentity}\0${scope.destination}\0`
@@ -468,7 +475,16 @@ export class ForgeWork {
         throw new HttpError(409, 'This Jira source changed. Refresh before continuing.')
     }
     const executable = this.commands().acli
-    const provider = new JiraWork(executable, selected, this.jiraRun, cwd, validateSource)
+    const query = decode(forgeWorkQuerySchema, input)
+    const isMutation = operation === 'issues/create' || operation === 'issues/action'
+    const provider = new JiraWork(
+      executable,
+      selected,
+      this.jiraRun,
+      cwd,
+      validateSource,
+      !isMutation && !query.refresh ? this.jiraProjects : undefined,
+    )
     provider.retrieval = this.retrieval
     try {
       const readerIdentity = opaqueIdentity([
@@ -488,7 +504,7 @@ export class ForgeWork {
           await provider.revision(),
         ]),
       }
-      guardSource(identity, decode(forgeWorkQuerySchema, input))
+      guardSource(identity, query)
       const result = await this.execute(
         provider,
         cwd,
@@ -499,6 +515,7 @@ export class ForgeWork {
         identity,
       )
       await provider.assertAccount()
+      if (isMutation) this.jiraProjects.clear()
       return result
     } finally {
       await provider.close()
@@ -508,7 +525,14 @@ export class ForgeWork {
     const selected = this.store.get().jiraSources?.find((source) => source.id === sourceId)
     if (!selected) throw new HttpError(404, 'Jira source not found')
     const executable = this.commands().acli
-    const provider = new JiraWork(executable, selected, this.jiraRun, homedir())
+    const provider = new JiraWork(
+      executable,
+      selected,
+      this.jiraRun,
+      homedir(),
+      undefined,
+      this.jiraProjects,
+    )
     try {
       const readerIdentity = opaqueIdentity([
         'jira',

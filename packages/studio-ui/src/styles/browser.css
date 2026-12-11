@@ -34,6 +34,11 @@
     gap: var(--space-0_5);
     padding-block: var(--space-1_5);
   }
+  .studio-header-layout[data-compact='false']
+    .studio-browser-header
+    .studio-browser-toolbar.studio-pane-header {
+    padding-block: 0;
+  }
   .studio-window-header-content .studio-browser-header .studio-browser-toolbar {
     border-bottom: 0;
     padding-inline: 0;
@@ -501,11 +506,12 @@
     background-color: var(--control-bg-active);
   }
 
-  /* Contrast-adaptive ink and control tokens whenever a webpage theme color tints the chrome. */
+  /* Contrast-adaptive ink and control tokens whenever a webpage theme color tints the toolbar itself
+   * (embedded thread right-pane toolbar or compact header without a concave pane shoulder). */
   :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
     :is(
       .studio-thread-tools-panel[data-browser-theme-tone='light'] .studio-browser-toolbar,
-      .studio-browser-header[data-browser-theme-tone='light']
+      .studio-browser-header[data-browser-theme-tone='light']:not(:has(> .studio-pane-header))
     ) {
     --ink-primary: oklch(0.18 0.01 255);
     --ink-secondary: oklch(0.36 0.01 255);
@@ -524,7 +530,7 @@
   :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
     :is(
       .studio-thread-tools-panel[data-browser-theme-tone='dark'] .studio-browser-toolbar,
-      .studio-browser-header[data-browser-theme-tone='dark']
+      .studio-browser-header[data-browser-theme-tone='dark']:not(:has(> .studio-pane-header))
     ) {
     --ink-primary: oklch(0.95 0.005 255);
     --ink-secondary: oklch(0.8 0.008 255);

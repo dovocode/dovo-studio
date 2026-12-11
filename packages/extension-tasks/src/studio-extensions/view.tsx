@@ -528,11 +528,12 @@ export function ExtensionTile({ id, contributionId }: { id: string; contribution
       </div>
     )
   return (
-    <div className="p-3">
+    <div className="flex min-h-0 flex-1 flex-col">
       <ExtensionAction
         key={JSON.stringify([entry.id, contribution])}
         entry={entry}
         contribution={contribution}
+        surface="dashboard"
       />
     </div>
   )

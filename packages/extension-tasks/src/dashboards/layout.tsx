@@ -15,7 +15,8 @@ import {
   Puzzle,
   Terminal,
 } from 'lucide-react'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useContext, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { DashboardTile } from '@dovo/protocol'
 import { dashboardTileLabels, moveDashboardTile } from '@dovo/studio-core'
 import { cn } from '@dovo/studio-ui'
@@ -37,10 +38,31 @@ export const tileIcons = {
   jobs: Clock3,
 } satisfies Record<DashboardTile['kind'], LucideIcon>
 
+export const TileHeaderPortalContext = createContext<HTMLDivElement | null>(null)
+
+export function TileHeaderActions({ children }: { children: ReactNode }) {
+  const host = useContext(TileHeaderPortalContext)
+  if (!host) return null
+  return createPortal(children, host)
+}
+
 export const grid =
-  'grid grid-cols-1 auto-rows-[156px] gap-3 @min-[30rem]:grid-cols-2 @min-[44rem]:grid-cols-4'
+  'grid grid-cols-1 auto-rows-[176px] gap-3.5 @min-[30rem]:grid-cols-2 @min-[44rem]:grid-cols-4 @min-[96rem]:auto-rows-[204px]'
 export const tileCell =
   'col-span-1 [grid-row:span_var(--tile-height)] @min-[30rem]:[grid-column:span_var(--tile-half-span)] @min-[44rem]:[grid-column:span_var(--tile-span)]'
+
+export function isFullCanvasTile(tile: DashboardTile): boolean {
+  return (
+    tile.kind === 'extension' ||
+    tile.kind === 'app' ||
+    tile.kind === 'browser' ||
+    tile.kind === 'iframe' ||
+    tile.kind === 'gui' ||
+    tile.kind === 'tui' ||
+    tile.kind === 'terminal' ||
+    tile.span >= 4
+  )
+}
 
 type TileStyle = CSSProperties & {
   '--tile-span': number

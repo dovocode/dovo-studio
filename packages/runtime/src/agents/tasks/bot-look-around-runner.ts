@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   botPaused,
+  buildBotAutoWakePrompt,
   evaluateLookAroundCommand,
   LOOK_AROUND_REFUSAL_MESSAGE,
   nextScheduleTime,
@@ -10,6 +11,7 @@ import {
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { HttpError } from '../../errors.js'
+import { resolveBotAutoWakeContext } from './bot-auto-wake-context.js'
 
 /** Enforce Look Around read-only command allowlist at the runtime terminal boundary. */
 export function enforceLookAroundCommandBoundary(
@@ -61,22 +63,16 @@ export async function runBotLookAround(
   const now = new Date().toISOString()
   const workerId = randomUUID()
   const runId = `look-around:${options.slotId ?? workerId}`
-  const focus = config?.focus?.trim()
-    ? `Focus area: ${config.focus.trim()}`
-    : 'Review open projects, pull requests, failed checks, and pending deliverables.'
-  const prompt = [
-    `[READ-ONLY LOOK AROUND for Bot "${botTask.title}"]`,
-    focus,
-    'Inspect current status strictly read-only. Never modify files, run write commands, or merge PRs.',
-    'When you find an actionable next step, call `bot_suggest` with a concise title, why, optional link, and proposedAction (`bot_item`, `thread_prepare`, or `response_prepare`).',
-    'If nothing needs attention, reply briefly that everything looks healthy.',
-  ].join('\n\n')
+  const wakeContext = resolveBotAutoWakeContext(s, botTask)
+  const prompt = buildBotAutoWakePrompt(wakeContext, { mode: 'look-around' })
 
   const baseHarness = botTask.harness
   const baseCaps = baseHarness ? permissionPolicyCapabilities(baseHarness.provider) : undefined
+  const effectiveResources = s.store.taskResources(botTask)
   const readOnlyHarness = baseHarness
     ? {
         ...baseHarness,
+        resources: effectiveResources,
         permission: 'read-only' as const,
         approvalPolicy: baseCaps?.approvalPolicies.includes('never')
           ? ('never' as const)

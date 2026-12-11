@@ -7,6 +7,7 @@ import {
   botRunStatusLabel,
   botWakeupPresets,
   botWorkInbox,
+  inferBotAutoWakeChecks,
   type BotWakeup,
 } from '@dovo/protocol'
 import { Button, Input, Switch, Textarea } from '@dovo/studio-ui'
@@ -23,6 +24,32 @@ export function BotRoutines({ taskId }: { taskId: string }) {
   const wakeups = task?.bot?.wakeups ?? []
   const wakeupsSupported = snapshot?.botWakeupsSupported === true
   const botPaused = task?.bot?.state === 'paused'
+  const suggestedChecks = task?.bot
+    ? inferBotAutoWakeChecks({
+        botTitle: task.title,
+        role: task.bot.role,
+        responsibilities: task.bot.responsibilities,
+        instructions: task.harness?.instructions,
+        focus: task.bot.lookAround?.focus,
+        mcpServers: (task.bot.resources?.mcpServers ?? [])
+          .filter((srv) => srv.enabled)
+          .map((srv) => ({
+            name: srv.name,
+            transport: srv.transport,
+            target: srv.transport === 'http' ? srv.url : srv.command,
+          })),
+        skills: (task.bot.resources?.skills ?? [])
+          .filter((skill) => skill.enabled)
+          .map((skill) => ({ name: skill.name, description: skill.description })),
+        connectors: [],
+        host: snapshot?.hostResources
+          ? {
+              pressure: snapshot.hostResources.pressure,
+              reasons: snapshot.hostResources.reasons,
+            }
+          : undefined,
+      })
+    : []
 
   const [adding, setAdding] = useState(false)
   const [presetId, setPresetId] = useState<string>('15m')
@@ -164,9 +191,33 @@ export function BotRoutines({ taskId }: { taskId: string }) {
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          Schedule one-time or recurring wake-ups so this Bot can check mail, calendars, or open
-          work automatically. Bots can also schedule their own follow-ups.
+          Schedule one-time or recurring wake-ups so this Bot checks connected MCP servers, mail,
+          server updates, calendars, or open work automatically. Bots can also schedule their own
+          follow-ups.
         </p>
+        {wakeupsSupported && suggestedChecks.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[0.6875rem] text-muted-foreground">Quick checks:</span>
+            {suggestedChecks.slice(0, 6).map((check) => (
+              <Button
+                key={check.id}
+                size="sm"
+                variant="outline"
+                className="h-6 rounded-full px-2.5 text-[0.6875rem]"
+                disabled={!connected || busy}
+                onClick={() => {
+                  setLabel(check.label)
+                  setPrompt(check.promptHint)
+                  setPresetId('custom')
+                  setCustomCron(check.suggestedSchedule)
+                  setAdding(true)
+                }}
+              >
+                + {check.label}
+              </Button>
+            ))}
+          </div>
+        )}
         {!wakeupsSupported && (
           <p role="status" className="text-xs text-muted-foreground">
             Update this computer’s runtime to schedule Bot wake-ups.

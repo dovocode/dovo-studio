@@ -11,7 +11,7 @@ export const continueHarnessSchema = mutableStruct({
 export const pendingHarnessSchema = mutableStruct({
   id: Schema.String,
   requestId: continueHarnessSchema.fields.requestId,
-  expectedBotRevision: Schema.String,
+  expectedBotRevision: Schema.optional(Schema.String),
   expectedPendingId: Schema.optional(Schema.String),
   harness: Schema.NullOr(taskHarnessSchema),
 })

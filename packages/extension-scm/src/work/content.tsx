@@ -66,6 +66,7 @@ export function WorkContent({
   initialSelected,
   initialSearch,
   initialSourceURL,
+  initialIssue,
   mode,
   request,
   connected,
@@ -83,6 +84,7 @@ export function WorkContent({
   initialSelected?: string
   initialSearch?: string
   initialSourceURL?: string
+  initialIssue?: ForgeIssue
   mode: Mode
   request: ReturnType<typeof useWorkspace>['request']
   connected: boolean
@@ -103,7 +105,10 @@ export function WorkContent({
   const [state, setState] = useApplicationState('all')
   const [selected, setSelected] = useApplicationState(initialSelected ?? '')
   const [issueOverview, setIssue, issueRef] = useApplicationState<ForgeIssueDetail | undefined>(
-    undefined,
+    () =>
+      initialIssue && initialSelected === initialIssue.id
+        ? { issue: initialIssue, comments: [], stale: true }
+        : undefined,
   )
   const [pipelineOverview, setPipeline] = useApplicationState<PipelineDetail | undefined>(undefined)
   const [revision, reload] = useApplicationState(0)
@@ -264,7 +269,10 @@ export function WorkContent({
     ],
   )
   const discussion = useIssueDiscussion({
-    overview: jiraSourceId && issueOverview?.issue.id === selected ? issueOverview : undefined,
+    overview:
+      jiraSourceId && issueOverview?.issue.id === selected && !!issueOverview.issue.revision
+        ? issueOverview
+        : undefined,
     cacheKey: detailKey,
     readCache,
     enabled: !!jiraSourceId && mode === 'issues' && !!selected && readConnected,
@@ -272,7 +280,7 @@ export function WorkContent({
     load: loadIssueDiscussion,
     refreshOverview: () => reload((value) => value + 1),
   })
-  const issue = jiraSourceId ? discussion.issue : issueOverview
+  const issue = jiraSourceId ? (discussion.issue ?? issueOverview) : issueOverview
   const [workOptionsError, setWorkOptionsError, optionsErrorRef] = useApplicationState('')
   const [optionsRevision, reloadOptions] = useApplicationState(0)
   const consumedOptions = useRef({ revision: 0, optionsRevision: 0 })
@@ -365,7 +373,12 @@ export function WorkContent({
     const sameSource =
       cacheScope.current.detailKey === detailKey && cacheScope.current.readCache === readCache
     cacheScope.current = { detailKey, readCache }
-    setIssue((value) => (sameSource && value?.issue.id === selected ? value : undefined))
+    setIssue((value) => {
+      if (sameSource && value?.issue.id === selected) return value
+      if (initialIssue && selected === initialIssue.id)
+        return { issue: initialIssue, comments: [], stale: true }
+      return undefined
+    })
     setPipeline((value) => (sameSource && value?.run.id === selected ? value : undefined))
     if (!sameSource) {
       setOptions(undefined)
@@ -926,18 +939,29 @@ export function WorkContent({
                   : `Offline · showing loaded ${mode}. Connect to refresh or make changes.`}
               </p>
             )}
-            {busy && (
+            {busy && !(issue || pipeline || rows.length) && (
               <p role="status" className="mb-3 text-xs text-ink-secondary">
                 Loading…
               </p>
             )}
             {error && (
-              <p
+              <div
                 role="alert"
-                className="mb-3 break-words rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
+                className="mb-3 flex flex-wrap items-center justify-between gap-2 break-words rounded-[var(--radius-control)] border border-status-error/30 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
               >
-                {error}
-              </p>
+                <span className="min-w-0 flex-1 break-words">{error}</span>
+                {readConnected && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 shrink-0 px-2 text-xs text-status-error hover:bg-status-error/15"
+                    disabled={busy}
+                    onClick={() => reload((v) => v + 1)}
+                  >
+                    {uiText('Retry')}
+                  </Button>
+                )}
+              </div>
             )}
             {error && selected === initialSelected && initialSourceURL && (
               <a
@@ -950,11 +974,9 @@ export function WorkContent({
                 Open original source
               </a>
             )}
-            {stale && !!(issue || pipeline || rows.length) && (
+            {stale && !connected && !!(issue || pipeline || rows.length) && (
               <p className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-3.5 py-2 text-xs text-ink-secondary">
-                {connected
-                  ? 'Showing cached results while checking for updates.'
-                  : 'Showing saved results. Reconnect for live updates.'}
+                Showing saved results. Reconnect for live updates.
               </p>
             )}
             {jiraSourceId && workOptionsError && (

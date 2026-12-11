@@ -225,32 +225,52 @@ export function JiraIssueList({
             <h2
               className={
                 compact
-                  ? 'flex flex-wrap items-center gap-x-2 gap-y-1 px-1.5 pb-1.5 pt-1 text-[11px] font-medium text-ink-tertiary'
+                  ? 'flex items-center justify-between gap-2 px-2 pb-1 pt-1.5 text-[11px] font-medium text-ink-tertiary'
                   : 'flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs font-medium text-ink-secondary'
               }
             >
-              {source.jira?.project && (
-                <span className="rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-primary">
-                  {source.jira.project}
-                </span>
-              )}
-              <span className="min-w-0 break-words font-semibold text-ink-primary">
-                {source.name}
-              </span>
-              <span className="inline-flex items-center gap-1 font-normal text-ink-tertiary">
-                <Monitor aria-hidden="true" className="size-3 shrink-0" />
-                {source.runtimeName}
-              </span>
-              <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-[11px] font-normal tabular-nums text-ink-secondary">
-                {group.length} loaded{!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
-              </span>
-              {cachedAt && (
-                <span
-                  className="ml-auto font-normal text-ink-tertiary"
-                  title="Oldest fetch time among the loaded pages"
-                >
-                  Synced {formatDate(cachedAt)}
-                </span>
+              {compact ? (
+                <>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {source.jira?.project && (
+                      <span className="shrink-0 rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-primary">
+                        {source.jira.project}
+                      </span>
+                    )}
+                    <span className="truncate font-semibold text-ink-secondary">{source.name}</span>
+                  </span>
+                  <span className="shrink-0 rounded-full bg-surface-l3 px-1.5 py-0.5 text-[10px] font-normal tabular-nums text-ink-tertiary">
+                    {group.length}
+                    {!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {source.jira?.project && (
+                    <span className="rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-primary">
+                      {source.jira.project}
+                    </span>
+                  )}
+                  <span className="min-w-0 break-words font-semibold text-ink-primary">
+                    {source.name}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-normal text-ink-tertiary">
+                    <Monitor aria-hidden="true" className="size-3 shrink-0" />
+                    {source.runtimeName}
+                  </span>
+                  <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-[11px] font-normal tabular-nums text-ink-secondary">
+                    {group.length} loaded
+                    {!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
+                  </span>
+                  {cachedAt && (
+                    <span
+                      className="ml-auto font-normal text-ink-tertiary"
+                      title="Oldest fetch time among the loaded pages"
+                    >
+                      Synced {formatDate(cachedAt)}
+                    </span>
+                  )}
+                </>
               )}
             </h2>
             <div className={compact ? 'space-y-1' : 'divide-y divide-border-hairline'}>
@@ -262,6 +282,65 @@ export function JiraIssueList({
                 const priority = item.priority || '—'
                 const tone = resolveIssueStatusTone(item.state, item.statusCategory)
                 const linkedProject = source.projectLinks?.[item.id]
+                if (compact) {
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      ref={(button) => {
+                        if (button) buttons.current.set(key, button)
+                        else buttons.current.delete(key)
+                      }}
+                      data-work-item={key}
+                      aria-label={`${issueLabel(item.id)} · ${item.title} · ${item.state} · ${item.priority ? `${item.priority} priority` : 'No priority'} · ${assignee}`}
+                      aria-current={active ? 'true' : undefined}
+                      disabled={opening}
+                      className={`group flex w-full min-w-0 flex-col gap-1.5 rounded-[var(--radius-control)] border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${active ? 'studio-nav-selected border-border-focus/40' : 'border-transparent hover:bg-control-hover/70'}`}
+                      onClick={() => void onOpen(source, item.id, item.url)}
+                      onKeyDown={(event) => {
+                        if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return
+                        event.preventDefault()
+                        focusStep(ordered, key, event.key === 'ArrowDown' ? 1 : -1)
+                      }}
+                    >
+                      <span className="flex min-w-0 items-center justify-between gap-2 text-[11px]">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className={`size-2 shrink-0 rounded-full ${issueStatusDotClass(tone)}`}
+                          />
+                          <span className="shrink-0 font-mono font-medium text-ink-secondary">
+                            {issueLabel(item.id)}
+                          </span>
+                          <span className="truncate text-ink-tertiary">{item.state}</span>
+                        </span>
+                        {item.priority && (
+                          <span
+                            className={`shrink-0 rounded border px-1.5 py-0 text-[10px] font-medium leading-4 ${issuePriorityPillClass(priority)}`}
+                          >
+                            {priority}
+                          </span>
+                        )}
+                      </span>
+                      <span className="line-clamp-2 break-words text-[13px] font-medium leading-snug text-ink-primary">
+                        {item.title}
+                      </span>
+                      <span className="flex min-w-0 items-center justify-between gap-2 text-[11px] text-ink-tertiary">
+                        <span
+                          className={`inline-flex min-w-0 items-center gap-1 truncate ${assigned ? 'text-ink-secondary' : 'text-ink-tertiary'}`}
+                        >
+                          <User aria-hidden="true" className="size-3 shrink-0" />
+                          <span className="truncate">{assignee}</span>
+                        </span>
+                        {item.type && (
+                          <span className="shrink-0 text-[10px] text-ink-tertiary">
+                            {item.type}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  )
+                }
                 return (
                   <button
                     type="button"
@@ -362,8 +441,10 @@ export function JiraIssueList({
         )
       })}
       {!!rows.length && (
-        <p className="px-1 pt-1 text-[11px] text-ink-tertiary">
-          ↑ ↓ browse issues · Enter to preview · Esc to close
+        <p className="truncate px-1 pt-1 text-[11px] text-ink-tertiary">
+          {compact
+            ? '↑ ↓ navigate · Esc to close'
+            : '↑ ↓ browse issues · Enter to preview · Esc to close'}
         </p>
       )}
     </div>

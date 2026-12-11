@@ -126,14 +126,18 @@ export const NestedThreads = memo(function NestedThreads({
               style={{
                 flex: 1,
                 fontWeight: '600',
-                fontSize: 13,
+                fontSize: 14.5,
+                lineHeight: 19,
                 color: child.phase === 'failed' ? colors.error : colors.text,
               }}
             >
               {child.title}
             </Text>
           </View>
-          <Text numberOfLines={2} style={[styles.muted, { fontSize: 11, paddingLeft: 13 }]}>
+          <Text
+            numberOfLines={2}
+            style={[styles.muted, { fontSize: 13, lineHeight: 17, paddingLeft: 13 }]}
+          >
             {[
               child.computerName,
               child.projectName,
@@ -154,17 +158,17 @@ export const NestedThreads = memo(function NestedThreads({
               .join(' · ')}
           </Text>
           {threadNeedsInput(child) && child.phase !== 'needs-input' && (
-            <Text style={[styles.muted, { fontSize: 11 }]}>
+            <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
               <InterfaceText>{'Needs input in child work'}</InterfaceText>
             </Text>
           )}
           {child.partial && (
-            <Text style={[styles.muted, { fontSize: 11 }]}>
+            <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
               <InterfaceText>{'Some child details unavailable'}</InterfaceText>
             </Text>
           )}
           {!!child.activity && !child.nativeAgentKey && (
-            <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+            <Text numberOfLines={1} style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
               {child.activity}
             </Text>
           )}
@@ -180,7 +184,7 @@ export const NestedThreads = memo(function NestedThreads({
               style={{ minHeight: 44, paddingVertical: 12 }}
               onPress={() => onAcknowledgeFailure(child.failureKey!)}
             >
-              <Text style={[styles.muted, { fontSize: 12 }]}>
+              <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
                 <InterfaceText>{'Acknowledge failure'}</InterfaceText>
               </Text>
             </Pressable>
@@ -193,7 +197,7 @@ export const NestedThreads = memo(function NestedThreads({
               onPress={() => navigate(child)}
               style={{ minHeight: 44, paddingVertical: 12 }}
             >
-              <Text style={[styles.muted, { fontSize: 12 }]}>
+              <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
                 <InterfaceText
                   values={{ value0: child.nativeAgentOverflow.total, value1: child.title }}
                 >
@@ -226,7 +230,7 @@ export const NestedThreads = memo(function NestedThreads({
                   style={{ minHeight: 44, paddingVertical: 12 }}
                   onPress={() => onAcknowledgeFailure(child.nativeAgentOverflow!.failureKey!)}
                 >
-                  <Text style={[styles.muted, { fontSize: 12 }]}>
+                  <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
                     <InterfaceText
                       values={{ value0: child.nativeAgentOverflow.failed, value1: child.title }}
                     >
@@ -264,7 +268,7 @@ export const NestedThreads = memo(function NestedThreads({
           onPress={() => setExpanded(!open)}
           style={{ paddingVertical: 10 }}
         >
-          <Text style={[styles.muted, { fontSize: 12 }]}>
+          <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
             {open ? '⌄' : '›'} {parts.join(' · ')}
           </Text>
         </Pressable>
@@ -291,7 +295,7 @@ export const NestedThreads = memo(function NestedThreads({
                 onPress={() => setFinishedExpanded(!finishedOpen)}
                 style={{ paddingVertical: 10, minHeight: 44, justifyContent: 'center' }}
               >
-                <Text style={[styles.muted, { fontSize: 12 }]}>
+                <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
                   <InterfaceText
                     values={{ value0: finishedOpen ? '⌄' : '›', value1: finishedThreads.length }}
                   >

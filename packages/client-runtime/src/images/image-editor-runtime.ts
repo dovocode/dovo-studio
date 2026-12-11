@@ -1,8 +1,8 @@
 /** Runs only inside the offline browser/WebView document. */
 export function imageEditorRuntime(source: string) {
   type Point = { x: number; y: number }
-  type Tool = 'pen' | 'highlighter' | 'arrow' | 'rectangle' | 'crop'
-  type Step = { tool: Tool; points: Point[]; color: string; size: number }
+  type Tool = 'pen' | 'highlighter' | 'arrow' | 'rectangle' | 'text' | 'crop'
+  type Step = { tool: Tool; points: Point[]; color: string; size: number; text?: string }
   const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
   const canvas = document.querySelector('canvas')!
   const ctx = canvas.getContext('2d')!
@@ -69,6 +69,15 @@ export function imageEditorRuntime(source: string) {
     } else if (step.tool === 'rectangle') {
       const r = rect(step)
       context.strokeRect(r.x, r.y, r.width, r.height)
+    } else if (step.tool === 'text' && step.text) {
+      const fontSize = Math.max(16, step.size * 4)
+      context.font = `600 ${fontSize}px Inter, -apple-system, BlinkMacSystemFont, sans-serif`
+      context.textBaseline = 'top'
+      context.lineWidth = Math.max(3, Math.round(fontSize / 8))
+      context.strokeStyle = 'rgba(0,0,0,0.65)'
+      context.strokeText(step.text, a.x, a.y)
+      context.fillStyle = step.color
+      context.fillText(step.text, a.x, a.y)
     } else {
       if (step.tool === 'highlighter') {
         context.globalAlpha = 0.3
@@ -188,6 +197,23 @@ export function imageEditorRuntime(source: string) {
       canvas.style.cursor = 'grabbing'
       return
     }
+    if (tool === 'text') {
+      const p = point(event)
+      pointer = null
+      const label = window.prompt('Add text label:')?.trim()
+      if (label) {
+        steps.push({
+          tool: 'text',
+          points: [p],
+          color: color.value,
+          size: Number(size.value),
+          text: label,
+        })
+        future = []
+        render()
+      }
+      return
+    }
     draft = { tool, points: [point(event)], color: color.value, size: Number(size.value) }
     preview()
   }
@@ -241,7 +267,9 @@ export function imageEditorRuntime(source: string) {
       element('hint').textContent =
         tool === 'crop'
           ? 'Drag to select the area to keep. Release to crop; Undo restores the previous image.'
-          : 'Draw on the image. Changes stay here until you attach it.'
+          : tool === 'text'
+            ? 'Click anywhere on the image to place a text label.'
+            : 'Draw on the image. Changes stay here until you attach it.'
     }
   undo.onclick = () => {
     const step = steps.pop()
@@ -306,6 +334,7 @@ export function imageEditorRuntime(source: string) {
         h: 'highlighter',
         a: 'arrow',
         r: 'rectangle',
+        t: 'text',
         c: 'crop',
       }
       if (tools[key])

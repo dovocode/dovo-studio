@@ -44,6 +44,10 @@ provider setup, and feature manual. The guides below focus on particular workflo
 - [Memory](memory.md): optional project, system-wide and projectless notes shared across threads.
 - [Bots](bots.md): persistent assistant threads with responsibilities, private memory, pause and
   routines.
+- [Upstream Tiers 1–3 features](upstream-tiers-features.md): remote preview port forwarding,
+  credential-isolating MCP gateway, warm-cache compaction, Bot digest/feedback, reply citations,
+  host telemetry, browser takeover, inline workflow builder, thread groups, and output secret
+  scrubbing.
 - [Studio editing and recovery](studio-editing-recovery.md): draft guards, preference retry,
   terminal clipboard, mobile code blocks, and replicated thread search.
 - [General settings](general-settings.md): organized device preferences, task defaults and lifecycle

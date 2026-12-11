@@ -202,12 +202,16 @@ export function MobileBotHome({
           gap: 8,
         }}
       >
-        <Text style={{ fontWeight: '600', fontSize: 14 }}>{`#${item.number} ${item.title}`}</Text>
+        <Text style={{ fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
+          {`#${item.number} ${item.title}`}
+        </Text>
         {!!item.doneMeans && (
-          <Text style={styles.muted}>{`${uiText('Done means')}: ${item.doneMeans}`}</Text>
+          <Text style={[styles.muted, { fontSize: 14, lineHeight: 19 }]}>
+            {`${uiText('Done means')}: ${item.doneMeans}`}
+          </Text>
         )}
         {!!item.waitState && (
-          <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>
+          <Text style={{ color: colors.accent, fontSize: 13.5, lineHeight: 18, fontWeight: '600' }}>
             {item.waitState.label}
           </Text>
         )}
@@ -243,7 +247,7 @@ export function MobileBotHome({
                           backgroundColor: selected ? colors.elevated : colors.surface,
                         }}
                       >
-                        <Text style={{ fontSize: 12 }}>{opt.label}</Text>
+                        <Text style={{ fontSize: 13.5, lineHeight: 18 }}>{opt.label}</Text>
                       </Pressable>
                     )
                   })}
@@ -378,7 +382,7 @@ export function MobileBotHome({
 
           {snapshot?.botLookAroundSupported && suggestions.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 15 }}>
+              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
                 {`${uiText('Suggestions')} (${suggestions.length})`}
               </Text>
               {suggestions.map((suggestion) => (
@@ -393,8 +397,12 @@ export function MobileBotHome({
                     gap: 6,
                   }}
                 >
-                  <Text style={{ fontWeight: '600', fontSize: 14 }}>{suggestion.title}</Text>
-                  <Text style={styles.muted}>{suggestion.why}</Text>
+                  <Text style={{ fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
+                    {suggestion.title}
+                  </Text>
+                  <Text style={[styles.muted, { fontSize: 14, lineHeight: 19 }]}>
+                    {suggestion.why}
+                  </Text>
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Action
                       label={uiText('Track as item')}
@@ -431,7 +439,7 @@ export function MobileBotHome({
 
           {(attention.length > 0 || grouped.needsYou.length > 0) && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 15 }}>
+              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
                 {`${uiText('Needs you')} (${Math.max(attention.length, grouped.needsYou.length)})`}
               </Text>
               {attention
@@ -459,7 +467,7 @@ export function MobileBotHome({
 
           {grouped.inProgress.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 15 }}>
+              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
                 {`${uiText('In progress')} (${grouped.inProgress.length})`}
               </Text>
               {grouped.inProgress.map(renderItem)}
@@ -468,7 +476,7 @@ export function MobileBotHome({
 
           {grouped.waiting.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 15 }}>
+              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
                 {`${uiText('Waiting')} (${grouped.waiting.length})`}
               </Text>
               {grouped.waiting.map(renderItem)}
@@ -477,7 +485,7 @@ export function MobileBotHome({
 
           {grouped.planned.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 15 }}>
+              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
                 {`${uiText('Planned')} (${grouped.planned.length})`}
               </Text>
               {grouped.planned.map(renderItem)}

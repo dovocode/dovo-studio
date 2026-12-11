@@ -2,10 +2,18 @@ import { Schema } from 'effect'
 import { isoDateTime, maxValue, minValue, mutableArray, mutableStruct } from '../shared/schema.js'
 import { providerSchema } from '../workspace.js'
 
+export const providerAccountAuthKindSchema = Schema.Literals(['subscription', 'api-key'])
+export type ProviderAccountAuthKind = Schema.Schema.Type<typeof providerAccountAuthKindSchema>
+
 export const providerAccountProfileSchema = mutableStruct({
   id: maxValue(minValue(Schema.String, 1), 160),
   provider: providerSchema,
   label: maxValue(minValue(Schema.String, 1), 160),
+  /** Subscription CLI login vs direct API key (key always stored in OS keychain/vault via `secretRef`, never in snapshots). */
+  authKind: Schema.optional(providerAccountAuthKindSchema),
+  secretRef: Schema.optional(maxValue(Schema.String, 160)),
+  baseUrl: Schema.optional(maxValue(Schema.String, 500)),
+  discoveredModels: Schema.optional(maxValue(mutableArray(maxValue(Schema.String, 160)), 120)),
   /** Isolated host-local auth home directory; omitted for the user's untouched system default. */
   isolatedHomeDir: Schema.optional(maxValue(Schema.String, 1000)),
   isSystemDefault: Schema.Boolean,

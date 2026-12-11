@@ -24,6 +24,7 @@ import {
 import { validateShared } from '../../storage/shared-settings-validation.js'
 import { readBoundedFile, readRtfFile } from '../../scm/repositories/bounded-file-read.js'
 import {
+  formatCitedMessagePrompt,
   taskMessageSchema,
   taskHistoryCounts,
   agentTodosSchema,
@@ -865,6 +866,10 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
       }
       if (method === 'POST' && (path === '/api/tasks/message' || path === '/api/tasks/steer')) {
         const input = decode(taskMessageSchema, yield* serviceResult(body(request)))
+        const effectiveText =
+          input.citations?.length || input.replyTo
+            ? formatCitedMessagePrompt(input.text, input.citations, input.replyTo)
+            : input.text
         if (!s.sessionLifecycle.canSendStructuredMessage(input.id))
           throw new HttpError(
             409,
@@ -915,7 +920,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           const steered = yield* s.tasks.steerEffect(
             input.id,
             input.messageId,
-            input.text,
+            effectiveText,
             input.attachmentIds,
             input.runId,
             s.runtimeId,
@@ -961,7 +966,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         const result = yield* s.tasks.sendEffect(
           input.id,
           input.messageId,
-          input.text,
+          effectiveText,
           input.attachmentIds,
           input.review,
           true,

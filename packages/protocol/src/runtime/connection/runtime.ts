@@ -15,8 +15,22 @@ import { runtimeIconSchema } from './runtime-icon.js'
 import { unattendedSpendLimitSchema } from '../../tasks/spend-limit.js'
 import { botItemSchema } from '../../tasks/bot-items.js'
 import { botSuggestionSchema } from '../../tasks/bot-look-around.js'
+import { botDigestConfigSchema, defaultBotDigestConfig } from '../../tasks/bot-proactivity.js'
 import { botRoomSchema } from '../../tasks/bot-rooms.js'
 import { botAccessRequestSchema } from '../../tasks/bot-external-trust.js'
+import { threadGroupSchema } from '../../tasks/thread-groups.js'
+import {
+  recordingPrivacyConfigSchema,
+  defaultRecordingPrivacyConfig,
+} from '../../tasks/thread-tags.js'
+import { customHttpQuotaSourceSchema } from '../../usage/custom-http-quota.js'
+import {
+  dictationSettingsSchema,
+  DEFAULT_DICTATION_HOLD_MS,
+} from '../../speech/dictation-vocabulary.js'
+import { workflowQuestionMetadataSchema } from '../../automation/workflow-questions.js'
+import { activeSessionGrantSchema } from '../../auth/action-approvals.js'
+import { hostResourcesSchema } from '../host-resources.js'
 import { threadExecutionOwnerSchema } from '../../tasks/chat-terminal-handoff.js'
 import { containerSandboxStatusSchema } from '../../tasks/container-sandbox.js'
 import { memorySettingsSchema } from '../memory.js'
@@ -277,12 +291,16 @@ export const jobRunSchema = mutableStruct({
         nodeId: Schema.String,
         attempt: Schema.Number,
         allow: Schema.Boolean,
+        selectedChoiceId: Schema.optional(maxValue(Schema.String, 80)),
         reason: Schema.optional(maxValue(Schema.String, 4000)),
         answeredAt: Schema.optional(Schema.String),
         answeredBy: Schema.optional(Schema.String),
+        withdrawn: Schema.optional(Schema.Boolean),
       }),
     ),
   ),
+  tags: Schema.optional(maxValue(mutableArray(maxValue(minValue(Schema.String, 1), 40)), 12)),
+  questionMeta: Schema.optional(workflowQuestionMetadataSchema),
   mcpEvent: Schema.optional(
     mutableStruct({
       server: Schema.String,
@@ -456,6 +474,8 @@ export const snapshotSchema = mutableStruct({
   botsSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/bots/wakeup/*`, `Bot.wakeups` and the `bot_wakeup` agent tool. */
   botWakeupsSupported: Schema.optional(Schema.Literal(true)),
+  /** Integration-aware Bot auto-wake & Look Around (connected MCPs, mail/connectors, server updates, and Bot instructions). */
+  botIntegrationWakeupsSupported: Schema.optional(Schema.Literal(true)),
   /** Unified Attention & Triage Inbox projection across Bot Home and Activity Center. */
   attentionInboxSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/bot-items/*`, Bot Work Items, auto-wait reconciliation, and `bot_item` agent tool. */
@@ -472,8 +492,82 @@ export const snapshotSchema = mutableStruct({
   botMentionHandoffSupported: Schema.optional(Schema.Literal(true)),
   botRoomsSupported: Schema.optional(Schema.Literal(true)),
   botRooms: Schema.optional(mutableArray(botRoomSchema)),
-  /** Local-first external connectors (Slack Socket Mode, Google Direct, polling, signed LAN/VPN webhooks) & "Who can ask". */
+  /** Local-first external connectors (Slack Socket Mode, Google Direct, polling, signed LAN/VPN webhooks, WhatsApp/Signal local) & "Who can ask". */
   localConnectorsSupported: Schema.optional(Schema.Literal(true)),
+  localMessagingConnectorsSupported: Schema.optional(Schema.Literal(true)),
+  /** WebSocket-to-loopback TCP preview tunnels (`/ws/preview-tunnel`) for remote localhost port forwarding. */
+  previewTunnelSupported: Schema.optional(Schema.Literal(true)),
+  /** Credential-isolating local MCP gateway (`/api/mcp/up/:id`) and Claude/Codex MCP config importer. */
+  mcpGatewaySupported: Schema.optional(Schema.Literal(true)),
+  /** Automatic quiet `/compact` while prompt cache is warm after continuing scheduled Claude runs. */
+  warmCacheCompactionSupported: Schema.optional(Schema.Literal(true)),
+  /** Proactive Chief-of-Staff digest, Useful/Not useful suggestion feedback, and read-only condition dry-runs. */
+  botDigestSupported: Schema.optional(Schema.Literal(true)),
+  /** Structured reply-to and inline quote citations from assistant replies and proposed plans. */
+  messageCitationsSupported: Schema.optional(Schema.Literal(true)),
+  /** Automatic provider account failover on interactive PTY terminals when hitting usage limits. */
+  terminalAccountFailoverSupported: Schema.optional(Schema.Literal(true)),
+  /** Live CPU/RAM/disk pressure sampling and agent load awareness. */
+  hostResourcesSupported: Schema.optional(Schema.Literal(true)),
+  hostResources: Schema.optional(hostResourcesSchema),
+  /** Pending next-turn provider/model switching on regular coding threads (in addition to Bots). */
+  threadPendingHarnessSupported: Schema.optional(Schema.Literal(true)),
+  /** Human Take control / Hand back toggle on agent-driven browser tabs. */
+  browserTakeoverSupported: Schema.optional(Schema.Literal(true)),
+  /** Expanded local browser bookmarks and history import alongside cookies. */
+  browserHistoryImportSupported: Schema.optional(Schema.Literal(true)),
+  /** Cross-project / cross-computer pinnable thread groups. */
+  threadGroupsSupported: Schema.optional(Schema.Literal(true)),
+  threadGroups: Schema.optional(mutableArray(threadGroupSchema)),
+  /** Output secret scrubbing across all agent replies before persisting or broadcasting. */
+  secretScrubbingSupported: Schema.optional(Schema.Literal(true)),
+  /** Natural-language inline workflow builder chat on the automation canvas. */
+  automationBuilderChatSupported: Schema.optional(Schema.Literal(true)),
+  /** Semantic approval guardrails, human-readable approval rows, and revocable session grants. */
+  actionApprovalsSupported: Schema.optional(Schema.Literal(true)),
+  activeSessionGrants: Schema.optional(mutableArray(activeSessionGrantSchema)),
+  /** In-place `/clear` fresh session without leaving thread/worktree + `freshSessionEachRun`. */
+  inPlaceSessionClearSupported: Schema.optional(Schema.Literal(true)),
+  /** MCP JSON Schema recursive `$ref` cycle sanitizer and Cloudflare/WAF bot-challenge detection. */
+  mcpSchemaGuardSupported: Schema.optional(Schema.Literal(true)),
+  /** Linux OOM-killer score protection for the runtime process. */
+  oomProtectSupported: Schema.optional(Schema.Literal(true)),
+  /** Auto-stop thread dev servers/terminals when settling a thread. */
+  autoStopServersOnSettleSupported: Schema.optional(Schema.Literal(true)),
+  /** Per-category context window breakdown, overflow recovery, and model-fit pre-check. */
+  contextCategoriesSupported: Schema.optional(Schema.Literal(true)),
+  /** Visual Git Graph & inline `git blame` APIs. */
+  gitGraphSupported: Schema.optional(Schema.Literal(true)),
+  /** PR stack auto-merge (`includeStack`). */
+  prStackAutoMergeSupported: Schema.optional(Schema.Literal(true)),
+  /** Dictation vocabulary, filler cleanup, and hold-vs-tap Auto mode. */
+  dictationVocabularySupported: Schema.optional(Schema.Literal(true)),
+  /** Workflow question kinds, run tags, described choices, required reasons, and withdraw. */
+  workflowQuestionPolishSupported: Schema.optional(Schema.Literal(true)),
+  /** Promote a scratch thread into a registered project/repository without losing history. */
+  scratchToProjectPromotionSupported: Schema.optional(Schema.Literal(true)),
+  /** Local Telegram Bot API long-polling connector (zero public webhook). */
+  telegramConnectorSupported: Schema.optional(Schema.Literal(true)),
+  /** Direct API-key provider accounts with live model discovery. */
+  apiKeyAccountsSupported: Schema.optional(Schema.Literal(true)),
+  /** Thread tags and Recording Mode privacy filter. */
+  threadTagsSupported: Schema.optional(Schema.Literal(true)),
+  /** Move a conversation cleanly to another Bot. */
+  botMoveConversationSupported: Schema.optional(Schema.Literal(true)),
+  /** Live guest thread sharing with owner-reviewed proposed messages. */
+  guestShareSupported: Schema.optional(Schema.Literal(true)),
+  /** Compact wire ID-table interning for repeated IDs/paths. */
+  wireIdTableSupported: Schema.optional(Schema.Literal(true)),
+  /** `ghq`-style `<host>/<owner>/<repo>` clone layout. */
+  ghqCloneLayoutSupported: Schema.optional(Schema.Literal(true)),
+  /** User-hosted HTTP/HTTPS quota endpoints. */
+  customHttpQuotaSupported: Schema.optional(Schema.Literal(true)),
+  /** Agent-initiated scrubbed feedback approval cards. */
+  agentFeedbackSupported: Schema.optional(Schema.Literal(true)),
+  /** `#123` / `!123` / `@user` autocomplete, PR deep links, `/side`, GitLab MR actions, JSM comment visibility. */
+  prReferencesSupported: Schema.optional(Schema.Literal(true)),
+  /** Re-home scheduled routines/automations to another thread. */
+  routineMoveTargetSupported: Schema.optional(Schema.Literal(true)),
   botExternalTrustSupported: Schema.optional(Schema.Literal(true)),
   botAccessRequests: Schema.optional(mutableArray(botAccessRequestSchema)),
   /** Agent- and human-updated live milestone checkpoints on threads (`task_checkpoint`). */
@@ -1120,8 +1214,72 @@ export const runtimePreferencesSchema = mutableStruct({
   autoArchiveDays: Schema.Literals([0, 7, 14, 30]).pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => 0 as const)),
   ),
-  /** macOS: keep the computer awake while any task is running. */
+  /** macOS, Linux and Windows: keep the computer awake while any task is running. */
   preventSleepWhileRunning: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => false)),
+  ),
+  /** Automatically compact continuing Claude scheduled threads while prompt cache is still warm. */
+  enableWarmCacheCompaction: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Serve configured HTTP MCP servers through the credential-isolating local runtime gateway. */
+  enableMcpGateway: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
+  /** Scrub known vault/runtime secret values from agent replies before storing or showing them. */
+  enableSecretScrubbing: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Automatically rotate interactive PTY terminals to the next signed-in account on usage limits. */
+  enableTerminalAccountFailover: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Unload idle embedded browser tabs automatically when host memory pressure is elevated. */
+  enableIdleBrowserUnload: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => true)),
+  ),
+  /** Scheduled Chief-of-Staff briefing aggregating proactive suggestions and waiting items. */
+  botDigest: botDigestConfigSchema.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => defaultBotDigestConfig())),
+  ),
+  /** Stop thread-owned dev servers and background terminals when settling a thread. */
+  autoStopServersOnSettle: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => false)),
+  ),
+  /** Linux: lower the runtime process OOM score so the kernel targets runaway child builds first. */
+  oomProtectRuntime: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => true))),
+  /** Clone new repositories into `<root>/<host>/<owner>/<repo>` (`ghq`-style layout). */
+  ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
+  /** Additional local folders scanned for shared Whisper / speech transcription models. */
+  speechModelFolders: maxValue(mutableArray(maxValue(Schema.String, 500)), 16).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => [])),
+  ),
+  /** Optional opt-in cloud dictation provider ('none' keeps dictation 100% local). */
+  cloudDictationProvider: Schema.Literals([
+    'none',
+    'openai-whisper',
+    'deepgram',
+    'custom-http',
+  ]).pipe(Schema.withDecodingDefaultType(Effect.sync(() => 'none' as const))),
+  /** Personal & repository dictation vocabulary, filler cleanup, and auto hold/tap settings. */
+  dictationSettings: dictationSettingsSchema.pipe(
+    Schema.withDecodingDefaultType(
+      Effect.sync(() => ({
+        mode: 'auto' as const,
+        stripFillers: true,
+        holdThresholdMs: DEFAULT_DICTATION_HOLD_MS,
+        vocabulary: [],
+      })),
+    ),
+  ),
+  /** User-hosted HTTP/HTTPS quota endpoints polled alongside built-in provider usage. */
+  customHttpQuotaSources: maxValue(mutableArray(customHttpQuotaSourceSchema), 16).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => [])),
+  ),
+  /** Recording Mode privacy toggle and hidden thread tags for screen sharing / streaming. */
+  recordingPrivacy: recordingPrivacyConfigSchema.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => defaultRecordingPrivacyConfig())),
+  ),
+  /** Default "Clean chat" mode hiding intermediate tool-call cards while keeping final answers visible. */
+  hideToolCallsDefault: Schema.Boolean.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => false)),
   ),
   /** Archive a task once its pull request is merged or closed (idle tasks only). */

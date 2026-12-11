@@ -88,26 +88,41 @@ export function ConversationHistory({
     const before = previous.current
     previous.current = { active, settled }
     // Reopening an already mounted thread restores following just like a fresh visit.
-    if (!positionKey && active && (!before.active || (before.settled && !settled)))
-      void scrollToBottom({ animation: 'instant' })
-  }, [active, settled, scrollToBottom, positionKey])
+    if (!positionKey && active && (!before.active || (before.settled && !settled))) {
+      const root = scrollRef.current
+      if (root && root.clientHeight > 0) {
+        root.scrollTo({ top: root.scrollTop, behavior: 'instant' })
+        state.scrollTop = state.calculatedTargetScrollTop
+      }
+      void scrollToBottom({ animation: 'instant', ignoreEscapes: true })
+    }
+  }, [active, settled, scrollRef, scrollToBottom, positionKey, state])
   useEffect(() => {
+    if (!active || ready) return
     let disposed = false
-    if (callbacks.current.navigationKey) {
+    const saved = positionKey ? readingPositions.read(positionKey) : undefined
+    if (callbacks.current.navigationKey || (saved && !saved.atEnd)) {
       setReady(true)
       onReady?.()
       return
     }
-    void Promise.resolve(scrollToBottom({ animation: 'instant' })).then(() => {
-      if (!disposed) {
-        setReady(true)
-        onReady?.()
-      }
+    const root = scrollRef.current
+    if (root && root.clientHeight > 0) {
+      root.scrollTo({ top: root.scrollTop, behavior: 'instant' })
+      state.scrollTop = state.calculatedTargetScrollTop
+    }
+    void Promise.resolve(scrollToBottom({ animation: 'instant', ignoreEscapes: true })).then(() => {
+      if (disposed) return
+      const currentRoot = scrollRef.current
+      if (currentRoot && currentRoot.clientHeight > 0 && state.isAtBottom && !state.escapedFromLock)
+        state.scrollTop = state.calculatedTargetScrollTop
+      setReady(true)
+      onReady?.()
     })
     return () => {
       disposed = true
     }
-  }, [scrollToBottom, onReady])
+  }, [active, ready, positionKey, scrollRef, scrollToBottom, onReady, state])
   useLayoutEffect(() => {
     if (!ready || !active) return
     const root = scrollRef.current
@@ -118,7 +133,13 @@ export function ConversationHistory({
     let captureFrame: number | undefined
     let attempts = 0
     let stable = 0
+    let loadedEarlierForRestore = false
     const navigation = callbacks.current.navigationKey
+    const snapToBottom = () => {
+      root.scrollTo({ top: root.scrollTop, behavior: 'instant' })
+      if (root.clientHeight > 0) state.scrollTop = state.calculatedTargetScrollTop
+      void scrollToBottom({ animation: 'instant', ignoreEscapes: true })
+    }
     const finish = () => {
       if (cancelled) return
       cancelled = true
@@ -131,7 +152,23 @@ export function ConversationHistory({
     restoring.current = !!saved && !saved.atEnd && !navigation
     setPositioned(!restoring.current)
     const capture = () => {
-      if (!positionKey || restoring.current || !root.getClientRects().length) return
+      if (
+        !positionKey ||
+        restoring.current ||
+        !root.getClientRects().length ||
+        root.clientHeight <= 0
+      )
+        return
+      const following = state.isAtBottom && !state.escapedFromLock
+      const nearEnd = root.scrollHeight - root.clientHeight - root.scrollTop <= 80
+      if (following || nearEnd) {
+        readingPositions.remember(positionKey, {
+          anchorOffset: 0,
+          scrollOffset: root.scrollTop,
+          atEnd: true,
+        })
+        return
+      }
       const top = root.getBoundingClientRect().top
       const anchors = root.querySelectorAll<HTMLElement>('[data-conversation-anchor]')
       let start = 0
@@ -142,11 +179,12 @@ export function ConversationHistory({
         else end = middle
       }
       const anchor = anchors[start]
+      if (!anchor && root.scrollTop <= 0) return
       readingPositions.remember(positionKey, {
         anchorId: anchor?.id,
         anchorOffset: anchor ? anchor.getBoundingClientRect().top - top : 0,
         scrollOffset: root.scrollTop,
-        atEnd: root.scrollHeight - root.clientHeight - root.scrollTop <= 80,
+        atEnd: false,
       })
     }
     const captureLater = () => {
@@ -166,7 +204,23 @@ export function ConversationHistory({
       const anchor = saved.anchorId ? document.getElementById(saved.anchorId) : null
       if (!anchor || !root.contains(anchor)) {
         if (callbacks.current.hasEarlier) {
-          if (!callbacks.current.loadingEarlier) callbacks.current.onLoadEarlier?.()
+          if (!callbacks.current.loadingEarlier) {
+            loadedEarlierForRestore = true
+            callbacks.current.onLoadEarlier?.()
+          }
+          return
+        }
+        if (saved.anchorId && (loadedEarlierForRestore || saved.scrollOffset <= 0)) {
+          // The saved turn no longer exists (e.g. regrouped or compacted). After paging
+          // earlier history, its old pixel offset points near the top; return to latest.
+          finish()
+          snapToBottom()
+          if (positionKey)
+            readingPositions.remember(positionKey, {
+              anchorOffset: 0,
+              scrollOffset: root.scrollTop,
+              atEnd: true,
+            })
           return
         }
         root.scrollTop = saved.scrollOffset
@@ -204,7 +258,7 @@ export function ConversationHistory({
       callbacks.current.onRestoreAnchor?.(saved?.anchorId)
       schedule()
     } else if (navigation) stopScroll()
-    else if (saved?.atEnd) void scrollToBottom({ animation: 'instant' })
+    else snapToBottom()
     return () => {
       capture()
       cancelled = true
@@ -216,7 +270,7 @@ export function ConversationHistory({
       for (const event of events) interactionRoot.removeEventListener(event, navigate)
       root.removeEventListener('scroll', captureLater)
     }
-  }, [ready, active, positionKey, scrollRef, stopScroll, scrollToBottom])
+  }, [ready, active, positionKey, scrollRef, stopScroll, scrollToBottom, state])
   useLayoutEffect(() => {
     if (navigationKey) cancelRestoration.current?.()
   }, [navigationKey])
@@ -252,14 +306,23 @@ export function ConversationHistory({
   }, [escapedFromLock, onReadingHistory, scrollRef])
   useEffect(() => {
     const root = scrollRef.current
-    if (!ready || !onLoadEarlier || !root) return
-    const loadNearStart = () => {
+    if (!ready || !active || !positioned || !onLoadEarlier || !root) return
+    const loadNearStart = (fromScroll: boolean) => {
+      if (restoring.current || root.clientHeight <= 0 || state.animation?.ignoreEscapes) return
+      if (
+        !fromScroll &&
+        state.isAtBottom &&
+        !state.escapedFromLock &&
+        root.scrollHeight > root.clientHeight
+      )
+        return
       if (root.scrollTop <= 800) onLoadEarlier()
     }
-    root.addEventListener('scroll', loadNearStart, { passive: true })
-    loadNearStart()
-    return () => root.removeEventListener('scroll', loadNearStart)
-  }, [ready, onLoadEarlier, scrollRef])
+    const onScroll = () => loadNearStart(true)
+    root.addEventListener('scroll', onScroll, { passive: true })
+    loadNearStart(false)
+    return () => root.removeEventListener('scroll', onScroll)
+  }, [ready, active, positioned, onLoadEarlier, scrollRef, state])
   return (
     <HistoryReady.Provider value={ready}>
       <HistoryPositioned.Provider value={positioned}>{children}</HistoryPositioned.Provider>

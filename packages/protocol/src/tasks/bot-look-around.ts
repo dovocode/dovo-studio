@@ -1,5 +1,13 @@
 import { Schema } from 'effect'
-import { isoDateTime, maxValue, minValue, mutableStruct, uuidSchema } from '../shared/schema.js'
+import {
+  isoDateTime,
+  maxValue,
+  minValue,
+  mutableArray,
+  mutableStruct,
+  uuidSchema,
+} from '../shared/schema.js'
+import { botProactiveRuleSchema, botSuggestionFeedbackKindSchema } from './bot-proactivity.js'
 
 export const BOT_SUGGESTION_SUPPRESSION_MS = 7 * 24 * 60 * 60 * 1000
 export const LOOK_AROUND_REFUSAL_MESSAGE =
@@ -11,6 +19,11 @@ export const botLookAroundConfigSchema = mutableStruct({
   timezone: maxValue(minValue(Schema.String, 1), 100),
   focus: maxValue(Schema.String, 1000),
   respectQuietHours: Schema.Boolean,
+  /** Editable plain-language rules learned from Useful / Not useful feedback or written by owner. */
+  proactiveRules: Schema.optional(maxValue(mutableArray(botProactiveRuleSchema), 50)),
+  /** Auto-pause counter when raised items repeatedly go unanswered. */
+  consecutiveIgnoredCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  autoPausedReason: Schema.optional(maxValue(Schema.String, 240)),
 })
 export type BotLookAroundConfig = Schema.Schema.Type<typeof botLookAroundConfigSchema>
 
@@ -37,6 +50,7 @@ export const botSuggestionSchema = mutableStruct({
   link: Schema.optional(maxValue(Schema.String, 2048)),
   proposedAction: botSuggestionActionKindSchema,
   status: Schema.Literals(['open', 'accepted', 'dismissed']),
+  feedback: Schema.optional(botSuggestionFeedbackKindSchema),
   suppressedUntil: Schema.optional(isoDateTime(Schema.String)),
   promotedItemId: Schema.optional(uuidSchema),
   createdAt: isoDateTime(Schema.String),
@@ -87,7 +101,41 @@ const GIT_FORBIDDEN_FLAGS = new Set([
 const GH_READ_DOMAINS = new Set(['pr', 'issue', 'run', 'workflow'])
 const GH_READ_ACTIONS = new Set(['list', 'view', 'status', 'checks', 'diff'])
 
-const SIMPLE_READ_BINS = new Set(['ls', 'rg', 'cat', 'head', 'tail', 'wc', 'find'])
+const SIMPLE_READ_BINS = new Set([
+  'ls',
+  'rg',
+  'cat',
+  'head',
+  'tail',
+  'wc',
+  'find',
+  'uptime',
+  'df',
+  'free',
+  'uname',
+  'hostname',
+  'date',
+  'whoami',
+  'ps',
+])
+const SYSTEMCTL_READ_SUBCOMMANDS = new Set([
+  'status',
+  'is-active',
+  'is-failed',
+  'is-enabled',
+  'list-units',
+  'list-timers',
+])
+const DOCKER_READ_SUBCOMMANDS = new Set(['ps', 'images', 'info', 'version', 'stats'])
+const KUBECTL_READ_SUBCOMMANDS = new Set(['get', 'describe', 'top', 'version'])
+const JOURNALCTL_FORBIDDEN_FLAGS = new Set([
+  '--vacuum-size',
+  '--vacuum-time',
+  '--vacuum-files',
+  '--rotate',
+  '--flush',
+  '--relinquish-var',
+])
 const GENERAL_FORBIDDEN_FLAGS = new Set([
   '-o',
   '--output',
@@ -167,6 +215,119 @@ export function evaluateLookAroundCommand(rawCommand: string): LookAroundCommand
       }
     }
     return { allowed: true, binary: 'gh' }
+  }
+
+  if (bin === 'apt') {
+    if (args[0] === 'list' && args.includes('--upgradable')) {
+      return { allowed: true, binary: 'apt' }
+    }
+    return { allowed: false, refusal: LOOK_AROUND_REFUSAL_MESSAGE, reason: 'apt-subcommand-denied' }
+  }
+
+  if (bin === 'apt-get') {
+    const simulated =
+      args.includes('-s') || args.includes('--simulate') || args.includes('--dry-run')
+    if (simulated && (args.includes('upgrade') || args.includes('dist-upgrade'))) {
+      return { allowed: true, binary: 'apt-get' }
+    }
+    return {
+      allowed: false,
+      refusal: LOOK_AROUND_REFUSAL_MESSAGE,
+      reason: 'apt-get-subcommand-denied',
+    }
+  }
+
+  if (bin === 'brew') {
+    if (args[0] === 'outdated' || args[0] === 'list' || args[0] === 'info') {
+      return { allowed: true, binary: 'brew' }
+    }
+    return {
+      allowed: false,
+      refusal: LOOK_AROUND_REFUSAL_MESSAGE,
+      reason: 'brew-subcommand-denied',
+    }
+  }
+
+  if (bin === 'dnf' || bin === 'yum') {
+    if (args[0] === 'check-update' || args[0] === 'list') {
+      return { allowed: true, binary: bin }
+    }
+    return { allowed: false, refusal: LOOK_AROUND_REFUSAL_MESSAGE, reason: 'pkg-subcommand-denied' }
+  }
+
+  if (bin === 'pacman') {
+    if (args[0] === '-Qu' || args[0] === '-Q') {
+      return { allowed: true, binary: 'pacman' }
+    }
+    return { allowed: false, refusal: LOOK_AROUND_REFUSAL_MESSAGE, reason: 'pkg-subcommand-denied' }
+  }
+
+  if (bin === 'apk') {
+    if (args[0] === 'list' && (args.includes('-u') || args.includes('--upgradable'))) {
+      return { allowed: true, binary: 'apk' }
+    }
+    return { allowed: false, refusal: LOOK_AROUND_REFUSAL_MESSAGE, reason: 'pkg-subcommand-denied' }
+  }
+
+  if (bin === 'zypper') {
+    if (args[0] === 'list-updates' || args[0] === 'lu') {
+      return { allowed: true, binary: 'zypper' }
+    }
+    return { allowed: false, refusal: LOOK_AROUND_REFUSAL_MESSAGE, reason: 'pkg-subcommand-denied' }
+  }
+
+  if (bin === 'npm' || bin === 'pnpm') {
+    if (args[0] === 'outdated') {
+      return { allowed: true, binary: bin }
+    }
+    return { allowed: false, refusal: LOOK_AROUND_REFUSAL_MESSAGE, reason: 'pkg-subcommand-denied' }
+  }
+
+  if (bin === 'systemctl') {
+    if (args[0] && SYSTEMCTL_READ_SUBCOMMANDS.has(args[0])) {
+      return { allowed: true, binary: 'systemctl' }
+    }
+    return {
+      allowed: false,
+      refusal: LOOK_AROUND_REFUSAL_MESSAGE,
+      reason: 'systemctl-subcommand-denied',
+    }
+  }
+
+  if (bin === 'docker') {
+    if (args[0] && DOCKER_READ_SUBCOMMANDS.has(args[0])) {
+      return { allowed: true, binary: 'docker' }
+    }
+    return {
+      allowed: false,
+      refusal: LOOK_AROUND_REFUSAL_MESSAGE,
+      reason: 'docker-subcommand-denied',
+    }
+  }
+
+  if (bin === 'kubectl') {
+    if (args[0] && KUBECTL_READ_SUBCOMMANDS.has(args[0])) {
+      return { allowed: true, binary: 'kubectl' }
+    }
+    return {
+      allowed: false,
+      refusal: LOOK_AROUND_REFUSAL_MESSAGE,
+      reason: 'kubectl-subcommand-denied',
+    }
+  }
+
+  if (bin === 'journalctl') {
+    for (const arg of args) {
+      const flagName = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg
+      if (JOURNALCTL_FORBIDDEN_FLAGS.has(flagName)) {
+        return {
+          allowed: false,
+          refusal: LOOK_AROUND_REFUSAL_MESSAGE,
+          reason: 'journalctl-flag-denied',
+        }
+      }
+    }
+    return { allowed: true, binary: 'journalctl' }
   }
 
   if (SIMPLE_READ_BINS.has(bin)) {

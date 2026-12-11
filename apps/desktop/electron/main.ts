@@ -3,6 +3,7 @@ import { nativeTooltipWindow, setNativeTooltipVisible } from './native-tooltip.j
 import { studioContents, createStudioWindow } from './studio-window.js'
 import { useLinuxXWayland } from './linux-window-backend.js'
 import { registerTerminalPorts } from './terminal-ports.js'
+import { registerPortForwards } from './port-forwards.js'
 import { registerRepositoryOpeners } from './repository-openers.js'
 import { registerBrowserWindows } from './browser-window.js'
 import { registerDictation } from './dictation.js'
@@ -233,6 +234,8 @@ const taskLauncher = registerTaskLauncher(rendererPath, join(__dirname, 'preload
 app.once('will-quit', () => taskLauncher.dispose())
 const terminalPorts = registerTerminalPorts(rendererPath)
 app.once('will-quit', () => terminalPorts.dispose())
+const portForwards = registerPortForwards(rendererPath)
+app.once('will-quit', () => portForwards.dispose())
 const runtimeSync = registerRuntimeSync(rendererPath, async (connection) => {
   const local = await startLocalRuntime(__dirname)
   return local.token === connection.token && local.address !== connection.address ? local : null

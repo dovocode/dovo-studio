@@ -9,6 +9,7 @@ import {
   refine,
 } from '../shared/schema.js'
 import { attachmentIdsSchema } from '../shared/attachments.js'
+import { messageCitationsSchema, replyToReferenceSchema } from '../conversation/citations.js'
 import { taskSchema, turnSettingsKey, turnSettingsSchema, type Task } from '../workspace.js'
 
 /** Compare the composer state observed at Send, independently of the text's delivery identity. */
@@ -120,6 +121,8 @@ export const taskMessageSchema = refine(
       turnSettings: Schema.optional(turnSettingsSchema),
       review: Schema.optional(Schema.Boolean),
       plan: Schema.optional(Schema.Boolean),
+      citations: Schema.optional(messageCitationsSchema),
+      replyTo: Schema.optional(replyToReferenceSchema),
       queueOnly: Schema.optional(Schema.Boolean),
       preserveQueuePause: Schema.optional(Schema.Boolean),
       sendNow: Schema.optional(Schema.Boolean),

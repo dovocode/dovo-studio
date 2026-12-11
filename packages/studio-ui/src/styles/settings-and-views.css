@@ -158,7 +158,7 @@
       border-bottom-color: transparent;
     }
     .studio .studio-browser-toolbar.studio-pane-header > .studio-browser-address {
-      max-width: min(38rem, 75%);
+      max-width: min(34rem, 55%);
     }
     .studio .studio-pane-header > .studio-titlebar-heading {
       flex: 0 1 auto;
@@ -234,7 +234,8 @@
     }
     .studio .studio-thread-pane-frame > .studio-task-thread-header > .studio-pane-shoulder,
     .studio .studio-thread-tools-panel > .studio-pane-header > .studio-pane-shoulder,
-    .studio .studio-thread-stack [aria-label='Terminal tabs and controls'] > .studio-pane-shoulder {
+    .studio .studio-thread-stack [aria-label='Terminal tabs and controls'] > .studio-pane-shoulder,
+    .studio .studio-browser-header > .studio-pane-header > .studio-pane-shoulder {
       min-width: var(--studio-pane-shoulder-radius);
     }
     .studio .studio-thread-pane-frame > .studio-task-thread-header > .studio-titlebar-heading {
@@ -327,8 +328,7 @@
       .studio-thread-tools-panel
       [aria-label='Terminal tabs and controls']
       > .studio-pane-shoulder,
-    .studio [data-terminal-primary] .studio-terminal-pane-header > .studio-pane-shoulder,
-    .studio .studio-browser-header .studio-pane-shoulder {
+    .studio [data-terminal-primary] .studio-terminal-pane-header > .studio-pane-shoulder {
       visibility: hidden;
     }
     .studio .studio-thread-pane-frame > .studio-task-thread-header > .studio-pane-shoulder::before,
@@ -343,8 +343,8 @@
       .studio-thread-stack
       [aria-label='Terminal tabs and controls']
       > .studio-pane-shoulder::after,
-    .studio:has([data-browser-workspace]) .studio-browser-header .studio-pane-shoulder::before,
-    .studio:has([data-browser-workspace]) .studio-browser-header .studio-pane-shoulder::after,
+    .studio .studio-browser-header > .studio-pane-header > .studio-pane-shoulder::before,
+    .studio .studio-browser-header > .studio-pane-header > .studio-pane-shoulder::after,
     .studio
       .studio-workspace-tools-main
       > .studio-task-thread-header
@@ -355,24 +355,30 @@
       > .studio-pane-shoulder::after {
       inset-block-end: 0;
     }
-    .studio:has([data-browser-workspace]) .studio-browser-header .studio-pane-header {
+    .studio .studio-browser-header > .studio-pane-header {
       background: var(--studio-page-background, var(--surface-l0-canvas));
-      border-bottom-color: transparent;
+      border-block-width: 0;
+      padding-block: 0;
     }
     .studio [data-browser-workspace] .studio-browser-sidebar-library {
       border-bottom-color: transparent;
     }
-    .studio:has([data-browser-workspace]) .studio-browser-header .studio-pane-shoulder {
-      margin-block-end: calc(-1 * var(--studio-work-pane-gap));
+    .studio .studio-browser-header > .studio-pane-header > .studio-pane-shoulder {
+      margin-block-end: 0;
     }
-    .studio [data-browser-workspace] .studio-browser-work-pane {
+    .studio [data-browser-workspace] .studio-browser-work-pane,
+    .studio:has(.studio-browser-header > .studio-pane-header) .studio-browser-work-pane {
       margin-block-start: 0;
       border-color: transparent;
     }
-    /* Webpage theme-color bleed into the right-pane shoulder and desktop browser header. */
+    /* Webpage theme-color bleed into the right-pane shoulder and desktop browser header inset safe-area shoulder. */
     :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
       .studio
       .studio-thread-tools-panel[data-browser-theme-tone]
+      > .studio-pane-header,
+    :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+      .studio
+      .studio-browser-header[data-browser-theme-tone]
       > .studio-pane-header {
       --studio-pane-shoulder-fill: var(--studio-browser-theme-color);
     }
@@ -389,13 +395,6 @@
       .studio-browser-work-pane[data-browser-page][data-browser-theme-tone] {
       background-color: var(--studio-browser-theme-color);
       background-image: none;
-    }
-    :root:not([data-polarity='high-contrast']):not([data-high-contrast='true'])
-      .studio:has([data-browser-workspace])
-      .studio-browser-header[data-browser-theme-tone]
-      .studio-pane-header {
-      background: var(--studio-browser-theme-color);
-      border-start-start-radius: var(--studio-work-pane-radius);
     }
     .studio
       [data-browser-workspace]
@@ -1064,10 +1063,18 @@
     background-color: var(--surface-module-effective);
     background-image: none;
     box-shadow: var(--skin-shadow-elevation-4);
+    -webkit-app-region: no-drag;
   }
   .studio-settings-dialog .dovo-dialog-close-anchor {
-    top: var(--space-2_5);
+    /* Compensate for [data-dialog-close]'s -4px (-top-1) offset so the button centers cleanly in the header. */
+    top: calc((var(--studio-header-height, 52px) - var(--control-h-md)) / 2 + 4px);
     inset-inline: var(--space-3);
+    z-index: var(--z-sticky);
+  }
+  @media (width < 640px) {
+    .studio-settings-dialog .dovo-dialog-close-anchor {
+      top: calc((var(--studio-header-height, 52px) - 2.75rem) / 2 + 4px);
+    }
   }
   .studio-settings-dialog > [data-slot='dialog-title'] {
     border-bottom-color: var(--border-hairline);
@@ -1087,6 +1094,7 @@
     border-bottom-color: var(--border-hairline);
     box-shadow: none;
     padding-inline-end: var(--space-12);
+    -webkit-app-region: no-drag;
   }
   .studio-settings-dialog .studio-settings-toolbar,
   .studio-settings-dialog .studio-agent-profile-header,

@@ -2,6 +2,7 @@
 import {
   memo,
   lazy,
+  isValidElement,
   Suspense,
   useCallback,
   useMemo,
@@ -9,6 +10,13 @@ import {
   type ComponentProps,
 } from 'react'
 import {
+  canContainFlowDiagram,
+  isRichCardLanguage,
+  isSvgBlockLanguage,
+  parseFlowDiagram,
+  parseRichCardList,
+  parseSourceCitationLink,
+  parseSvgDiagram,
   resolveMarkdownLink,
   parseStudioLink,
   localMarkdownURL,
@@ -26,7 +34,18 @@ import { resolveCodeTheme } from '@dovo/studio-core/code-themes'
 import { useAppPreferences } from '@dovo/studio-core'
 import { cn } from '../../lib/utils'
 import { FileTypeIcon } from '../../file-tree'
+import { FlowDiagramView } from './flow-diagram'
+import { InlineSourceCitationPill, RichCardListView, SvgDiagramView } from './rich-ui-blocks'
 import { markdownPluginsForLinks } from './markdown-plugins'
+
+function extractCodeText(children: ReactNode): string {
+  if (typeof children === 'string') return children
+  if (Array.isArray(children)) return children.map(extractCodeText).join('')
+  if (isValidElement<{ children?: ReactNode }>(children)) {
+    return extractCodeText(children.props.children)
+  }
+  return ''
+}
 const MermaidResponse = lazy(() => import('./mermaid-response'))
 const markdownControls = {
   code: { copy: true, download: false },
@@ -142,6 +161,12 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
               <span className="wrap-anywhere">{props.children}</span>
             </button>
           )
+        const linkText = extractCodeText(props.children)
+        const citation = linkText ? parseSourceCitationLink(linkText, props.href) : null
+        if (citation) {
+          const pill = <InlineSourceCitationPill {...props} citation={citation} />
+          return props.href && previewLink ? previewLink(props.href, pill) : pill
+        }
         const link = <defaultComponents.a {...props} />
         return props.href && previewLink ? previewLink(props.href, link) : link
       },
@@ -155,6 +180,37 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
           <defaultComponents.img src={src} alt={alt} />
         )
       },
+      code: (codeProps: ComponentProps<'code'> & { 'data-block'?: unknown }) => {
+        if ('data-block' in codeProps) {
+          const langMatch = codeProps.className?.match(/language-([^\s]+)/)
+          const language = langMatch?.[1]?.toLowerCase() ?? ''
+          if (
+            isSvgBlockLanguage(language) ||
+            isRichCardLanguage(language) ||
+            canContainFlowDiagram(language)
+          ) {
+            const rawCode = extractCodeText(codeProps.children)
+            if (rawCode) {
+              if (isSvgBlockLanguage(language)) {
+                const svg = parseSvgDiagram(rawCode, language)
+                if (svg) return <SvgDiagramView diagram={svg} source={rawCode} />
+              }
+              if (isRichCardLanguage(language)) {
+                const cards = parseRichCardList(rawCode, language)
+                if (cards) return <RichCardListView list={cards} />
+              }
+              if (canContainFlowDiagram(language)) {
+                const diagram = parseFlowDiagram(rawCode, language)
+                if (diagram) return <FlowDiagramView diagram={diagram} source={rawCode} />
+              }
+            }
+          }
+        }
+        const DefaultCode = defaultComponents.code as (
+          p: ComponentProps<'code'> & { 'data-block'?: unknown },
+        ) => ReactNode
+        return <DefaultCode {...codeProps} />
+      },
     }),
     [localFiles, previewLink, referenced.chips],
   )
@@ -167,7 +223,6 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
     controls: markdownControls,
     linkSafety: markdownLinkSafety,
     codeBlockMaxHeight: 400,
-    tableMaxHeight: 400,
     lineNumbers: false,
     urlTransform,
     rehypePlugins,

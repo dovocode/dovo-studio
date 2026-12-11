@@ -7,9 +7,13 @@ import {
   botPaused,
   botPausedMessage,
   botWakeupMessageText,
+  buildBotAutoWakePrompt,
+  inferBotAutoWakeChecks,
   isBotWakeupDue,
   nextWakeupTime,
   resolveWakeupTime,
+  type BotAutoWakeCheck,
+  type BotAutoWakeContext,
   type BotWakeup,
   type BotWakeupSource,
   type BotWakeupUpsert,
@@ -31,8 +35,43 @@ export class BotWakeups {
       store: WorkspaceStore
       tasks: Tasks
       activity: Activity
+      resolveContext?: (botId: string) => BotAutoWakeContext | undefined
     },
   ) {}
+
+  suggestions(botId: string): {
+    context: BotAutoWakeContext
+    checks: BotAutoWakeCheck[]
+  } {
+    const task = this.deps.store.get().tasks.find((item) => item.id === botId)
+    if (!task?.bot || task.archivedAt) throw new HttpError(404, 'Bot not found')
+    const context: BotAutoWakeContext = this.deps.resolveContext?.(botId) ?? {
+      botTitle: task.title,
+      ...(task.bot.role ? { role: task.bot.role } : {}),
+      ...(task.bot.responsibilities ? { responsibilities: task.bot.responsibilities } : {}),
+      mcpServers: [],
+      skills: [],
+      connectors: [],
+    }
+    return { context, checks: inferBotAutoWakeChecks(context) }
+  }
+
+  private formatWakeupText(botId: string, label: string, explicitPrompt?: string): string {
+    const context = this.deps.resolveContext?.(botId)
+    if (!context) {
+      return botWakeupMessageText({
+        label,
+        prompt:
+          explicitPrompt?.trim() ||
+          'Check your ongoing responsibilities, connected MCP servers and integrations, mail/messages, server health/updates, and open work, then report anything that needs attention.',
+      })
+    }
+    return buildBotAutoWakePrompt(context, {
+      mode: 'wakeup',
+      label,
+      ...(explicitPrompt?.trim() ? { explicitPrompt: explicitPrompt.trim() } : {}),
+    })
+  }
 
   start() {
     if (this.poller || this.stopping) return
@@ -184,13 +223,8 @@ export class BotWakeups {
       : undefined
     if (options.wakeupId && !wakeup) throw new HttpError(404, 'Wake-up not found')
     const text = wakeup
-      ? botWakeupMessageText(wakeup)
-      : botWakeupMessageText({
-          label: 'Manual wake-up',
-          prompt:
-            options.prompt?.trim() ||
-            'Check your ongoing responsibilities, open threads, and connected tools, then report anything that needs attention.',
-        })
+      ? this.formatWakeupText(botId, wakeup.label, wakeup.prompt)
+      : this.formatWakeupText(botId, 'Manual wake-up', options.prompt)
     const messageId = `wakeup:manual:${randomUUID()}`
     await this.deps.tasks.send(botId, messageId, text, [], {
       kind: 'system',
@@ -255,10 +289,16 @@ export class BotWakeups {
             existing.messages.some((m) => m.id === messageId) ||
             this.deps.store.taskSummary(botId).queue?.some((q) => q.id === messageId)
           if (!alreadySent) {
-            await this.deps.tasks.send(botId, messageId, botWakeupMessageText(wakeup), [], {
-              kind: 'system',
-              label: `Wake-up: ${wakeup.label}`,
-            })
+            await this.deps.tasks.send(
+              botId,
+              messageId,
+              this.formatWakeupText(botId, wakeup.label, wakeup.prompt),
+              [],
+              {
+                kind: 'system',
+                label: `Wake-up: ${wakeup.label}`,
+              },
+            )
           }
         } catch (error) {
           nextError = errorMessage(error).slice(0, 500)

@@ -60,8 +60,8 @@ export function jiraMarkdown(value: unknown) {
   }
 }
 const person = mutableStruct({
-  displayName: Schema.String,
-  accountId: Schema.optional(Schema.String),
+  displayName: Schema.optional(Schema.NullOr(Schema.String)),
+  accountId: Schema.optional(Schema.NullOr(Schema.String)),
 })
 const projectSchema = mutableStruct({
   key: Schema.String,
@@ -77,6 +77,22 @@ const projectSchema = mutableStruct({
     ),
   ),
 })
+export type JiraVerifiedProject = Schema.Schema.Type<typeof projectSchema>
+export type JiraProjectCache = Map<string, { project: JiraVerifiedProject; verifiedAt: number }>
+const JIRA_PROJECT_VERIFY_TTL = 5 * 60_000
+
+function parseCliJson(output: string): unknown {
+  const trimmed = output.trim()
+  if (!trimmed) return null
+  try {
+    return JSON.parse(trimmed) as unknown
+  } catch {
+    throw new HttpError(
+      502,
+      'Jira CLI returned an unreadable response. Refresh or open this item in Jira.',
+    )
+  }
+}
 function jiraAccountSite(status: string) {
   const site = /^\s*Site:\s*(\S+)\s*$/m.exec(status)?.[1]
   const parsed = decodeResult(
@@ -106,23 +122,26 @@ export async function listJiraProjects(
         'Could not verify the signed-in Jira account. Refresh the runtime login before browsing projects.',
       )
     await context.accountId(site, email)
-    const projects = decode(
-      mutableArray(
-        mutableStruct({
-          key: Schema.String,
-          name: Schema.String,
-        }),
-      ),
-      JSON.parse(
-        await run(
-          executable,
-          ['jira', 'project', 'list', '--limit', '201', '--json'],
-          undefined,
-          cwd,
-          context.env,
+    const projects =
+      decode(
+        Schema.NullOr(
+          mutableArray(
+            mutableStruct({
+              key: Schema.String,
+              name: Schema.String,
+            }),
+          ),
         ),
-      ),
-    )
+        parseCliJson(
+          await run(
+            executable,
+            ['jira', 'project', 'list', '--limit', '201', '--json'],
+            undefined,
+            cwd,
+            context.env,
+          ),
+        ),
+      ) ?? []
     return decode(jiraProjectsSchema, {
       site,
       projects: projects.slice(0, 200),
@@ -133,38 +152,277 @@ export async function listJiraProjects(
   }
 }
 
-// ADF extensions are common (status pills, media, app blocks). Retain readable text
-// when the Markdown converter cannot represent them; never hide the whole issue.
-function jiraText(value: unknown): string {
-  if (typeof value === 'string') return value
-  const node = decodeResult(
-    mutableStruct({
-      type: Schema.optional(Schema.String),
-      text: Schema.optional(Schema.String),
-      attrs: Schema.optional(
-        mutableStruct({
-          text: Schema.optional(Schema.String),
-          title: Schema.optional(Schema.String),
-          url: Schema.optional(Schema.String),
-        }),
-      ),
-      content: Schema.optional(mutableArray(Schema.Unknown)),
-    }),
-    value,
-  )
-  if (!node.success) return ''
-  const data = node.data
-  const text = data.text ?? data.attrs?.text ?? data.attrs?.title ?? data.attrs?.url
-  if (text) return text
-  if (data.type === 'hardBreak') return '\n'
-  const content = (data.content ?? []).map(jiraText).join('')
-  return (
-    content +
-    (['paragraph', 'heading', 'listItem', 'codeBlock', 'tableRow'].includes(data.type ?? '')
-      ? '\n'
-      : '')
-  )
+// ADF extensions are common (status pills, media, panels, checklists, smart links).
+// Preserve full Markdown structure when the strict schema converter rejects a node;
+// never flatten the whole ticket into backslash-escaped plain text.
+type AdfNode = {
+  type?: string
+  text?: string
+  marks?: Array<{ type?: string; attrs?: Record<string, unknown> }>
+  attrs?: Record<string, unknown>
+  content?: unknown[]
 }
+
+function asAdfNode(value: unknown): AdfNode | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return value as AdfNode
+}
+
+function applyAdfMarks(text: string, marks: AdfNode['marks']): string {
+  if (!marks?.length || !text) return text
+  let result = text
+  for (const mark of marks) {
+    switch (mark.type) {
+      case 'code':
+        result = '`' + result.replace(/`/g, '\\`') + '`'
+        break
+      case 'strong':
+        result = `**${result}**`
+        break
+      case 'em':
+        result = `*${result}*`
+        break
+      case 'strike':
+        result = `~~${result}~~`
+        break
+      case 'link': {
+        const href = typeof mark.attrs?.href === 'string' ? mark.attrs.href : ''
+        if (href && /^https?:\/\//i.test(href)) result = `[${result}](${href})`
+        break
+      }
+      default:
+        break
+    }
+  }
+  return result
+}
+
+function renderAdfInline(nodes: unknown[] | undefined): string {
+  if (!nodes?.length) return ''
+  return nodes
+    .map((entry) => {
+      if (typeof entry === 'string') return entry
+      const node = asAdfNode(entry)
+      if (!node) return ''
+      switch (node.type) {
+        case 'text':
+          return applyAdfMarks(node.text ?? '', node.marks)
+        case 'hardBreak':
+          return '\n'
+        case 'mention': {
+          const name = typeof node.attrs?.text === 'string' ? node.attrs.text : ''
+          return name ? (name.startsWith('@') ? name : `@${name}`) : ''
+        }
+        case 'status':
+          return typeof node.attrs?.text === 'string' ? node.attrs.text : ''
+        case 'emoji':
+          return (
+            (typeof node.attrs?.text === 'string' && node.attrs.text) ||
+            (typeof node.attrs?.shortName === 'string' ? node.attrs.shortName : '')
+          )
+        case 'date': {
+          const ts = Number(node.attrs?.timestamp)
+          if (Number.isFinite(ts) && ts > 0) return new Date(ts).toISOString().slice(0, 10)
+          return typeof node.attrs?.timestamp === 'string' ? node.attrs.timestamp : ''
+        }
+        case 'inlineCard':
+        case 'blockCard':
+        case 'embedCard': {
+          const url = typeof node.attrs?.url === 'string' ? node.attrs.url : ''
+          return url && /^https?:\/\//i.test(url) ? `[${url}](${url})` : url
+        }
+        case 'mediaInline':
+        case 'media': {
+          const alt =
+            (typeof node.attrs?.alt === 'string' && node.attrs.alt) ||
+            (typeof node.attrs?.title === 'string' && node.attrs.title) ||
+            ''
+          return alt ? `_[Attachment: ${alt}]_` : '_[Attachment]_'
+        }
+        default: {
+          const text =
+            node.text ??
+            (typeof node.attrs?.text === 'string' ? node.attrs.text : undefined) ??
+            (typeof node.attrs?.title === 'string' ? node.attrs.title : undefined) ??
+            (typeof node.attrs?.url === 'string' ? node.attrs.url : undefined)
+          if (text) return text
+          return renderAdfInline(node.content)
+        }
+      }
+    })
+    .join('')
+}
+
+function renderAdfTable(rows: unknown[] | undefined): string {
+  if (!rows?.length) return ''
+  const parsedRows: string[][] = []
+  for (const rowEntry of rows) {
+    const row = asAdfNode(rowEntry)
+    if (!row?.content?.length) continue
+    const cells = row.content.map((cellEntry) => {
+      const cell = asAdfNode(cellEntry)
+      return renderAdfBlocks(cell?.content, '').replace(/\n+/g, ' ').replace(/\|/g, '\\|').trim()
+    })
+    if (cells.length) parsedRows.push(cells)
+  }
+  if (!parsedRows.length) return ''
+  const width = Math.max(...parsedRows.map((row) => row.length))
+  const pad = (row: string[]) => Array.from({ length: width }, (_, i) => row[i] ?? '')
+  const header = pad(parsedRows[0]!)
+  const divider = Array.from({ length: width }, () => '---')
+  const body = parsedRows.slice(1).map(pad)
+  return [
+    `| ${header.join(' | ')} |`,
+    `| ${divider.join(' | ')} |`,
+    ...body.map((row) => `| ${row.join(' | ')} |`),
+  ].join('\n')
+}
+
+function renderAdfBlocks(nodes: unknown[] | undefined, indent = ''): string {
+  if (!nodes?.length) return ''
+  const blocks: string[] = []
+  for (const entry of nodes) {
+    if (typeof entry === 'string') {
+      if (entry.trim()) blocks.push(`${indent}${entry}`)
+      continue
+    }
+    const node = asAdfNode(entry)
+    if (!node) continue
+    switch (node.type) {
+      case 'paragraph': {
+        const line = renderAdfInline(node.content).trimEnd()
+        if (line)
+          blocks.push(
+            line
+              .split('\n')
+              .map((part) => `${indent}${part}`)
+              .join('\n'),
+          )
+        break
+      }
+      case 'heading': {
+        const level = Math.min(6, Math.max(1, Number(node.attrs?.level) || 2))
+        const text = renderAdfInline(node.content).trim()
+        if (text) blocks.push(`${indent}${'#'.repeat(level)} ${text}`)
+        break
+      }
+      case 'codeBlock': {
+        const lang = typeof node.attrs?.language === 'string' ? node.attrs.language.trim() : ''
+        const code = (node.content ?? []).map((child) => asAdfNode(child)?.text ?? '').join('')
+        blocks.push(`${indent}\`\`\`${lang}\n${code}\n${indent}\`\`\``)
+        break
+      }
+      case 'blockquote': {
+        const inner = renderAdfBlocks(node.content, '')
+        if (inner)
+          blocks.push(
+            inner
+              .split('\n')
+              .map((line) => `${indent}> ${line}`)
+              .join('\n'),
+          )
+        break
+      }
+      case 'panel': {
+        const panelType =
+          typeof node.attrs?.panelType === 'string' ? node.attrs.panelType.toUpperCase() : 'NOTE'
+        const inner = renderAdfBlocks(node.content, '')
+        if (inner) {
+          const lines = inner.split('\n')
+          lines[0] = `**${panelType}:** ${lines[0]}`
+          blocks.push(lines.map((line) => `${indent}> ${line}`).join('\n'))
+        }
+        break
+      }
+      case 'expand':
+      case 'nestedExpand': {
+        const title = typeof node.attrs?.title === 'string' ? node.attrs.title.trim() : ''
+        const inner = renderAdfBlocks(node.content, indent)
+        if (title && inner) blocks.push(`${indent}**${title}**\n\n${inner}`)
+        else if (title) blocks.push(`${indent}**${title}**`)
+        else if (inner) blocks.push(inner)
+        break
+      }
+      case 'bulletList': {
+        const items = (node.content ?? [])
+          .map((item) => renderAdfBlocks(asAdfNode(item)?.content, ''))
+          .filter(Boolean)
+          .map((text) => {
+            const [first, ...rest] = text.split('\n')
+            return [`${indent}- ${first}`, ...rest.map((line) => `${indent}  ${line}`)].join('\n')
+          })
+        if (items.length) blocks.push(items.join('\n'))
+        break
+      }
+      case 'orderedList': {
+        const start = Number(node.attrs?.order) || 1
+        const items = (node.content ?? [])
+          .map((item) => renderAdfBlocks(asAdfNode(item)?.content, ''))
+          .filter(Boolean)
+          .map((text, index) => {
+            const [first, ...rest] = text.split('\n')
+            return [
+              `${indent}${start + index}. ${first}`,
+              ...rest.map((line) => `${indent}   ${line}`),
+            ].join('\n')
+          })
+        if (items.length) blocks.push(items.join('\n'))
+        break
+      }
+      case 'taskList':
+      case 'decisionList': {
+        const items = (node.content ?? [])
+          .map((entry) => {
+            const item = asAdfNode(entry)
+            if (!item) return ''
+            const checked = item.attrs?.state === 'DONE' || item.attrs?.state === 'DECIDED'
+            const text = renderAdfInline(item.content).trim()
+            return text ? `${indent}- [${checked ? 'x' : ' '}] ${text}` : ''
+          })
+          .filter(Boolean)
+        if (items.length) blocks.push(items.join('\n'))
+        break
+      }
+      case 'rule':
+        blocks.push(`${indent}---`)
+        break
+      case 'table': {
+        const table = renderAdfTable(node.content)
+        if (table) blocks.push(table)
+        break
+      }
+      case 'mediaSingle':
+      case 'mediaGroup': {
+        const label = renderAdfInline(node.content).trim() || '_[Attachment]_'
+        blocks.push(`${indent}${label}`)
+        break
+      }
+      case 'blockCard':
+      case 'embedCard': {
+        const card = renderAdfInline([node]).trim()
+        if (card) blocks.push(`${indent}${card}`)
+        break
+      }
+      default: {
+        const nested = node.content?.length
+          ? renderAdfBlocks(node.content, indent) || renderAdfInline(node.content)
+          : renderAdfInline([node])
+        if (nested.trim()) blocks.push(nested.trim())
+        break
+      }
+    }
+  }
+  return blocks.join('\n\n')
+}
+
+function adfToMarkdownFallback(value: unknown): string {
+  if (typeof value === 'string') return value
+  const root = asAdfNode(value)
+  if (!root) return ''
+  if (root.type === 'doc') return renderAdfBlocks(root.content).trim()
+  return renderAdfBlocks([root]).trim()
+}
+
 function renderJiraBody(value: unknown) {
   try {
     return {
@@ -173,11 +431,9 @@ function renderJiraBody(value: unknown) {
   } catch (error) {
     if (!(error instanceof HttpError)) throw error
     return {
-      body: jiraText(value)
-        .trim()
-        .replace(/[\\`*_{}[\]<>#|]/g, '\\$&'),
+      body: adfToMarkdownFallback(value),
       bodyNotice:
-        'Some rich content is shown as text. Open in Jira to see attachments and app content. Editing the description replaces that rich content.',
+        'Some rich content is shown in simplified form. Open in Jira to see attachments and app content. Editing the description replaces that rich content.',
     }
   }
 }
@@ -212,18 +468,22 @@ const rawIssue = mutableStruct({
       name: Schema.String,
       statusCategory: Schema.optional(Schema.NullOr(mutableStruct({ key: Schema.String }))),
     }),
-    issuetype: mutableStruct({
-      name: Schema.String,
-    }),
+    issuetype: Schema.optional(
+      Schema.NullOr(
+        mutableStruct({
+          name: Schema.String,
+        }),
+      ),
+    ),
     priority: Schema.optional(Schema.NullOr(mutableStruct({ name: Schema.String }))),
     creator: Schema.optional(Schema.NullOr(person)),
     assignee: Schema.optional(Schema.NullOr(person)),
-    labels: Schema.optional(mutableArray(Schema.String)),
-    updated: Schema.optional(Schema.String),
+    labels: Schema.optional(Schema.NullOr(mutableArray(Schema.String))),
+    updated: Schema.optional(Schema.NullOr(Schema.String)),
     comment: Schema.optional(
       Schema.NullOr(
         mutableStruct({
-          comments: mutableArray(rawComment),
+          comments: Schema.optional(Schema.NullOr(mutableArray(rawComment))),
           total: Schema.Number.pipe(Schema.check(Schema.isFinite())),
         }),
       ),
@@ -272,13 +532,16 @@ export class JiraWork implements ForgeWorkProvider {
   private closeRequested = false
   private leases = 1
   private account?: Promise<string>
-  private verified?: Promise<Schema.Schema.Type<typeof projectSchema>>
+  private verified?: Promise<JiraVerifiedProject>
+  private accountFresh = false
+  private forceProjectVerify = false
   constructor(
     private executable: string,
     readonly binding: JiraBinding,
     private run: typeof runForgeCli = runForgeCli,
     private cwd?: string,
     private validateSource?: () => void,
+    private projectCache?: JiraProjectCache,
   ) {
     this.binding = decode(jiraBindingSchema, binding)
   }
@@ -290,9 +553,13 @@ export class JiraWork implements ForgeWorkProvider {
     this.validateSource?.()
     const dataCommand =
       args[0] === 'jira' && ['workitem', 'board', 'sprint'].includes(args[1] ?? '')
-    if (dataCommand) await this.assertAccount()
+    if (dataCommand) {
+      await this.verify()
+      if (!this.accountFresh) await this.assertAccount(true)
+    }
     const load = () => this.run(this.executable, args, undefined, this.cwd, context.env)
     let result: string
+    if (dataCommand) this.accountFresh = false
     if (this.retrieval?.active() && dataCommand && !retrievalContext()?.local) {
       const reader = await this.retrievalReader()
       const instance = new URL(this.binding.site).origin
@@ -310,7 +577,7 @@ export class JiraWork implements ForgeWorkProvider {
         }
       }
     } else result = await load()
-    if (dataCommand) await this.assertAccount()
+    if (dataCommand) await this.assertAccount(true)
     this.validateSource?.()
     return result
   }
@@ -340,27 +607,54 @@ export class JiraWork implements ForgeWorkProvider {
     await this.release()
   }
   private async json(args: string[]) {
-    return JSON.parse(await this.execute(['jira', ...args, '--json'])) as unknown
+    return parseCliJson(await this.execute(['jira', ...args, '--json']))
   }
   async verify() {
     return (this.verified ??= this.verifyProject())
   }
   private async verifyProject() {
     this.account ??= this.execute(['jira', 'auth', 'status'])
-    if (jiraAccountSite(await this.account) !== new URL(this.binding.site).origin)
+    const status = await this.account
+    const origin = new URL(this.binding.site).origin
+    if (jiraAccountSite(status) !== origin)
       throw new HttpError(
         409,
         'The active acli account points to another Jira site. Switch the CLI account on the runtime, then refresh.',
       )
     // The context already loaded renewal state before this first authenticated status.
     // Verify the returned site/email against the exact captured account before API reads.
-    await this.accountIdentity(await this.account)
+    const identity = await this.accountIdentity(status)
+    this.accountFresh = true
+    const context = await this.context
+    const cacheKey =
+      this.projectCache && !this.forceProjectVerify
+        ? JSON.stringify([
+            this.executable,
+            origin,
+            identity,
+            this.binding.project,
+            context?.revision?.() ?? '',
+          ])
+        : undefined
+    if (cacheKey) {
+      const cached = this.projectCache?.get(cacheKey)
+      if (cached && Date.now() - cached.verifiedAt < JIRA_PROJECT_VERIFY_TTL) return cached.project
+    }
     const project = decode(
       projectSchema,
       await this.json(['project', 'view', '--key', this.binding.project]),
     )
     if (project.key !== this.binding.project)
       throw new HttpError(409, 'Jira returned a different project. Refresh before continuing.')
+    if (cacheKey && this.projectCache) {
+      this.projectCache.delete(cacheKey)
+      this.projectCache.set(cacheKey, { project, verifiedAt: Date.now() })
+      while (this.projectCache.size > 64) {
+        const oldest = this.projectCache.keys().next().value
+        if (oldest === undefined) break
+        this.projectCache.delete(oldest)
+      }
+    }
     // OAuth responses use Atlassian's gateway in `self`, not the customer's site.
     // The authenticated account above is the authority; `self` is never requested.
     return project
@@ -387,25 +681,30 @@ export class JiraWork implements ForgeWorkProvider {
       await context.accountId(jiraAccountSite(status), email),
     ])
   }
-  async assertAccount() {
+  async assertAccount(force = false) {
     await this.verify()
+    if (!force && this.accountFresh) return
     const current = await this.execute(['jira', 'auth', 'status'])
     if (
       (await this.accountIdentity(current)) !== (await this.accountIdentity(await this.account!))
     ) {
       this.account = undefined
       this.verified = undefined
+      this.accountFresh = false
       throw new HttpError(
         409,
         'The active Jira site or account changed. Refresh before continuing.',
       )
     }
+    this.accountFresh = true
   }
   private async requirePinnedWrite() {
     // A previous detail verification never authorizes a write. Recheck the same captured
     // context freshly, then leave all mutation commands pinned to it.
     this.account = undefined
     this.verified = undefined
+    this.accountFresh = false
+    this.forceProjectVerify = true
     await this.verify()
     await this.identity()
   }
@@ -460,14 +759,14 @@ export class JiraWork implements ForgeWorkProvider {
             : raw.fields.status.statusCategory?.key === 'done'
               ? 'done'
               : undefined,
-      type: raw.fields.issuetype.name,
+      type: raw.fields.issuetype?.name ?? 'Task',
       ...(raw.fields.priority ? { priority: raw.fields.priority.name } : {}),
       url: new URL('/browse/' + raw.key, this.binding.site).href,
       author: raw.fields.creator?.displayName ?? '',
       assignees: raw.fields.assignee
-        ? [raw.fields.assignee.accountId ?? raw.fields.assignee.displayName]
+        ? [raw.fields.assignee.accountId ?? raw.fields.assignee.displayName ?? ''].filter(Boolean)
         : [],
-      assigneeNames: raw.fields.assignee ? [raw.fields.assignee.displayName] : [],
+      assigneeNames: raw.fields.assignee?.displayName ? [raw.fields.assignee.displayName] : [],
       labels: raw.fields.labels ?? [],
       // ACLI search cannot request `updated`; detail reads provide the real revision.
       updatedAt: raw.fields.updated ?? '',
@@ -484,14 +783,18 @@ export class JiraWork implements ForgeWorkProvider {
     await this.verify()
     const page = decode(
       mutableStruct({
-        values: mutableArray(
-          mutableStruct({
-            id: Schema.Number,
-            name: Schema.String,
-            type: Schema.Literals(['scrum', 'kanban', 'simple']),
-          }),
+        values: Schema.optional(
+          Schema.NullOr(
+            mutableArray(
+              mutableStruct({
+                id: Schema.Number,
+                name: Schema.String,
+                type: Schema.String,
+              }),
+            ),
+          ),
         ),
-        isLast: Schema.Boolean,
+        isLast: Schema.optional(Schema.Boolean),
       }),
       await this.json([
         'board',
@@ -504,9 +807,14 @@ export class JiraWork implements ForgeWorkProvider {
         'name',
       ]),
     )
+    const values = page.values ?? []
+    const normalizeBoardType = (value: string): 'scrum' | 'kanban' | 'simple' =>
+      value === 'scrum' || value === 'kanban' || value === 'simple' ? value : 'simple'
     return decode(jiraBoardsSchema, {
-      boards: page.values.slice(0, 200).map((board) => ({ ...board, id: String(board.id) })),
-      truncated: !page.isLast || page.values.length > 200,
+      boards: values
+        .slice(0, 200)
+        .map((board) => ({ ...board, id: String(board.id), type: normalizeBoardType(board.type) })),
+      truncated: page.isLast === false || values.length > 200,
     })
   }
   async sprints(boardId: string, closed = false) {
@@ -518,17 +826,21 @@ export class JiraWork implements ForgeWorkProvider {
       return decode(jiraSprintsSchema, { board, sprints: [], truncated: false })
     const page = decode(
       mutableStruct({
-        sprints: mutableArray(
-          mutableStruct({
-            id: Schema.Number,
-            name: Schema.String,
-            state: Schema.Literals(['active', 'future', 'closed']),
-            startDate: Schema.optional(Schema.String),
-            endDate: Schema.optional(Schema.String),
-            goal: Schema.optional(Schema.String),
-          }),
+        sprints: Schema.optional(
+          Schema.NullOr(
+            mutableArray(
+              mutableStruct({
+                id: Schema.Number,
+                name: Schema.String,
+                state: Schema.Literals(['active', 'future', 'closed']),
+                startDate: Schema.optional(Schema.NullOr(Schema.String)),
+                endDate: Schema.optional(Schema.NullOr(Schema.String)),
+                goal: Schema.optional(Schema.NullOr(Schema.String)),
+              }),
+            ),
+          ),
         ),
-        isLast: Schema.Boolean,
+        isLast: Schema.optional(Schema.Boolean),
       }),
       await this.json([
         'board',
@@ -541,10 +853,18 @@ export class JiraWork implements ForgeWorkProvider {
         '101',
       ]),
     )
+    const sprints = page.sprints ?? []
     return decode(jiraSprintsSchema, {
       board,
-      sprints: page.sprints.slice(0, 100).map((sprint) => ({ ...sprint, id: String(sprint.id) })),
-      truncated: !page.isLast || page.sprints.length > 100,
+      sprints: sprints.slice(0, 100).map((sprint) => ({
+        id: String(sprint.id),
+        name: sprint.name,
+        state: sprint.state,
+        ...(sprint.startDate ? { startDate: sprint.startDate } : {}),
+        ...(sprint.endDate ? { endDate: sprint.endDate } : {}),
+        ...(sprint.goal ? { goal: sprint.goal } : {}),
+      })),
+      truncated: page.isLast === false || sprints.length > 100,
     })
   }
   /** The newest `limit` matching issues in the server's order. ACLI exposes a result limit but
@@ -604,10 +924,14 @@ export class JiraWork implements ForgeWorkProvider {
       const page = decode(
         mutableStruct({
           // ACLI's sprint projection omits the REST issue id/self envelope.
-          issues: mutableArray(
-            mutableStruct({ key: rawIssue.fields.key, fields: rawIssue.fields.fields }),
+          issues: Schema.optional(
+            Schema.NullOr(
+              mutableArray(
+                mutableStruct({ key: rawIssue.fields.key, fields: rawIssue.fields.fields }),
+              ),
+            ),
           ),
-          startAt: Schema.Number,
+          startAt: Schema.optional(Schema.Number),
         }),
         await this.json([
           'sprint',
@@ -625,8 +949,9 @@ export class JiraWork implements ForgeWorkProvider {
           fields,
         ]),
       )
-      if (page.startAt !== 0) throw new HttpError(502, 'Jira returned an unexpected sprint page')
-      return page.issues.map((value) => this.normalize(value))
+      if ((page.startAt ?? 0) !== 0)
+        throw new HttpError(502, 'Jira returned an unexpected sprint page')
+      return (page.issues ?? []).map((value) => this.normalize(value))
     }
     const result = await this.json([
       'workitem',
@@ -638,7 +963,9 @@ export class JiraWork implements ForgeWorkProvider {
       '--fields',
       fields,
     ])
-    return decode(mutableArray(rawIssue), result).map((v) => this.normalize(v))
+    return (decode(Schema.NullOr(mutableArray(rawIssue)), result) ?? []).map((v) =>
+      this.normalize(v),
+    )
   }
   private async raw(id: string, comments = true) {
     await this.verify()
@@ -661,6 +988,20 @@ export class JiraWork implements ForgeWorkProvider {
       )
     return value
   }
+  private async rawUpdated(id: string) {
+    await this.verify()
+    const value = decode(
+      mutableStruct({
+        key: Schema.String,
+        fields: mutableStruct({
+          updated: Schema.optional(Schema.NullOr(Schema.String)),
+        }),
+      }),
+      await this.json(['workitem', 'view', this.key(id), '--fields', 'key,updated']),
+    )
+    this.check(value)
+    return value.fields.updated ?? ''
+  }
   async issue(id: string, cursor?: string, section?: ForgeIssueSection): Promise<ForgeIssueDetail> {
     const raw = await this.raw(id, section === undefined)
     const issue = this.normalize(raw)
@@ -670,12 +1011,12 @@ export class JiraWork implements ForgeWorkProvider {
       // ACLI has no offset flag. Read a bounded prefix and slice it; never fetch all comments.
       const page = decode(
         mutableStruct({
-          comments: mutableArray(rawComment),
+          comments: Schema.optional(Schema.NullOr(mutableArray(rawComment))),
           total: Schema.Number.pipe(
             Schema.check(Schema.isInt()),
             Schema.check(Schema.isGreaterThanOrEqualTo(0)),
           ),
-          startAt: Schema.Number,
+          startAt: Schema.optional(Schema.Number),
         }),
         await this.json([
           'workitem',
@@ -689,21 +1030,22 @@ export class JiraWork implements ForgeWorkProvider {
           '+created',
         ]),
       )
-      if (page.startAt !== 0)
+      if ((page.startAt ?? 0) !== 0)
         throw new HttpError(502, 'Jira returned an unexpected discussion page')
-      const latest = await this.raw(id, false)
-      if (latest.fields.updated !== raw.fields.updated)
+      const latestUpdated = await this.rawUpdated(id)
+      if (latestUpdated !== raw.fields.updated)
         throw new HttpError(
           409,
           'This issue changed while discussion was loading. Refresh the issue.',
         )
+      const comments = page.comments ?? []
       const end = offset + 30
-      const hasMore = page.total > end && page.comments.length > end
+      const hasMore = page.total > end && comments.length > end
       return {
         issue,
-        comments: page.comments.slice(offset, end).map(normalizeComment),
+        comments: comments.slice(offset, end).map(normalizeComment),
         next: hasMore && end <= 9990 ? String(end) : undefined,
-        ...(page.total > Math.min(end, page.comments.length) && (!hasMore || end > 9990)
+        ...(page.total > Math.min(end, comments.length) && (!hasMore || end > 9990)
           ? {
               discussionNotice:
                 'More comments are available in Jira. Open on server to view the full discussion.',
@@ -712,10 +1054,11 @@ export class JiraWork implements ForgeWorkProvider {
       }
     }
     // Preserve the response contract for older clients and mutation callers.
+    const embeddedComments = raw.fields.comment?.comments ?? []
     return {
       issue,
-      comments: (raw.fields.comment?.comments ?? []).map(normalizeComment),
-      ...(raw.fields.comment && raw.fields.comment.total > raw.fields.comment.comments.length
+      comments: embeddedComments.map(normalizeComment),
+      ...(raw.fields.comment && raw.fields.comment.total > embeddedComments.length
         ? {
             discussionNotice:
               'More comments are available in Jira. Open on server to view the full discussion.',

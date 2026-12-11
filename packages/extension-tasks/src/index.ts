@@ -85,3 +85,19 @@ export const tasksExtension = defineStudioExtension(
     },
   ],
 )
+export { HostResourcesBadge } from './detail/host-resources-badge'
+export { BrowserTakeoverButton, PortForwardToggle } from './browser/browser-takeover-button'
+export { ComposerCitationsBar } from './chat/composer/citations-bar'
+export { McpGatewayPanel } from './dialogs/mcp-gateway-panel'
+export { ApprovalActionCard, ActiveSessionGrantsBanner } from './chat/approval-action-card'
+export { ContextBreakdownBar } from './detail/context-breakdown-bar'
+export { GitGraphView, GitBlameView } from './files/git-graph-view'
+export { ThreadPrivacyBar } from './list/thread-privacy-bar'
+export { GuestSharePanel } from './dialogs/guest-share-dialog'
+export { InlineDiffCard, RetryCountdownBanner, TableExportButtons } from './chat/inline-diff-card'
+export {
+  WelcomeCliSetupChecklist,
+  PdfPasswordPrompt,
+  AgentFeedbackApprovalCard,
+  type WelcomeCliCheckItem,
+} from './dialogs/welcome-cli-setup'

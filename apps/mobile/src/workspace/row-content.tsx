@@ -63,7 +63,7 @@ export function WorkspaceRowContent({
           flexDirection: 'row',
           alignItems: 'center',
           alignSelf: leadingIcon ? 'center' : undefined,
-          gap: 3,
+          gap: 4,
           flex: title ? 1 : undefined,
           flexShrink:
             iconOnly ||
@@ -85,7 +85,8 @@ export function WorkspaceRowContent({
                 style={{
                   flexShrink: 1,
                   color: title ? colors.text : colors.muted,
-                  fontSize: title ? 15 : 11,
+                  fontSize: title ? 16.5 : 13.5,
+                  lineHeight: title ? 22 : 18,
                   fontWeight: title ? '500' : '400',
                 }}
               >
@@ -95,7 +96,12 @@ export function WorkspaceRowContent({
         {value.time && (
           <Text
             numberOfLines={1}
-            style={{ color: colors.muted, fontSize: 11, fontVariant: ['tabular-nums'] }}
+            style={{
+              color: colors.muted,
+              fontSize: 13,
+              lineHeight: 18,
+              fontVariant: ['tabular-nums'],
+            }}
           >
             {text ? `· ${value.time}` : value.time}
           </Text>
@@ -139,11 +145,11 @@ export function WorkspaceRowContent({
           flexDirection: 'row',
           minWidth: 0,
           alignItems: 'center',
-          gap: 4,
+          gap: 5,
           minHeight:
             layout.height === 'uniform'
               ? items.includes('title') && layout.titleLines === 2
-                ? 42
+                ? 46
                 : 24
               : undefined,
         }}
@@ -161,18 +167,18 @@ export function WorkspaceRowContent({
           minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 9,
+          gap: 10,
           paddingRight: reserveActions ? 36 : 0,
         }}
       >
         {renderField('icon', false, true)}
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{lines}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>{lines}</View>
       </View>
     )
   }
 
   return (
-    <View style={{ flex: 1, minWidth: 0, gap: 2, paddingRight: reserveActions ? 36 : 0 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 3, paddingRight: reserveActions ? 36 : 0 }}>
       {lines}
     </View>
   )

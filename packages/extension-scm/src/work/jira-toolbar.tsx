@@ -8,6 +8,7 @@ import type { WorkSource } from './work-sources'
 import { matchesWorkSource } from './work-source-identity'
 
 export function JiraToolbar({
+  compact = false,
   state,
   onState,
   filters,
@@ -25,6 +26,7 @@ export function JiraToolbar({
   onClear,
   trailing,
 }: {
+  compact?: boolean
   state: string
   onState: (state: string) => void
   filters: JiraIssueFilters
@@ -92,8 +94,13 @@ export function JiraToolbar({
     hasJiraIssueFilters(filters) ||
     sort !== 'updated'
   return (
-    <fieldset disabled={!sources.length} className="m-0 min-w-0 space-y-2.5 border-0 p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <fieldset
+      disabled={!sources.length}
+      className={cn('m-0 min-w-0 border-0 p-0', compact ? 'space-y-2' : 'space-y-2.5')}
+    >
+      <div
+        className={cn('flex flex-wrap items-center justify-between', compact ? 'gap-1.5' : 'gap-2')}
+      >
         <div
           className="flex min-w-0 flex-wrap items-center gap-1"
           role="group"
@@ -105,7 +112,10 @@ export function JiraToolbar({
               type="button"
               size="sm"
               variant="ghost"
-              className="studio-list-quick-filter h-7 shrink-0 px-2.5"
+              className={cn(
+                'studio-list-quick-filter h-7 shrink-0',
+                compact ? 'px-2 text-[11px]' : 'px-2.5',
+              )}
               aria-pressed={
                 state === preset.state &&
                 (filters.assignee ?? 'all') === preset.assignee &&
@@ -120,41 +130,43 @@ export function JiraToolbar({
             </Button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {trailing}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!compact && trailing}
           <div className="flex shrink-0 items-center gap-1.5">
-            <div
-              className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/80 p-0.5"
-              role="group"
-              aria-label="Jira layout"
-            >
-              {(['list', 'board'] as const).map((layout) => {
-                const active = view === layout
-                return (
-                  <Button
-                    key={layout}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className={cn(
-                      'h-7 gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-xs font-medium transition-colors',
-                      active
-                        ? 'bg-surface-l3 text-ink-primary shadow-xs hover:bg-surface-l3'
-                        : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
-                    )}
-                    aria-pressed={active}
-                    onClick={() => onView(layout)}
-                  >
-                    {layout === 'list' ? (
-                      <List className="size-3.5" />
-                    ) : (
-                      <Columns3 className="size-3.5" />
-                    )}
-                    {layout === 'list' ? 'List' : 'Board'}
-                  </Button>
-                )
-              })}
-            </div>
+            {!compact && (
+              <div
+                className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/80 p-0.5"
+                role="group"
+                aria-label="Jira layout"
+              >
+                {(['list', 'board'] as const).map((layout) => {
+                  const active = view === layout
+                  return (
+                    <Button
+                      key={layout}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className={cn(
+                        'h-7 gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-xs font-medium transition-colors',
+                        active
+                          ? 'bg-surface-l3 text-ink-primary shadow-xs hover:bg-surface-l3'
+                          : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
+                      )}
+                      aria-pressed={active}
+                      onClick={() => onView(layout)}
+                    >
+                      {layout === 'list' ? (
+                        <List className="size-3.5" />
+                      ) : (
+                        <Columns3 className="size-3.5" />
+                      )}
+                      {layout === 'list' ? 'List' : 'Board'}
+                    </Button>
+                  )
+                })}
+              </div>
+            )}
             <Popover.Root open={open && !!sources.length} onOpenChange={setOpen}>
               <Popover.Trigger asChild>
                 <Button

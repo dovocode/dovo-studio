@@ -1,12 +1,38 @@
 import { Schema } from 'effect'
 import { parse, parseDocument, stringify } from 'yaml'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile, mkdir, mkdtemp, writeFile, rm, chmod, rename } from 'node:fs/promises'
+import { readFile, mkdir, mkdtemp, writeFile, rm, chmod, rename, stat } from 'node:fs/promises'
 import { homedir, tmpdir, platform } from 'node:os'
-import { isAbsolute, join, dirname } from 'node:path'
+import { isAbsolute, join, dirname, delimiter } from 'node:path'
 import { decode, mutableStruct, mutableArray, minValue, maxValue } from '@dovo/protocol'
 import { HttpError } from '../../../errors.js'
+import { processEnvironment } from '../../../process.js'
 import { runForgeCli } from '../integration/forge-cli.js'
+
+const verifiedIsolatedExecutables = new Map<string, true>()
+
+async function executableFingerprint(executable: string): Promise<string | undefined> {
+  const candidates: string[] = []
+  if (isAbsolute(executable) || executable.includes('/') || executable.includes('\\')) {
+    candidates.push(executable)
+  } else {
+    const pathEnv = processEnvironment().PATH ?? process.env.PATH ?? ''
+    for (const dir of pathEnv.split(delimiter).filter(Boolean)) {
+      candidates.push(join(dir, executable))
+      if (platform() === 'win32' && !/\.[a-z0-9]+$/i.test(executable))
+        candidates.push(join(dir, `${executable}.exe`))
+    }
+  }
+  for (const candidate of candidates) {
+    try {
+      const info = await stat(candidate)
+      if (info.isFile()) return `${candidate}:${info.mtimeMs}:${info.size}`
+    } catch {
+      // Keep scanning PATH entries.
+    }
+  }
+  return undefined
+}
 
 const profileSchema = mutableStruct({
   site: minValue(Schema.String, 1),
@@ -45,7 +71,7 @@ function processIsDead(pid: number) {
     return error instanceof Error && 'code' in error && error.code === 'ESRCH'
   }
 }
-async function acquireFileLock(lock: string) {
+async function acquireFileLock(lock: string, allowWait = false) {
   const staged = `${lock}.${randomUUID()}.tmp`
   await mkdir(staged, { mode: 0o700 })
   try {
@@ -57,7 +83,8 @@ async function acquireFileLock(lock: string) {
         flag: 'wx',
       },
     )
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const maxAttempts = allowWait ? 8 : 2
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         // The owner record exists before the directory becomes visible. A crash cannot
         // leave a partially initialized account lock with no recoverable PID.
@@ -76,11 +103,16 @@ async function acquireFileLock(lock: string) {
             'Could not verify the Jira account lock owner. Refresh after checking this runtime’s account state.',
           )
         }
-        if (!processIsDead(owner.pid))
+        if (!processIsDead(owner.pid)) {
+          if (allowWait && owner.pid !== process.pid && attempt + 1 < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, 120 + attempt * 60))
+            continue
+          }
           throw new HttpError(
             409,
             'Another runtime has an active Jira operation for this account. Wait for it to finish and refresh.',
           )
+        }
         // Keep the recovered generation as a small, nonsecret tombstone. A competing
         // delayed reclaimer of this same generation cannot rename a newer live lock
         // over its nonempty destination (on POSIX or Windows).
@@ -260,19 +292,31 @@ export async function captureJiraContext(
   const env = { ACLI_CONFIG_DIR: directory, ACLI_LOG_ENABLED: 'false', ACLI_LOG_FILE: undefined }
   try {
     await mkdir(join(directory, 'acli'), { mode: 0o700 })
-    let emptyStatus: string | undefined
-    try {
-      emptyStatus = await run(executable, ['jira', 'auth', 'status'], undefined, cwd, env)
-    } catch (error) {
-      // ACLI reports unsigned-in contexts with a nonzero exit. Other failures must still
-      // fail the subsequent authenticated verification, before any data command or write.
-      if (!(error instanceof HttpError) || error.status !== 502) throw error
+    const binaryKey = run === runForgeCli ? await executableFingerprint(executable) : undefined
+    if (!binaryKey || !verifiedIsolatedExecutables.has(binaryKey)) {
+      let emptyStatus: string | undefined
+      try {
+        emptyStatus = await run(executable, ['jira', 'auth', 'status'], undefined, cwd, env)
+      } catch (error) {
+        // ACLI reports unsigned-in contexts with a nonzero exit. Other failures must still
+        // fail the subsequent authenticated verification, before any data command or write.
+        if (!(error instanceof HttpError) || error.status !== 502) throw error
+      }
+      if (emptyStatus && /(?:^|\n)\s*(?:Site|Email):/m.test(emptyStatus))
+        throw new HttpError(
+          409,
+          'This ACLI executable ignores isolated Jira configuration. Update ACLI before making changes; the runtime will not switch your global account.',
+        )
+      if (binaryKey) {
+        verifiedIsolatedExecutables.delete(binaryKey)
+        verifiedIsolatedExecutables.set(binaryKey, true)
+        while (verifiedIsolatedExecutables.size > 32) {
+          const oldest = verifiedIsolatedExecutables.keys().next().value
+          if (oldest === undefined) break
+          verifiedIsolatedExecutables.delete(oldest)
+        }
+      }
     }
-    if (emptyStatus && /(?:^|\n)\s*(?:Site|Email):/m.test(emptyStatus))
-      throw new HttpError(
-        409,
-        'This ACLI executable ignores isolated Jira configuration. Update ACLI before making changes; the runtime will not switch your global account.',
-      )
     await writeFile(configFile, contents, { mode: 0o600 })
     await chmod(configFile, 0o600)
     const key = createHash('sha256')
@@ -295,7 +339,7 @@ export async function captureJiraContext(
     await mkdir(stateDirectory, { recursive: true, mode: 0o700 })
     await chmod(stateDirectory, 0o700)
     const stateFile = join(stateDirectory, `${key}.json`)
-    await acquireFileLock(`${stateFile}.lock`)
+    await acquireFileLock(`${stateFile}.lock`, run === runForgeCli)
     ownedLock = `${stateFile}.lock`
     try {
       const state = decode(renewalSchema, JSON.parse(await readFile(stateFile, 'utf8')) as unknown)

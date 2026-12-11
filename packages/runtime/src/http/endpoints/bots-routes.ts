@@ -535,6 +535,13 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
         )
         return yield* runtimeOperation(() => result(s, input.id))
       }
+      if (path === '/api/bots/wakeup/suggestions') {
+        const { id } = decode(
+          mutableStruct({ id: maxValue(minValue(Schema.String, 1), 200) }),
+          value,
+        )
+        return yield* runtimeOperation(() => s.botWakeups.suggestions(id))
+      }
       if (path === '/api/bots/look-around/run') {
         const input = decode(
           mutableStruct({ id: maxValue(minValue(Schema.String, 1), 200) }),

@@ -3,6 +3,8 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { TaskVisualization } from './task-visualization'
 import { markdownCodeStyle } from './markdown-code-style'
 import { CodeBlock } from './code-block'
+import { MobileFlowDiagram } from './flow-diagram'
+import { MobileRichCardList, MobileSvgDiagram } from './rich-ui-blocks'
 import { MathBlock } from './math-block'
 import { ServerImage } from './server-image'
 import { Text } from './text'
@@ -29,7 +31,7 @@ const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
 )
 const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
-function createMarkdownStyles({ colors, styles, code, typography }: MobileTheme) {
+function createMarkdownStyles({ colors, styles, code, typography, highContrast }: MobileTheme) {
   const monoFont = typography?.monospaceFontFamily ?? monospace
   const heading = {
     color: colors.text,
@@ -148,19 +150,19 @@ function createMarkdownStyles({ colors, styles, code, typography }: MobileTheme)
     },
     table: {
       color: colors.text,
-      fontSize: 14,
+      fontSize: 14.5,
       lineHeight: 21,
-      marginTop: 4,
-      marginBottom: 14,
-      headerTextColor: colors.text,
+      marginTop: 8,
+      marginBottom: 16,
+      headerTextColor: highContrast ? colors.text : colors.muted,
       headerBackgroundColor: colors.elevated,
       rowEvenBackgroundColor: colors.background,
       rowOddBackgroundColor: colors.surface,
       borderColor: colors.border,
-      borderWidth: 1,
-      borderRadius: 10,
-      cellPaddingHorizontal: 12,
-      cellPaddingVertical: 10,
+      borderWidth: highContrast ? 1 : 0.5,
+      borderRadius: 12,
+      cellPaddingHorizontal: 14,
+      cellPaddingVertical: 11,
       horizontalOverflow: 0,
     },
     taskList: {
@@ -449,6 +451,12 @@ export const Markdown = memo(function Markdown({
             label={part.label}
             video={part.kind === 'video'}
           />
+        ) : part.kind === 'svg' ? (
+          <MobileSvgDiagram key={part.offset} diagram={part.diagram} source={part.text} />
+        ) : part.kind === 'cards' ? (
+          <MobileRichCardList key={part.offset} list={part.list} />
+        ) : part.kind === 'flow' ? (
+          <MobileFlowDiagram key={part.offset} diagram={part.diagram} source={part.text} />
         ) : part.kind === 'mermaid' ? (
           <Suspense
             key={part.offset}

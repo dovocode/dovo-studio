@@ -70,8 +70,8 @@ export function StandaloneRow({
         ]
           .filter(Boolean)
           .join(' · ')
-  const badgeSize = tile ? 34 : minimal ? 20 : comfortable ? 28 : 24
-  const badgeRadius = tile ? 10 : minimal ? 5 : comfortable ? 8 : 7
+  const badgeSize = tile ? 36 : minimal ? 22 : comfortable ? 32 : 28
+  const badgeRadius = tile ? 10 : minimal ? 6 : comfortable ? 9 : 8
   const badge = (
     <View style={{ position: 'relative', width: badgeSize, height: badgeSize }}>
       <View
@@ -89,17 +89,17 @@ export function StandaloneRow({
         {icon ? (
           <Image source={{ uri: icon }} style={{ width: '100%', height: '100%' }} />
         ) : item.kind === 'browser' ? (
-          <Text style={{ fontSize: tile ? 13 : minimal ? 9 : 11, fontWeight: '700' }}>
+          <Text style={{ fontSize: tile ? 14 : minimal ? 10 : 12, fontWeight: '700' }}>
             {site.slice(0, 2).toUpperCase()}
           </Text>
         ) : repository ? (
           <Text
-            style={{ color: colors.onSaturated, fontSize: minimal ? 9 : 11, fontWeight: '700' }}
+            style={{ color: colors.onSaturated, fontSize: minimal ? 10 : 12, fontWeight: '700' }}
           >
             {projectIconInitials(repository)}
           </Text>
         ) : (
-          <Icon name="terminal" size={tile ? 22 : minimal ? 11 : 14} color={colors.muted} />
+          <Icon name="terminal" size={tile ? 22 : minimal ? 12 : 16} color={colors.muted} />
         )}
       </View>
       {workspaceType && <WorkspaceTypeBadge kind={item.kind} />}
@@ -131,12 +131,15 @@ export function StandaloneRow({
         : {
             title: {
               text: item.title,
-              icon: item.pinned && <Icon name="pin" size={12} color={colors.muted} />,
+              icon: item.pinned && <Icon name="pin" size={14} color={colors.muted} />,
             },
             icon: { content: badge },
             status: {
               content: (
-                <Text numberOfLines={1} style={{ fontSize: 11, color: statusColor }}>
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 13, lineHeight: 18, color: statusColor }}
+                >
                   {status}
                 </Text>
               ),
@@ -145,30 +148,30 @@ export function StandaloneRow({
             branch: item.terminal.checkoutBranch
               ? {
                   text: item.terminal.checkoutBranch,
-                  icon: <Icon name="changes" size={12} color={colors.muted} />,
+                  icon: <Icon name="changes" size={14} color={colors.muted} />,
                 }
               : undefined,
             directory: item.terminal.directory
               ? {
                   text: item.terminal.directory,
-                  icon: <Icon name="folder" size={12} color={colors.muted} />,
+                  icon: <Icon name="folder" size={14} color={colors.muted} />,
                 }
               : undefined,
             activity: item.activityDetail
               ? {
                   text: item.activityDetail,
-                  icon: <Icon name="info" size={12} color={colors.muted} />,
+                  icon: <Icon name="info" size={14} color={colors.muted} />,
                 }
               : undefined,
             children: item.childAttention
               ? {
                   text: item.childAttention,
-                  icon: <Icon name="terminal" size={12} color={colors.warning} />,
+                  icon: <Icon name="terminal" size={14} color={colors.warning} />,
                 }
               : undefined,
             computer: {
               text: item.computer,
-              icon: <Icon name="device" size={12} color={colors.muted} />,
+              icon: <Icon name="device" size={14} color={colors.muted} />,
             },
           }
       : undefined
@@ -226,7 +229,7 @@ export function StandaloneRow({
         {tile ? (
           <>
             {badge}
-            <Text numberOfLines={1} style={{ marginTop: 8, fontSize: 11 }}>
+            <Text numberOfLines={1} style={{ marginTop: 8, fontSize: 13 }}>
               {item.title}
             </Text>
           </>
@@ -249,8 +252,8 @@ export function StandaloneRow({
                 numberOfLines={1}
                 style={{
                   color: colors.text,
-                  fontSize: 14,
-                  lineHeight: 18,
+                  fontSize: 15.5,
+                  lineHeight: 20,
                   fontWeight: '500',
                   flex: 1,
                 }}
@@ -260,7 +263,7 @@ export function StandaloneRow({
               {showStatus && (
                 <Text
                   numberOfLines={1}
-                  style={{ color: statusColor, fontSize: 11, fontWeight: '500', maxWidth: '40%' }}
+                  style={{ color: statusColor, fontSize: 13, fontWeight: '500', maxWidth: '40%' }}
                 >
                   {status}
                 </Text>
@@ -274,7 +277,7 @@ export function StandaloneRow({
               style={{
                 flex: 1,
                 minWidth: 0,
-                gap: comfortable ? 4 : 2,
+                gap: comfortable ? 4 : 3,
                 paddingRight: settled ? 0 : 32,
               }}
             >
@@ -283,8 +286,8 @@ export function StandaloneRow({
                   numberOfLines={comfortable ? 2 : 1}
                   style={{
                     color: colors.text,
-                    fontSize: dense ? 15 : 16,
-                    lineHeight: dense ? 18 : 20,
+                    fontSize: dense ? 16.5 : 17.5,
+                    lineHeight: dense ? 22 : 23,
                     letterSpacing: comfortable ? -0.2 : 0,
                     fontWeight: '500',
                     flex: 1,
@@ -310,7 +313,7 @@ export function StandaloneRow({
                       numberOfLines={1}
                       style={{
                         color: statusColor,
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: comfortable ? '600' : '400',
                       }}
                     >
@@ -324,16 +327,16 @@ export function StandaloneRow({
                   numberOfLines={1}
                   style={{
                     color: colors.muted,
-                    fontSize: dense ? 11 : 12,
-                    lineHeight: dense ? 14 : 16,
+                    fontSize: dense ? 13 : 14,
+                    lineHeight: dense ? 18 : 19,
                     flex: 1,
                   }}
                 >
                   {detail}
                 </Text>
-                {item.pinned && <Icon name="pin" size={12} color={colors.muted} />}
+                {item.pinned && <Icon name="pin" size={14} color={colors.muted} />}
                 {(item.kind === 'terminal' || item.tab.kind === 'remote') && (
-                  <Icon name="device" size={12} color={colors.muted} />
+                  <Icon name="device" size={14} color={colors.muted} />
                 )}
               </View>
             </View>

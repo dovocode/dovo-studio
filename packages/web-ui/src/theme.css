@@ -521,6 +521,7 @@
     border: 1px solid transparent;
     background: transparent;
     color: var(--ink-secondary);
+    -webkit-app-region: no-drag;
   }
   .dovo-dialog-content [data-dialog-close]:hover {
     background-color: var(--control-bg-hover);

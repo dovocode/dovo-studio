@@ -1,13 +1,15 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Schema } from 'effect'
-import { responses, type AttentionRuntimeSource } from '@dovo/protocol'
-import { useWorkspace } from '@dovo/studio-core'
+import { randomUUID, responses, type RuntimeOverview } from '@dovo/protocol'
+import { useStudioHost, useWorkspace } from '@dovo/studio-core'
 import { taskSources } from '../list/task-collection'
 import { taskActionClient, useTaskActionStore } from '../list/task-row-actions'
 import { UnifiedActivityInbox } from './activity-inbox'
+import type { InboxRuntimeInput } from './inbox-model'
 
 export default function ActivityInboxView() {
   const store = useWorkspace()
+  const host = useStudioHost()
   const actionStore = useTaskActionStore()
   const [refreshing, setRefreshing] = useState(false)
 
@@ -28,63 +30,68 @@ export default function ActivityInboxView() {
     [rawSources],
   )
 
-  const attentionSources = useMemo<AttentionRuntimeSource[]>(
+  const runtimeInputs = useMemo<InboxRuntimeInput[]>(
     () =>
-      rawSources.map((source) => ({
-        runtimeId: source.runtimeId ?? 'local',
-        runtimeName: source.name,
-        runtimeIdentity: source.snapshot?.runtimeId,
-        offline: !source.online,
-        tasks: source.workspace?.tasks ?? [],
-        automations: source.snapshot?.workspace.automations ?? [],
-        runs: source.snapshot?.runs ?? [],
-        botItems: source.snapshot?.botItems ?? [],
-        pendingApprovals: (source.snapshot?.approvals ?? []).map((a) => ({
-          id: a.id,
-          taskId: a.taskId,
-          title: a.title,
-          subtitle: a.detail,
-          revision: a.createdAt,
-          createdAt: a.createdAt,
-        })),
-        pendingQuestions: (source.snapshot?.questions ?? []).map((q) => {
-          const firstQuestion = q.prompt.questions[0]?.question
-          const title = q.prompt.title || firstQuestion || 'Question waiting for you'
-          const subtitle =
-            firstQuestion && firstQuestion !== title
-              ? firstQuestion
-              : q.prompt.questions.length > 1
-                ? `${q.prompt.questions.length} questions waiting for your reply`
-                : undefined
-          return {
+      rawSources.map((source) => {
+        const runtimeId = source.runtimeId ?? 'local'
+        const rawQuestions = (source.snapshot?.questions ?? []).filter(
+          (q) => q.routing !== 'parent',
+        )
+        return {
+          source: {
+            runtimeId,
+            runtimeName: source.name,
+            runtimeIdentity: source.snapshot?.runtimeId,
+            offline: !source.online,
+            tasks: source.workspace?.tasks ?? [],
+            automations: source.snapshot?.workspace.automations ?? [],
+            runs: source.snapshot?.runs ?? [],
+            botItems: source.snapshot?.botItems ?? [],
+            pendingApprovals: (source.snapshot?.approvals ?? []).map((a) => ({
+              id: a.id,
+              taskId: a.taskId,
+              title: a.title,
+              subtitle: a.detail,
+              revision: a.createdAt,
+              createdAt: a.createdAt,
+            })),
+            pendingQuestions: rawQuestions.map((q) => {
+              const firstQuestion = q.prompt.questions[0]?.question
+              const title = q.prompt.title || firstQuestion || 'Question waiting for you'
+              const subtitle =
+                firstQuestion && firstQuestion !== title
+                  ? firstQuestion
+                  : q.prompt.questions.length > 1
+                    ? `${q.prompt.questions.length} questions waiting for your reply`
+                    : undefined
+              return {
+                id: q.id,
+                taskId: q.taskId,
+                title,
+                ...(subtitle ? { subtitle } : {}),
+                revision: q.createdAt,
+                createdAt: q.createdAt,
+              }
+            }),
+          },
+          repositories: (source.workspace?.repositories ?? []).map((repo) => ({
+            id: repo.id,
+            name: repo.name,
+          })),
+          rawQuestions: rawQuestions.map((q) => ({
             id: q.id,
             taskId: q.taskId,
-            title,
-            ...(subtitle ? { subtitle } : {}),
-            revision: q.createdAt,
+            routing: q.routing,
             createdAt: q.createdAt,
-          }
-        }),
-      })),
-    [rawSources],
-  )
-
-  const runningCount = useMemo(
-    () =>
-      rawSources.reduce(
-        (total, source) =>
-          total +
-          (source.workspace?.tasks ?? []).filter(
-            (task) =>
-              !task.archivedAt &&
-              !task.settledAt &&
-              !task.replica &&
-              !task.delegation &&
-              !task.botJob &&
-              (Boolean(task.activeRunId) || task.status === 'running'),
-          ).length,
-        0,
-      ),
+            prompt: q.prompt,
+          })),
+          overview: {
+            profile: { id: runtimeId, name: source.name },
+            connected: source.online,
+            snapshot: source.snapshot,
+          } as RuntimeOverview,
+        }
+      }),
     [rawSources],
   )
 
@@ -132,6 +139,16 @@ export default function ActivityInboxView() {
     [actionStore, sourceByRuntimeId],
   )
 
+  const handleUnsnoozeTask = useCallback(
+    async (runtimeId: string, taskId: string) => {
+      const source = sourceByRuntimeId.get(runtimeId)
+      const task = source?.workspace?.tasks.find((item) => item.id === taskId)
+      if (!source || !task) return
+      await taskActionClient(actionStore, source).patch(task, { snoozedUntil: null })
+    },
+    [actionStore, sourceByRuntimeId],
+  )
+
   const handleDecideApproval = useCallback(
     async (runtimeId: string, approvalId: string, decision: 'approve' | 'deny') => {
       const source = sourceByRuntimeId.get(runtimeId)
@@ -151,16 +168,76 @@ export default function ActivityInboxView() {
     [actionStore, sourceByRuntimeId],
   )
 
+  const handleAnswerQuestion = useCallback(
+    async (
+      runtimeId: string,
+      taskId: string,
+      questionId: string,
+      fieldId: string,
+      value: string,
+    ) => {
+      const source = sourceByRuntimeId.get(runtimeId)
+      const trimmed = value.trim()
+      if (!source || !trimmed) return
+      const client = taskActionClient(actionStore, source)
+      await client.request(
+        '/api/questions/answer',
+        { taskId, id: questionId, answers: { [fieldId]: trimmed } },
+        responses.ok,
+      )
+      try {
+        await client.refresh()
+      } catch {
+        // Reply already applied; connection banner surfaces refresh errors.
+      }
+    },
+    [actionStore, sourceByRuntimeId],
+  )
+
+  const handleSendMessage = useCallback(
+    async (runtimeId: string, taskId: string, text: string) => {
+      const source = sourceByRuntimeId.get(runtimeId)
+      const trimmed = text.trim()
+      if (!source || !trimmed) return
+      const client = taskActionClient(actionStore, source)
+      await client.request(
+        '/api/tasks/message',
+        { id: taskId, messageId: randomUUID(), text: trimmed, attachmentIds: [] },
+        responses.ok,
+      )
+      try {
+        await client.refresh()
+      } catch {
+        // Message already delivered; connection banner surfaces refresh errors.
+      }
+    },
+    [actionStore, sourceByRuntimeId],
+  )
+
+  const handleOpenExternal = useCallback(
+    (url: string) => {
+      if (host.openLink) {
+        host.openLink(url)
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer')
+      }
+    },
+    [host],
+  )
+
   return (
     <UnifiedActivityInbox
-      sources={attentionSources}
-      runningCount={runningCount}
+      runtimes={runtimeInputs}
       onlineComputersCount={onlineComputersCount}
       refreshing={refreshing}
       onRefresh={handleRefresh}
       onDecideApproval={handleDecideApproval}
+      onAnswerQuestion={handleAnswerQuestion}
+      onSendMessage={handleSendMessage}
       onSettleTask={handleSettleTask}
       onSnoozeTask={handleSnoozeTask}
+      onUnsnoozeTask={handleUnsnoozeTask}
+      onOpenExternal={handleOpenExternal}
     />
   )
 }

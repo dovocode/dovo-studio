@@ -333,6 +333,17 @@ contextBridge.exposeInMainWorld('dovo', {
   activateExtension: (id: string) => ipcRenderer.invoke('runtime:activate', id),
   setWindowColors: (colors: { background: string; symbol: string }): Promise<void> =>
     ipcRenderer.invoke('window:colors', colors),
+  listPortForwards: () => ipcRenderer.invoke('port-forwards:list'),
+  startPortForward: (input: {
+    runtimeId: string
+    address: string
+    token: string
+    remotePort: number
+    remoteHost?: '127.0.0.1' | '::1'
+    localPort?: number
+    label?: string
+  }) => ipcRenderer.invoke('port-forwards:start', input),
+  stopPortForward: (id: string): Promise<boolean> => ipcRenderer.invoke('port-forwards:stop', id),
 })
 
 // Ports cross the isolated preload through postMessage, never contextBridge callbacks.

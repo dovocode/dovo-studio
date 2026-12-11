@@ -1,0 +1,383 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type Database from 'better-sqlite3'
+import {
+  decode,
+  mcpGatewayServerSchema,
+  mcpGatewayUpsertSchema,
+  normalizeMcpGatewayId,
+  type McpGatewayServer,
+  type McpGatewayUpsert,
+  type McpImportCandidate,
+} from '@dovo/protocol'
+import { HttpError } from '../errors.js'
+
+const GATEWAY_TIMEOUT_MS = 30_000
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000
+
+interface GatewaySession {
+  tokenHash: string
+  taskId: string
+  expiresAt: number
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a)
+  const bb = Buffer.from(b)
+  return ab.length === bb.length && timingSafeEqual(ab, bb)
+}
+
+/** Parse `[mcp_servers.<name>]` sections from a Codex `config.toml` file safely. */
+export function parseCodexMcpToml(content: string): Array<{
+  name: string
+  transport: 'http' | 'stdio'
+  url?: string
+  command?: string
+  args?: string[]
+  envKeys: string[]
+}> {
+  const results: Array<{
+    name: string
+    transport: 'http' | 'stdio'
+    url?: string
+    command?: string
+    args?: string[]
+    envKeys: string[]
+  }> = []
+  let current: {
+    name: string
+    url?: string
+    command?: string
+    args?: string[]
+    envKeys: string[]
+  } | null = null
+  let inEnvSection = false
+
+  const flush = () => {
+    if (!current) return
+    if (current.url) {
+      results.push({
+        name: current.name,
+        transport: 'http',
+        url: current.url,
+        envKeys: [...new Set(current.envKeys)],
+      })
+    } else if (current.command) {
+      results.push({
+        name: current.name,
+        transport: 'stdio',
+        command: current.command,
+        ...(current.args ? { args: current.args } : {}),
+        envKeys: [...new Set(current.envKeys)],
+      })
+    }
+    current = null
+    inEnvSection = false
+  }
+
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const header = line.match(/^\[([^\]]+)\]$/)
+    if (header) {
+      const section = header[1]!.trim()
+      const envMatch = section.match(/^mcp_servers\.([A-Za-z0-9._-]+)\.env$/)
+      if (envMatch && current && current.name === envMatch[1]) {
+        inEnvSection = true
+        continue
+      }
+      const serverMatch = section.match(/^mcp_servers\.([A-Za-z0-9._-]+)$/)
+      flush()
+      if (serverMatch) {
+        current = { name: serverMatch[1]!, envKeys: [] }
+      }
+      continue
+    }
+    if (!current) continue
+    const kv = line.match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/)
+    if (!kv) continue
+    const key = kv[1]!
+    const value = kv[2]!.trim()
+    if (inEnvSection) {
+      current.envKeys.push(key)
+      continue
+    }
+    if (key === 'url') {
+      const m = value.match(/^["']([^"']+)["']/)
+      if (m) current.url = m[1]
+    } else if (key === 'command') {
+      const m = value.match(/^["']([^"']+)["']/)
+      if (m) current.command = m[1]
+    } else if (key === 'args' && value.startsWith('[')) {
+      const items = [...value.matchAll(/["']([^"']*)["']/g)].map((m) => m[1]!)
+      current.args = items
+    } else if (key === 'bearer_token_env_var') {
+      const m = value.match(/^["']([^"']+)["']/)
+      if (m) current.envKeys.push(m[1]!)
+    }
+  }
+  flush()
+  return results
+}
+
+function readJsonRecord(path: string): Record<string, unknown> | undefined {
+  if (!existsSync(path)) return undefined
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Discover HTTP and stdio MCP servers from Claude Code and Codex configs.
+ * Returns env var names only — literal secret values are never exposed. */
+export function discoverExternalMcpConfigs(
+  options: {
+    homeDir?: string
+    projectDir?: string
+    existingNames?: ReadonlySet<string>
+  } = {},
+): McpImportCandidate[] {
+  const home = options.homeDir ?? homedir()
+  const existing = new Set([...(options.existingNames ?? [])].map((n) => n.toLowerCase()))
+  const candidates: McpImportCandidate[] = []
+
+  const extractClaudeServers = (source: 'claude' | 'project', filePath: string, map: unknown) => {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return
+    for (const [name, raw] of Object.entries(map as Record<string, unknown>)) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+      const entry = raw as Record<string, unknown>
+      const url = typeof entry.url === 'string' ? entry.url.trim() : undefined
+      const command = typeof entry.command === 'string' ? entry.command.trim() : undefined
+      const args = Array.isArray(entry.args)
+        ? entry.args.filter((a): a is string => typeof a === 'string')
+        : undefined
+      const envObj =
+        entry.env && typeof entry.env === 'object' && !Array.isArray(entry.env)
+          ? (entry.env as Record<string, unknown>)
+          : undefined
+      const envKeys = envObj ? Object.keys(envObj) : []
+      if (url && /^https?:\/\//i.test(url)) {
+        candidates.push({
+          source,
+          sourcePath: filePath,
+          name,
+          transport: 'http',
+          url,
+          envKeys,
+          alreadyConfigured: existing.has(name.toLowerCase()),
+        })
+      } else if (command) {
+        candidates.push({
+          source,
+          sourcePath: filePath,
+          name,
+          transport: 'stdio',
+          command,
+          ...(args?.length ? { args } : {}),
+          envKeys,
+          alreadyConfigured: existing.has(name.toLowerCase()),
+        })
+      }
+    }
+  }
+
+  const claudeUserPath = join(home, '.claude.json')
+  const claudeUser = readJsonRecord(claudeUserPath)
+  if (claudeUser) extractClaudeServers('claude', claudeUserPath, claudeUser.mcpServers)
+
+  if (options.projectDir) {
+    const projectMcpPath = join(options.projectDir, '.mcp.json')
+    const projectMcp = readJsonRecord(projectMcpPath)
+    if (projectMcp) extractClaudeServers('project', projectMcpPath, projectMcp.mcpServers)
+  }
+
+  const codexTomlPath = join(home, '.codex', 'config.toml')
+  if (existsSync(codexTomlPath)) {
+    try {
+      const content = readFileSync(codexTomlPath, 'utf8')
+      for (const item of parseCodexMcpToml(content)) {
+        candidates.push({
+          source: 'codex',
+          sourcePath: codexTomlPath,
+          name: item.name,
+          transport: item.transport,
+          ...(item.url ? { url: item.url } : {}),
+          ...(item.command ? { command: item.command } : {}),
+          ...(item.args?.length ? { args: item.args } : {}),
+          envKeys: item.envKeys,
+          alreadyConfigured: existing.has(item.name.toLowerCase()),
+        })
+      }
+    } catch {
+      // Ignore unreadable external configs.
+    }
+  }
+
+  return candidates
+}
+
+/** Credential-isolating local MCP Gateway store and upstream HTTP proxy.
+ * Harnesses receive only `http://127.0.0.1:<port>/api/mcp/up/<id>` and a scoped session token;
+ * upstream credentials stay on the runtime and are injected per request. */
+export class McpGatewayStore {
+  private readonly sessions = new Map<string, GatewaySession>()
+
+  constructor(private readonly db: Database.Database) {
+    db.exec(`CREATE TABLE IF NOT EXISTS mcp_gateway_servers (
+      id TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`)
+  }
+
+  list(): McpGatewayServer[] {
+    const rows = this.db
+      .prepare('SELECT payload FROM mcp_gateway_servers ORDER BY updated_at DESC')
+      .all() as Array<{ payload: string }>
+    return rows
+      .map((row) => {
+        try {
+          return decode(mcpGatewayServerSchema, JSON.parse(row.payload))
+        } catch {
+          return undefined
+        }
+      })
+      .filter((item): item is McpGatewayServer => Boolean(item))
+  }
+
+  get(id: string): McpGatewayServer | undefined {
+    const row = this.db.prepare('SELECT payload FROM mcp_gateway_servers WHERE id = ?').get(id) as
+      | { payload: string }
+      | undefined
+    if (!row) return undefined
+    return decode(mcpGatewayServerSchema, JSON.parse(row.payload))
+  }
+
+  upsert(rawInput: McpGatewayUpsert): McpGatewayServer {
+    const input = decode(mcpGatewayUpsertSchema, rawInput)
+    const id = input.id ? normalizeMcpGatewayId(input.id) : normalizeMcpGatewayId(input.name)
+    const existing = this.get(id)
+    const now = new Date().toISOString()
+    const authSource = input.authSource ?? existing?.authSource ?? 'none'
+    const secretRef = input.secretRef?.trim() || undefined
+    const record: McpGatewayServer = decode(mcpGatewayServerSchema, {
+      id,
+      name: input.name,
+      upstreamUrl: input.upstreamUrl,
+      enabled: input.enabled ?? existing?.enabled ?? true,
+      authSource,
+      ...(input.authHeader ? { authHeader: input.authHeader } : {}),
+      ...(input.authPrefix !== undefined ? { authPrefix: input.authPrefix } : {}),
+      ...(secretRef ? { secretRef } : {}),
+      hasCredentials: authSource === 'oauth' || Boolean(secretRef),
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    })
+    this.db
+      .prepare(
+        `INSERT INTO mcp_gateway_servers (id, payload, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
+      )
+      .run(id, JSON.stringify(record), now)
+    return record
+  }
+
+  remove(id: string): boolean {
+    const result = this.db.prepare('DELETE FROM mcp_gateway_servers WHERE id = ?').run(id)
+    return result.changes > 0
+  }
+
+  issueSessionToken(taskId: string): string {
+    const now = Date.now()
+    for (const [key, session] of this.sessions) {
+      if (session.expiresAt <= now) this.sessions.delete(key)
+    }
+    const token = `dovo_mcpgw_${randomBytes(24).toString('base64url')}`
+    const tokenHash = hashToken(token)
+    this.sessions.set(tokenHash, { tokenHash, taskId, expiresAt: now + SESSION_TTL_MS })
+    return token
+  }
+
+  validateSessionToken(token: string): GatewaySession | undefined {
+    const tokenHash = hashToken(token)
+    const session = this.sessions.get(tokenHash)
+    if (!session) return undefined
+    if (session.expiresAt <= Date.now()) {
+      this.sessions.delete(tokenHash)
+      return undefined
+    }
+    if (!safeEqual(session.tokenHash, tokenHash)) return undefined
+    return session
+  }
+
+  /** Forward an MCP Streamable HTTP request to the configured upstream server with injected credentials. */
+  async proxyRequest(input: {
+    serverId: string
+    method: string
+    headers: Record<string, string | string[] | undefined>
+    body?: Buffer
+    resolveCredential: (server: McpGatewayServer) => Promise<string | undefined>
+  }): Promise<{ status: number; headers: Record<string, string>; body: Buffer }> {
+    const server = this.get(input.serverId)
+    if (!server || !server.enabled) {
+      throw new HttpError(404, `MCP gateway server "${input.serverId}" is not available.`)
+    }
+    const forwardHeaders: Record<string, string> = {}
+    for (const [k, v] of Object.entries(input.headers)) {
+      const lower = k.toLowerCase()
+      if (
+        lower === 'host' ||
+        lower === 'authorization' ||
+        lower === 'cookie' ||
+        lower === 'connection' ||
+        lower === 'content-length'
+      )
+        continue
+      if (typeof v === 'string') forwardHeaders[k] = v
+      else if (Array.isArray(v) && v.length) forwardHeaders[k] = v.join(', ')
+    }
+    if (server.authSource !== 'none') {
+      const secret = await input.resolveCredential(server)
+      if (!secret) {
+        throw new HttpError(
+          401,
+          `Credentials for MCP gateway server "${server.name}" are not configured or unlocked.`,
+        )
+      }
+      const headerName = server.authHeader || 'Authorization'
+      const prefix = server.authPrefix ?? 'Bearer '
+      forwardHeaders[headerName] = `${prefix}${secret}`
+    }
+
+    const response = await fetch(server.upstreamUrl, {
+      method: input.method,
+      headers: forwardHeaders,
+      ...(input.body && input.body.length > 0 && input.method !== 'GET' && input.method !== 'HEAD'
+        ? { body: new Uint8Array(input.body) }
+        : {}),
+      redirect: 'error',
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
+    })
+
+    const outHeaders: Record<string, string> = {}
+    for (const [k, v] of response.headers.entries()) {
+      const lower = k.toLowerCase()
+      if (lower === 'set-cookie' || lower === 'www-authenticate' || lower === 'transfer-encoding')
+        continue
+      outHeaders[k] = v
+    }
+    const body = Buffer.from(await response.arrayBuffer())
+    return { status: response.status, headers: outHeaders, body }
+  }
+}

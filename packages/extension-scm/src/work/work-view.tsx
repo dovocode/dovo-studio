@@ -425,6 +425,15 @@ function WorkView({
       if (entityId) host.navigate({ viewId: isJira ? 'jira' : mode })
     }, 'close')
   }
+  const selectedItem = selected
+    ? pages
+        .find(
+          (page) =>
+            page.source.key === selected.source.key && page.source.scope === selected.source.scope,
+        )
+        ?.items.find((item) => item.id === selected.id)
+    : undefined
+  const initialSelectedIssue = selectedItem && 'state' in selectedItem ? selectedItem : undefined
   const detail = selected ? (
     selectedSource ? (
       <WorkspaceRuntimeScope runtimeId={selectedSource.runtimeId}>
@@ -437,6 +446,7 @@ function WorkView({
           branch={selectedSource.repository?.branch ?? ''}
           initialSelected={selected.id}
           initialSourceURL={selected.url}
+          initialIssue={initialSelectedIssue}
           mode={mode}
           pane
           connected={selectedSource.connected}
@@ -521,7 +531,7 @@ function WorkView({
     >
       <nav
         aria-label={`${isJira ? 'Jira' : mode} list`}
-        className={`studio-navigation-sidebar ${selected && (compact || !sidebarVisible) ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-col ${selected ? 'w-80 shrink-0 lg:w-96' : 'flex-1'}`}
+        className={`studio-navigation-sidebar ${selected && (compact || !sidebarVisible) ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-col ${selected ? 'w-72 shrink-0 xl:w-80' : 'flex-1'}`}
       >
         <SidebarHeader enabled={!!selected} />
         <div
@@ -616,6 +626,7 @@ function WorkView({
                       onValueChange={setSearch}
                     />
                     <JiraToolbar
+                      compact={!!selected}
                       state={state}
                       onState={(value) => {
                         setState(value)
@@ -1027,7 +1038,7 @@ function WorkView({
               {isJira
                 ? !!sources.length && (
                     <JiraIssueList
-                      layout={jiraLayout}
+                      layout={selected ? 'list' : jiraLayout}
                       compact={!!selected}
                       rows={rows.flatMap((row) =>
                         'state' in row.item ? [{ ...row, item: row.item }] : [],

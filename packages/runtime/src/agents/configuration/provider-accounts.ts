@@ -93,4 +93,86 @@ export class ProviderAccountStore {
   failoverAccount(currentAccountId: string, exhaustedAccountIds: ReadonlySet<string>) {
     return selectFailoverAccount(this.list(), currentAccountId, exhaustedAccountIds)
   }
+
+  /** Register a direct API-key provider account referencing a host-local secret (never storing raw keys). */
+  createApiKeyAccount(input: {
+    provider: ProviderAccountProfile['provider']
+    label: string
+    secretRef: string
+    baseUrl?: string
+    discoveredModels?: string[]
+  }): ProviderAccountProfile {
+    const id = randomUUID()
+    const existing = this.list(input.provider)
+    const active = existing.length === 0
+    const profile = decode(providerAccountProfileSchema, {
+      id,
+      provider: input.provider,
+      label: input.label.trim().slice(0, 160),
+      authKind: 'api-key' as const,
+      secretRef: input.secretRef.trim().slice(0, 160),
+      ...(input.baseUrl?.trim() ? { baseUrl: input.baseUrl.trim().slice(0, 500) } : {}),
+      ...(input.discoveredModels?.length
+        ? { discoveredModels: input.discoveredModels.slice(0, 120) }
+        : {}),
+      isSystemDefault: false,
+      active,
+      createdAt: new Date().toISOString(),
+    })
+    this.db
+      .prepare(
+        `INSERT INTO provider_accounts (id, provider, active, payload, created_at) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(profile.id, profile.provider, active ? 1 : 0, JSON.stringify(profile), profile.createdAt)
+    return profile
+  }
+
+  updateDiscoveredModels(accountId: string, models: readonly string[]): ProviderAccountProfile {
+    const target = this.list().find((a) => a.id === accountId)
+    if (!target) throw new HttpError(404, 'Provider account not found.')
+    const next: ProviderAccountProfile = {
+      ...target,
+      discoveredModels: [...new Set(models.map((m) => m.trim()).filter(Boolean))].slice(0, 120),
+    }
+    this.db
+      .prepare('UPDATE provider_accounts SET payload = ? WHERE id = ?')
+      .run(JSON.stringify(next), accountId)
+    return next
+  }
+
+  /** Fetch live model IDs for an API-key account (supports OpenAI/Codex, Anthropic/Claude, Gemini, or custom HTTP/HTTPS baseUrl). */
+  async discoverModelsForAccount(
+    accountId: string,
+    apiKey: string,
+    fetchImpl: typeof fetch = fetch,
+  ): Promise<{ accountId: string; models: string[] }> {
+    const account = this.list().find((a) => a.id === accountId)
+    if (!account) throw new HttpError(404, 'Provider account not found.')
+    const defaultBase =
+      account.provider === 'claude'
+        ? 'https://api.anthropic.com'
+        : account.provider === 'codex'
+          ? 'https://api.openai.com'
+          : 'https://api.openai.com'
+    const base = (account.baseUrl || defaultBase).replace(/\/+$/, '')
+    const url = `${base}/v1/models`
+    const headers: Record<string, string> =
+      account.provider === 'claude'
+        ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', accept: 'application/json' }
+        : { authorization: `Bearer ${apiKey}`, accept: 'application/json' }
+    const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(10_000) })
+    if (!res.ok) {
+      throw new HttpError(502, `Model discovery returned HTTP ${res.status} from ${base}.`)
+    }
+    const payload = (await res.json()) as {
+      data?: Array<{ id?: string }>
+      models?: Array<{ id?: string; name?: string }>
+    }
+    const ids = [
+      ...(payload.data ?? []).map((item) => item.id ?? ''),
+      ...(payload.models ?? []).map((item) => item.id ?? item.name ?? ''),
+    ].filter(Boolean)
+    const updated = this.updateDiscoveredModels(accountId, ids)
+    return { accountId, models: updated.discoveredModels ?? [] }
+  }
 }

@@ -432,21 +432,40 @@ export class Housekeeping {
     }
     return removed
   }
-  /** macOS: hold a `caffeinate -i` assertion only while a task is running. */
+  /** Keep the host awake (macOS caffeinate, Linux systemd-inhibit, Windows SetThreadExecutionState)
+   * only while at least one task is actively running. Releases immediately when idle. */
   private updateKeepAwake() {
     const wanted =
-      process.platform === 'darwin' &&
       this.s.preferences.get().preventSleepWhileRunning &&
       this.s.store.get().tasks.some((task) => task.status === 'running')
     if (wanted && !this.caffeinate) {
-      const child = spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], {
-        stdio: 'ignore',
-      })
-      child.on('error', () => {})
-      child.on('exit', () => {
-        if (this.caffeinate === child) this.caffeinate = undefined
-      })
-      this.caffeinate = child
+      let child: ReturnType<typeof spawn> | undefined
+      if (process.platform === 'darwin') {
+        child = spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' })
+      } else if (process.platform === 'linux') {
+        child = spawn(
+          'systemd-inhibit',
+          ['--what=idle', '--who=Dovo Studio', '--why=Coding agent running', 'cat'],
+          { stdio: ['pipe', 'ignore', 'ignore'] },
+        )
+      } else if (process.platform === 'win32') {
+        const script =
+          'Add-Type -Namespace Dovo -Name Power -MemberDefinition "[DllImport(\'kernel32.dll\')] public static extern uint SetThreadExecutionState(uint esFlags);"; ' +
+          '[Dovo.Power]::SetThreadExecutionState(2147483649) | Out-Null; while ($true) { Start-Sleep -Seconds 30 }'
+        child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+          stdio: 'ignore',
+          windowsHide: true,
+        })
+      }
+      if (child) {
+        child.on('error', () => {
+          if (this.caffeinate === child) this.caffeinate = undefined
+        })
+        child.on('exit', () => {
+          if (this.caffeinate === child) this.caffeinate = undefined
+        })
+        this.caffeinate = child
+      }
     } else if (!wanted && this.caffeinate) {
       this.caffeinate.kill()
       this.caffeinate = undefined

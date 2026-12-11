@@ -66,9 +66,10 @@ export function BotStrip({
               ? {
                   flexDirection: 'row',
                   alignItems: 'center',
-                  height: 32,
-                  paddingHorizontal: 10,
-                  gap: 5,
+                  minHeight: 38,
+                  paddingVertical: 4,
+                  paddingHorizontal: 12,
+                  gap: 6,
                   borderRadius: 999,
                   borderStyle: 'dashed',
                   borderWidth: highContrast ? 1 : 0.5,
@@ -79,9 +80,9 @@ export function BotStrip({
               : {
                   width,
                   flexDirection: rows ? 'row' : 'column',
-                  paddingHorizontal: rows ? 8 : 2,
-                  gap: 9,
-                  paddingVertical: 6,
+                  paddingHorizontal: rows ? 10 : 2,
+                  gap: 10,
+                  paddingVertical: 7,
                   borderRadius: 12,
                   alignItems: 'center',
                   opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
@@ -90,9 +91,9 @@ export function BotStrip({
         >
           {horizontal ? (
             <>
-              <Icon name="add" size={14} color={colors.muted} />
+              <Icon name="add" size={16} color={colors.muted} />
               {!!entries.length && (
-                <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, fontWeight: '500' }]}>
+                <Text style={[styles.muted, { fontSize: 14, lineHeight: 19, fontWeight: '500' }]}>
                   {uiText('New Bot')}
                 </Text>
               )}
@@ -101,9 +102,9 @@ export function BotStrip({
             <>
               <View
                 style={{
-                  width: rows ? 42 : 62,
-                  height: rows ? 42 : 62,
-                  borderRadius: rows ? 21 : 31,
+                  width: rows ? 44 : 64,
+                  height: rows ? 44 : 64,
+                  borderRadius: rows ? 22 : 32,
                   borderStyle: 'dashed',
                   borderWidth: 1,
                   borderColor: colors.border,
@@ -112,10 +113,15 @@ export function BotStrip({
                   justifyContent: 'center',
                 }}
               >
-                <Icon name="add" size={22} color={colors.muted} />
+                <Icon name="add" size={24} color={colors.muted} />
               </View>
               {!!entries.length && (
-                <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, textAlign: 'center' }]}>
+                <Text
+                  style={[
+                    styles.muted,
+                    { fontSize: rows ? 15 : 13.5, lineHeight: 19, textAlign: 'center' },
+                  ]}
+                >
                   {uiText('New Bot')}
                 </Text>
               )}
@@ -146,12 +152,12 @@ export function BotStrip({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 7, paddingBottom: 2, paddingHorizontal: 2 }}
+          contentContainerStyle={{ gap: 8, paddingBottom: 4, paddingHorizontal: 2 }}
         >
           {tiles}
         </ScrollView>
       ) : (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 4, paddingBottom: 5 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 6, paddingBottom: 6 }}>
           {tiles}
         </View>
       )}
@@ -214,20 +220,21 @@ function BotTile({
             ? {
                 flexDirection: 'row',
                 alignItems: 'center',
-                height: 32,
-                paddingLeft: 4,
-                paddingRight: 10,
-                gap: 6,
+                minHeight: 38,
+                paddingVertical: 4,
+                paddingLeft: 5,
+                paddingRight: 12,
+                gap: 7,
                 borderRadius: 999,
                 borderWidth: attention || unread ? 1 : highContrast ? 1 : 0.5,
                 borderColor: attention ? attentionColor : unread ? colors.accent : colors.border,
                 backgroundColor: pressed ? colors.selection : colors.surface,
               }
             : {
-                gap: 9,
+                gap: 10,
                 flexDirection: rows ? 'row' : 'column',
-                paddingHorizontal: rows ? 8 : 0,
-                paddingVertical: 6,
+                paddingHorizontal: rows ? 10 : 0,
+                paddingVertical: 7,
                 borderRadius: 12,
                 alignItems: 'center',
                 backgroundColor: pressed || attention ? colors.surface : undefined,
@@ -238,11 +245,11 @@ function BotTile({
           style={
             capsule
               ? {
-                  borderRadius: 14,
+                  borderRadius: 16,
                   position: 'relative',
                 }
               : {
-                  borderRadius: rows ? 21 : 31,
+                  borderRadius: rows ? 22 : 32,
                   borderWidth: attention ? 2 : 1,
                   borderColor: attention ? attentionColor : colors.border,
                   padding: 2,
@@ -253,7 +260,7 @@ function BotTile({
             avatar={row.task.bot?.avatar}
             name={row.task.title}
             round
-            size={capsule ? 22 : rows ? 36 : 56}
+            size={capsule ? 26 : rows ? 40 : 60}
           />
           {attention && (
             <View
@@ -305,9 +312,9 @@ function BotTile({
           style={{
             flex: rows ? 1 : undefined,
             minWidth: 0,
-            maxWidth: capsule ? 132 : undefined,
+            maxWidth: capsule ? 156 : undefined,
             width: rows || capsule ? undefined : '100%',
-            gap: capsule ? 0 : 2,
+            gap: capsule ? 1 : 3,
           }}
         >
           <Text
@@ -315,10 +322,11 @@ function BotTile({
             style={[
               styles.text,
               {
-                fontSize: 12,
-                lineHeight: 16,
+                fontSize: rows ? 15.5 : 14.5,
+                lineHeight: rows ? 20 : 19,
                 textAlign: rows || capsule ? 'left' : 'center',
-                color: attention || unread ? colors.text : colors.muted,
+                color: colors.text,
+                opacity: attention || unread || highContrast ? 1 : 0.9,
                 fontWeight: attention || unread ? '600' : '500',
               },
             ]}
@@ -329,8 +337,8 @@ function BotTile({
             <Text
               testID={`Bot attention ${row.key}`}
               style={{
-                fontSize: capsule ? 10 : 11,
-                lineHeight: capsule ? 12 : 16,
+                fontSize: capsule ? 11.5 : 12.5,
+                lineHeight: capsule ? 15 : 17,
                 fontWeight: '600',
                 color: attentionColor,
                 textAlign: rows || capsule ? 'left' : 'center',

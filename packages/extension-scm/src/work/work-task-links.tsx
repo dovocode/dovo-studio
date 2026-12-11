@@ -191,18 +191,36 @@ export function WorkTaskLinks({
     }
   }
   return (
-    <section aria-label="Linked threads" className="space-y-3">
-      {jiraSourceId && (
-        <div className="space-y-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 px-3 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                <FolderGit2 aria-hidden="true" className="size-3.5 text-ink-tertiary" /> Dovo
-                project
+    <section aria-label="Linked threads" className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
+            disabled={disabled || !connected || busy || linking}
+            onClick={() => void start()}
+            title="Open a draft with source context. Choose the model and checkout before sending."
+          >
+            <Sparkles aria-hidden="true" className="size-3.5" />
+            {busy
+              ? 'Preparing…'
+              : created
+                ? 'Open created thread'
+                : error && attemptedRepository.current
+                  ? 'Retry thread creation'
+                  : kind === 'issue'
+                    ? 'Start thread from issue'
+                    : 'Investigate run'}
+          </Button>
+          {jiraSourceId && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs text-ink-tertiary">
+                <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
+                Project
               </span>
               <ChoicePicker
                 aria-label="Linked Dovo project"
-                className="h-8 w-auto max-w-64 bg-surface-l3 text-xs"
+                className="h-8 w-auto max-w-52 bg-surface-l2 text-xs"
                 value={linkedProject?.id ?? ''}
                 disabled={disabled || !connected || busy || linking}
                 onValueChange={(value) => void linkProject(value)}
@@ -214,44 +232,21 @@ export function WorkTaskLinks({
                   </option>
                 ))}
               </ChoicePicker>
-              {linking && <span className="text-xs text-ink-tertiary">Saving link…</span>}
+              {linking && <span className="text-xs text-ink-tertiary">Saving…</span>}
             </div>
-            <p className="text-[11px] text-ink-tertiary">
-              Optional · saved in Dovo. This does not change the Jira issue.
-            </p>
-          </div>
-          {linkError && (
-            <p role="alert" className="text-xs text-status-error">
-              {linkError}
-            </p>
           )}
         </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Button
-          size="sm"
-          className="h-8 gap-1.5 text-xs"
-          disabled={disabled || !connected || busy || linking}
-          onClick={() => void start()}
-          title="Open a draft with source context. Choose the model and checkout before sending."
-        >
-          <Sparkles aria-hidden="true" className="size-3.5" />
-          {busy
-            ? 'Preparing…'
-            : created
-              ? 'Open created thread'
-              : error && attemptedRepository.current
-                ? 'Retry thread creation'
-                : kind === 'issue'
-                  ? 'Start thread from issue'
-                  : 'Investigate run'}
-        </Button>
-        {!related.length && (
+        {!related.length && !jiraSourceId && (
           <span className="text-xs text-ink-tertiary">Creates a draft · review before sending</span>
         )}
       </div>
+      {linkError && (
+        <p role="alert" className="text-xs text-status-error">
+          {linkError}
+        </p>
+      )}
       {error && !picking && (
-        <p role="alert" className="mt-2 text-xs text-status-error">
+        <p role="alert" className="text-xs text-status-error">
           {error}
         </p>
       )}

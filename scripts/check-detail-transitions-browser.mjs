@@ -296,6 +296,81 @@ try {
     'rgb(245, 247, 250)',
     'High-contrast mode preserves shell colors instead of tinting from untrusted pages',
   )
+  // Verify desktop Browser header uses the concave inset safe-area shoulder for webpage theme color
+  // while keeping left/right toolbar controls on the recessed shell background.
+  const browserHeaderCheck = await page.evaluate(() => {
+    const host = document.createElement('div')
+    host.className = 'studio-header-layout'
+    host.dataset.compact = 'false'
+    host.innerHTML = `
+      <div class="studio">
+        <section data-browser-workspace="true" style="display:flex;height:400px;width:960px">
+          <div data-native-browser-layout style="display:flex;flex:1;flex-direction:column;min-width:0">
+            <header class="studio-browser-header" data-browser-theme-tone="dark" style="--studio-browser-theme-color:#1e3a8a">
+              <form class="studio-browser-toolbar studio-pane-header flex items-center">
+                <button type="button">Home</button>
+                <div class="studio-browser-address" style="flex:1 1 auto">https://example.com</div>
+                <span class="studio-pane-shoulder" aria-hidden="true"></span>
+                <button type="button">Reload</button>
+              </form>
+            </header>
+            <div class="studio-browser-work-pane" data-browser-page="true" data-browser-theme-tone="dark" style="--studio-browser-theme-color:#1e3a8a;flex:1">
+              Page
+            </div>
+          </div>
+        </section>
+      </div>
+    `
+    document.body.appendChild(host)
+    const header = host.querySelector('.studio-browser-header')
+    const toolbar = host.querySelector('.studio-browser-toolbar.studio-pane-header')
+    const shoulder = host.querySelector('.studio-browser-header .studio-pane-shoulder')
+    const workPane = host.querySelector('.studio-browser-work-pane')
+    const shoulderStyle = getComputedStyle(shoulder)
+    const toolbarStyle = getComputedStyle(toolbar)
+    const headerRect = header.getBoundingClientRect()
+    const shoulderRect = shoulder.getBoundingClientRect()
+    const paneRect = workPane.getBoundingClientRect()
+    const result = {
+      visibility: shoulderStyle.visibility,
+      shoulderBg: shoulderStyle.backgroundColor,
+      toolbarBg: toolbarStyle.backgroundColor,
+      beforeBottom: getComputedStyle(shoulder, '::before').insetBlockEnd,
+      shoulderWidth: shoulderRect.width,
+      shoulderBottomDelta: Math.abs(shoulderRect.bottom - paneRect.top),
+      headerBottomDelta: Math.abs(headerRect.bottom - paneRect.top),
+    }
+    host.remove()
+    return result
+  })
+  assert.equal(
+    browserHeaderCheck.visibility,
+    'visible',
+    'Desktop Browser header concave shoulder is visible',
+  )
+  assert.equal(
+    browserHeaderCheck.shoulderBg,
+    'rgb(30, 58, 138)',
+    'Desktop Browser header shoulder uses the webpage theme color',
+  )
+  assert.notEqual(
+    browserHeaderCheck.toolbarBg,
+    'rgb(30, 58, 138)',
+    'Desktop Browser toolbar stays on the recessed shell background instead of solid theme fill',
+  )
+  assert.equal(
+    browserHeaderCheck.beforeBottom,
+    '0px',
+    'Desktop Browser header concave shoulder curve meets the work pane below it',
+  )
+  assert.ok(
+    browserHeaderCheck.shoulderWidth >= 10,
+    'Desktop Browser header concave shoulder has visible width',
+  )
+  assert.ok(
+    browserHeaderCheck.shoulderBottomDelta <= 1 && browserHeaderCheck.headerBottomDelta <= 1,
+    'Desktop Browser header shoulder sits flush against the work pane top',
+  )
   console.log(
     'Detail transitions: opening, switching, closing, rapid selection, retained drafts, immediate unmount, reduced motion, unsupported-browser fallback, light/dark header corners, theme rail clearances and fixed header brands passed.',
   )

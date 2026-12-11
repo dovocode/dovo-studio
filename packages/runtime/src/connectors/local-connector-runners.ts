@@ -381,13 +381,15 @@ export class LocalConnectorManager {
     s: Services,
     connectorId: string,
     fetchImpl: typeof fetch = fetch,
-    options: { startWorker?: boolean } = {},
+    options: { startWorker?: boolean; tokenOverride?: string } = {},
   ): Promise<{ processed: number; error?: string }> {
     const config = this.list().find((c) => c.id === connectorId)
     if (!config) throw new HttpError(404, 'Connector not found.')
     if (!config.enabled) return { processed: 0 }
 
-    const token = config.secretRef ? await s.externalSecrets.resolve(config.secretRef) : ''
+    const token =
+      options.tokenOverride ??
+      (config.secretRef ? await s.externalSecrets.resolve(config.secretRef) : '')
     let processed = 0
     try {
       if (config.kind === 'google-direct') {
@@ -530,6 +532,57 @@ export class LocalConnectorManager {
         }
         this.saveStatus(connectorId, {
           lastCursor: items[0]?.id ?? config.lastCursor,
+          lastStatus: 'connected',
+          lastError: undefined,
+        })
+      } else if (config.kind === 'telegram-local') {
+        if (!token) throw new Error('Telegram Bot token secret is required for telegram-local.')
+        const base = (config.target?.trim() || 'https://api.telegram.org').replace(/\/+$/, '')
+        const offset =
+          config.lastCursor && /^\d+$/.test(config.lastCursor)
+            ? Number(config.lastCursor) + 1
+            : undefined
+        const url = `${base}/bot${encodeURIComponent(token)}/getUpdates?timeout=0&limit=10${offset !== undefined ? `&offset=${offset}` : ''}`
+        const res = await fetchImpl(url, { headers: { accept: 'application/json' } })
+        if (!res.ok) throw new Error(`Telegram getUpdates returned HTTP ${res.status}`)
+        const body = (await res.json()) as {
+          ok?: boolean
+          result?: Array<{
+            update_id: number
+            message?: {
+              text?: string
+              caption?: string
+              from?: { id: number; username?: string; first_name?: string; last_name?: string }
+              chat?: { id: number; title?: string }
+            }
+          }>
+        }
+        let maxUpdateId = config.lastCursor ? Number(config.lastCursor) : undefined
+        for (const update of body.result ?? []) {
+          if (maxUpdateId === undefined || update.update_id > maxUpdateId) {
+            maxUpdateId = update.update_id
+          }
+          const msg = update.message
+          const text = (msg?.text ?? msg?.caption ?? '').trim()
+          if (!msg || !text) continue
+          const senderId = String(msg.from?.id ?? msg.chat?.id ?? 'telegram-unknown')
+          const senderName =
+            msg.from?.username ||
+            [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') ||
+            `Telegram ${senderId}`
+          processInboundExternalEvent(s, {
+            botId: config.botId,
+            connector: 'telegram-local',
+            senderId,
+            senderName,
+            text,
+            sourceLabel: msg.chat?.title || `chat:${msg.chat?.id ?? 'dm'}`,
+            startWorker: options.startWorker,
+          })
+          processed++
+        }
+        this.saveStatus(connectorId, {
+          lastCursor: maxUpdateId !== undefined ? String(maxUpdateId) : config.lastCursor,
           lastStatus: 'connected',
           lastError: undefined,
         })

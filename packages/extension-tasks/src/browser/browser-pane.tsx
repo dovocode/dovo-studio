@@ -439,7 +439,7 @@ function BrowserContent({
 }) {
   const uiText = useInterfaceText()
   const compactLayout = useCompactLayout()
-  const addressInPaneHeader = shared && !workspaceControl && !compactLayout
+  const addressInPaneHeader = shared && !compactLayout
 
   const store = useWorkspace()
   const { connection, request, connected, snapshot, runtimes, activeRuntimeId } = store,

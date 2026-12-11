@@ -1,11 +1,20 @@
 import {
   cachedMarkdownParts,
+  canContainFlowDiagram,
+  isRichCardLanguage,
+  isSvgBlockLanguage,
   markdownReferencePrefix,
   markdownWithReferencePrefix,
+  parseFlowDiagram,
+  parseRichCardList,
   parseSharedMarkdown,
+  parseSvgDiagram,
   richMarkdown,
+  type FlowDiagram,
   type ImmutableMarkdownParts,
+  type RichCardList,
   type RichMarkdownPart,
+  type SafeSvgDiagram,
 } from '@dovo/protocol'
 import type { Nodes } from 'mdast'
 import { markdownImages, markdownImagesFromNodes, type MarkdownImagePart } from './markdown-images'
@@ -14,6 +23,9 @@ import { completedMarkdownFence, type MarkdownCodePart } from './markdown-code-b
 export type NativeMarkdownPart =
   | Exclude<RichMarkdownPart, { kind: 'markdown' }>
   | { kind: 'mermaid'; text: string; offset: number }
+  | { kind: 'flow'; diagram: FlowDiagram; text: string; offset: number }
+  | { kind: 'svg'; diagram: SafeSvgDiagram; text: string; offset: number }
+  | { kind: 'cards'; list: RichCardList; text: string; offset: number }
   | MarkdownCodePart
   | Extract<MarkdownImagePart, { kind: 'image' }>
 function containsDefinition(node: Nodes): boolean {
@@ -125,10 +137,27 @@ function splitRichPart(
     }
     if (fence.start > offset) appendText(fence.start)
     const position = rich.offset + fence.start
+    const svgDiagram = isSvgBlockLanguage(fence.language)
+      ? parseSvgDiagram(fence.text, fence.language)
+      : null
+    const cardList =
+      !svgDiagram && isRichCardLanguage(fence.language)
+        ? parseRichCardList(fence.text, fence.language)
+        : null
+    const flowDiagram =
+      !svgDiagram && !cardList && canContainFlowDiagram(fence.language)
+        ? parseFlowDiagram(fence.text, fence.language)
+        : null
     result.push(
       diagrams && fence.language?.toLowerCase() === 'mermaid'
         ? { kind: 'mermaid', text: fence.text, offset: position }
-        : { kind: 'code', text: fence.text, language: fence.language, offset: position },
+        : svgDiagram
+          ? { kind: 'svg', diagram: svgDiagram, text: fence.text, offset: position }
+          : cardList
+            ? { kind: 'cards', list: cardList, text: fence.text, offset: position }
+            : flowDiagram
+              ? { kind: 'flow', diagram: flowDiagram, text: fence.text, offset: position }
+              : { kind: 'code', text: fence.text, language: fence.language, offset: position },
     )
     fences.push({ rich: index, start: fence.start, end: fence.end, parts: result.length })
     offset = fence.end

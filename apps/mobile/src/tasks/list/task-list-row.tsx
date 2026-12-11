@@ -298,18 +298,20 @@ function TaskListRowView({
   const draft = task.status === 'draft' && !settled
   const unread = hasUnreadTaskActivity(task)
 
-  const titleHeight = Math.ceil((minimal ? 18 : dense ? 18 : 20) * fontScale)
-  const metadataHeight = Math.max(16, Math.ceil(16 * fontScale))
-  const rowGap = compactGroup ? 2 : dense ? 3 : 6
+  const titleLineHeight = minimal ? 20 : dense ? 22 : 23
+  const titleHeight = Math.ceil(titleLineHeight * fontScale)
+  const metadataLineHeight = dense || minimal ? 18 : 19
+  const metadataHeight = Math.max(18, Math.ceil(metadataLineHeight * fontScale))
+  const rowGap = compactGroup ? 3 : dense ? 4 : 6
   const contentHeight = metadataHeight + titleHeight + rowGap
   const openRowHeight = minimal
-    ? Math.max(44, titleHeight + 18)
-    : (compactGroup ? 13 : dense ? 18 : 26) + contentHeight
-  const badgeSize = settled ? 16 : minimal ? 20 : dense ? 24 : 28
-  const badgeRadius = settled ? 4 : minimal ? 5 : dense ? 7 : 8
+    ? Math.max(46, titleHeight + 20)
+    : (compactGroup ? 16 : dense ? 20 : 28) + contentHeight
+  const badgeSize = settled ? 18 : minimal ? 22 : dense ? 28 : 32
+  const badgeRadius = settled ? 5 : minimal ? 6 : dense ? 8 : 9
   const comfortable = !car && !minimal && !dense && !settled
-  const contextSize = dense || minimal ? 11 : 12
-  const contextText = { fontSize: contextSize, lineHeight: dense || minimal ? 14 : 16 }
+  const contextSize = dense || minimal ? 13 : 14
+  const contextText = { fontSize: contextSize, lineHeight: metadataLineHeight }
   const metadataText = { ...contextText, opacity: highContrast ? 1 : 0.94 }
   const generalDotColor = needsInput
     ? colors.warning
@@ -333,7 +335,7 @@ function TaskListRowView({
         }}
       >
         <MessageCircleDashed
-          size={settled || minimal ? 14 : comfortable ? 18 : 16}
+          size={settled || minimal ? 16 : comfortable ? 20 : 18}
           color={generalDotColor}
           style={{ opacity: working || needsInput || failed || done ? 1 : 0.72 }}
         />
@@ -356,7 +358,7 @@ function TaskListRowView({
           <Text
             style={{
               color: colors.onSaturated,
-              fontSize: settled ? 8 : minimal ? 9 : 11,
+              fontSize: settled ? 9 : minimal ? 10 : 12,
               fontWeight: '700',
             }}
           >
@@ -383,17 +385,17 @@ function TaskListRowView({
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 3,
-            paddingHorizontal: 5,
-            paddingVertical: 1.5,
-            borderRadius: 5,
+            gap: 4,
+            paddingHorizontal: 6,
+            paddingVertical: 2,
+            borderRadius: 6,
             backgroundColor: colors.elevated,
           }}
         >
           <PullRequestIcon
             state={pullStatus?.state}
             draft={pullStatus?.draft}
-            size={11}
+            size={13}
             color={failedChecks ? colors.error : undefined}
           />
           {!layout?.iconOnly.includes('pulls') && (
@@ -403,8 +405,8 @@ function TaskListRowView({
                 color: effectivePullColor,
                 fontWeight: '600',
                 fontVariant: ['tabular-nums'],
-                fontSize: 10.5,
-                lineHeight: 13,
+                fontSize: 12.5,
+                lineHeight: 16,
               }}
             >
               {pulls.length > 1
@@ -416,7 +418,7 @@ function TaskListRowView({
       )}
       {pulls.length <= 1 && task.pullStatus?.stack && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-          <Icon name="stack" size={12} color={effectivePullColor} />
+          <Icon name="stack" size={14} color={effectivePullColor} />
           {!layout?.iconOnly.includes('pulls') && (
             <Text numberOfLines={1} style={{ color: effectivePullColor, ...contextText }}>
               {pullStackLabel(task.pullStatus.stack)}
@@ -468,7 +470,7 @@ function TaskListRowView({
     )
   const terminalIndicator = owner.activeTerminals > 0 && (
     <SquareTerminal
-      size={12}
+      size={14}
       color={colors.muted}
       accessibilityLabel={uiText('{value0} active terminal{value1}', {
         value0: owner.activeTerminals,
@@ -486,10 +488,10 @@ function TaskListRowView({
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
     >
-      <Network size={10} color={colors.muted} />
-      <Text style={{ color: colors.muted, fontSize: 10, fontVariant: ['tabular-nums'] }}>
+      <Network size={12} color={colors.muted} />
+      <Text style={{ color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>
         {subthreadCount}
       </Text>
     </View>
@@ -500,8 +502,8 @@ function TaskListRowView({
       style={{
         flex: 1,
         color: selected || current || unread ? colors.text : colors.muted,
-        fontSize: minimal ? 14 : dense ? 15 : 16,
-        lineHeight: minimal ? 18 : dense ? 18 : 20,
+        fontSize: minimal ? 15.5 : dense ? 16.5 : 17.5,
+        lineHeight: titleLineHeight,
         letterSpacing: -0.15,
         fontWeight: unread ? '600' : settled ? '400' : '500',
       }}
@@ -546,7 +548,7 @@ function TaskListRowView({
           {age}
         </Text>
       )}
-      {StatusIcon && <StatusIcon size={12} color={stateColor} />}
+      {StatusIcon && <StatusIcon size={14} color={stateColor} />}
     </View>
   )
 
@@ -562,17 +564,17 @@ function TaskListRowView({
     : uiText('Offline')
   const layoutValues: WorkspaceRowValues | undefined = layout && {
     icon: settled ? undefined : { content: leadingBadge },
-    title: { text: task.title, icon: task.pinned && <Pin size={12} color={colors.muted} /> },
+    title: { text: task.title, icon: task.pinned && <Pin size={14} color={colors.muted} /> },
     status: {
       text: statusLabel,
       time: age,
       label: [statusLabel, age].filter(Boolean).join(' · '),
-      icon: <RowStatusIcon size={12} color={stateColor} />,
+      icon: <RowStatusIcon size={14} color={stateColor} />,
     },
     project: !hideProject || task.bot || general ? { text: projectName } : undefined,
     branch: general
       ? undefined
-      : { text: branchDisplay, icon: <Icon name="changes" size={12} color={colors.muted} /> },
+      : { text: branchDisplay, icon: <Icon name="changes" size={14} color={colors.muted} /> },
     computer: {
       text: executionDevice,
       icon: (
@@ -580,14 +582,14 @@ function TaskListRowView({
           runtimeIcon={owner.runtimeIcon}
           task={task}
           runtimeHost={executionDevice}
-          size={12}
+          size={14}
         />
       ),
     },
     provider: agent
       ? {
           text: providerName,
-          icon: <HarnessIcon provider={agent.provider} harness={agent} size={12} />,
+          icon: <HarnessIcon provider={agent.provider} harness={agent} size={14} />,
         }
       : undefined,
     model: agent?.model ? { text: modelName || agent.model } : undefined,
@@ -599,11 +601,11 @@ function TaskListRowView({
       ? {
           text: String(runningSubagents),
           label: subagentsLabel,
-          icon: <Icon name="bot" size={12} color={colors.muted} />,
+          icon: <Icon name="bot" size={14} color={colors.muted} />,
         }
       : undefined,
     subthreads: subthreadCount
-      ? { text: String(subthreadCount), icon: <Network size={12} color={colors.muted} /> }
+      ? { text: String(subthreadCount), icon: <Network size={14} color={colors.muted} /> }
       : undefined,
     pulls: pulls.length
       ? {
@@ -631,13 +633,13 @@ function TaskListRowView({
       : undefined,
     issues:
       task.workItem?.kind === 'issue'
-        ? { text: task.workItem.id, icon: <Icon name="issues" size={12} color={colors.muted} /> }
+        ? { text: task.workItem.id, icon: <Icon name="issues" size={14} color={colors.muted} /> }
         : undefined,
     time:
       task.updatedAt && Number.isFinite(Date.parse(task.updatedAt))
         ? {
             text: formatTime(new Date(task.updatedAt), { hour: 'numeric', minute: '2-digit' }),
-            icon: <Icon name="history" size={12} color={colors.muted} />,
+            icon: <Icon name="history" size={14} color={colors.muted} />,
           }
         : undefined,
   }
@@ -801,10 +803,10 @@ function TaskListRowView({
             minHeight: settled || layout ? 44 : undefined,
             height: layout ? undefined : settled ? Math.max(44, titleHeight + 12) : openRowHeight,
             alignItems: !layout && comfortable ? 'flex-start' : 'center',
-            paddingVertical: comfortable ? 10 : 6,
+            paddingVertical: comfortable ? 11 : 8,
             paddingLeft: settled ? 0 : comfortable ? 13 : 12,
             paddingRight: 12,
-            gap: settled ? 0 : comfortable ? 11 : 9,
+            gap: settled ? 0 : comfortable ? 11 : 10,
             opacity: pressed ? 0.55 : 1,
           })}
         >
@@ -838,13 +840,14 @@ function TaskListRowView({
                 {subthreadIndicator}
                 {pullIndicators}
                 {general && agent && (
-                  <HarnessIcon provider={agent.provider} harness={agent} size={12} />
+                  <HarnessIcon provider={agent.provider} harness={agent} size={14} />
                 )}
                 {general && showDevice && (
                   <DeviceLabel
                     runtimeIcon={owner.runtimeIcon}
                     task={task}
                     runtimeHost={row.runtimeName}
+                    size={14}
                   />
                 )}
               </View>
@@ -952,7 +955,7 @@ function TaskListRowView({
                       </>
                     )}
                   </View>
-                  {task.pinned && <Pin size={12} color={colors.muted} />}
+                  {task.pinned && <Pin size={14} color={colors.muted} />}
                   {!car && pulls.length > 0 ? (
                     <View
                       ref={pullAnchorElement}
@@ -986,7 +989,7 @@ function TaskListRowView({
                       }}
                     >
                       {!!agent && (
-                        <HarnessIcon provider={agent.provider} harness={agent} size={12} />
+                        <HarnessIcon provider={agent.provider} harness={agent} size={14} />
                       )}
                       {showDevice && !car && (
                         <DeviceLabel

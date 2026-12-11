@@ -193,12 +193,12 @@
     white-space: pre;
   }
   .studio-markdown :is(th, td) {
-    min-width: 7rem;
-    padding: var(--space-2) var(--space-3);
+    padding: 0.625rem 0.875rem;
     border-bottom: 1px solid var(--border-hairline);
     font-size: var(--type-body-ui-size);
     line-height: var(--type-body-ui-line);
     font-variant-numeric: tabular-nums lining-nums;
+    vertical-align: top;
   }
   .studio-markdown tbody tr:last-child td {
     border-bottom: 0;
@@ -250,5 +250,105 @@
     ) {
     list-style-type: none;
     padding-inline-start: 0;
+  }
+
+  /* Refined Markdown tables: single outer card (no nested Streamdown double border or p-2 gap),
+     word-boundary column sizing, top-aligned rows, hairline dividers, and clean inline code pills. */
+  .studio-markdown [data-streamdown='table-wrapper'] {
+    margin-block: 0.875em;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+    border: var(--skin-border-width, 1px) var(--skin-border-style, solid) var(--border-hairline);
+    border-radius: var(--radius-card);
+    background: color-mix(in oklch, var(--surface-inset) 45%, var(--surface-l2-module));
+  }
+  .studio-markdown [data-streamdown='table-wrapper'] > div {
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-gutter: auto;
+  }
+  .studio-markdown [data-streamdown='table'],
+  .studio-markdown table {
+    width: 100%;
+    border-collapse: collapse;
+    border-spacing: 0;
+    table-layout: auto;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  .studio-markdown [data-streamdown='table-header'],
+  .studio-markdown thead {
+    background: color-mix(in oklch, var(--ink-primary) 4.5%, transparent);
+  }
+  .studio-markdown [data-streamdown='table-body'],
+  .studio-markdown tbody {
+    border-top: 0;
+  }
+  .studio-markdown [data-streamdown='table-header-cell'],
+  .studio-markdown th {
+    min-width: 0;
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--border-default);
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 0.75rem;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-align: left;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+  .studio-markdown [data-streamdown='table-cell'],
+  .studio-markdown td {
+    min-width: 0;
+    max-width: 34rem;
+    padding: 0.75rem 0.875rem;
+    border-bottom: 1px solid color-mix(in oklch, var(--border-hairline) 80%, transparent);
+    color: var(--ink-primary);
+    font-size: var(--type-body-ui-size, 0.8125rem);
+    line-height: 1.5;
+    vertical-align: top;
+    text-align: left;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  .studio-markdown :is(th, td):first-child {
+    padding-inline-start: 1rem;
+  }
+  .studio-markdown :is(th, td):last-child {
+    padding-inline-end: 1rem;
+  }
+  .studio-markdown tbody tr:nth-child(even) {
+    background: color-mix(in oklch, var(--ink-primary) 1.6%, transparent);
+  }
+  .studio-markdown tbody tr:hover {
+    background: color-mix(in oklch, var(--ink-primary) 3.2%, transparent);
+  }
+  .studio-markdown tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .studio-markdown td :is(code, [data-streamdown='inline-code']) {
+    display: inline;
+    border: 1px solid color-mix(in oklch, var(--border-hairline) 90%, transparent);
+    border-radius: 0.375rem;
+    padding: 0.1rem 0.375rem;
+    background: color-mix(in oklch, var(--ink-primary) 6.5%, transparent);
+    font-size: 0.86em;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .studio-markdown td strong {
+    color: var(--ink-primary);
+    font-weight: 600;
   }
 }

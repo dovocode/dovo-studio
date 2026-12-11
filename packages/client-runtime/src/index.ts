@@ -54,3 +54,48 @@ export {
   type BotCallReply,
   type BotCallState,
 } from './effects/bot-call.js'
+export {
+  startWedgedStreamProbe,
+  type StreamProbeOutcome,
+  type WedgedStreamProbeOptions,
+} from './effects/wedged-stream-probe.js'
+export {
+  ReadAloudController,
+  markdownToSpeechText,
+  nextDictationState,
+  type DictationTriggerMode,
+  type ReadAloudState,
+} from './effects/read-aloud.js'
+export {
+  BotLastChatMemory,
+  partitionBotSideChats,
+  type BotSideChatEntry,
+} from './effects/bot-view-memory.js'
+export {
+  formatRetryCountdown,
+  normalizeSubtaskEndState,
+  type RetryCountdownInput,
+  type RetryCountdownView,
+  type SubtaskEndState,
+} from './effects/retry-countdown.js'
+export {
+  createLiveAnnouncementQueue,
+  type AriaLivePoliteness,
+  type LiveAnnouncement,
+} from './effects/live-announcements.js'
+export {
+  parseCustomFrontendTarget,
+  CustomFrontendOverrideState,
+  type CustomFrontendTarget,
+} from './effects/custom-frontend-loader.js'
+export {
+  parseMarkdownTable,
+  exportTableAsAlignedText,
+  exportTableAsSvg,
+  type ParsedTableData,
+} from './effects/table-export.js'
+export {
+  ScrollFreezeListOrder,
+  selectNotificationsToAutoClear,
+  type PendingThreadNotification,
+} from './effects/mobile-scroll-freeze.js'

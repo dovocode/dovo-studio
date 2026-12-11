@@ -11,9 +11,9 @@ const mocks = {
 }
 const built = await build({
   stdin: {
-    contents: `import {createRoot} from 'react-dom/client';import {useState,useCallback} from 'react';import {Conversation,ConversationContent,ConversationHistory} from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';
-function Thread({scope}){const[start,setStart]=useState(scope.startsWith('a')?20:0);const[busy,setBusy]=useState(false);const[height,setHeight]=useState(0);const[active,setActive]=useState(true);window.showThread=setActive;window.grow=()=>setHeight(400);const load=useCallback(()=>{window.loads++;setBusy(true);setTimeout(()=>{setStart(0);setBusy(false)},window.delay??20)},[]);return <Conversation style={{height:500,display:active?'flex':'none',flexDirection:'column'}}><ConversationHistory active={active} positionKey={scope} hasEarlier={start>0} loadingEarlier={busy} onLoadEarlier={start>0&&!busy?load:undefined}><ConversationContent data-content style={{display:'flex',flexDirection:'column',padding:0}}>{busy&&<span>Loading earlier</span>}{Array.from({length:40-start},(_,i)=>start+i).map(i=><section data-conversation-anchor id={scope+'-row-'+i} key={i} style={{height:100+i*3,flexShrink:0}}>Row {i}</section>)}<div style={{height,flexShrink:0}}/></ConversationContent></ConversationHistory></Conversation>}
-function App(){const[scope,setScope]=useState('a-token1');window.openThread=setScope;return <Thread key={scope} scope={scope}/>};window.loads=0;createRoot(document.getElementById('app')).render(<App/>);`,
+    contents: `import {createRoot} from 'react-dom/client';import {Activity,useState,useCallback} from 'react';import {Conversation,ConversationContent,ConversationHistory} from '${root}packages/studio-ui/src/components/ai-elements/conversation.tsx';
+function Thread({scope,initialCount,idPrefix='row-'}){const[start,setStart]=useState(initialCount!==undefined?40-initialCount:scope.startsWith('a')?20:0);const[busy,setBusy]=useState(false);const[height,setHeight]=useState(0);const[active,setActive]=useState(true);window.showThread=setActive;window.grow=()=>setHeight(400);const load=useCallback(()=>{window.loads++;setBusy(true);setTimeout(()=>{setStart(0);setBusy(false)},window.delay??20)},[]);return <Conversation style={{height:500,display:active?'flex':'none',flexDirection:'column'}}><ConversationHistory active={active} positionKey={scope} hasEarlier={start>0} loadingEarlier={busy} onLoadEarlier={start>0&&!busy?load:undefined}><ConversationContent data-content style={{display:'flex',flexDirection:'column',padding:0}}>{busy&&<span>Loading earlier</span>}{Array.from({length:40-start},(_,i)=>start+i).map(i=><section data-conversation-anchor id={scope+'-'+idPrefix+i} key={i} style={{height:100+i*3,flexShrink:0}}>Row {i}</section>)}<div style={{height,flexShrink:0}}/></ConversationContent></ConversationHistory></Conversation>}
+function App(){const[view,setView]=useState({scope:'a-token1',instance:0,initialCount:undefined,idPrefix:'row-',activityMode:null});window.openThread=(scope,opts={})=>setView(current=>({scope,instance:current.instance+1,initialCount:opts.initialCount,idPrefix:opts.idPrefix??'row-',activityMode:opts.activityMode??null}));if(view.activityMode){return <Activity mode={view.activityMode}><div style={{height:500,display:'flex',flexDirection:'column'}}><Thread scope={view.scope}/></div></Activity>;}return <Thread key={view.scope+':'+view.instance} scope={view.scope} initialCount={view.initialCount} idPrefix={view.idPrefix}/>};window.loads=0;createRoot(document.getElementById('app')).render(<App/>);`,
     resolveDir: root + 'packages/studio-ui',
     loader: 'tsx',
   },
@@ -141,9 +141,137 @@ try {
     ) > 30,
     'a new gesture wins over the remembered anchor',
   )
+  // Stray upward trackpad momentum while a reopened thread is still hidden cannot leave it at top.
+  await page.evaluate(() => {
+    window.delay = 20
+    const origRAF = window.requestAnimationFrame.bind(window)
+    const queue = []
+    let hold = true
+    window.requestAnimationFrame = (cb) => {
+      if (hold) {
+        queue.push(cb)
+        return queue.length
+      }
+      return origRAF(cb)
+    }
+    window.releaseReopenFrames = () => {
+      hold = false
+      window.requestAnimationFrame = origRAF
+      for (const cb of queue.splice(0)) origRAF(cb)
+    }
+    window.openThread('wheel-reopen')
+  })
+  await page.waitForSelector('#wheel-reopen-row-39', { state: 'attached' })
+  await page.evaluate(() => {
+    const el = document.querySelector('[role=log] > div')
+    el.scrollTop = 0
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }))
+    window.releaseReopenFrames()
+  })
+  await page.waitForFunction(() => {
+    const e = document.querySelector('[role=log] > div')
+    const c = document.querySelector('[data-content]')
+    return (
+      e &&
+      c &&
+      getComputedStyle(c).visibility === 'visible' &&
+      e.scrollHeight - e.clientHeight - e.scrollTop < 3
+    )
+  })
+  // Following a short thread that expands >80px right before unmount cannot poison readingPositions with scrollOffset 0.
+  await page.evaluate(() => window.openThread('short-grow', { initialCount: 1 }))
+  await page.waitForSelector('#short-grow-row-39')
+  await page.waitForFunction(
+    () => getComputedStyle(document.querySelector('[data-content]')).visibility === 'visible',
+  )
+  await page.evaluate(() => {
+    const content = document.querySelector('[data-content]')
+    const spacer = document.createElement('div')
+    spacer.style.height = '1200px'
+    spacer.style.flexShrink = '0'
+    content.append(spacer)
+    window.openThread('b-token1')
+  })
+  await page.waitForSelector('#b-token1-row-39')
+  await page.evaluate(() => window.openThread('short-grow', { initialCount: 40 }))
+  await page.waitForSelector('#short-grow-row-39')
+  await page.waitForFunction(() => {
+    const e = document.querySelector('[role=log] > div')
+    const c = document.querySelector('[data-content]')
+    return (
+      e &&
+      c &&
+      getComputedStyle(c).visibility === 'visible' &&
+      e.scrollHeight - e.clientHeight - e.scrollTop < 3
+    )
+  })
+  // A saved anchor that no longer exists after paging earlier history returns to latest instead of top.
+  await page.evaluate(() => window.openThread('a-regroup', { initialCount: 20, idPrefix: 'old-' }))
+  await page.waitForSelector('#a-regroup-old-39')
+  await page.waitForFunction(() => {
+    const e = document.querySelector('[role=log] > div')
+    const c = document.querySelector('[data-content]')
+    return (
+      e &&
+      c &&
+      getComputedStyle(c).visibility === 'visible' &&
+      e.scrollHeight - e.clientHeight - e.scrollTop < 3
+    )
+  })
+  await page.waitForTimeout(40)
+  await scroller.dispatchEvent('wheel', { deltaY: -40 })
+  await scroller.evaluate((e) => {
+    e.scrollTop = 900
+    e.dispatchEvent(new Event('scroll'))
+  })
+  await page.waitForTimeout(50)
+  await page.evaluate(() => window.openThread('b-token1'))
+  await page.waitForSelector('#b-token1-row-39')
+  await page.evaluate(() => window.openThread('a-regroup', { initialCount: 20, idPrefix: 'new-' }))
+  await page.waitForSelector('#a-regroup-new-0')
+  await page.waitForFunction(() => {
+    const e = document.querySelector('[role=log] > div')
+    const c = document.querySelector('[data-content]')
+    return (
+      e &&
+      c &&
+      getComputedStyle(c).visibility === 'visible' &&
+      e.scrollHeight - e.clientHeight - e.scrollTop < 3
+    )
+  })
+  // React <Activity> hide/show preserves a scrolled-up reading position without jumping to bottom.
+  await page.evaluate(() => window.openThread('activity-tab', { activityMode: 'visible' }))
+  await page.waitForSelector('#activity-tab-row-39')
+  await page.waitForFunction(() => {
+    const e = document.querySelector('[role=log] > div')
+    const c = document.querySelector('[data-content]')
+    return (
+      e &&
+      c &&
+      getComputedStyle(c).visibility === 'visible' &&
+      e.scrollHeight - e.clientHeight - e.scrollTop < 3
+    )
+  })
+  await page.waitForTimeout(40)
+  await scroller.dispatchEvent('wheel', { deltaY: -40 })
+  await scroller.evaluate((e) => {
+    e.scrollTop = 1800
+    e.dispatchEvent(new Event('scroll'))
+  })
+  await page.waitForTimeout(80)
+  await page.evaluate(() => window.openThread('activity-tab', { activityMode: 'hidden' }))
+  await page.waitForTimeout(50)
+  await page.evaluate(() => window.openThread('activity-tab', { activityMode: 'visible' }))
+  await page.waitForFunction(
+    () => getComputedStyle(document.querySelector('[data-content]')).visibility === 'visible',
+  )
+  assert.ok(
+    Math.abs((await scroller.evaluate((e) => e.scrollTop)) - 1800) < 5,
+    'Activity reopen preserves an intentionally scrolled reading position',
+  )
   assert.deepEqual(errors, [])
   console.log(
-    'Reading-position browser checks passed: missing history, measured anchor, streaming, credential isolation and interruption.',
+    'Reading-position browser checks passed: missing history, measured anchor, streaming, credential isolation, interruption, reopen wheel, short growth, regrouped anchor and Activity tab restore.',
   )
 } finally {
   await browser.close()

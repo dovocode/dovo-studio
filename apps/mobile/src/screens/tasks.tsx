@@ -636,9 +636,9 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           style={({ pressed }) => ({
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 6,
-            minHeight: 34,
-            paddingVertical: 6,
+            gap: 7,
+            minHeight: 38,
+            paddingVertical: 7,
             paddingHorizontal: 8,
             borderRadius: 8,
             opacity: pressed ? 0.65 : 1,
@@ -646,15 +646,15 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         >
           <Icon
             name={collapsed.has(sectionKey(item.key)) ? 'next' : 'down'}
-            size={11}
+            size={13}
             color={colors.muted}
           />
           {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(item.key) && (
             <View
               style={{
-                width: 6,
-                height: 6,
-                borderRadius: 3,
+                width: 7,
+                height: 7,
+                borderRadius: 3.5,
                 backgroundColor: dotColor,
               }}
             />
@@ -665,8 +665,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
               styles.muted,
               {
                 flexShrink: 1,
-                fontSize: 12,
-                lineHeight: 16,
+                fontSize: 14,
+                lineHeight: 19,
                 fontWeight: '500',
               },
             ]}
@@ -677,10 +677,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             style={[
               styles.muted,
               {
-                fontSize: 11.5,
-                lineHeight: 16,
+                fontSize: 13,
+                lineHeight: 19,
                 fontWeight: '500',
-                opacity: highContrast ? 1 : 0.65,
+                opacity: highContrast ? 1 : 0.72,
                 fontVariant: ['tabular-nums'],
               },
             ]}
@@ -934,7 +934,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             backgroundColor: colors.background,
           }}
         >
-          <Text style={[styles.muted, { flex: 1, fontSize: 12 }]}>
+          <Text style={[styles.muted, { flex: 1, fontSize: 14 }]}>
             <InterfaceText values={{ value0: selected.size }}>{'{value0} selected'}</InterfaceText>
           </Text>
           {(archived

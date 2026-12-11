@@ -809,3 +809,147 @@ it.each([
   expect(page.items[0]?.state).toBe('Custom status')
   expect(page.items[0]?.statusCategory).toBe(category)
 })
+
+it('preserves rich Markdown structure (headings, checklists, panels, tables, mentions, links) when ADF contains Jira extensions', async () => {
+  const richDoc = {
+    type: 'doc',
+    version: 1,
+    content: [
+      {
+        type: 'heading',
+        attrs: { level: 2 },
+        content: [{ type: 'text', text: 'Acceptance criteria' }],
+      },
+      {
+        type: 'panel',
+        attrs: { panelType: 'info' },
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Owner: ' },
+              { type: 'mention', attrs: { id: 'u1', text: '@Dominic' } },
+              { type: 'text', text: ' ' },
+              { type: 'status', attrs: { text: 'READY', color: 'green', localId: 's1' } },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'taskList',
+        attrs: { localId: 't1' },
+        content: [
+          {
+            type: 'taskItem',
+            attrs: { localId: 'i1', state: 'DONE' },
+            content: [{ type: 'text', text: 'Wire API' }],
+          },
+          {
+            type: 'taskItem',
+            attrs: { localId: 'i2', state: 'TODO' },
+            content: [
+              {
+                type: 'text',
+                text: 'Check docs',
+                marks: [{ type: 'link', attrs: { href: 'https://example.com/docs' } }],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'table',
+        content: [
+          {
+            type: 'tableRow',
+            content: [
+              {
+                type: 'tableHeader',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Field' }] }],
+              },
+              {
+                type: 'tableHeader',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Value' }] }],
+              },
+            ],
+          },
+          {
+            type: 'tableRow',
+            content: [
+              {
+                type: 'tableCell',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Latency' }] }],
+              },
+              {
+                type: 'tableCell',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: '< 500ms' }] }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  const run = vi
+    .fn<typeof runForgeCli>()
+    .mockResolvedValueOnce(auth)
+    .mockResolvedValueOnce(JSON.stringify(project))
+    .mockResolvedValueOnce(
+      JSON.stringify({ ...raw, fields: { ...raw.fields, description: richDoc } }),
+    )
+  const detail = await new JiraWork('acli', binding, readContext(run)).issue(raw.key)
+  expect(detail.issue.body).toContain('## Acceptance criteria')
+  expect(detail.issue.body).toContain('> **INFO:** Owner: @Dominic READY')
+  expect(detail.issue.body).toContain('- [x] Wire API')
+  expect(detail.issue.body).toContain('- [ ] [Check docs](https://example.com/docs)')
+  expect(detail.issue.body).toContain('| Field | Value |')
+  expect(detail.issue.body).toContain('| Latency | < 500ms |')
+  expect(detail.issue.bodyNotice).toContain('rich content')
+})
+
+it('handles Go null slices, nullable fields, unknown board types, and unreadable CLI JSON gracefully', async () => {
+  const runNullSearch = vi
+    .fn<typeof runForgeCli>()
+    .mockResolvedValueOnce(auth)
+    .mockResolvedValueOnce(JSON.stringify(project))
+    .mockResolvedValueOnce('null')
+  const emptyPage = await new JiraWork('acli', binding, readContext(runNullSearch)).issues('open')
+  expect(emptyPage.items).toEqual([])
+
+  const boardsResponse = JSON.stringify({
+    values: [{ id: 201, name: 'Team-managed', type: 'agility' }],
+  })
+  const runBoards = vi
+    .fn<typeof runForgeCli>()
+    .mockResolvedValueOnce(auth)
+    .mockResolvedValueOnce(JSON.stringify(project))
+    .mockResolvedValueOnce(boardsResponse)
+    .mockResolvedValueOnce(boardsResponse)
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        sprints: [
+          {
+            id: 301,
+            name: 'Sprint 1',
+            state: 'active',
+            goal: null,
+            startDate: null,
+            endDate: null,
+          },
+        ],
+      }),
+    )
+  const jira = new JiraWork('acli', binding, readContext(runBoards))
+  const boards = await jira.boards()
+  expect(boards.boards).toEqual([{ id: '201', name: 'Team-managed', type: 'simple' }])
+  const sprints = await jira.sprints('201')
+  expect(sprints.sprints).toEqual([{ id: '301', name: 'Sprint 1', state: 'active' }])
+
+  const runBadJson = vi
+    .fn<typeof runForgeCli>()
+    .mockResolvedValueOnce(auth)
+    .mockResolvedValueOnce('not json output')
+  await expect(new JiraWork('acli', binding, readContext(runBadJson)).verify()).rejects.toThrow(
+    'unreadable response',
+  )
+})

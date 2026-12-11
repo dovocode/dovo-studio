@@ -284,6 +284,15 @@ export class McpOAuth {
     return new StoredProvider(this, key, target, saved.connectionId)
   }
 
+  /** Return the stored bearer access token for an OAuth-connected HTTP MCP server, if available. */
+  accessToken(server: Pick<McpOAuthServer, 'name' | 'url'>): string | undefined {
+    const saved = this.read(mcpOAuthKey(server))
+    if (!saved?.tokens || saved.needsSignIn) return undefined
+    const tokens =
+      typeof saved.tokens === 'object' ? (saved.tokens as { access_token?: unknown }) : undefined
+    return typeof tokens?.access_token === 'string' ? tokens.access_token : undefined
+  }
+
   connectionId(server: McpServer) {
     if (!server.oauth || server.transport !== 'http') return undefined
     const saved = this.read(mcpOAuthKey(server))

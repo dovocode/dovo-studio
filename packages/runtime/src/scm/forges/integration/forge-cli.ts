@@ -53,6 +53,29 @@ export async function runForgeCliText(
 export function forgeCliLabel(executable: string, args: readonly string[]) {
   return [basename(executable), ...args.slice(0, 3).filter((arg) => !arg.startsWith('-'))].join(' ')
 }
+/** Map safe, non-secret CLI error categories from stderr into actionable messages. */
+function classifyCliFailure(stderr: string) {
+  const text = stderr.trim()
+  if (
+    /401|unauthorized|not authenticated|not logged in|token.*expired|invalid.*credentials/i.test(
+      text,
+    )
+  )
+    return 'Authentication failed or expired. Sign in again on the runtime host, then refresh.'
+  if (/403|forbidden|permission denied|do not have permission/i.test(text))
+    return 'Permission denied by the remote server. Check your account access for this project.'
+  if (/404|not found|does not exist/i.test(text))
+    return 'The requested item or project was not found on the remote server.'
+  if (/429|rate limit|too many requests/i.test(text))
+    return 'The remote API rate-limited this request. Wait a moment and retry.'
+  if (/invalid jql|field .* does not exist|error in the jql/i.test(text))
+    return 'Jira rejected the filter query (a field or value may not exist in this project). Clear or adjust the active filter.'
+  if (/transition|status .* not valid|cannot transition/i.test(text))
+    return 'Jira rejected that status change. Check the exact workflow status name allowed for this issue.'
+  if (/enotfound|econnrefused|etimedout|network is unreachable|no such host|dial tcp/i.test(text))
+    return 'Could not reach the remote server from the runtime host. Check network connectivity and try again.'
+  return 'The source control CLI rejected the request. Check host, login, permissions and submitted fields. Refresh before retrying a write.'
+}
 function captureCliOutput(
   executable: string,
   args: string[],
@@ -128,10 +151,7 @@ function captureCliOutput(
       finish(
         code === 0
           ? undefined
-          : new HttpError(
-              502,
-              'The source control CLI rejected the request. Check host, login, permissions and submitted fields. Refresh before retrying a write.',
-            ),
+          : new HttpError(502, classifyCliFailure(Buffer.concat(errors).toString('utf8'))),
       ),
     )
     child.stdin.end(input)

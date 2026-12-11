@@ -2,7 +2,13 @@ import { useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runClientEffect } from '@dovo/client-runtime'
-import { botResultSchema, botWakeupPresets, type BotWakeup, type Task } from '@dovo/protocol'
+import {
+  botResultSchema,
+  botWakeupPresets,
+  inferBotAutoWakeChecks,
+  type BotWakeup,
+  type Task,
+} from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
@@ -27,6 +33,32 @@ export function BotWakeupsSection({ task }: { task: Task }) {
   const wakeups = task.bot?.wakeups ?? []
   const paused = task.bot?.state === 'paused'
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const suggestedChecks = task.bot
+    ? inferBotAutoWakeChecks({
+        botTitle: task.title,
+        role: task.bot.role,
+        responsibilities: task.bot.responsibilities,
+        instructions: task.harness?.instructions,
+        focus: task.bot.lookAround?.focus,
+        mcpServers: (task.bot.resources?.mcpServers ?? [])
+          .filter((srv) => srv.enabled)
+          .map((srv) => ({
+            name: srv.name,
+            transport: srv.transport,
+            target: srv.transport === 'http' ? srv.url : srv.command,
+          })),
+        skills: (task.bot.resources?.skills ?? [])
+          .filter((skill) => skill.enabled)
+          .map((skill) => ({ name: skill.name, description: skill.description })),
+        connectors: [],
+        host: snapshot?.hostResources
+          ? {
+              pressure: snapshot.hostResources.pressure,
+              reasons: snapshot.hostResources.reasons,
+            }
+          : undefined,
+      })
+    : []
 
   const schedule = () => {
     const chosen = botWakeupPresets.find((item) => item.id === presetId)
@@ -141,6 +173,38 @@ export function BotWakeupsSection({ task }: { task: Task }) {
             </Text>
           )}
           {!!notice && <Text style={styles.muted}>{notice}</Text>}
+          {suggestedChecks.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {suggestedChecks.slice(0, 6).map((check) => (
+                <Pressable
+                  key={check.id}
+                  accessibilityRole="button"
+                  disabled={!connected || busy}
+                  onPress={() => {
+                    setLabel(check.label)
+                    setPrompt(check.promptHint)
+                    setPresetId('custom')
+                    setCustomCron(check.suggestedSchedule)
+                    setAdding(true)
+                  }}
+                  style={{
+                    minHeight: 36,
+                    paddingHorizontal: 12,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={styles.muted}>+ {check.label}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           {adding && (
             <View style={[styles.card, { gap: 10 }]}>
               <ScrollView

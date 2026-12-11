@@ -99,8 +99,20 @@ import { SecureInputs } from './agent-tools/secure-input.js'
 import { Tasks } from './agents/tasks/tasks.js'
 import { Jobs } from './jobs/jobs.js'
 import { BotWakeups } from './jobs/bot-wakeups.js'
+import { resolveBotAutoWakeContext } from './agents/tasks/bot-auto-wake-context.js'
 import { BotItemStore } from './storage/bot-items.js'
 import { BotSuggestionStore } from './storage/bot-suggestions.js'
+import { McpGatewayStore } from './mcp-oauth/gateway.js'
+import { HostResourceMonitor } from './diagnostics/host-resources.js'
+import { ThreadGroupStore } from './storage/thread-groups.js'
+import { SessionGrantStore } from './agents/execution/session-grants.js'
+import { GuestShareStore } from './storage/guest-shares.js'
+import { AgentFeedbackStore } from './storage/agent-feedback.js'
+import { applyRuntimeOomProtection } from './diagnostics/oom-protect.js'
+import { TerminalAccountFailoverCoordinator } from './terminal/account-failover.js'
+import { OutputSecretScrubber } from './agents/execution/secret-scrubber.js'
+import { BrowserTakeoverRegistry } from './previews/browser-takeover.js'
+import { WarmCacheCompactionCoordinator } from './agents/tasks/warm-cache-compaction.js'
 import { BrowserCookieImportStore } from './previews/browser-cookie-import.js'
 import { LineAttributionStore } from './scm/reviews/line-attribution.js'
 import { BotRoomStore } from './storage/bot-rooms.js'
@@ -230,7 +242,11 @@ export function createServices(
           .catch((error) => console.warn('Revoked device preview cleanup failed', error))
       },
       (id, name) => {
-        activity.add('pairing', id, `Device paired · ${name}`)
+        activity.add('pairing', id, `New device signed in · ${name}`, {
+          alert: 'new-device-signin',
+          deviceId: id,
+          deviceName: name,
+        })
       },
     ),
     pairing = new Pairing(devices),
@@ -442,14 +458,48 @@ export function createServices(
   tasks.workerLimit = () =>
     Math.max(2, preferences.get().maxConcurrentWorkers || automaticWorkerLimit())
   const botMemoryReview = new BotMemoryReview(db, { store, memory, titles, tasks, activity })
-  const botWakeups = new BotWakeups({ store, tasks, activity })
   const botItems = new BotItemStore(db)
   const botSuggestions = new BotSuggestionStore(db)
+  const mcpGateway = new McpGatewayStore(db)
+  const hostResources = new HostResourceMonitor(
+    !db.name || db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name)),
+  )
+  const threadGroups = new ThreadGroupStore(db)
+  const sessionGrants = new SessionGrantStore()
+  const guestShares = new GuestShareStore(db)
+  const agentFeedback = new AgentFeedbackStore(db)
+  if (preferences.get().oomProtectRuntime) {
+    applyRuntimeOomProtection()
+  }
+  const terminalFailover = new TerminalAccountFailoverCoordinator()
+  const secretScrubber = new OutputSecretScrubber()
+  const browserTakeover = new BrowserTakeoverRegistry()
+  const warmCacheCompaction = new WarmCacheCompactionCoordinator()
   const browserCookieImports = new BrowserCookieImportStore(db)
   const lineAttributions = new LineAttributionStore(db)
   const botRooms = new BotRoomStore(db)
   const externalTrust = new ExternalTrustAndConnectorStore(db)
   const localConnectors = new LocalConnectorManager(db)
+  const botWakeups = new BotWakeups({
+    store,
+    tasks,
+    activity,
+    resolveContext: (botId) => {
+      const botTask = store.get().tasks.find((item) => item.id === botId)
+      if (!botTask?.bot || botTask.archivedAt) return undefined
+      return resolveBotAutoWakeContext(
+        {
+          store,
+          mcpGateway,
+          localConnectors,
+          botSuggestions,
+          hostResources,
+          preferences,
+        },
+        botTask,
+      )
+    },
+  })
   const externalSecrets = new ExternalSecretResolver()
   agents.setExternalSecretResolver(externalSecrets)
   const mcpSkillsDiscovery = new McpSkillsDiscoveryStore(db)
@@ -868,6 +918,16 @@ export function createServices(
     botWakeups,
     botItems,
     botSuggestions,
+    mcpGateway,
+    hostResources,
+    threadGroups,
+    sessionGrants,
+    guestShares,
+    agentFeedback,
+    terminalFailover,
+    secretScrubber,
+    browserTakeover,
+    warmCacheCompaction,
     browserCookieImports,
     lineAttributions,
     botRooms,
@@ -1055,6 +1115,16 @@ export interface Services {
   botWakeups: BotWakeups
   botItems: BotItemStore
   botSuggestions: BotSuggestionStore
+  mcpGateway: McpGatewayStore
+  hostResources: HostResourceMonitor
+  threadGroups: ThreadGroupStore
+  sessionGrants: SessionGrantStore
+  guestShares: GuestShareStore
+  agentFeedback: AgentFeedbackStore
+  terminalFailover: TerminalAccountFailoverCoordinator
+  secretScrubber: OutputSecretScrubber
+  browserTakeover: BrowserTakeoverRegistry
+  warmCacheCompaction: WarmCacheCompactionCoordinator
   browserCookieImports: BrowserCookieImportStore
   lineAttributions: LineAttributionStore
   botRooms: BotRoomStore
