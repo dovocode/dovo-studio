@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, View, type TextStyle, type ViewStyle } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { FlowCard, FlowDiagram, FlowNodeTone } from '@dovo/protocol'
 import { Text } from './text'
@@ -34,7 +34,7 @@ function FlowStepCard({ card }: { card: FlowCard }) {
         {
           backgroundColor: colors.elevated,
           borderColor: colors.border,
-          borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
+          borderWidth: highContrast ? 1 : 0.5,
         },
       ]}
     >
@@ -69,7 +69,7 @@ export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; s
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
+          borderWidth: highContrast ? 1 : 0.5,
         },
       ]}
     >
@@ -145,7 +145,26 @@ export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; s
   )
 }
 
-const styles = StyleSheet.create({
+const styles: {
+  container: ViewStyle
+  headerRow: ViewStyle
+  diagramTitle: TextStyle
+  toggleBtn: ViewStyle
+  toggleText: TextStyle
+  steps: ViewStyle
+  connector: ViewStyle
+  arrow: TextStyle
+  connectorLabel: TextStyle
+  branchRow: ViewStyle
+  branchCell: ViewStyle
+  card: ViewStyle
+  badge: ViewStyle
+  badgeText: TextStyle
+  cardTitle: TextStyle
+  cardSubtitle: TextStyle
+  sourceBox: ViewStyle
+  sourceText: TextStyle
+} = {
   container: {
     borderRadius: 16,
     padding: 12,
@@ -190,7 +209,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 0.5,
     overflow: 'hidden',
   },
   branchRow: {
@@ -211,7 +230,7 @@ const styles = StyleSheet.create({
   },
   badge: {
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 0.5,
     paddingHorizontal: 8,
     paddingVertical: 1,
     marginBottom: 4,
@@ -236,7 +255,7 @@ const styles = StyleSheet.create({
   },
   sourceBox: {
     borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 0.5,
     padding: 10,
   },
   sourceText: {
@@ -244,4 +263,4 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     lineHeight: 18,
   },
-})
+}

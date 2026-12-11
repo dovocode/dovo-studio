@@ -242,7 +242,7 @@ export function createServices(
           .catch((error) => console.warn('Revoked device preview cleanup failed', error))
       },
       (id, name) => {
-        activity.add('pairing', id, `New device signed in · ${name}`, {
+        activity.add('pairing', id, `Device paired · ${name}`, {
           alert: 'new-device-signin',
           deviceId: id,
           deviceName: name,

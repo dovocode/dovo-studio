@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Image, Linking, Pressable, StyleSheet, View } from 'react-native'
+import * as ReactNative from 'react-native'
+import { Pressable, View, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import { SvgXml } from 'react-native-svg'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { RichCardItem, RichCardList, SafeSvgDiagram } from '@dovo/protocol'
+import { openAppLink } from './open-link'
 import { Text } from './text'
 import { useTheme } from '../theme'
 
@@ -23,7 +25,7 @@ export function MobileSvgDiagram({ diagram, source }: { diagram: SafeSvgDiagram;
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
+          borderWidth: highContrast ? 1 : 0.5,
         },
       ]}
       onLayout={(event) => {
@@ -72,10 +74,11 @@ export function MobileSvgDiagram({ diagram, source }: { diagram: SafeSvgDiagram;
 function MobileRichCardRow({ item, showDivider }: { item: RichCardItem; showDivider: boolean }) {
   const { colors } = useTheme()
   const [imageError, setImageError] = useState(false)
-  const hasImage = Boolean(item.image && !imageError)
+  const NativeImage = ReactNative.Image
+  const hasImage = Boolean(item.image && !imageError && NativeImage)
 
   const openUrl = (url?: string) => {
-    if (url) void Linking.openURL(url)
+    if (url) void openAppLink(url, true)
   }
 
   return (
@@ -84,7 +87,7 @@ function MobileRichCardRow({ item, showDivider }: { item: RichCardItem; showDivi
         styles.cardRow,
         showDivider && {
           borderTopColor: colors.border,
-          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopWidth: 0.5,
         },
       ]}
     >
@@ -97,8 +100,8 @@ function MobileRichCardRow({ item, showDivider }: { item: RichCardItem; showDivi
           },
         ]}
       >
-        {hasImage ? (
-          <Image
+        {hasImage && NativeImage ? (
+          <NativeImage
             source={{ uri: item.image }}
             accessibilityLabel={item.title}
             resizeMode="contain"
@@ -181,7 +184,31 @@ export function MobileRichCardList({ list }: { list: RichCardList }) {
   )
 }
 
-const styles = StyleSheet.create({
+const styles: {
+  svgContainer: ViewStyle
+  svgHeader: ViewStyle
+  toggleText: TextStyle
+  svgCanvas: ViewStyle
+  svgCaption: TextStyle
+  sourceBox: ViewStyle
+  sourceText: TextStyle
+  listContainer: ViewStyle
+  listTitle: TextStyle
+  cardRow: ViewStyle
+  thumb: ViewStyle
+  thumbImage: ImageStyle
+  thumbPlaceholder: TextStyle
+  cardBody: ViewStyle
+  cardTitle: TextStyle
+  cardTitleLink: TextStyle
+  cardPrice: TextStyle
+  cardSource: TextStyle
+  cardDescription: TextStyle
+  specsList: ViewStyle
+  specLine: TextStyle
+  ctaRow: ViewStyle
+  ctaText: TextStyle
+} = {
   svgContainer: {
     borderRadius: 16,
     padding: 12,
@@ -207,7 +234,7 @@ const styles = StyleSheet.create({
   },
   sourceBox: {
     borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 0.5,
     padding: 10,
   },
   sourceText: {
@@ -235,7 +262,7 @@ const styles = StyleSheet.create({
     width: 84,
     height: 84,
     borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 0.5,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 6,
@@ -290,4 +317,4 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '500',
   },
-})
+}

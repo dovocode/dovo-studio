@@ -85,14 +85,11 @@ function BotWorkControls({
       })}
     >
       <Icon name={name} size={16} color={colors.muted} />
-      {!!label && (
-        <Text style={{ fontSize: 14.5, lineHeight: 19, fontWeight: '600' }}>{label}</Text>
-      )}
+      {!!label && <Text style={{ fontSize: 14.5, fontWeight: '600' }}>{label}</Text>}
       {count !== undefined && (
         <Text
           style={{
             fontSize: 13.5,
-            lineHeight: 18,
             color: colors.accent,
             fontWeight: '600',
             fontVariant: ['tabular-nums'],
@@ -152,13 +149,7 @@ function BotWorkControls({
         )}
       </View>
       {(!!status || !connected || !!work.offlineWorkers) && (
-        <Text
-          style={[
-            styles.muted,
-            { fontSize: 13.5, lineHeight: 18 },
-            work.failed ? styles.error : undefined,
-          ]}
-        >
+        <Text style={[styles.muted, { fontSize: 13.5 }, work.failed ? styles.error : undefined]}>
           {[
             status,
             work.offlineWorkers ? `${work.offlineWorkers} ${uiText('offline')}` : '',
