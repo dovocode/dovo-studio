@@ -55,7 +55,7 @@ write(
 contextBridge.exposeInMainWorld('bridge', {
   browser: (command) => ipcRenderer.invoke('preview:browser', command),
   settingsRead: () => ipcRenderer.sendSync('app:settings-read'),
-  settingsWritten: () => ipcRenderer.send('app:settings-write', '{}'),
+  settingsWritten: (value = '{}') => ipcRenderer.send('app:settings-write', value),
 })
 `,
 )
@@ -910,8 +910,9 @@ app.whenReady().then(async () => {
     assert.equal(page('/source', WORK).isBeingCaptured(), false)
     await show('studio:browser:requester', '/requester', 'work')
     await approve()
-    writeFileSync(process.env.DOVO_SETTINGS_PATH!, JSON.stringify({ app: { browserWorkspaceEnabled: false } }))
-    await studio.webContents.executeJavaScript('window.bridge.settingsWritten()')
+    await studio.webContents.executeJavaScript(
+      'window.bridge.settingsWritten(JSON.stringify({ browserWorkspaceEnabled: false }))',
+    )
     for (let attempt = 0; attempt < 40 && page('/source', WORK); attempt++) await wait(100)
     assert.equal(page('/source', WORK), undefined, 'Turning Browser off closes shared pages.')
     const status = await call({ action: 'media-status', key: 'studio-media' })
