@@ -215,7 +215,7 @@ patchedDependencies:
   app-builder-lib@26.18.0: 84f7d086221e850cdb2fab68e51db6b551c6d94c217c7033b9328c73a846ddcf
   braces@3.0.3: de064a4d75e634c66eb99d727b5ba9bf2034053a255d342706578a7e2894abea
   electron-chrome-extensions@4.10.0: 50c22479f72e1e33a70ade66fecf16c6b068e65e9fa2ada7368988206fa531ae
-  expo-libghostty@0.8.1: 654fcf73ca6ef3a9a7dc8bb2dcd9d8d4b4d275fb1a14e6f265bb82d1fa83a2e1
+  expo-libghostty@0.8.1: 7adf66813a343180c8a6ffbc9a5efd49b8479bfba01bbd40f5ab72a88121947b
   expo-modules-autolinking@58.1.0: ad6bc6b2ca4f96b5a82d1f3669da9619293b758dafa948c548249f92c7094be0
   expo-modules-core@58.1.0: c41cef580259e34e5c6c2fd67e018aa6e201341b179eab4c6a85a5ed83086f0e
   expo-network@58.0.5: 03c842fbdf47e4897511525d4d0bca17232bdb3565c4579bcaa7a4f796de1cd9
@@ -1585,7 +1585,7 @@ importers:
         version: 58.0.25(0a9b0b22ef4f106b419eace950907c80)
       expo-libghostty:
         specifier: 0.8.1
-        version: 0.8.1(patch_hash=654fcf73ca6ef3a9a7dc8bb2dcd9d8d4b4d275fb1a14e6f265bb82d1fa83a2e1)(expo@58.0.25)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
+        version: 0.8.1(patch_hash=7adf66813a343180c8a6ffbc9a5efd49b8479bfba01bbd40f5ab72a88121947b)(expo@58.0.25)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
       ghostty-web:
         specifier: 0.4.0
         version: 0.4.0(patch_hash=5e5b87535821fd4454a1a68fed7e71c3fdf6d12c79539f331a0d5392ffa60c3a)
@@ -15887,7 +15887,7 @@ snapshots:
       expo: 58.0.25(0a9b0b22ef4f106b419eace950907c80)
       react: 19.3.1
 
-  expo-libghostty@0.8.1(patch_hash=654fcf73ca6ef3a9a7dc8bb2dcd9d8d4b4d275fb1a14e6f265bb82d1fa83a2e1)(expo@58.0.25)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
+  expo-libghostty@0.8.1(patch_hash=7adf66813a343180c8a6ffbc9a5efd49b8479bfba01bbd40f5ab72a88121947b)(expo@58.0.25)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.1)(supports-color@8.1.1))(react@19.3.1):
     dependencies:
       expo: 58.0.25(0a9b0b22ef4f106b419eace950907c80)
       react: 19.3.1
