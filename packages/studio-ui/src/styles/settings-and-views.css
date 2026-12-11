@@ -935,7 +935,8 @@
   }
 
   /* Thread row typography & structure */
-  .studio-task-sidebar .studio-thread-card:not([data-compact]) {
+  .studio-task-sidebar .studio-thread-card:not([data-compact]),
+  .studio-media-thread-list .studio-thread-card:not([data-compact]) {
     min-height: var(--space-11, 44px);
     padding-block: var(--space-1_5);
     column-gap: var(--space-2);

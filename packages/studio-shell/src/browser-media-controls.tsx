@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Effect } from 'effect'
 import { startPolling } from '@dovo/client-runtime'
-import { useStudioHost, useWorkspaceSelector, type useWorkspace } from '@dovo/studio-core'
-import { decode, threadWindowTargetSchema, mutableArray, runtimeComputerName } from '@dovo/protocol'
+import {
+  useAppPreferences,
+  useStudioHost,
+  useWorkspaceSelector,
+  type useWorkspace,
+} from '@dovo/studio-core'
+import {
+  decode,
+  mutableArray,
+  normalizeWorkspaceRowLayout,
+  threadWindowTargetSchema,
+} from '@dovo/protocol'
 import type { BrowserCommand, BrowserMediaRequest, BrowserCapture } from '@dovo/protocol'
 import {
   Button,
@@ -13,6 +23,15 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@dovo/studio-ui'
+import {
+  capShareableThreadGroups,
+  collectShareableThreads,
+  defaultShareableThreadPreferences,
+  groupShareableThreads,
+  ShareableThreadSectionList,
+  type ShareableThread,
+  type ShareableThreadPreferences,
+} from './browser-media-threads'
 
 type Snapshot = {
   requests: BrowserMediaRequest[]
@@ -28,6 +47,17 @@ const message = (cause: unknown) => (cause instanceof Error ? cause.message : St
 
 const selectRuntimes = (value: ReturnType<typeof useWorkspace>) => value.runtimes
 
+const threadPreferenceKeys = [
+  'taskSort',
+  'taskGrouping',
+  'workingSection',
+  'projectGrouping',
+  'threadSectionOrder',
+  'collapsedThreadSections',
+  'threadDensity',
+  'workspaceRowLayouts',
+] as const
+
 /** Outside the Browser view: sharing remains visible when the user switches to a thread. */
 export function BrowserMediaControls({
   onIndicatorChange,
@@ -36,22 +66,31 @@ export function BrowserMediaControls({
 }) {
   const { browser, onBrowserMediaChange } = useStudioHost()
   const runtimes = useWorkspaceSelector(selectRuntimes)
-  const threads = useMemo(
-    () =>
-      runtimes.flatMap((entry) =>
-        entry.connected
-          ? (entry.snapshot?.workspace.tasks ?? [])
-              .filter((task) => !task.example && !task.archivedAt)
-              .map((task) => ({
-                runtimeId: entry.profile.id,
-                taskId: task.id,
-                title: task.title,
-                computerName: runtimeComputerName(entry),
-              }))
-          : [],
-      ),
-    [runtimes],
+  const appPreferences = useAppPreferences(threadPreferenceKeys)
+  const [now, setNow] = useState(() => Date.now())
+  const threadPreferences = useMemo<ShareableThreadPreferences>(
+    () => ({
+      taskSort: appPreferences?.taskSort ?? defaultShareableThreadPreferences.taskSort,
+      taskGrouping: appPreferences?.taskGrouping ?? defaultShareableThreadPreferences.taskGrouping,
+      workingSection:
+        appPreferences?.workingSection ?? defaultShareableThreadPreferences.workingSection,
+      projectGrouping:
+        appPreferences?.projectGrouping ?? defaultShareableThreadPreferences.projectGrouping,
+      threadSectionOrder:
+        appPreferences?.threadSectionOrder ?? defaultShareableThreadPreferences.threadSectionOrder,
+      collapsedThreadSections:
+        appPreferences?.collapsedThreadSections ??
+        defaultShareableThreadPreferences.collapsedThreadSections,
+      threadDensity:
+        appPreferences?.threadDensity ?? defaultShareableThreadPreferences.threadDensity,
+    }),
+    [appPreferences],
   )
+  const threadRowLayout = useMemo(() => {
+    const saved = appPreferences?.workspaceRowLayouts?.thread
+    return saved ? normalizeWorkspaceRowLayout('thread', saved) : undefined
+  }, [appPreferences?.workspaceRowLayouts?.thread])
+  const threads = useMemo(() => collectShareableThreads(runtimes, now), [runtimes, now])
   const [snapshot, setSnapshot] = useState<Snapshot>({ requests: [], captures: [] })
   const [pollError, setPollError] = useState('')
   const [error, setError] = useState('')
@@ -116,6 +155,12 @@ export function BrowserMediaControls({
     }
   }
   const request = snapshot.requests[0]
+  useEffect(() => {
+    if (!request || request.kind !== 'display') return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 60000)
+    return () => clearInterval(timer)
+  }, [request?.id, request?.kind])
   useEffect(() => setError(''), [request?.id])
   if (!browser) return null
   return (
@@ -189,12 +234,14 @@ export function BrowserMediaControls({
           key={request.id}
           request={request}
           threads={threads}
+          now={now}
+          preferences={threadPreferences}
+          threadRowLayout={threadRowLayout}
+          showComputer
           busy={busy}
           error={error}
           onAnswer={(decision, source, audio, remember) => {
-            const target = threads.find(
-              (thread) => source === `thread:${thread.runtimeId}:${thread.taskId}`,
-            )
+            const target = threads.find((thread) => source === thread.key)
             void act(
               {
                 action: 'media',
@@ -210,7 +257,14 @@ export function BrowserMediaControls({
                     browser({
                       action: 'thread-media-sources',
                       key: 'studio-media',
-                      sources: decode(mutableArray(threadWindowTargetSchema), [target]),
+                      sources: decode(mutableArray(threadWindowTargetSchema), [
+                        {
+                          runtimeId: target.runtimeId,
+                          taskId: target.taskId,
+                          title: target.title,
+                          computerName: target.computerName,
+                        },
+                      ]),
                     })
                 : undefined,
             )
@@ -224,12 +278,20 @@ export function BrowserMediaControls({
 function MediaPermission({
   request,
   threads,
+  now,
+  preferences,
+  threadRowLayout,
+  showComputer,
   busy,
   error,
   onAnswer,
 }: {
   request: BrowserMediaRequest
-  threads: readonly { runtimeId: string; taskId: string; title: string; computerName: string }[]
+  threads: readonly ShareableThread[]
+  now: number
+  preferences: ShareableThreadPreferences
+  threadRowLayout?: ReturnType<typeof normalizeWorkspaceRowLayout>
+  showComputer: boolean
   busy: boolean
   error: string
   onAnswer: (
@@ -242,35 +304,64 @@ function MediaPermission({
   const [source, setSource] = useState('')
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<(typeof sourceTypes)[number]['id']>('tab')
-  const sources = [
-    ...(request.sources ?? []).filter((item) => item.kind !== 'thread'),
-    ...threads.map((thread) => ({
-      key: `thread:${thread.runtimeId}:${thread.taskId}`,
-      title: thread.title,
-      url: thread.computerName,
-      kind: 'thread' as const,
-      audioSupported: false,
-      requester: false,
-    })),
-  ]
-  const matches = sources.filter(
-    (item) =>
-      (kind === 'tab'
-        ? !item.kind || item.kind === 'tab' || item.kind === 'remote'
-        : item.kind === kind) &&
-      `${item.title} ${item.url} ${'profileId' in item ? item.profileId : ''} ${item.key}`
-        .toLocaleLowerCase()
-        .includes(query.toLocaleLowerCase()),
+  const [sectionOverrides, setSectionOverrides] = useState<Record<string, boolean>>({})
+  const nonThreadSources = useMemo(
+    () => (request.sources ?? []).filter((item) => item.kind !== 'thread'),
+    [request.sources],
+  )
+  const nonThreadMatches = useMemo(
+    () =>
+      nonThreadSources.filter(
+        (item) =>
+          (kind === 'tab'
+            ? !item.kind || item.kind === 'tab' || item.kind === 'remote'
+            : item.kind === kind) &&
+          `${item.title} ${item.url} ${'profileId' in item ? item.profileId : ''} ${item.key}`
+            .toLocaleLowerCase()
+            .includes(query.toLocaleLowerCase()),
+      ),
+    [nonThreadSources, kind, query],
+  )
+  const threadGroups = useMemo(
+    () =>
+      kind === 'thread'
+        ? groupShareableThreads(threads, {
+            query,
+            now,
+            preferences,
+            sectionOverrides,
+            selectedKey: source,
+          })
+        : [],
+    [kind, threads, query, now, preferences, sectionOverrides, source],
+  )
+  const cappedThreadGroups = useMemo(
+    () => capShareableThreadGroups(threadGroups, 200),
+    [threadGroups],
   )
 
   const [audio, setAudio] = useState(false)
   const group = useId()
   const display = request.kind === 'display'
   const notifications = request.kind === 'notifications'
-  const selected = sources.find((item) => item.key === source)
-  const audioSupported = selected
-    ? selected.audioSupported !== false
-    : kind === 'tab' && matches.some((item) => item.audioSupported !== false)
+  const selectedThread = threads.find((thread) => thread.key === source)
+  const selectedNonThread = nonThreadSources.find((item) => item.key === source)
+  const selected = selectedThread || selectedNonThread
+  const audioSupported = selectedThread
+    ? false
+    : selectedNonThread
+      ? selectedNonThread.audioSupported !== false
+      : kind === 'tab' && nonThreadMatches.some((item) => item.audioSupported !== false)
+  const totalThreadMatches = threadGroups.reduce((sum, section) => sum + section.total, 0)
+  const hasMatches = kind === 'thread' ? totalThreadMatches > 0 : nonThreadMatches.length > 0
+  const truncatedCount =
+    kind === 'thread'
+      ? cappedThreadGroups.truncated
+        ? cappedThreadGroups.totalOpen
+        : 0
+      : nonThreadMatches.length > 200
+        ? nonThreadMatches.length
+        : 0
   const devices = [request.video ? 'camera' : '', request.audio ? 'microphone' : '']
     .filter(Boolean)
     .join(' and ')
@@ -365,68 +456,88 @@ function MediaPermission({
               >
                 <fieldset
                   disabled={busy}
-                  className="min-w-0 max-w-full max-h-[40vh] space-y-2 overflow-y-auto overflow-x-hidden"
+                  className={
+                    kind === 'thread'
+                      ? 'min-w-0 max-w-full max-h-[44vh] overflow-y-auto overflow-x-hidden pr-0.5'
+                      : 'min-w-0 max-w-full max-h-[40vh] space-y-2 overflow-y-auto overflow-x-hidden'
+                  }
                 >
                   <legend className="sr-only">Choose a sharing source</legend>
-                  {matches.slice(0, 200).map((tab) => (
-                    <label
-                      key={tab.key}
-                      className="flex min-w-0 cursor-pointer items-start gap-3 rounded-md border p-3 hover:bg-accent"
-                    >
-                      <input
-                        type="radio"
-                        name={group}
-                        value={tab.key}
-                        checked={source === tab.key}
-                        onChange={() => {
-                          setSource(tab.key)
-                          setAudio(false)
-                        }}
-                        className="mt-1 shrink-0 accent-primary"
-                      />
-                      {'thumbnail' in tab && tab.thumbnail && (
-                        <img
-                          src={tab.thumbnail}
-                          alt=""
-                          className="h-12 w-20 shrink-0 rounded object-contain"
+                  {kind === 'thread' ? (
+                    <ShareableThreadSectionList
+                      groups={cappedThreadGroups.groups}
+                      groupName={group}
+                      selectedKey={source}
+                      density={preferences.threadDensity}
+                      layout={threadRowLayout}
+                      showComputer={showComputer}
+                      onSelect={(nextKey) => {
+                        setSource(nextKey)
+                        setAudio(false)
+                      }}
+                      onToggleSection={(sectionId, nextOpen) =>
+                        setSectionOverrides((current) => ({ ...current, [sectionId]: nextOpen }))
+                      }
+                    />
+                  ) : (
+                    nonThreadMatches.slice(0, 200).map((tab) => (
+                      <label
+                        key={tab.key}
+                        className="flex min-w-0 cursor-pointer items-start gap-3 rounded-md border p-3 hover:bg-accent"
+                      >
+                        <input
+                          type="radio"
+                          name={group}
+                          value={tab.key}
+                          checked={source === tab.key}
+                          onChange={() => {
+                            setSource(tab.key)
+                            setAudio(false)
+                          }}
+                          className="mt-1 shrink-0 accent-primary"
                         />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">
-                          {tab.title || tab.url}
-                          {tab.requester ? ' (this tab)' : ''}
-                        </span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {[
-                            tab.kind === 'remote'
-                              ? 'Remote tab'
-                              : tab.kind === 'thread'
-                                ? 'Thread'
+                        {'thumbnail' in tab && tab.thumbnail && (
+                          <img
+                            src={tab.thumbnail}
+                            alt=""
+                            className="h-12 w-20 shrink-0 rounded object-contain"
+                          />
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">
+                            {tab.title || tab.url}
+                            {tab.requester ? ' (this tab)' : ''}
+                          </span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {[
+                              tab.kind === 'remote'
+                                ? 'Remote tab'
                                 : tab.kind === 'screen'
                                   ? 'Screen'
                                   : tab.kind === 'window'
                                     ? 'Window'
                                     : 'Tab',
-                            'profileId' in tab ? tab.profileId : undefined,
-                            tab.url,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                              'profileId' in tab ? tab.profileId : undefined,
+                              tab.url,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
                         </span>
-                      </span>
-                    </label>
-                  ))}
+                      </label>
+                    ))
+                  )}
                 </fieldset>
-                {matches.length === 0 && (
+                {!hasMatches && (
                   <p role="status" className="text-sm text-muted-foreground">
                     {query
                       ? 'No matching sources.'
                       : `No ${sourceTypes.find((type) => type.id === kind)?.label.toLowerCase()} available.`}
                   </p>
                 )}
-                {matches.length > 200 && (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    Showing 200 of {matches.length} matches. Refine your search to find another
+                {truncatedCount > 0 && (
+                  <p role="status" className="pt-2 text-sm text-muted-foreground">
+                    Showing 200 of {truncatedCount} matches. Refine your search to find another
                     source.
                   </p>
                 )}

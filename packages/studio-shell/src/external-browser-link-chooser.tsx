@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react'
-import { previewUrl, randomUUID, runtimeComputerName, type RuntimeProfile } from '@dovo/protocol'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, Globe, Laptop, Lock, RotateCw, UserRound } from 'lucide-react'
+import {
+  previewUrl,
+  randomUUID,
+  runtimeComputerName,
+  type RuntimeIcon as RuntimeIconName,
+  type RuntimeProfile,
+} from '@dovo/protocol'
 import {
   useAppPreferences,
   updateAppPreferences,
@@ -8,59 +15,175 @@ import {
   useRemoteBrowserProfiles,
 } from '@dovo/studio-core'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
+import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
 
-function RemoteProfiles({
+function parseLinkSummary(url: string) {
+  try {
+    const parsed = new URL(url)
+    return {
+      host: parsed.host || url,
+      secure: parsed.protocol === 'https:',
+    }
+  } catch {
+    return { host: '', secure: false }
+  }
+}
+
+function ProfileAvatar({ emoji }: { emoji?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/70 text-sm leading-none text-muted-foreground"
+    >
+      {emoji ? emoji : <UserRound className="size-3.5" />}
+    </span>
+  )
+}
+
+function RemoteComputerRow({
   profile,
   name,
+  runtimeIcon,
   busy,
   choose,
 }: {
   profile: RuntimeProfile
   name: string
+  runtimeIcon?: RuntimeIconName
   busy: boolean
   choose: (profileId: string, runtimeId: string) => void
 }) {
   const catalog = useRemoteBrowserProfiles(profile)
-  return (
-    <section className="min-w-0 space-y-2">
-      <h3 className="break-words text-xs font-medium text-muted-foreground">
-        Remote browser · {name}
-      </h3>
-      {catalog.profiles?.map((item) => (
-        <Button
-          key={item.id}
-          variant="outline"
-          className="w-full min-w-0 justify-start"
-          disabled={busy || !catalog.connected || !!catalog.error}
-          onClick={() => choose(item.id, profile.id)}
+  const profiles = catalog.profiles ?? []
+  const disabled = busy || !catalog.connected || !!catalog.error
+
+  if (catalog.loading && profiles.length === 0) {
+    return (
+      <div className="flex min-w-0 items-center gap-2.5 px-3 py-2.5">
+        <span
+          aria-hidden="true"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground"
         >
-          <span className="truncate">
-            {item.name} · {name}
-          </span>
-        </Button>
-      ))}
-      {catalog.loading && (
-        <p role="status" className="text-xs">
+          <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+          {name}
+        </span>
+        <span role="status" className="shrink-0 text-xs text-muted-foreground">
           Loading profiles…
-        </p>
-      )}
-      {catalog.error && (
-        <>
-          <p role="alert" className="text-xs text-destructive">
-            {catalog.error}
-          </p>
+        </span>
+      </div>
+    )
+  }
+
+  if (catalog.error) {
+    return (
+      <div className="flex min-w-0 flex-col gap-2 px-3 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground"
+          >
+            <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium text-foreground">{name}</p>
+            <p role="alert" className="break-words text-xs text-destructive">
+              {catalog.error}
+            </p>
+          </div>
           <Button
             size="sm"
             variant="outline"
+            className="h-7 shrink-0 gap-1.5 px-2.5 text-xs"
             disabled={busy}
+            aria-label={`Retry profiles on ${name}`}
             onClick={() => void catalog.refresh()}
           >
-            Retry profiles on {name}
+            <RotateCw className="size-3" aria-hidden="true" />
+            Retry
           </Button>
-        </>
-      )}
-    </section>
-  )
+        </div>
+      </div>
+    )
+  }
+
+  if (profiles.length === 1) {
+    const item = profiles[0]!
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={`${item.name} · ${name}`}
+        onClick={() => choose(item.id, profile.id)}
+        className="group flex w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left transition-colors first:rounded-t-[11px] last:rounded-b-[11px] hover:bg-accent/55 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+      >
+        <span
+          aria-hidden="true"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground transition-colors group-hover:bg-secondary group-hover:text-foreground"
+        >
+          <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+          {name}
+        </span>
+        <span className="inline-flex max-w-32 shrink-0 items-center gap-1 truncate rounded-md bg-secondary/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          {item.emoji && <span aria-hidden="true">{item.emoji}</span>}
+          <span className="truncate">{item.name}</span>
+        </span>
+        <ArrowUpRight
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+        />
+      </button>
+    )
+  }
+
+  if (profiles.length > 1) {
+    return (
+      <div className="min-w-0 px-3 py-2.5">
+        <div className="mb-2 flex min-w-0 items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-secondary/60 text-muted-foreground"
+          >
+            <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
+          </span>
+          <span className="min-w-0 truncate text-[13px] font-medium text-foreground">{name}</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5 pl-9">
+          {profiles.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={disabled}
+              aria-label={`${item.name} · ${name}`}
+              onClick={() => choose(item.id, profile.id)}
+              className="group inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-border hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+            >
+              {item.emoji ? (
+                <span aria-hidden="true" className="text-xs leading-none">
+                  {item.emoji}
+                </span>
+              ) : (
+                <UserRound
+                  aria-hidden="true"
+                  className="size-3 shrink-0 text-muted-foreground group-hover:text-foreground"
+                />
+              )}
+              <span className="truncate">{item.name}</span>
+              <ArrowUpRight
+                aria-hidden="true"
+                className="size-3 shrink-0 text-muted-foreground/60 group-hover:text-foreground"
+              />
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  return null
 }
 
 /** OS links queue independently of in-app links and each selection creates its own tab. */
@@ -110,6 +233,15 @@ function ExternalBrowserLinkChooserDialog({
   const { browserProfiles } = useAppPreferences()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const summary = useMemo(() => parseLinkSummary(link.url), [link.url])
+  const connectedRuntimes = useMemo(
+    () => runtimes.filter((runtime) => runtime.connected),
+    [runtimes],
+  )
+  const localProfiles = browserProfiles.length
+    ? browserProfiles
+    : [{ id: 'default', name: 'Default', emoji: undefined }]
+
   const dismiss = () => {
     if (busy) return
     onConsume(link.id)
@@ -147,6 +279,7 @@ function ExternalBrowserLinkChooserDialog({
       setBusy(false)
     }
   }
+
   return (
     <Dialog
       open
@@ -154,51 +287,104 @@ function ExternalBrowserLinkChooserDialog({
         if (!open) dismiss()
       }}
     >
-      <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">
-        <DialogTitle>Open external link</DialogTitle>
-        <DialogDescription className="break-all text-xs">{link.url}</DialogDescription>
-        <section className="min-w-0 space-y-2">
-          <h3 className="break-words text-xs font-medium text-muted-foreground">
-            On this computer
-          </h3>
-          {(browserProfiles.length ? browserProfiles : [{ id: 'default', name: 'Default' }]).map(
-            (profile) => (
-              <Button
-                key={profile.id}
-                variant="outline"
-                className="w-full min-w-0 justify-start"
-                disabled={busy}
-                onClick={() => void choose(profile.id)}
-              >
-                <span className="truncate">{profile.name} · This computer</span>
-              </Button>
-            ),
+      <DialogContent className="flex max-h-[85dvh] max-w-md min-w-0 flex-col gap-0 overflow-hidden p-0">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden p-5 [&>*]:min-w-0">
+          <div className="space-y-3">
+            <DialogTitle className="pr-8">Open external link</DialogTitle>
+            <DialogDescription asChild>
+              <div className="flex min-w-0 items-start gap-2.5 rounded-xl border border-border/60 bg-muted/40 px-3 py-2.5">
+                <span
+                  aria-hidden="true"
+                  className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+                >
+                  {summary.secure ? <Lock className="size-3.5" /> : <Globe className="size-3.5" />}
+                </span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  {summary.host && (
+                    <p className="truncate text-xs font-medium text-foreground">{summary.host}</p>
+                  )}
+                  <p className="font-mono text-[11px] leading-4 text-muted-foreground [overflow-wrap:anywhere]">
+                    {link.url}
+                  </p>
+                </div>
+              </div>
+            </DialogDescription>
+          </div>
+
+          <section className="min-w-0 space-y-1.5">
+            <h3 className="flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <Laptop className="size-3 shrink-0" aria-hidden="true" />
+              On this computer
+            </h3>
+            <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/40">
+              {localProfiles.map((profile, index) => (
+                <button
+                  key={profile.id}
+                  type="button"
+                  disabled={busy}
+                  aria-label={`${profile.name} · This computer`}
+                  onClick={() => void choose(profile.id)}
+                  className="group flex w-full min-w-0 items-center gap-2.5 px-3 py-2.5 text-left transition-colors first:rounded-t-[11px] last:rounded-b-[11px] hover:bg-accent/55 focus-visible:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <ProfileAvatar emoji={profile.emoji} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+                    {profile.name}
+                  </span>
+                  {index === 0 && (
+                    <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                      Primary
+                    </span>
+                  )}
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-foreground"
+                  />
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {connectedRuntimes.length > 0 && (
+            <section className="min-w-0 space-y-1.5">
+              <h3 className="flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                <Globe className="size-3 shrink-0" aria-hidden="true" />
+                Remote browsers
+                <span className="tabular-nums opacity-70">{connectedRuntimes.length}</span>
+              </h3>
+              <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/40">
+                {connectedRuntimes.map((runtime) => (
+                  <RemoteComputerRow
+                    key={runtime.profile.id}
+                    profile={runtime.profile}
+                    name={runtimeComputerName(runtime)}
+                    runtimeIcon={runtime.snapshot?.runtimeIcon}
+                    busy={busy}
+                    choose={(profileId, runtimeId) => void choose(profileId, runtimeId)}
+                  />
+                ))}
+              </div>
+            </section>
           )}
-        </section>
-        {runtimes
-          .filter((runtime) => runtime.connected)
-          .map((runtime) => (
-            <RemoteProfiles
-              key={runtime.profile.id}
-              profile={runtime.profile}
-              name={runtimeComputerName(runtime)}
-              busy={busy}
-              choose={(profileId, runtimeId) => void choose(profileId, runtimeId)}
-            />
-          ))}
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        {queuedCount > 1 && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {queuedCount} links waiting
-          </p>
-        )}
-        <Button variant="ghost" disabled={busy} onClick={dismiss}>
-          Cancel this link
-        </Button>
+
+          {error && (
+            <p role="alert" className="break-words text-xs text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-5 py-3.5">
+          <div className="min-w-0">
+            {queuedCount > 1 && (
+              <p role="status" className="truncate text-xs text-muted-foreground">
+                {queuedCount} links waiting
+              </p>
+            )}
+          </div>
+          <Button variant="outline" size="sm" disabled={busy} onClick={dismiss}>
+            Cancel this link
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   )

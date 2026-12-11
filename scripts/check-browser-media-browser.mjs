@@ -41,7 +41,14 @@ const built = await bundleBrowser(
   [
     {
       path: '@dovo/studio-core',
-      contents: `const listeners=new Set();const subscribe=listener=>{listeners.add(listener);return ()=>listeners.delete(listener)};window.emitMediaChanged=()=>{for(const listener of listeners)listener()};export const useStudioHost=()=>({browser:window.bridge,onBrowserMediaChange:subscribe}); export const useWorkspace=()=>({runtimes:window.runtimes});`,
+      contents: `
+        export {providers} from '${root}packages/studio-core/src/providers';
+        const listeners=new Set();const subscribe=listener=>{listeners.add(listener);return ()=>listeners.delete(listener)};
+        window.emitMediaChanged=()=>{for(const listener of listeners)listener()};
+        export const useStudioHost=()=>({browser:window.bridge,onBrowserMediaChange:subscribe});
+        export const useWorkspace=()=>({runtimes:window.runtimes});
+        export const useAppPreferences=()=>window.preferences??{};
+      `,
     },
     {
       path: '@dovo/client-runtime',
@@ -50,10 +57,15 @@ const built = await bundleBrowser(
     {
       path: '@dovo/studio-ui',
       contents: `
+    export {cn} from '${root}packages/studio-ui/src/lib/utils';
     export {Button} from '${root}packages/studio-ui/src/components/ui/button';
     export {Input} from '${root}packages/studio-ui/src/components/ui/input';
     export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox';
     export {Dialog,DialogContent,DialogTitle,DialogDescription} from '${root}packages/studio-ui/src/components/ui/dialog';
+    export {ProjectIcon} from '${root}packages/studio-ui/src/project-icon';
+    export {AgentAvatar} from '${root}packages/studio-ui/src/agent-avatar';
+    export {PullRequestIcon,pullRequestIconTone} from '${root}packages/studio-ui/src/pull-request-icon';
+    export {WorkspaceRowContent} from '${root}packages/studio-ui/src/workspace-row-content';
   `,
     },
   ],
@@ -389,6 +401,108 @@ try {
   assert.equal(commands[0].sources[0].taskId, 'thread-249')
   assert.equal(commands[1].source, 'thread:computer:thread-249')
   assert.equal(commands[1].audio, false)
+
+  // Threads tab renders sidebar-overview rows (project, branch, PR badge, status, sections).
+  await page.setViewportSize({ width: 1000, height: 800 })
+  await page.evaluate(async () => {
+    const nowIso = new Date(Date.now() - 5 * 60_000).toISOString()
+    const olderIso = new Date(Date.now() - 3 * 60 * 60_000).toISOString()
+    window.runtimes = [
+      {
+        connected: true,
+        profile: { id: 'mac', name: 'mac-studio-van-dominic', nameIsCustom: true, icon: 'desktop' },
+        snapshot: {
+          workspace: {
+            repositories: [
+              {
+                id: 'repo-1',
+                name: 'dovo-studio',
+                path: '/repos/dovo-studio',
+                branch: 'main',
+                kind: 'git',
+              },
+              {
+                id: 'scratch-1',
+                name: 'General',
+                path: '/tmp/scratch',
+                branch: '',
+                kind: 'scratch',
+              },
+            ],
+            agents: [
+              { id: 'a1', name: 'Claude Code', provider: 'claude', model: 'claude-sonnet-4' },
+            ],
+            tasks: [
+              {
+                id: 't-active',
+                title: 'Address Jira issue SWE-560',
+                repositoryId: 'repo-1',
+                agentId: 'a1',
+                status: 'review',
+                checkoutBranch: 'dovo/address-jira-issue-swe-560',
+                createdAt: nowIso,
+                updatedAt: nowIso,
+                messages: [{ id: 'm1', role: 'user', text: 'Work on SWE-560', createdAt: nowIso }],
+                linkedPullRequests: [
+                  {
+                    url: 'https://github.com/org/repo/pull/1064',
+                    number: 1064,
+                    title: 'SWE-560 fix',
+                  },
+                ],
+                pullStatus: {
+                  url: 'https://github.com/org/repo/pull/1064',
+                  state: 'open',
+                  draft: false,
+                },
+              },
+              {
+                id: 't-general',
+                title: 'Prepare daily digest of open PRs',
+                repositoryId: 'scratch-1',
+                agentId: 'a1',
+                status: 'running',
+                createdAt: olderIso,
+                updatedAt: olderIso,
+                messages: [{ id: 'm2', role: 'user', text: 'Digest', createdAt: olderIso }],
+              },
+              {
+                id: 't-settled',
+                title: 'Settled migration thread',
+                repositoryId: 'repo-1',
+                agentId: 'a1',
+                status: 'done',
+                archived: true,
+                createdAt: olderIso,
+                updatedAt: olderIso,
+                messages: [{ id: 'm3', role: 'user', text: 'Done', createdAt: olderIso }],
+              },
+            ],
+          },
+          questions: [],
+          approvals: [],
+          terminals: [],
+        },
+      },
+    ]
+    await window.requestCapture()
+    await window.pollMedia()
+  })
+  await dialog.waitFor()
+  await dialog.getByRole('tab', { name: 'Threads', exact: true }).click()
+  await dialog.getByText('Address Jira issue SWE-560', { exact: true }).waitFor()
+  await dialog.getByText('dovo-studio', { exact: true }).waitFor()
+  await dialog.getByText('address-jira-issue-swe-560', { exact: true }).waitFor()
+  await dialog.getByText('#1064', { exact: true }).waitFor()
+  await dialog.getByText('No Project', { exact: true }).waitFor()
+  // Settled section is collapsed by default, keeping open threads uncluttered.
+  assert.equal(await dialog.getByText('Settled migration thread').count(), 0)
+  await dialog.locator('details[data-section="settled"] > summary').click()
+  await dialog.getByText('Settled migration thread', { exact: true }).waitFor()
+  await dialog.getByRole('radio').first().check()
+  await page.screenshot({ path: root + 'work/browser-media/threads-overview-desktop.png' })
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
   assert.deepEqual(errors, [])
   console.log(
     'Browser media UI passed: explicit tab/audio consent, preserved failed selection, microphone request, cancellation, expiry and confirmed-stop indicator.',

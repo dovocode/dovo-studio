@@ -71,7 +71,7 @@ export function ChangeSummary({
   const count = total ?? files.length
   const label = title ?? `${count} ${count === 1 ? 'file' : 'files'} changed`
   const amounts = (additions: number | null, deletions: number | null) => (
-    <span className="inline-flex items-center gap-1.5 text-xs tabular-nums">
+    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums">
       {additions !== null && (
         <span className="text-status-success">+{additions.toLocaleString()}</span>
       )}
@@ -80,18 +80,21 @@ export function ChangeSummary({
       )}
     </span>
   )
-  const distribution = (
+  const renderDistribution = (compactEdge = false) => (
     <span
       role="img"
       aria-label={`${unit === 'lines' ? `${partialStats ? 'Available changed' : 'Changed'} line` : 'File type'} distribution: ${categories.map(({ kind, label }) => `${label} ${weights.get(kind) ?? 0} ${unit}`).join(', ')}`}
-      className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full bg-surface-inset"
+      className={cn(
+        'flex w-full gap-0.5 overflow-hidden bg-surface-inset',
+        compactEdge ? 'h-[2px] opacity-85' : 'h-1 rounded-full',
+      )}
     >
       {categories
         .filter(({ kind }) => (weights.get(kind) ?? 0) > 0)
         .map(({ kind, color }) => (
           <span
             key={kind}
-            className={cn('min-w-1 rounded-full bg-current', color)}
+            className={cn('min-w-1 bg-current', !compactEdge && 'rounded-full', color)}
             style={{ flexGrow: weights.get(kind), flexBasis: 0 }}
           />
         ))}
@@ -118,7 +121,7 @@ export function ChangeSummary({
           className="studio-change-summary-toggle flex-1"
         >
           <span aria-hidden className="studio-change-summary-icon">
-            <FileText className="size-4" />
+            <FileText className="size-3.5" />
           </span>
           <span className="min-w-0 text-left">
             <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -141,8 +144,7 @@ export function ChangeSummary({
           </span>
           {!expanded && !!files.length && multiCategory && (
             <span className="studio-change-summary-compact">
-              {distribution}
-              <span className="flex flex-wrap gap-1">
+              <span className="flex flex-wrap items-center gap-1">
                 {categories.map(({ kind, label, color }) => (
                   <span
                     key={kind}
@@ -161,18 +163,25 @@ export function ChangeSummary({
           <ChevronDown
             aria-hidden
             className={cn(
-              'size-4 shrink-0 self-center text-ink-tertiary transition-transform',
+              'size-3.5 shrink-0 self-center text-ink-tertiary transition-transform',
               expanded && 'rotate-180',
             )}
           />
         </button>
-        {actions && <div className="shrink-0 pr-2.5">{actions}</div>}
+        {actions && (
+          <div className="flex shrink-0 items-center border-l border-border-hairline py-1.5 pl-2 pr-2.5">
+            {actions}
+          </div>
+        )}
       </div>
+      {!expanded && !!files.length && multiCategory && (
+        <div className="studio-change-summary-edge">{renderDistribution(true)}</div>
+      )}
       {expanded && (
         <div id={bodyId}>
           {!!files.length && multiCategory && (
             <div className="space-y-2 px-3 pb-2.5" aria-label="Changed file breakdown">
-              {distribution}
+              {renderDistribution(false)}
               <div className="flex flex-wrap items-center gap-1.5" aria-label="Change types">
                 <button
                   type="button"
@@ -217,7 +226,7 @@ export function ChangeSummary({
             </div>
           )}
           {!!files.length && !multiCategory && !knownLines && (
-            <div className="px-3 pb-2">{distribution}</div>
+            <div className="px-3 pb-2">{renderDistribution(false)}</div>
           )}
           {children}
         </div>
