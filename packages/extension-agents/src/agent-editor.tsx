@@ -62,6 +62,9 @@ export function AgentEditor({
   onDirtyChange,
   fixedProvider = false,
   shared = false,
+  topContent,
+  bottomContent,
+  notice,
 }: {
   initial: Agent
   creating: boolean
@@ -72,6 +75,9 @@ export function AgentEditor({
   onDirtyChange?: (dirty: boolean) => void
   fixedProvider?: boolean
   shared?: boolean
+  topContent?: ReactNode
+  bottomContent?: ReactNode
+  notice?: string
 }) {
   const uiText = useInterfaceText()
 
@@ -141,7 +147,7 @@ export function AgentEditor({
       )}
       <form
         ref={form}
-        className={inline ? 'contents' : 'flex min-h-0 flex-1 flex-col'}
+        className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault()
           if (creating && step < 2) {
@@ -165,7 +171,11 @@ export function AgentEditor({
             setError(cause instanceof Error ? cause.message : String(cause))
             return
           }
-          const result = decodeResult(agentSchema, { ...agent, env, name: agent.name.trim() })
+          const result = decodeResult(agentSchema, {
+            ...agent,
+            env: Object.keys(env).length ? env : undefined,
+            name: agent.name.trim(),
+          })
           if (!result.success) {
             setError('Enter an agent name.')
             return
@@ -201,10 +211,16 @@ export function AgentEditor({
       >
         <div
           data-agent-editor-scroll={!inline || undefined}
-          className={inline ? undefined : '-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-5'}
+          className={
+            inline ? 'studio-agents-detail-body' : '-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-5'
+          }
         >
-          <fieldset disabled={busy || !connected} className="min-w-0 space-y-5">
-            <div className="space-y-5">
+          {topContent}
+          <fieldset
+            disabled={busy || !connected}
+            className={inline ? 'min-w-0 divide-y divide-border/50' : 'min-w-0 space-y-5'}
+          >
+            <div className={inline ? 'divide-y divide-border/50' : 'space-y-5'}>
               {creating && step === 0 && (
                 <section className="space-y-4">
                   <div>
@@ -239,94 +255,113 @@ export function AgentEditor({
                 </section>
               )}
               {(step === 1 || !creating) && (
-                <section
-                  className={
-                    inline
-                      ? 'space-y-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4'
-                      : 'space-y-4'
-                  }
-                >
-                  {!creating && !inline && <h3 className="text-sm font-semibold">Profile</h3>}
-                  <FormField layout="settings" label={uiText('Name')}>
-                    <Input
-                      aria-label={uiText('Name')}
-                      required
-                      value={agent.name}
-                      placeholder="Give this profile a name"
-                      onChange={(event) => setAgent({ ...agent, name: event.target.value })}
-                    />
-                  </FormField>
-                  {!creating && !fixedProvider && (
-                    <FormField layout="settings" label="Provider">
-                      <Select
-                        value={agent.provider}
-                        onValueChange={(value) =>
-                          setAgent(
-                            changeAgentProvider(agent, decode(agentSchema.fields.provider, value)),
-                          )
-                        }
-                      >
-                        <SelectTrigger aria-label="Provider">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {availableProviders.map((id) => (
-                            <SelectItem key={id} value={id}>
-                              {providerDisplayName(id)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-                  )}
-                  <Disclosure open={creating ? true : undefined} title={<> Profile icon </>}>
-                    <div
-                      role="group"
-                      aria-label="Agent icon"
-                      className="mt-3 flex flex-wrap gap-1.5"
-                    >
-                      {Object.entries(agentIconChoices).map(([id, { label, icon: Icon }]) => (
-                        <label key={id} title={label} className="cursor-pointer">
-                          <input
-                            type="radio"
-                            name="agent-icon"
-                            value={id}
-                            aria-label={label}
-                            checked={(agent.icon ?? 'bot') === id}
-                            onChange={() =>
-                              setAgent({
-                                ...agent,
-                                icon: decode(
-                                  Schema.required(agentSchema.fields.icon.schema.schema),
-                                  id,
-                                ),
-                              })
-                            }
-                            className="peer sr-only"
-                          />
-                          <span className="flex size-8 items-center justify-center rounded-md border border-transparent peer-checked:border-primary/40 peer-checked:bg-[var(--studio-selected-fill)] peer-checked:text-foreground peer-checked:[background-image:var(--studio-selected-gradient)] peer-checked:[box-shadow:var(--studio-glow)] peer-focus-visible:ring-2 peer-focus-visible:ring-ring hover:bg-muted">
-                            <Icon size={15} />
-                          </span>
-                        </label>
-                      ))}
+                <section className={inline ? 'divide-y divide-border/50' : 'space-y-4'}>
+                  {inline && (
+                    <div className="bg-muted/20 px-5 py-2">
+                      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Profile
+                      </h4>
                     </div>
-                  </Disclosure>
+                  )}
+                  {!creating && !inline && <h3 className="text-sm font-semibold">Profile</h3>}
+                  <div className={inline ? 'px-5 py-3' : undefined}>
+                    <FormField layout="settings" label={uiText('Name')}>
+                      <Input
+                        aria-label={uiText('Name')}
+                        required
+                        value={agent.name}
+                        placeholder="Give this profile a name"
+                        onChange={(event) => setAgent({ ...agent, name: event.target.value })}
+                      />
+                    </FormField>
+                  </div>
+                  {!creating && !fixedProvider && (
+                    <div className={inline ? 'px-5 py-3' : undefined}>
+                      <FormField layout="settings" label="Provider">
+                        <Select
+                          value={agent.provider}
+                          onValueChange={(value) =>
+                            setAgent(
+                              changeAgentProvider(
+                                agent,
+                                decode(agentSchema.fields.provider, value),
+                              ),
+                            )
+                          }
+                        >
+                          <SelectTrigger aria-label="Provider">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableProviders.map((id) => (
+                              <SelectItem key={id} value={id}>
+                                {providerDisplayName(id)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </FormField>
+                    </div>
+                  )}
+                  <div className={inline ? 'px-5 py-3' : undefined}>
+                    <Disclosure open={creating ? true : undefined} title={<> Profile icon </>}>
+                      <div
+                        role="group"
+                        aria-label="Agent icon"
+                        className="mt-3 flex flex-wrap gap-1.5"
+                      >
+                        {Object.entries(agentIconChoices).map(([id, { label, icon: Icon }]) => (
+                          <label key={id} title={label} className="cursor-pointer">
+                            <input
+                              type="radio"
+                              name="agent-icon"
+                              value={id}
+                              aria-label={label}
+                              checked={(agent.icon ?? 'bot') === id}
+                              onChange={() =>
+                                setAgent({
+                                  ...agent,
+                                  icon: decode(
+                                    Schema.required(agentSchema.fields.icon.schema.schema),
+                                    id,
+                                  ),
+                                })
+                              }
+                              className="peer sr-only"
+                            />
+                            <span className="flex size-8 items-center justify-center rounded-md border border-transparent peer-checked:border-primary/40 peer-checked:bg-[var(--studio-selected-fill)] peer-checked:text-foreground peer-checked:[background-image:var(--studio-selected-gradient)] peer-checked:[box-shadow:var(--studio-glow)] peer-focus-visible:ring-2 peer-focus-visible:ring-ring hover:bg-muted">
+                              <Icon size={15} />
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </Disclosure>
+                  </div>
                 </section>
               )}
               {step === 2 && (
                 <>
                   <section
-                    className={
-                      inline
-                        ? 'space-y-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4'
-                        : 'space-y-4 border-t pt-5'
-                    }
+                    className={inline ? 'divide-y divide-border/50' : 'space-y-4 border-t pt-5'}
                   >
-                    {agent.provider === 'acp' && (
-                      <AcpRegistry agent={agent} onChange={setAgent} showRegistry={false} />
+                    {inline && (
+                      <div className="bg-muted/20 px-5 py-2">
+                        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Model & behavior
+                        </h4>
+                      </div>
                     )}
-                    <ModelSettings agent={agent} onChange={setAgent} />
-                    <div className="space-y-2">
+                    {agent.provider === 'acp' && (
+                      <div className={inline ? 'px-5 py-3' : undefined}>
+                        <AcpRegistry agent={agent} onChange={setAgent} showRegistry={false} />
+                      </div>
+                    )}
+                    <ModelSettings
+                      agent={agent}
+                      onChange={setAgent}
+                      defaultScope={shared ? 'global' : 'server'}
+                    />
+                    <div className={inline ? 'space-y-2 px-5 py-3' : 'space-y-2'}>
                       <FormField layout="settings" label="Access mode">
                         <Select
                           value={
@@ -373,7 +408,7 @@ export function AgentEditor({
                       </p>
                     </div>
                     {(agent.provider === 'claude' || agent.provider === 'codex') && (
-                      <div className="space-y-2">
+                      <div className={inline ? 'space-y-2 px-5 py-3' : 'space-y-2'}>
                         <FormField layout="settings" label="Cloud integrations">
                           <Select
                             value={
@@ -414,19 +449,21 @@ export function AgentEditor({
                         </p>
                       </div>
                     )}
-                    <PermissionPolicyFields
-                      value={agent}
-                      layout="settings"
-                      supported={snapshot?.permissionPolicySupported === true}
-                      disabled={busy || !connected}
-                      onChange={(policy) => setAgent({ ...agent, ...policy })}
-                    />
-                    {!supportsAccess(agent.provider, agent.permission) && (
-                      <p role="alert" className="text-xs text-destructive">
-                        Choose an access mode supported by this provider.
-                      </p>
-                    )}
-                    <div className="studio-agent-instructions">
+                    <div className={inline ? 'px-5 py-3' : undefined}>
+                      <PermissionPolicyFields
+                        value={agent}
+                        layout="settings"
+                        supported={snapshot?.permissionPolicySupported === true}
+                        disabled={busy || !connected}
+                        onChange={(policy) => setAgent({ ...agent, ...policy })}
+                      />
+                      {!supportsAccess(agent.provider, agent.permission) && (
+                        <p role="alert" className="mt-2 text-xs text-destructive">
+                          Choose an access mode supported by this provider.
+                        </p>
+                      )}
+                    </div>
+                    <div className={`studio-agent-instructions ${inline ? 'px-5 py-3.5' : ''}`}>
                       <FormField layout="settings" label="Instructions">
                         <Textarea
                           aria-label="Instructions"
@@ -441,147 +478,155 @@ export function AgentEditor({
                       </FormField>
                     </div>
                   </section>
-                  <Disclosure title={<> Connection & account </>}>
-                    <div className="mt-4 space-y-4">
-                      {shared && (
+                  <section className={inline ? 'px-5 py-3.5' : undefined}>
+                    <Disclosure title={<> Connection & account </>}>
+                      <div className="mt-4 space-y-4">
+                        {shared && (
+                          <p className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                            Shared profiles use each computer’s installation and login. Use
+                            environment-variable names for credentials. Save local paths and literal
+                            values at Computer or Project on computer.
+                          </p>
+                        )}
                         <p className="text-xs leading-relaxed text-muted-foreground">
-                          Shared profiles use each computer’s installation and login. Use
-                          environment-variable names for credentials. Save local paths and literal
-                          values at Computer or Project on computer.
+                          Optional. Leave blank to use the provider installed and signed in on the
+                          computer that runs the thread. Paths refer to that computer.
                         </p>
-                      )}
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        Optional. Leave blank to use the provider installed and signed in on the
-                        computer that runs the thread. Paths refer to that computer.
-                      </p>
-                      {agent.provider === 'hermes' && (
-                        <p className="text-xs text-muted-foreground">
-                          Uses Hermes installed on this computer, including its memory and skills.
-                          Configure its provider with <code>hermes model</code>.
-                        </p>
-                      )}
-                      {agent.provider === 'cursor' && (
-                        <p className="text-xs text-muted-foreground">
-                          Use CURSOR_API_KEY on this computer or the Cursor SDK browser login.
-                          Cursor desktop login is separate.
-                        </p>
-                      )}
-                      {agent.provider !== 'cursor' && (
-                        <FormField
-                          layout="settings"
-                          label={
-                            agent.provider === 'opencode' ? 'Server URL' : 'Connection / executable'
-                          }
-                        >
-                          <Input
-                            aria-label={
+                        {agent.provider === 'hermes' && (
+                          <p className="text-xs text-muted-foreground">
+                            Uses Hermes installed on this computer, including its memory and skills.
+                            Configure its provider with <code>hermes model</code>.
+                          </p>
+                        )}
+                        {agent.provider === 'cursor' && (
+                          <p className="text-xs text-muted-foreground">
+                            Use CURSOR_API_KEY on this computer or the Cursor SDK browser login.
+                            Cursor desktop login is separate.
+                          </p>
+                        )}
+                        {agent.provider !== 'cursor' && (
+                          <FormField
+                            layout="settings"
+                            label={
                               agent.provider === 'opencode'
                                 ? 'Server URL'
                                 : 'Connection / executable'
                             }
-                            value={agentConnectionValue(agent)}
-                            placeholder={
-                              agent.provider === 'opencode'
-                                ? 'Automatic local OpenCode server'
-                                : 'Use provider default'
-                            }
-                            onChange={(event) =>
-                              setAgent(changeAgentConnection(agent, event.target.value))
-                            }
-                          />
-                        </FormField>
-                      )}
-                      {agent.provider === 'opencode' && !agent.endpoint.trim() && (
-                        <FormField layout="settings" label="OpenCode executable path (optional)">
-                          <Input
-                            value={agent.executablePath ?? ''}
-                            placeholder="opencode"
-                            onChange={(event) =>
-                              setAgent({ ...agent, executablePath: event.target.value })
-                            }
-                          />
-                        </FormField>
-                      )}
-                      {(['codex', 'claude', 'vibe', 'hermes', 'copilot'] as const).some(
-                        (provider) => provider === agent.provider,
-                      ) && (
-                        <FormField
-                          layout="settings"
-                          label={`Config directory (${
-                            agent.provider === 'vibe'
-                              ? 'VIBE_HOME'
-                              : agent.provider === 'hermes'
-                                ? 'HERMES_HOME'
-                                : agent.provider === 'copilot'
-                                  ? 'COPILOT_HOME'
-                                  : agent.provider === 'codex'
-                                    ? 'CODEX_HOME'
-                                    : 'CLAUDE_CONFIG_DIR'
-                          })`}
-                        >
-                          <Input
-                            value={agent.configDirectory ?? ''}
-                            placeholder="Provider default"
-                            onChange={(event) =>
-                              setAgent({ ...agent, configDirectory: event.target.value })
-                            }
-                          />
-                        </FormField>
-                      )}
-                      {agent.provider !== 'cursor' &&
-                        (agent.provider !== 'opencode' || !agent.endpoint.trim()) && (
-                          <FormField layout="settings" label="Executable arguments (one per line)">
-                            <Textarea
-                              value={(agent.args ?? []).join('\n')}
+                          >
+                            <Input
+                              aria-label={
+                                agent.provider === 'opencode'
+                                  ? 'Server URL'
+                                  : 'Connection / executable'
+                              }
+                              value={agentConnectionValue(agent)}
+                              placeholder={
+                                agent.provider === 'opencode'
+                                  ? 'Automatic local OpenCode server'
+                                  : 'Use provider default'
+                              }
                               onChange={(event) =>
-                                setAgent({
-                                  ...agent,
-                                  args: event.target.value
-                                    .split('\n')
-                                    .filter((line) => line.trim()),
-                                })
+                                setAgent(changeAgentConnection(agent, event.target.value))
                               }
                             />
                           </FormField>
                         )}
-                      <FormField layout="settings" label="Environment variables">
-                        <Textarea
-                          aria-label="Environment variables"
-                          value={environment}
-                          onChange={(event) => setEnvironment(event.target.value)}
-                          placeholder="EXAMPLE=value"
-                        />
-                        <p className="font-normal leading-relaxed">
-                          One NAME=value per line. Stored as readable settings, so keep secrets in
-                          the computer’s own environment.
-                        </p>
-                      </FormField>
-                      {snapshot?.secretReferencesSupported && (
-                        <SecretEnvironmentEditor
-                          value={agent.envSecrets}
-                          onChange={(envSecrets) => setAgent({ ...agent, envSecrets })}
-                          disabled={busy || !connected}
-                          onRefresh={async () => {
-                            await request('/api/agents/secrets/refresh', {}, responses.ok)
-                          }}
-                        />
-                      )}
-                    </div>
-                  </Disclosure>
+                        {agent.provider === 'opencode' && !agent.endpoint.trim() && (
+                          <FormField layout="settings" label="OpenCode executable path (optional)">
+                            <Input
+                              value={agent.executablePath ?? ''}
+                              placeholder="opencode"
+                              onChange={(event) =>
+                                setAgent({ ...agent, executablePath: event.target.value })
+                              }
+                            />
+                          </FormField>
+                        )}
+                        {(['codex', 'claude', 'vibe', 'hermes', 'copilot'] as const).some(
+                          (provider) => provider === agent.provider,
+                        ) && (
+                          <FormField
+                            layout="settings"
+                            label={`Config directory (${
+                              agent.provider === 'vibe'
+                                ? 'VIBE_HOME'
+                                : agent.provider === 'hermes'
+                                  ? 'HERMES_HOME'
+                                  : agent.provider === 'copilot'
+                                    ? 'COPILOT_HOME'
+                                    : agent.provider === 'codex'
+                                      ? 'CODEX_HOME'
+                                      : 'CLAUDE_CONFIG_DIR'
+                            })`}
+                          >
+                            <Input
+                              value={agent.configDirectory ?? ''}
+                              placeholder="Provider default"
+                              onChange={(event) =>
+                                setAgent({ ...agent, configDirectory: event.target.value })
+                              }
+                            />
+                          </FormField>
+                        )}
+                        {agent.provider !== 'cursor' &&
+                          (agent.provider !== 'opencode' || !agent.endpoint.trim()) && (
+                            <FormField
+                              layout="settings"
+                              label="Executable arguments (one per line)"
+                            >
+                              <Textarea
+                                value={(agent.args ?? []).join('\n')}
+                                onChange={(event) =>
+                                  setAgent({
+                                    ...agent,
+                                    args: event.target.value
+                                      .split('\n')
+                                      .filter((line) => line.trim()),
+                                  })
+                                }
+                              />
+                            </FormField>
+                          )}
+                        <FormField layout="settings" label="Environment variables">
+                          <Textarea
+                            aria-label="Environment variables"
+                            value={environment}
+                            onChange={(event) => setEnvironment(event.target.value)}
+                            placeholder="EXAMPLE=value"
+                          />
+                          <p className="font-normal leading-relaxed">
+                            One NAME=value per line. Stored as readable settings, so keep secrets in
+                            the computer’s own environment.
+                          </p>
+                        </FormField>
+                        {snapshot?.secretReferencesSupported && (
+                          <SecretEnvironmentEditor
+                            value={agent.envSecrets}
+                            onChange={(envSecrets) => setAgent({ ...agent, envSecrets })}
+                            disabled={busy || !connected}
+                            onRefresh={async () => {
+                              await request('/api/agents/secrets/refresh', {}, responses.ok)
+                            }}
+                          />
+                        )}
+                      </div>
+                    </Disclosure>
+                  </section>
                 </>
               )}
             </div>
           </fieldset>
+          {bottomContent}
         </div>
         <div
           data-settings-sticky-actions={
             inline && (creating || dirty || busy || error) ? '' : undefined
           }
-          className={`min-w-0 shrink-0 pt-3 ${inline ? 'mt-5' : 'studio-scroll-gutter-match -mx-1 -mb-1 px-1 pb-1'} ${inline && (creating || dirty || busy || error) ? 'studio-settings-sticky-footer sticky bottom-[calc(-1*var(--studio-settings-scroll-padding,0px))] z-10 pb-[var(--studio-settings-scroll-padding,0px)]' : ''}`}
+          className={`min-w-0 shrink-0 ${inline ? 'border-t border-border/50 px-5 py-3' : 'studio-scroll-gutter-match -mx-1 -mb-1 px-1 pb-1 pt-3'} ${inline && (creating || dirty || busy || error) ? 'studio-settings-sticky-footer' : ''}`}
         >
           <fieldset
             disabled={busy || !connected}
-            className="min-w-0 space-y-3 [&>.studio-settings-savebar]:static [&>.studio-settings-savebar]:backdrop-blur-none"
+            className="min-w-0 space-y-2.5 [&>.studio-settings-savebar]:static [&>.studio-settings-savebar]:backdrop-blur-none"
           >
             {error && (
               <p role="alert" className="break-words text-xs text-destructive">
@@ -589,23 +634,37 @@ export function AgentEditor({
               </p>
             )}
             {!creating ? (
-              <SettingsSaveBar
-                surface={inline ? 'page' : 'embedded'}
-                changes={settingsChanges(
-                  { ...initial, env: undefined, environment: formatAgentEnvironment(initial.env) },
-                  { ...agent, env: undefined, environment },
+              <>
+                <SettingsSaveBar
+                  surface={inline ? 'embedded' : 'embedded'}
+                  changes={settingsChanges(
+                    {
+                      ...initial,
+                      env: undefined,
+                      environment: formatAgentEnvironment(initial.env),
+                    },
+                    { ...agent, env: undefined, environment },
+                  )}
+                  dirty={dirty}
+                  saving={busy}
+                  disabled={
+                    !connected ||
+                    !!permissionPolicyUIIssue(
+                      agent,
+                      snapshot?.permissionPolicySupported === true,
+                    ) ||
+                    !supportsAccess(agent.provider, agent.permission)
+                  }
+                  description={`${profileLabel} · ${computerName}. Applies to new turns.`}
+                  onDiscard={discard}
+                  onSave={() => form.current?.requestSubmit()}
+                />
+                {notice && !dirty && !busy && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {notice}
+                  </p>
                 )}
-                dirty={dirty}
-                saving={busy}
-                disabled={
-                  !connected ||
-                  !!permissionPolicyUIIssue(agent, snapshot?.permissionPolicySupported === true) ||
-                  !supportsAccess(agent.provider, agent.permission)
-                }
-                description={`${profileLabel} · ${computerName}. Applies to new turns.`}
-                onDiscard={discard}
-                onSave={() => form.current?.requestSubmit()}
-              />
+              </>
             ) : (
               <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
                 <div className="flex gap-2">

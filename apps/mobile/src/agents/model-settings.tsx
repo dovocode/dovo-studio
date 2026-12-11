@@ -1,6 +1,6 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useInsideSettings } from '../screens/settings-theme'
 import { SettingsGroup } from '../screens/settings-group'
 import { Schema } from 'effect'
@@ -21,6 +21,7 @@ import {
   acpModeControl,
   changeModelSettings,
   modelPreferenceKey,
+  responses,
   runtimeDefaultsSchema,
   daybreakChoices,
   modelReasoningLevels,
@@ -42,11 +43,13 @@ export function ModelSettings({
   serviceTier = true,
   selectionControls = true,
   disabled = false,
+  defaultScope = 'server',
 }: {
   agent: Agent
   selectionControls?: boolean
   serviceTier?: boolean
   disabled?: boolean
+  defaultScope?: 'server' | 'global'
   onChange: (agent: Agent) => void
 }) {
   const uiText = useInterfaceText()
@@ -61,7 +64,10 @@ export function ModelSettings({
   const custom = customSelection === customKey
   const [manage, setManage] = useApplicationState(false)
   const [saving, setSaving] = useApplicationState(false)
-  const [scope, setScope] = useApplicationState('server')
+  const [scope, setScope] = useApplicationState<'server' | 'global'>(defaultScope)
+  useEffect(() => {
+    setScope(defaultScope)
+  }, [defaultScope, setScope])
   const { globalModelPreferences, globalModelPreferencesUpdatedAt } = useMobilePreferences()
   const globalPreferences =
     (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) > globalModelPreferencesUpdatedAt
@@ -111,7 +117,7 @@ export function ModelSettings({
         <Choice
           label={uiText('Model preference scope')}
           value={scope}
-          onChange={setScope}
+          onChange={(value) => setScope(value === 'global' ? 'global' : 'server')}
           items={[
             { id: 'server', name: uiText('This machine') },
             { id: 'global', name: uiText('All machines') },
@@ -124,20 +130,51 @@ export function ModelSettings({
           const preference = preferences[key]
           const save = (change: { favorite?: boolean; disabled?: boolean }) => {
             if (scope === 'global') {
-              updateMobilePreferences({
-                globalModelPreferences: {
-                  ...globalPreferences,
-                  [key]: {
-                    favorite: change.favorite ?? globalPreferences[key]?.favorite ?? false,
-                    disabled: change.disabled ?? globalPreferences[key]?.disabled ?? false,
-                  },
+              const nextPreferences = {
+                ...globalPreferences,
+                [key]: {
+                  favorite: change.favorite ?? globalPreferences[key]?.favorite ?? false,
+                  disabled: change.disabled ?? globalPreferences[key]?.disabled ?? false,
                 },
-                globalModelPreferencesUpdatedAt: Math.max(
-                  Date.now(),
-                  globalModelPreferencesUpdatedAt + 1,
-                  (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) + 1,
-                ),
+              }
+              const nextUpdatedAt = Math.max(
+                Date.now(),
+                globalModelPreferencesUpdatedAt + 1,
+                (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) + 1,
+              )
+              updateMobilePreferences({
+                globalModelPreferences: nextPreferences,
+                globalModelPreferencesUpdatedAt: nextUpdatedAt,
               })
+              if (!connected) return
+              setSaving(true)
+              void runClientEffect(
+                callEffect(
+                  '/api/agents/presets/apply',
+                  {
+                    presets: [],
+                    modelPreferences: nextPreferences,
+                    modelPreferencesUpdatedAt: nextUpdatedAt,
+                  },
+                  responses.ok,
+                ),
+              )
+                .then(() =>
+                  snapshot?.defaults?.modelPreferenceOverrides?.[key]
+                    ? runClientEffect(
+                        callEffect(
+                          '/api/agents/models/preference',
+                          { key, inherit: true },
+                          runtimeDefaultsSchema,
+                        ),
+                      )
+                    : undefined,
+                )
+                .then(() => refreshRuntime())
+                .catch((error: unknown) =>
+                  setError(error instanceof Error ? error.message : String(error)),
+                )
+                .finally(() => setSaving(false))
               return
             }
             setSaving(true)

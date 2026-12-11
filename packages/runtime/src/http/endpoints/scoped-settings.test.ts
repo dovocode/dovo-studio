@@ -1349,3 +1349,202 @@ it('keeps agent values and local installations out of shared saves and sync whil
     await f.close()
   }
 })
+
+it('stores shared project agent overrides cleanly when environment defines local launch settings', async () => {
+  const a = await fixture(),
+    b = await fixture()
+  try {
+    const baseline = builtInAgentPresets().find((agent) => agent.provider === 'codex')!
+    const readAgents = async (f: typeof a, scope: SettingsScope) => {
+      const response = await f.call('settings/read', {
+        scope,
+        repositoryId: 'project',
+        includeAgents: true,
+      })
+      expect(response.status).toBe(200)
+      return decode(scopedSettingsResultSchema, await response.json())
+    }
+    const envBefore = await readAgents(a, 'environment')
+    expect(
+      (
+        await a.call('settings/save', {
+          scope: 'environment',
+          includeAgents: true,
+          before: envBefore.value,
+          after: {
+            ...envBefore.value,
+            agents: [
+              {
+                ...baseline,
+                executablePath: '/opt/local/codex',
+                configDirectory: '/Users/dev/.codex',
+                env: { LOCAL_ONLY: 'secret-value' },
+              },
+            ],
+          },
+        })
+      ).status,
+    ).toBe(200)
+    const projectRead = await readAgents(a, 'project')
+    const inheritedCodex = projectRead.inherited.agents?.find((agent) => agent.id === baseline.id)
+    expect(inheritedCodex).toBeDefined()
+    expect(inheritedCodex?.executablePath).toBeUndefined()
+    expect(inheritedCodex?.configDirectory).toBeUndefined()
+    expect(inheritedCodex?.env).toBeUndefined()
+    const saveProject = await a.call('settings/save', {
+      scope: 'project',
+      repositoryId: 'project',
+      includeAgents: true,
+      projectKey: projectRead.projectKey,
+      before: projectRead.value,
+      after: {
+        ...projectRead.value,
+        agents: [
+          {
+            ...inheritedCodex!,
+            model: 'gpt-6-shared',
+            instructions: 'Shared repo instructions',
+            env: {},
+          },
+        ],
+      },
+    })
+    expect(saveProject.status).toBe(200)
+    const storedShared = a.runtime.services.defaults
+      .get()
+      .scopedSettings?.shared.find((entry) => entry.key === projectRead.projectKey)
+      ?.value.agents?.find((agent) => agent.id === baseline.id)
+    expect(storedShared).toMatchObject({
+      id: baseline.id,
+      model: 'gpt-6-shared',
+      instructions: 'Shared repo instructions',
+    })
+    expect(storedShared?.env).toBeUndefined()
+    expect(storedShared?.executablePath).toBeUndefined()
+    expect(
+      a.runtime.services.store.agentsFor('project').find((agent) => agent.id === baseline.id),
+    ).toMatchObject({
+      model: 'gpt-6-shared',
+      instructions: 'Shared repo instructions',
+      executablePath: '/opt/local/codex',
+      configDirectory: '/Users/dev/.codex',
+      env: { LOCAL_ONLY: 'secret-value' },
+    })
+    const shared = a.runtime.services.defaults.get().scopedSettings?.shared
+    expect((await b.call('settings/sync', { shared })).status).toBe(200)
+    await readAgents(b, 'project')
+    expect(
+      b.runtime.services.store.agentsFor('project').find((agent) => agent.id === baseline.id),
+    ).toMatchObject({
+      model: 'gpt-6-shared',
+      instructions: 'Shared repo instructions',
+    })
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
+it('stores shared project default harness and resource overrides cleanly, bumps revision, and preserves computer secrets', async () => {
+  const a = await fixture(),
+    b = await fixture()
+  try {
+    expect(
+      (
+        await a.save('environment', {
+          taskDefaults: {
+            harness: {
+              ...defaultTaskHarness('codex'),
+              executablePath: '/opt/local/codex',
+              env: { LOCAL_FLAG: '1' },
+            },
+          },
+          resources: decode(resourceSettingsSchema, {
+            mcpServers: [
+              {
+                name: 'tools',
+                enabled: true,
+                transport: 'stdio',
+                command: 'tools-cli',
+                envValues: { API_TOKEN: 'computer-only-mcp-secret' },
+              },
+            ],
+            skills: [
+              {
+                name: 'local-review',
+                description: 'Review changes',
+                content: 'Inspect diffs carefully.',
+                enabled: true,
+                sourcePath: '/Users/dev/skills/local-review/SKILL.md',
+              },
+            ],
+          }),
+        })
+      ).status,
+    ).toBe(200)
+    const projectRead = await a.read('project')
+    expect(projectRead.inherited.taskDefaults?.harness?.executablePath).toBeUndefined()
+    expect(projectRead.inherited.taskDefaults?.harness?.env).toBeUndefined()
+    expect(projectRead.inherited.resources?.mcpServers[0]?.envValues).toBeUndefined()
+    expect(projectRead.inherited.resources?.skills[0]?.sourcePath).toBeUndefined()
+    const revisionBefore = a.runtime.services.store.version()
+    const saveProject = await a.call('settings/save', {
+      scope: 'project',
+      repositoryId: 'project',
+      projectKey: projectRead.projectKey,
+      before: projectRead.value,
+      after: {
+        ...projectRead.value,
+        taskDefaults: {
+          harness: {
+            ...projectRead.inherited.taskDefaults!.harness!,
+            model: 'project-default-model',
+            env: {},
+          },
+        },
+        resources: {
+          mcpServers: [
+            {
+              ...projectRead.inherited.resources!.mcpServers[0]!,
+              enabled: false,
+              envValues: {},
+            },
+          ],
+          skills: [
+            {
+              ...projectRead.inherited.resources!.skills[0]!,
+              content: 'Updated shared skill instructions.',
+            },
+          ],
+        },
+      },
+    })
+    expect(saveProject.status).toBe(200)
+    expect(a.runtime.services.store.version()).toBeGreaterThan(revisionBefore)
+    expect(a.runtime.services.store.taskDefaults('project').harness).toMatchObject({
+      model: 'project-default-model',
+      executablePath: '/opt/local/codex',
+      env: { LOCAL_FLAG: '1' },
+    })
+    expect(
+      a.runtime.services.store.projectSettings('project').resources?.mcpServers[0],
+    ).toMatchObject({
+      name: 'tools',
+      enabled: false,
+      envValues: { API_TOKEN: 'computer-only-mcp-secret' },
+    })
+    const shared = a.runtime.services.defaults.get().scopedSettings?.shared
+    expect(JSON.stringify(shared)).not.toContain('computer-only-mcp-secret')
+    expect((await b.call('settings/sync', { shared })).status).toBe(200)
+    await b.read('project')
+    expect(b.runtime.services.store.taskDefaults('project').harness.model).toBe(
+      'project-default-model',
+    )
+    expect(b.runtime.services.store.projectSettings('project').resources?.skills[0]?.content).toBe(
+      'Updated shared skill instructions.',
+    )
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})

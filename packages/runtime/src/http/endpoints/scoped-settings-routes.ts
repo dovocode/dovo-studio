@@ -22,6 +22,8 @@ import {
   settingsAtScope,
   resolveScopedSettings,
   scopedAgentEntries,
+  stripMachineOwnedAgentFields,
+  stripMachineOwnedResources,
   decodeResult,
   taskHarnessSchema,
   agentPresetSchema,
@@ -89,12 +91,14 @@ async function changeOrganization(s: Services, raw: unknown) {
           ...emptySharedOrganizations(),
           names: [{ id: input.organizationId, name: input.name, ...revision }],
         })
+        s.store.bumpRevision()
         return { ok: true as const }
       }
       s.defaults.saveOrganizations({
         ...defaults.organizations,
         [input.organizationId]: { ...entry, name: input.name },
       })
+      s.store.bumpRevision()
       return { ok: true as const }
     }
 
@@ -177,7 +181,9 @@ export function scopedSettingsRoute(request: IncomingMessage, path: string) {
     if (path === '/api/agents/settings/sync') {
       const { shared } = decode(sharedSettingsSyncSchema, raw)
       for (const entry of shared) validateSharedEntry(entry)
-      return { shared: s.defaults.mergeShared(canonicalSharedSettings(shared, canonicalize)) }
+      const merged = s.defaults.mergeShared(canonicalSharedSettings(shared, canonicalize))
+      s.store.bumpRevision()
+      return { shared: merged }
     }
     const input = decode(
       path.endsWith('/save') ? scopedSettingsSaveSchema : scopedSettingsReadSchema,
@@ -232,6 +238,7 @@ export function scopedSettingsRoute(request: IncomingMessage, path: string) {
             },
           ],
         })
+        s.store.bumpRevision()
         return s.store.publicValue({
           value: settingsAtScope(s.defaults.get(), undefined, input.scope, id),
           inherited,
@@ -241,6 +248,7 @@ export function scopedSettingsRoute(request: IncomingMessage, path: string) {
         ...defaults.organizations,
         [id]: { ...organization, resources: next },
       })
+      s.store.bumpRevision()
       return s.store.publicValue({
         value: settingsAtScope(s.defaults.get(), undefined, input.scope, id),
         inherited,
@@ -304,12 +312,30 @@ export function scopedSettingsRoute(request: IncomingMessage, path: string) {
           ],
         }
       : stored
+    const resolvedInherited = resolveScopedSettings(base, repository, input.scope)
+    const portableInherited =
+      input.scope === 'project'
+        ? {
+            ...resolvedInherited,
+            ...(resolvedInherited.taskDefaults?.harness
+              ? {
+                  taskDefaults: {
+                    ...resolvedInherited.taskDefaults,
+                    harness: stripMachineOwnedAgentFields(resolvedInherited.taskDefaults.harness),
+                  },
+                }
+              : {}),
+            ...(resolvedInherited.resources
+              ? { resources: stripMachineOwnedResources(resolvedInherited.resources) }
+              : {}),
+          }
+        : resolvedInherited
     const inherited = {
-      ...resolveScopedSettings(base, repository, input.scope),
+      ...portableInherited,
       ...(includeAgents
         ? {
-            agents: scopedAgentEntries(base, repository, legacy, input.scope).map(
-              (entry) => entry.agent,
+            agents: scopedAgentEntries(base, repository, legacy, input.scope).map((entry) =>
+              input.scope === 'project' ? stripMachineOwnedAgentFields(entry.agent) : entry.agent,
             ),
           }
         : {}),
@@ -408,6 +434,7 @@ export function scopedSettingsRoute(request: IncomingMessage, path: string) {
       } else if (input.scope === 'environment') {
         scoped.environment = after
         s.defaults.save({ ...current, scopedSettings: scoped }, false)
+        s.store.bumpRevision()
       } else {
         validateShared(after)
         const key = input.scope === 'global' ? 'global' : sharedProjectKey(repository)
@@ -422,6 +449,7 @@ export function scopedSettingsRoute(request: IncomingMessage, path: string) {
           ),
         ])
         s.defaults.save({ ...current, scopedSettings: scoped }, false)
+        s.store.bumpRevision()
       }
       return s.store.publicValue({
         value: after,

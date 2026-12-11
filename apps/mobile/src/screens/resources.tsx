@@ -9,6 +9,8 @@ import {
   projectOrganizationAssignment,
   organizationChangeResultSchema,
   sharedProjectKey,
+  stripMachineOwnedMcpServerFields,
+  stripMachineOwnedSkillFields,
   resourceScopeChoices,
   scopeEditorValue,
   scopeEditorDefaults,
@@ -294,6 +296,13 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
     snapshot?.organizationSettingsSupported,
   )
   const scope = scopes.find((item) => item.id === scopeId)
+  const isSharedScope =
+    scope?.scope === 'global' ||
+    scope?.scope === 'project' ||
+    (scope?.scope === 'organization' &&
+      !!snapshot?.defaults?.sharedOrganizations?.names.some(
+        (row) => row.id === scope.organizationId,
+      ))
   const resources = decode(resourceSettingsSchema, scope?.item.resources ?? {})
   const savedInstructions = resources.additionalInstructions ?? ''
   const inherited = scope?.scope
@@ -435,7 +444,11 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
                       })}
                       disabled={!connected || busy}
                       onPress={() =>
-                        setEditing({ kind: 'mcp', value: server, replaceName: server.name })
+                        setEditing({
+                          kind: 'mcp',
+                          value: isSharedScope ? stripMachineOwnedMcpServerFields(server) : server,
+                          replaceName: server.name,
+                        })
                       }
                     />
                   </View>
@@ -463,7 +476,15 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
                       })}
                       disabled={!connected || busy}
                       onPress={() =>
-                        act(() => save((value) => ({ ...value, skills: [...value.skills, skill] })))
+                        act(() =>
+                          save((value) => ({
+                            ...value,
+                            skills: [
+                              ...value.skills,
+                              isSharedScope ? stripMachineOwnedSkillFields(skill) : skill,
+                            ],
+                          })),
+                        )
                       }
                     />
                   </View>
@@ -789,6 +810,7 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
           key={`${editing.kind}:${editing.value?.name ?? ''}`}
           editing={editing}
           scope={scope ? `${scope.label} · ${scope.item.name}` : ''}
+          shared={isSharedScope}
           onClose={() => setEditing(null)}
           onSave={(result) => {
             return runClientEffect(

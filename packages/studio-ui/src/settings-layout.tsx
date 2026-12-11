@@ -130,9 +130,10 @@ export function SettingsPage({
     const measure = () => {
       scroll.style.setProperty('--studio-settings-toolbar-height', `${bar.offsetHeight}px`)
       const profile = frame.querySelector<HTMLElement>('.studio-agent-profile-header')
+      const stickyProfile = profile && getComputedStyle(profile).position === 'sticky'
       scroll.style.setProperty(
         '--studio-settings-profile-height',
-        `${profile?.offsetHeight ?? 0}px`,
+        `${stickyProfile ? profile.offsetHeight : 0}px`,
       )
     }
     const observer = new ResizeObserver(measure)
@@ -179,12 +180,18 @@ export function SettingsPage({
           const toolbar = viewport
             .querySelector('.studio-settings-toolbar')
             ?.getBoundingClientRect()
-          const profile = viewport
-            .querySelector('.studio-agent-profile-header')
-            ?.getBoundingClientRect()
-          const footer = viewport
-            .querySelector('[data-settings-sticky-actions]')
-            ?.getBoundingClientRect()
+          const profileNode = target.closest('.studio-agents-detail')
+            ? viewport.querySelector<HTMLElement>('.studio-agent-profile-header')
+            : null
+          const profile =
+            profileNode && getComputedStyle(profileNode).position === 'sticky'
+              ? profileNode.getBoundingClientRect()
+              : undefined
+          const footerNode = viewport.querySelector<HTMLElement>('[data-settings-sticky-actions]')
+          const footer =
+            footerNode && getComputedStyle(footerNode).position === 'sticky'
+              ? footerNode.getBoundingClientRect()
+              : undefined
           if (!toolbar && !profile && !footer) return
           const top = Math.max(
             bounds.top,

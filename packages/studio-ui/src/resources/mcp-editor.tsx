@@ -53,12 +53,14 @@ export function McpEditor({
   initial,
   notes,
   scope,
+  shared = false,
   onSave,
   onClose,
 }: {
   notes?: string[]
   initial?: McpServer
   scope: string
+  shared?: boolean
   onSave: (server: McpServer) => Promise<void>
   onClose: () => void
 }) {
@@ -81,9 +83,11 @@ export function McpEditor({
   const [args, setArgs] = useApplicationState(initial?.args.join('\n') ?? '')
   const [env, setEnv] = useApplicationState(lines(initial?.env ?? {}))
   const [headers, setHeaders] = useApplicationState(lines(initial?.headerEnv ?? {}))
-  const [envValues, setEnvValues] = useApplicationState(credentialFields(initial?.envValues ?? {}))
+  const [envValues, setEnvValues] = useApplicationState(
+    credentialFields(shared ? {} : (initial?.envValues ?? {})),
+  )
   const [headerValues, setHeaderValues] = useApplicationState(
-    credentialFields(initial?.headerValues ?? {}),
+    credentialFields(shared ? {} : (initial?.headerValues ?? {})),
   )
   const [busy, setBusy] = useApplicationState<'test' | 'save' | null>(null)
   const [error, setError] = useApplicationState('')
@@ -101,8 +105,8 @@ export function McpEditor({
         args: args.split('\n').filter(Boolean),
         env: bindings(env),
         headerEnv: bindings(headers),
-        envValues: credentialValues(envValues),
-        headerValues: credentialValues(headerValues),
+        envValues: shared ? undefined : credentialValues(envValues),
+        headerValues: shared ? undefined : credentialValues(headerValues),
       })
       if ([server.url, ...server.args].some((value) => value.includes('__CONFIGURE_')))
         throw new Error('Replace the __CONFIGURE_…__ placeholders before saving or testing.')
@@ -282,23 +286,30 @@ export function McpEditor({
                 </FormField>
               </>
             )}
-            <Disclosure title={<> Saved secret values (optional) </>}>
-              <p className="mb-3 mt-2 text-xs leading-relaxed text-muted-foreground">
-                Store a value on the computer instead of reading it from an environment variable.
-                Saved values stay hidden.
+            {shared ? (
+              <p className="rounded-md border border-border/50 bg-muted/20 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                Shared MCP servers reference environment variables on each computer. Save literal
+                secret values at Computer or Project on computer.
               </p>
-              <FormField
-                label={
-                  draft.transport === 'stdio' ? 'Environment credentials' : 'Header credentials'
-                }
-              >
-                <CredentialEditor
-                  fields={draft.transport === 'stdio' ? envValues : headerValues}
-                  onChange={draft.transport === 'stdio' ? setEnvValues : setHeaderValues}
-                  disabled={!!busy}
-                />
-              </FormField>
-            </Disclosure>
+            ) : (
+              <Disclosure title={<> Saved secret values (optional) </>}>
+                <p className="mb-3 mt-2 text-xs leading-relaxed text-muted-foreground">
+                  Store a value on the computer instead of reading it from an environment variable.
+                  Saved values stay hidden.
+                </p>
+                <FormField
+                  label={
+                    draft.transport === 'stdio' ? 'Environment credentials' : 'Header credentials'
+                  }
+                >
+                  <CredentialEditor
+                    fields={draft.transport === 'stdio' ? envValues : headerValues}
+                    onChange={draft.transport === 'stdio' ? setEnvValues : setHeaderValues}
+                    disabled={!!busy}
+                  />
+                </FormField>
+              </Disclosure>
+            )}
             <p className="text-xs leading-relaxed text-muted-foreground">
               Test connection lists tools and any advertised MCP Events. It makes no tool calls or
               event subscriptions.

@@ -1,5 +1,6 @@
 import { effectivePermissionPolicy } from '../auth/permission-policy.js'
 import { resolveProviderAccess } from '../auth/access.js'
+import { isLocalEndpointPath } from '../runtime/connection/shared-settings-policy.js'
 import type { Agent, TaskHarness } from '../workspace.js'
 
 /** Launch settings belong to the provider that supplied them. */
@@ -43,9 +44,13 @@ export function agentConnectionValue(agent: Agent): string {
 }
 
 export function changeAgentConnection(agent: Agent, value: string): Agent {
-  return agent.provider !== 'opencode'
-    ? { ...agent, executablePath: value, endpoint: '' }
-    : { ...agent, endpoint: value }
+  if (agent.provider === 'opencode') return { ...agent, endpoint: value }
+  if (agent.acpInstallationId) return { ...agent, executablePath: value, endpoint: '' }
+  const trimmed = value.trim()
+  if (!trimmed) return { ...agent, executablePath: undefined, endpoint: '' }
+  if (!isLocalEndpointPath(trimmed) && !/^https?:\/\//i.test(trimmed))
+    return { ...agent, executablePath: undefined, endpoint: trimmed }
+  return { ...agent, executablePath: value, endpoint: '' }
 }
 
 /** Provider shortcuts must not select an unrelated role using the same provider. */

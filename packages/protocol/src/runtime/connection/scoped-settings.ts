@@ -17,6 +17,10 @@ import {
 import type { RuntimeDefaults } from './runtime-setup.js'
 import { builtInAgentPresets } from '../../tasks/agent-presets.js'
 import { organizationGitIdentity } from './shared-organizations.js'
+import {
+  preserveMachineOwnedAgentFields,
+  preserveMachineOwnedMcpServerFields,
+} from './shared-settings-policy.js'
 
 export const scopedSettingsReadSchema = mutableStruct({
   includeAgents: Schema.optional(Schema.Boolean),
@@ -398,9 +402,40 @@ export function resolveScopedSettings(
   before?: SettingsScope,
 ): ScopedSettingsValue {
   let result: ScopedSettingsValue = {}
+  let harnessScope: SettingsScope | undefined
+  const environmentMcpServers = new Map<string, import('../../shared/resources.js').McpServer>()
   for (const scope of resourceSettingsScopes) {
     if (scope === before) break
     const value = settingsAtScope(runtime, repository, scope)
+    if (scope === 'environment') {
+      for (const server of value.resources?.mcpServers ?? [])
+        environmentMcpServers.set(server.name, server)
+    }
+    const nextTaskDefaults = Object.fromEntries(
+      Object.entries(value.taskDefaults ?? {}).filter(([, entry]) => entry !== undefined),
+    ) as NonNullable<ScopedSettingsValue['taskDefaults']>
+    if (
+      scope === 'project' &&
+      harnessScope === 'environment' &&
+      result.taskDefaults?.harness &&
+      nextTaskDefaults.harness
+    ) {
+      nextTaskDefaults.harness = preserveMachineOwnedAgentFields(
+        result.taskDefaults.harness,
+        nextTaskDefaults.harness,
+      )
+    }
+    if (nextTaskDefaults.harness) harnessScope = scope
+    const scopedResources =
+      scope === 'project' && value.resources && environmentMcpServers.size
+        ? {
+            ...value.resources,
+            mcpServers: value.resources.mcpServers.map((server) => {
+              const local = environmentMcpServers.get(server.name)
+              return local ? preserveMachineOwnedMcpServerFields(local, server) : server
+            }),
+          }
+        : value.resources
     result = {
       ...(value.agents || result.agents
         ? {
@@ -422,14 +457,12 @@ export function resolveScopedSettings(
       },
       taskDefaults: {
         ...result.taskDefaults,
-        ...Object.fromEntries(
-          Object.entries(value.taskDefaults ?? {}).filter(([, value]) => value !== undefined),
-        ),
+        ...nextTaskDefaults,
       },
       resources: {
-        ...mergeResources(result.resources, value.resources),
+        ...mergeResources(result.resources, scopedResources),
         additionalInstructions:
-          [result.resources?.additionalInstructions, value.resources?.additionalInstructions]
+          [result.resources?.additionalInstructions, scopedResources?.additionalInstructions]
             .filter(Boolean)
             .join('\n\n') || undefined,
         hooks: [
@@ -703,8 +736,14 @@ export function scopedAgentEntries(
     for (const agent of [
       ...fallback,
       ...(settingsAtScope(runtime, repository, scope).agents ?? []),
-    ])
-      result.set(agent.id, { agent, scope })
+    ]) {
+      const previous = result.get(agent.id)
+      const resolved =
+        scope === 'project' && previous?.scope === 'environment'
+          ? preserveMachineOwnedAgentFields(previous.agent, agent)
+          : agent
+      result.set(agent.id, { agent: resolved, scope })
+    }
   }
   return [...result.values()].sort(
     (a, b) => Number(a.scope === 'built-in') - Number(b.scope === 'built-in'),

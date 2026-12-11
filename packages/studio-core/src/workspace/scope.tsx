@@ -43,6 +43,14 @@ export function WorkspaceScope({
         const result = yield* readRuntimeEffect(target, path, input, schema, method)
         if (method === 'PATCH' && path === '/api/workspace')
           yield* Effect.tryPromise({ try: () => refreshRuntime(target), catch: connectionError })
+        else if (
+          path === '/api/agents/settings/save' ||
+          path === '/api/agents/settings/organization'
+        )
+          yield* Effect.tryPromise({
+            try: () => refreshRuntime(target),
+            catch: connectionError,
+          }).pipe(Effect.ignore)
         return result
       }),
     [currentOwner, readRuntimeEffect, refreshRuntime],

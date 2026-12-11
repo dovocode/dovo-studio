@@ -74,9 +74,10 @@ export function AgentEditor({
     if (secretIssue) throw new Error(secretIssue)
     const issue = permissionPolicyUIIssue(draft, snapshot?.permissionPolicySupported === true)
     if (issue) throw new Error(issue)
+    const parsedEnv = parseAgentEnvironment(environment)
     const valid = decode(agentSchema, {
       ...draft,
-      env: parseAgentEnvironment(environment),
+      env: Object.keys(parsedEnv).length ? parsedEnv : undefined,
       name: draft.name.trim(),
     })
     const sharedIssue = shared && sharedSettingsIssue({ agents: [valid] })
@@ -119,7 +120,13 @@ export function AgentEditor({
       {draft.provider === 'acp' && (
         <AcpRegistry agent={draft} onChange={setDraft} showRegistry={false} />
       )}
-      <ModelSettings key={draft.provider} agent={draft} onChange={setDraft} disabled={busy} />
+      <ModelSettings
+        key={draft.provider}
+        agent={draft}
+        onChange={setDraft}
+        disabled={busy}
+        defaultScope={shared ? 'global' : 'server'}
+      />
       {(draft.provider === 'claude' || draft.provider === 'codex') && (
         <>
           <Choice

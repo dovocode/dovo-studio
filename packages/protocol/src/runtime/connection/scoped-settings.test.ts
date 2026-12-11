@@ -6,6 +6,7 @@ import {
   pendingSharedSettings,
   projectOrganizationCategories,
   scopeEditorValue,
+  scopedAgentEntries,
   mergeSharedSettings,
   resolveScopedSettings,
   settingsAtScope,
@@ -461,4 +462,137 @@ it('marks a settings project archived only when every copy is archived', async (
   expect(settingsProjectChoices([source('a', true), source('b', false)], '')[0].archived).toBe(
     false,
   )
+})
+
+it('preserves computer launch settings when a shared project agent override applies', () => {
+  const base = { ...defaultTaskHarness('codex'), id: 'writer', name: 'Writer' }
+  const runtime = decode(runtimeDefaultsSchema, {
+    scopedSettings: {
+      environment: {
+        agents: [
+          {
+            ...base,
+            model: 'local-default',
+            executablePath: '/opt/codex',
+            configDirectory: '/Users/dev/.codex',
+            env: { LOCAL_FLAG: '1' },
+            envSecrets: {
+              VAULT: { provider: 'onepassword', reference: 'op://vault/item/token' },
+            },
+          },
+        ],
+      },
+      shared: [
+        {
+          key: sharedProjectKey(project)!,
+          updatedAt: 2,
+          changeId: 'proj-override',
+          value: {
+            agents: [
+              {
+                ...base,
+                model: 'project-model',
+                instructions: 'Follow repo rules',
+                envSecrets: {
+                  HOST: { provider: 'environment', reference: 'HOST_TOKEN' },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  })
+  const entry = scopedAgentEntries(runtime, project, []).find((item) => item.agent.id === 'writer')
+  expect(entry?.scope).toBe('project')
+  expect(entry?.agent).toMatchObject({
+    model: 'project-model',
+    instructions: 'Follow repo rules',
+    executablePath: '/opt/codex',
+    configDirectory: '/Users/dev/.codex',
+    env: { LOCAL_FLAG: '1' },
+    envSecrets: {
+      HOST: { provider: 'environment', reference: 'HOST_TOKEN' },
+      VAULT: { provider: 'onepassword', reference: 'op://vault/item/token' },
+    },
+  })
+  const localProject = scopedAgentEntries(
+    runtime,
+    { ...project, agents: [{ ...base, model: 'machine-project', executablePath: '/custom/bin' }] },
+    [],
+  ).find((item) => item.agent.id === 'writer')
+  expect(localProject?.scope).toBe('environment-project')
+  expect(localProject?.agent.executablePath).toBe('/custom/bin')
+  expect(localProject?.agent.env).toBeUndefined()
+})
+
+it('preserves computer launch settings and MCP credentials when shared project defaults and resources override', () => {
+  const runtime = decode(runtimeDefaultsSchema, {
+    scopedSettings: {
+      environment: {
+        taskDefaults: {
+          harness: {
+            ...defaultTaskHarness('codex'),
+            model: 'local-default',
+            executablePath: '/opt/codex',
+            configDirectory: '/Users/dev/.codex',
+            env: { LOCAL_ONLY: '1' },
+          },
+        },
+        resources: decode(resourceSettingsSchema, {
+          mcpServers: [
+            {
+              name: 'tracker',
+              enabled: true,
+              transport: 'http',
+              url: 'https://mcp.example/v1',
+              headerValues: { Authorization: 'Bearer computer-secret' },
+            },
+          ],
+          skills: [],
+        }),
+      },
+      shared: [
+        {
+          key: sharedProjectKey(project)!,
+          updatedAt: 2,
+          changeId: 'proj-shared',
+          value: {
+            taskDefaults: {
+              harness: {
+                ...defaultTaskHarness('codex'),
+                model: 'project-model',
+                instructions: 'Shared repo prompt',
+              },
+            },
+            resources: decode(resourceSettingsSchema, {
+              mcpServers: [
+                {
+                  name: 'tracker',
+                  enabled: false,
+                  transport: 'http',
+                  url: 'https://mcp.example/v2',
+                },
+              ],
+              skills: [],
+            }),
+          },
+        },
+      ],
+    },
+  })
+  const resolved = resolveScopedSettings(runtime, project)
+  expect(resolved.taskDefaults?.harness).toMatchObject({
+    model: 'project-model',
+    instructions: 'Shared repo prompt',
+    executablePath: '/opt/codex',
+    configDirectory: '/Users/dev/.codex',
+    env: { LOCAL_ONLY: '1' },
+  })
+  expect(resolved.resources?.mcpServers[0]).toMatchObject({
+    name: 'tracker',
+    enabled: false,
+    url: 'https://mcp.example/v2',
+    headerValues: { Authorization: 'Bearer computer-secret' },
+  })
 })

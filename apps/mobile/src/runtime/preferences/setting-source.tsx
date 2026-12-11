@@ -53,7 +53,8 @@ export function SettingSource({
   const [open, setOpen] = useState(false)
   const [showOverrides, setShowOverrides] = useState(false)
   const [resetState, setResetState] = useState({ busy: false, message: '' })
-  const { overviews, activeId, snapshot, connected, call, readRuntime } = useRuntime()
+  const { overviews, activeId, snapshot, connected, call, readRuntime, refreshRuntime } =
+    useRuntime()
   const settingsTarget = useOptionalSettingsTarget()
   const { colors, styles } = useTheme()
 
@@ -132,6 +133,7 @@ export function SettingSource({
           before: current.value,
           after: { ...current.value, [setting.field.group]: kept },
         })
+        await refreshRuntime(owner.profile).catch(() => undefined)
         done++
       } catch (error) {
         failures.push(`${where}: ${error instanceof Error ? error.message : String(error)}`)

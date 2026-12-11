@@ -34,7 +34,7 @@ export function ScopedAgents({
 
   const { styles } = useTheme()
 
-  const { snapshot, callEffect, connected } = useRuntime()
+  const { snapshot, callEffect, connected, refresh } = useRuntime()
   const { busy, error, act } = useAction()
   const [settings, setSettings] = useApplicationState<
     typeof scopedSettingsResultSchema.Type | null
@@ -90,6 +90,7 @@ export function ScopedAgents({
     )
     setSettings(value)
     setSaved(true)
+    void refresh().catch(() => undefined)
   }
   const own = settings?.value.agents ?? []
   const origins = scopedAgentEntries(

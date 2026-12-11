@@ -6,6 +6,7 @@ import {
   changeAgentProvider,
 } from './agent-configuration'
 import { agentSchema, taskHarnessSchema, defaultTaskHarness, type Agent } from '../workspace'
+import { sharedHarnessIssue } from '../runtime/connection/shared-settings-policy'
 import { decode } from '../shared/schema'
 
 const agent: Agent = {
@@ -84,8 +85,19 @@ it('shows and replaces the executable actually used by the runtime, including le
   expect(agentConnectionValue(codex)).toBe('/custom/opencode')
   const changed = changeAgentConnection(codex, '/custom/codex')
   expect(agentConnectionValue(changed)).toBe('/custom/codex')
+  expect(changed.executablePath).toBe('/custom/codex')
   expect(changed.endpoint).toBe('')
-  expect(agentConnectionValue(changeAgentConnection(codex, ''))).toBe('')
+  const portable = changeAgentConnection(codex, 'codex')
+  expect(portable.endpoint).toBe('codex')
+  expect(portable.executablePath).toBeUndefined()
+  expect(agentConnectionValue(portable)).toBe('codex')
+  expect(
+    sharedHarnessIssue({ ...portable, env: undefined, configDirectory: undefined }),
+  ).toBeUndefined()
+  const cleared = changeAgentConnection(codex, '')
+  expect(cleared.executablePath).toBeUndefined()
+  expect(cleared.endpoint).toBe('')
+  expect(agentConnectionValue(cleared)).toBe('')
   expect(agentConnectionValue({ ...codex, executablePath: undefined })).toBe(codex.endpoint)
   expect(agentConnectionValue(agent)).toBe(agent.endpoint)
 })

@@ -690,11 +690,28 @@
     }
   }
 
-  /* Agent Profiles */
+  /* Agent Profiles — unified T3 Code-style master-detail split card */
   .studio-agents-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
+    overflow: clip;
+    border-radius: var(--radius-card);
+    border: 1px solid var(--border-hairline);
+    background-color: var(--surface-raised-effective);
+  }
+  :root:is(:not([data-material]), [data-material='solid']):not([data-polarity='high-contrast']):not(
+      [data-high-contrast='true']
+    )
+    .studio-agents-layout {
+    background-color: var(--surface-l3-raised);
+  }
+  :root:is([data-polarity='light'], [data-theme='light']):is(
+      :not([data-material]),
+      [data-material='solid']
+    ):not([data-polarity='high-contrast']):not([data-high-contrast='true'])
+    .studio-agents-layout {
+    box-shadow: var(--skin-shadow-elevation-2);
   }
   .studio-agents-picker {
     display: block;
@@ -704,32 +721,80 @@
     min-width: 0;
   }
   .studio-agents-detail {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
   }
-  .studio-agent-profile-header {
+  .studio-agents-detail-body {
+    min-width: 0;
+  }
+  .studio-agents-layout .studio-agent-profile-header {
     position: sticky;
     top: calc(
       var(--studio-settings-toolbar-height, 0px) - var(--studio-settings-scroll-padding, 0px)
     );
     z-index: var(--z-sticky);
-    padding-block: var(--space-2);
+    padding: var(--space-3) var(--space-5);
     border-bottom: 1px solid var(--border-hairline);
-    background-color: var(--surface-l0-canvas);
+    background-color: var(--surface-raised-effective);
   }
-  @container agents (min-width: 60rem) {
+  :root:is(:not([data-material]), [data-material='solid']):not([data-polarity='high-contrast']):not(
+      [data-high-contrast='true']
+    )
+    .studio-agents-layout
+    .studio-agent-profile-header {
+    background-color: var(--surface-l3-raised);
+  }
+  .studio-agents-layout .studio-settings-sticky-footer {
+    position: sticky;
+    bottom: calc(-1 * var(--studio-settings-scroll-padding, 0px));
+    z-index: var(--z-sticky);
+    background: var(--surface-raised-effective);
+  }
+  :root:is(:not([data-material]), [data-material='solid']):not([data-polarity='high-contrast']):not(
+      [data-high-contrast='true']
+    )
+    .studio-agents-layout
+    .studio-settings-sticky-footer {
+    background: var(--surface-l3-raised);
+  }
+  @container agents (min-width: 48rem) {
     .studio-agents-layout {
-      grid-template-columns: 14.5rem minmax(0, 1fr);
+      grid-template-columns: 16rem minmax(0, 1fr);
+      height: min(40rem, calc(100dvh - 18rem));
+      min-height: 26rem;
     }
     .studio-agents-picker {
       display: none;
     }
     .studio-agents-navigation {
-      display: block;
-      padding-right: var(--space-4);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
       border-right: 1px solid var(--border-hairline);
+      background-color: color-mix(in srgb, var(--surface-l0-canvas) 38%, transparent);
+    }
+    .studio-agents-navigation-list {
+      flex: 1 1 0%;
+      min-height: 0;
+      overflow-y: auto;
     }
     .studio-agents-detail {
-      padding-left: var(--space-6);
+      min-height: 0;
+      overflow: clip;
+    }
+    .studio-agents-layout .studio-agent-profile-header {
+      position: static;
+      flex-shrink: 0;
+    }
+    .studio-agents-layout .studio-settings-sticky-footer {
+      position: static;
+      bottom: auto;
+    }
+    .studio-agents-detail-body {
+      flex: 1 1 0%;
+      min-height: 0;
+      overflow-y: auto;
     }
   }
 
@@ -1185,13 +1250,19 @@
   .studio-agent-editor label[data-setting-label] > div {
     min-width: 0;
   }
+  @container agent-form (min-width: 28rem) {
+    .studio-agent-editor label[data-setting-label] {
+      grid-template-columns: minmax(8rem, 1fr) minmax(12rem, 15rem);
+      column-gap: var(--space-5);
+    }
+    .studio-agent-editor label[data-setting-label] > span:first-child {
+      padding-top: var(--space-2);
+    }
+  }
   @container agent-form (min-width: 35rem) {
     .studio-agent-editor label[data-setting-label] {
       grid-template-columns: minmax(9rem, 1fr) 15rem;
       column-gap: var(--space-6);
-    }
-    .studio-agent-editor label[data-setting-label] > span:first-child {
-      padding-top: var(--space-2);
     }
   }
   .studio-agent-editor .studio-agent-instructions label[data-setting-label] {

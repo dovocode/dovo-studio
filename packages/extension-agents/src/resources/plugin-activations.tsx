@@ -66,33 +66,38 @@ export function PluginActivations({
     })
 
   return (
-    <section aria-labelledby={headingId} className="min-w-0 border-b border-border/50 pb-3">
-      <div className="py-3">
-        <h3 id={headingId} className="text-sm font-medium">
+    <section aria-labelledby={headingId} className="min-w-0">
+      <div className="bg-muted/20 px-5 py-2">
+        <h3
+          id={headingId}
+          className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+        >
           Agent plugins
         </h3>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Turn installed Claude Code plugins on or off for {scopeLabel}. A choice here overrides the
-          computer default and earlier levels. Install and review plugins in Studio extensions →
-          Agent plugins.
-        </p>
       </div>
+      <p className="border-t border-border/50 px-5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+        Turn installed Claude Code plugins on or off for {scopeLabel}. A choice here overrides the
+        computer default and earlier levels. Install and review plugins in Studio extensions → Agent
+        plugins.
+      </p>
       {error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="border-t border-border/50 px-5 py-2.5 text-xs text-destructive">
           {error}
         </p>
       )}
       {installed && !installed.length && !missing.length && (
-        <p className="py-2 text-xs text-muted-foreground">No plugins installed on this computer.</p>
+        <p className="border-t border-border/50 px-5 py-3 text-xs text-muted-foreground">
+          No plugins installed on this computer.
+        </p>
       )}
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border/50 border-t border-border/50">
         {installed?.map((plugin) => {
           const own = here.get(plugin.id)
           const effective = own ?? above.get(plugin.id) ?? plugin.enabled
           const source =
             own !== undefined ? 'set here' : above.has(plugin.id) ? 'inherited' : 'computer default'
           return (
-            <li key={plugin.id} className="flex flex-wrap items-center gap-2 text-xs">
+            <li key={plugin.id} className="flex flex-wrap items-center gap-2 px-5 py-3 text-xs">
               <div className="min-w-0 flex-1">
                 <div className="font-medium">
                   {plugin.name} · {harnessPluginHarnessNames[plugin.harness]}

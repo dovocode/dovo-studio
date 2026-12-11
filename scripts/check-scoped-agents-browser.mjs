@@ -29,7 +29,7 @@ try {
     { mobile: false, initialWidth: 1100, label: 'Compact desktop' },
     { mobile: true, initialWidth: 390, label: 'Mobile' },
   ]) {
-    const core = `export {useSecretReferenceCheck} from '${root}/packages/studio-core/src/use-secret-reference-check';export {ConfirmationContext,useConfirmation} from '${root}/packages/studio-core/src/confirmation.tsx';import {createContext,useContext} from 'react';export {selectableAccessModes,supportsAccess,agentSchema} from '@dovo/protocol';export {SettingsTargetProvider,useSettingsTarget,useOptionalSettingsTarget,useSettingsDraft} from '${root}/packages/studio-core/src/settings-target.tsx';export const useStudioHost=()=>({navigate:target=>window.navigation=target});export {providers} from '${root}/packages/studio-core/src/providers.ts';const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)||window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const WorkspaceScope=({profile,children})=>{const entry=window.sources.find(entry=>entry.profile.id===profile.id);return <Scope.Provider value={{...window.runtime,activeRuntimeId:profile.id,workspace:entry.snapshot.workspace,snapshot:entry.snapshot,connected:entry.connected,request:window.requests[profile.id]}}><div data-owner={profile.id}>{children}</div></Scope.Provider>};`
+    const core = `export {useSecretReferenceCheck} from '${root}/packages/studio-core/src/use-secret-reference-check';export {ConfirmationContext,useConfirmation} from '${root}/packages/studio-core/src/confirmation.tsx';import {createContext,useContext} from 'react';export {selectableAccessModes,supportsAccess,agentSchema} from '@dovo/protocol';export {SettingsTargetProvider,useSettingsTarget,useOptionalSettingsTarget,useSettingsDraft} from '${root}/packages/studio-core/src/settings-target.tsx';export const useAppPreferences=()=>window.appPreferences||(window.appPreferences={globalModelPreferences:{},globalModelPreferencesUpdatedAt:0});export const updateAppPreferences=(patch)=>{window.appPreferences={...(window.appPreferences||{}),...patch};};export const useStudioHost=()=>({navigate:target=>window.navigation=target});export {providers} from '${root}/packages/studio-core/src/providers.ts';const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)||window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const WorkspaceScope=({profile,children})=>{const entry=window.sources.find(entry=>entry.profile.id===profile.id);return <Scope.Provider value={{...window.runtime,activeRuntimeId:profile.id,workspace:entry.snapshot.workspace,snapshot:entry.snapshot,connected:entry.connected,request:window.requests[profile.id]}}><div data-owner={profile.id}>{children}</div></Scope.Provider>};`
     const native = `import {createContext,useContext} from 'react';import {Effect} from 'effect';const Scope=createContext(null);export const useRuntime=()=>useContext(Scope)||window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const RuntimeScope=({runtimeId,children})=>{const entry=window.sources.find(entry=>entry.profile.id===runtimeId);return <Scope.Provider value={{...window.runtime,profile:entry.profile,snapshot:entry.snapshot,connected:entry.connected,callEffect:window.effects[runtimeId]}}><div data-owner={runtimeId}>{children}</div></Scope.Provider>};`
     const mocks = {
       '@dovo/studio-core': core,
@@ -55,7 +55,7 @@ try {
     }
     const built = await build({
       stdin: {
-        contents: `import {StudioConfirmationProvider} from '${root}/packages/studio-ui/src/confirmation-provider.tsx';import {createRoot} from 'react-dom/client';import {Effect} from 'effect';import Agents from '${root}/${mobile ? 'apps/mobile/src/screens/agents' : 'packages/extension-agents/src/view'}.tsx';import {SettingsTargetProvider} from '${root}/${mobile ? 'apps/mobile/src/runtime/preferences' : 'packages/studio-core/src'}/settings-target.tsx';window.crypto.randomUUID=()=>Math.random().toString(36).slice(2);const writer={id:'writer',name:'Writer',provider:'codex',model:'gpt-6.1-sol',reasoning:'',instructions:'Inherited instructions',permission:'ask',endpoint:''};const repo={id:'mac-repo',name:'Project',path:'/repo',branch:'main',gitIdentity:'github.com/team/repo'};window.sources=['mac','linux'].map(id=>({profile:{id,name:id,connection:{address:'http://'+id+'.local',token:'test'}},name:id,scope:id,connected:true,snapshot:{scopedAgentsSupported:true,defaults:{scopedSettings:{environment:{},shared:[{key:'global',updatedAt:1,changeId:'a',value:{agents:[writer]}}]}},workspace:{agents:[],repositories:[{...repo,id:id+'-repo'}]}}}));window.writes=[];window.docs={};window.requests={};window.effects={};for(const source of window.sources){const id=source.profile.id;window.requests[id]=async(path,input)=>{const key=id+':'+input.scope+':'+(input.repositoryId||'');if(path.endsWith('/read'))return {value:window.docs[key]??(input.scope==='global'?{agents:[writer]}:{agents:[]}),inherited:input.scope==='global'?{}:{agents:[writer]},projectKey:input.repositoryId?'project:github.com/team/repo':undefined};if(path.endsWith('/save')){if(window.rejectSave)throw Error('Save rejected');window.writes.push({host:id,...input});window.docs[key]=input.after;return {value:input.after,inherited:input.scope==='global'?{}:{agents:[writer]}}}throw Error(path)};window.effects[id]=(path,input)=>Effect.tryPromise(()=>window.requests[id](path,input));}window.runtime={runtimes:window.sources,overviews:window.sources,activeId:'mac',activeRuntimeId:'mac',refreshRuntimes:async()=>{}};createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><SettingsTargetProvider><Agents/></SettingsTargetProvider></StudioConfirmationProvider>);`,
+        contents: `import {StudioConfirmationProvider} from '${root}/packages/studio-ui/src/confirmation-provider.tsx';import {createRoot} from 'react-dom/client';import {Effect} from 'effect';import Agents from '${root}/${mobile ? 'apps/mobile/src/screens/agents' : 'packages/extension-agents/src/view'}.tsx';import {SettingsTargetProvider} from '${root}/${mobile ? 'apps/mobile/src/runtime/preferences' : 'packages/studio-core/src'}/settings-target.tsx';window.crypto.randomUUID=()=>Math.random().toString(36).slice(2);const writer={id:'writer',name:'Writer',provider:'codex',model:'gpt-6.1-sol',reasoning:'',instructions:'Inherited instructions',permission:'ask',endpoint:''};const repo={id:'mac-repo',name:'Project',path:'/repo',branch:'main',gitIdentity:'github.com/team/repo'};window.sources=['mac','linux'].map(id=>({profile:{id,name:id,connection:{address:'http://'+id+'.local',token:'test'}},name:id,scope:id,connected:true,snapshot:{scopedAgentsSupported:true,defaults:{scopedSettings:{environment:{},shared:[{key:'global',updatedAt:1,changeId:'a',value:{agents:[writer]}}]}},workspace:{agents:[],repositories:[{...repo,id:id+'-repo'}]}}}));window.writes=[];window.refreshes=0;window.docs={};window.requests={};window.effects={};for(const source of window.sources){const id=source.profile.id;window.requests[id]=async(path,input)=>{const key=id+':'+input.scope+':'+(input.repositoryId||'');if(path.endsWith('/read'))return {value:window.docs[key]??(input.scope==='global'?{agents:[writer]}:{agents:[]}),inherited:input.scope==='global'?{}:{agents:[writer]},projectKey:input.repositoryId?'project:github.com/team/repo':undefined};if(path.endsWith('/save')){if(window.rejectSave)throw Error('Save rejected');window.writes.push({host:id,...input});window.docs[key]=input.after;return {value:input.after,inherited:input.scope==='global'?{}:{agents:[writer]}}}throw Error(path)};window.effects[id]=(path,input)=>Effect.tryPromise(()=>window.requests[id](path,input));}window.runtime={runtimes:window.sources,overviews:window.sources,activeId:'mac',activeRuntimeId:'mac',refreshRuntimes:async()=>{window.refreshes++},refresh:async()=>{window.refreshes++}};createRoot(document.getElementById('app')).render(<StudioConfirmationProvider><SettingsTargetProvider><Agents/></SettingsTargetProvider></StudioConfirmationProvider>);`,
         loader: 'tsx',
         resolveDir: root,
       },
@@ -216,13 +216,13 @@ try {
       const profiles = page.locator('.studio-agents-profiles')
       const width = await profiles.evaluate((element) => element.clientWidth)
       const navigation = profiles.getByRole('navigation', { name: 'Provider configurations' })
-      assert.equal(await navigation.isVisible(), width >= 960)
+      assert.equal(await navigation.isVisible(), width >= 768)
       assert.equal(
         await profiles.getByRole('button', { name: 'Agent profile', exact: true }).isVisible(),
-        width < 960,
+        width < 768,
       )
-      if (width >= 960) {
-        assert.equal(Math.round((await navigation.boundingBox()).width), 232)
+      if (width >= 768) {
+        assert.equal(Math.round((await navigation.boundingBox()).width), 256)
         assert.equal(
           await navigation
             .locator('[aria-pressed=true]')
@@ -234,9 +234,8 @@ try {
         const pane = input.closest('.studio-agents-detail')
         const field = input.closest('[data-setting-label]')
         const label = field.querySelector(':scope > span')
-        const style = getComputedStyle(pane)
         return {
-          width: pane.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          width: pane.clientWidth,
           input: input.getBoundingClientRect().toJSON(),
           label: label.getBoundingClientRect().toJSON(),
           field: field.getBoundingClientRect().toJSON(),
@@ -245,6 +244,8 @@ try {
       if (form.width >= 560) {
         assert.ok(Math.abs(form.input.width - 240) < 1, 'Wide form controls align at 240px')
         assert.ok(form.input.x > form.label.right, 'Wide form keeps label and control columns')
+      } else if (form.width >= 448) {
+        assert.ok(form.input.x > form.label.right, 'Medium form keeps label and control columns')
       } else {
         assert.ok(form.label.bottom <= form.input.y, 'Narrow form stacks its labels')
         assert.ok(
@@ -252,12 +253,12 @@ try {
           'Narrow fields use the full form',
         )
       }
-      assert.equal(
+      assert.notEqual(
         await profiles
           .locator('.studio-agents-layout')
           .evaluate((element) => getComputedStyle(element).backgroundColor),
         'rgba(0, 0, 0, 0)',
-        'Agent columns have no enclosing card surface',
+        'Agent master-detail layout renders inside a framed card surface',
       )
     }
     const assertProfileIdentity = async () => {
@@ -318,7 +319,11 @@ try {
           .locator('html')
           .evaluate((element, dark) => element.classList.toggle('dark', dark), dark)
         await helper.evaluate((element) => {
-          const scroll = element.closest('.studio-settings-scroll')
+          const detailBody = element.closest('.studio-agents-detail-body')
+          const scroll =
+            detailBody && detailBody.scrollHeight > detailBody.clientHeight
+              ? detailBody
+              : element.closest('.studio-settings-scroll')
           scroll.scrollTop +=
             element.getBoundingClientRect().bottom - scroll.getBoundingClientRect().bottom + 4
         })
@@ -535,6 +540,7 @@ try {
       await env.fill('EXAMPLE=value')
       await page.getByLabel('Instructions', { exact: true }).fill('Updated instructions')
       const scroll = page.getByRole('region', { name: 'Agents settings', exact: true })
+      const detailBody = page.locator('.studio-agents-detail-body')
       const saveActions = page.getByRole('group', { name: 'Settings save actions', exact: true })
       for (const { width, dark } of [1600, 1100, 390].flatMap((width) =>
         [false, true].map((dark) => ({ width, dark })),
@@ -543,10 +549,17 @@ try {
         await page
           .locator('html')
           .evaluate((element, dark) => element.classList.toggle('dark', dark), dark)
+        await scroll.evaluate((element) => {
+          element.scrollTop = 0
+        })
         await assertProfileComposition()
         await assertAgentContentLayout(page)
+        const usesInnerScroll = await detailBody.evaluate(
+          (element) => element.scrollHeight > element.clientHeight,
+        )
+        const activeScroll = usesInnerScroll ? detailBody : scroll
         for (const position of [0, 0.45, 1]) {
-          await scroll.evaluate((element, position) => {
+          await activeScroll.evaluate((element, position) => {
             element.scrollTop = position * (element.scrollHeight - element.clientHeight)
           }, position)
           const bounds = await saveActions.boundingBox()
@@ -558,8 +571,16 @@ try {
           )
           if (position < 1) {
             assert.equal(
-              await saveActions.evaluate((element) => {
+              await saveActions.evaluate((element, usesInnerScroll) => {
                 const footer = element.parentElement.parentElement
+                if (usesInnerScroll) {
+                  const detailBody = document.querySelector('.studio-agents-detail-body')
+                  return (
+                    footer.getBoundingClientRect().top >=
+                      detailBody.getBoundingClientRect().bottom - 1 &&
+                    getComputedStyle(footer).backgroundColor !== 'rgba(0, 0, 0, 0)'
+                  )
+                }
                 const scroll = document.querySelector('.studio-settings-scroll')
                 const bounds = scroll.getBoundingClientRect()
                 const hit = document.elementFromPoint(
@@ -570,7 +591,7 @@ try {
                   footer.contains(hit) &&
                   getComputedStyle(footer).backgroundColor !== 'rgba(0, 0, 0, 0)'
                 )
-              }),
+              }, usesInnerScroll),
               true,
               `Footer leaves content visible at the scrollport bottom (${width}, ${position})`,
             )
@@ -579,9 +600,12 @@ try {
           await saveActions.getByRole('button', { name: 'Discard', exact: true }).waitFor()
         }
         await assertUnobstructed(env)
-        await assertUnobstructed(page.getByText('Check installation & sign-in', { exact: true }))
+        await assertUnobstructed(page.getByText('Profile inheritance', { exact: true }))
       }
       // Discard stays reachable from the top of a long profile and restores every draft field.
+      await detailBody.evaluate((element) => {
+        element.scrollTop = 0
+      })
       await scroll.evaluate((element) => {
         element.scrollTop = 0
       })
@@ -672,6 +696,7 @@ try {
         await sharedEditor.getByText('Connection & account', { exact: true }).click()
       }
       assert.equal(await environmentValues.inputValue(), 'TOKEN=private-shared-editor-fixture')
+      const refreshesBeforeSharedSave = await page.evaluate(() => window.refreshes)
       await environmentValues.fill('')
       await save.click()
       await (
@@ -682,6 +707,10 @@ try {
       const write = await page.evaluate(() => window.writes.at(-1))
       assert.equal(write.scope, sharedProject ? 'project' : 'global')
       assert.equal(JSON.stringify(write).includes('private-shared-editor-fixture'), false)
+      assert.ok(
+        (await page.evaluate(() => window.refreshes)) > refreshesBeforeSharedSave,
+        'Saving a shared agent profile refreshes runtime state',
+      )
     }
     if (!mobile) {
       await project.selectOption('')

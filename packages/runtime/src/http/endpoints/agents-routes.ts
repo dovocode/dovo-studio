@@ -358,6 +358,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             },
             false,
           )
+          s.store.bumpRevision()
         }
         return yield* serviceResult({ ok: true })
       }
@@ -385,18 +386,16 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
       }
       if (method === 'POST' && path === '/api/agents/models/reset') {
         const current = s.defaults.get()
-        return yield* serviceResult(
-          publicDefaults(
-            s.defaults.save(
-              {
-                ...current,
-                modelPreferenceOverrides: {},
-                modelPreferences: current.globalModelPreferences ?? {},
-              },
-              false,
-            ),
-          ),
+        const saved = s.defaults.save(
+          {
+            ...current,
+            modelPreferenceOverrides: {},
+            modelPreferences: current.globalModelPreferences ?? {},
+          },
+          false,
         )
+        s.store.bumpRevision()
+        return yield* serviceResult(publicDefaults(saved))
       }
       if (method === 'POST' && path === '/api/agents/models/preference') {
         const input = decode(
@@ -417,18 +416,16 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             favorite: input.favorite ?? preferences[input.key]?.favorite ?? false,
             disabled: input.disabled ?? preferences[input.key]?.disabled ?? false,
           }
-        return yield* serviceResult(
-          publicDefaults(
-            s.defaults.save(
-              {
-                ...current,
-                modelPreferenceOverrides: overrides,
-                modelPreferences: { ...current.globalModelPreferences, ...overrides },
-              },
-              false,
-            ),
-          ),
+        const saved = s.defaults.save(
+          {
+            ...current,
+            modelPreferenceOverrides: overrides,
+            modelPreferences: { ...current.globalModelPreferences, ...overrides },
+          },
+          false,
         )
+        s.store.bumpRevision()
+        return yield* serviceResult(publicDefaults(saved))
       }
       if (path.startsWith('/api/agents/acp/')) return yield* acpRoute(request, path)
       if (method === 'POST' && path === '/api/agents/catalogs/mcp')

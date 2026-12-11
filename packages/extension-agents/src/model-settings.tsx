@@ -8,8 +8,8 @@ import {
   SelectValue,
 } from '@dovo/studio-ui'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { runtimeDefaultsSchema } from '@dovo/protocol'
-import { useCallback } from 'react'
+import { responses, runtimeDefaultsSchema } from '@dovo/protocol'
+import { useCallback, useEffect } from 'react'
 import {
   modelCatalogSchema,
   type Agent,
@@ -27,16 +27,21 @@ const preferenceScopes: readonly { id: PreferenceScope; name: string }[] = [
 export function ModelSettings({
   agent,
   onChange,
+  defaultScope = 'server',
 }: {
   agent: Agent
   onChange: (agent: Agent) => void
+  defaultScope?: PreferenceScope
 }) {
   const { request, connected, snapshot, refreshRuntimes } = useWorkspace()
   const load = useCallback(
     (input: AgentDiscovery) => request('/api/agents/models', input, modelCatalogSchema),
     [request],
   )
-  const [scope, setScope] = useApplicationState<PreferenceScope>('server')
+  const [scope, setScope] = useApplicationState<PreferenceScope>(defaultScope)
+  useEffect(() => {
+    setScope(defaultScope)
+  }, [defaultScope, setScope])
   const [error, setError] = useApplicationState('')
   const [resetting, setResetting] = useApplicationState(false)
   const { globalModelPreferences, globalModelPreferencesUpdatedAt } = useAppPreferences()
@@ -45,7 +50,7 @@ export function ModelSettings({
       ? (snapshot?.defaults?.globalModelPreferences ?? {})
       : (globalModelPreferences ?? snapshot?.defaults?.globalModelPreferences ?? {})
   return (
-    <div className="grid gap-3">
+    <div className="grid">
       <Fields
         layout="settings"
         agent={agent}
@@ -55,20 +60,40 @@ export function ModelSettings({
         preferences={scope === 'global' ? globalPreferences : snapshot?.defaults?.modelPreferences}
         onPreference={async (key, change) => {
           if (scope === 'global') {
-            updateAppPreferences({
-              globalModelPreferences: {
-                ...globalPreferences,
-                [key]: {
-                  favorite: change.favorite ?? globalPreferences[key]?.favorite ?? false,
-                  disabled: change.disabled ?? globalPreferences[key]?.disabled ?? false,
-                },
+            const nextPreferences = {
+              ...globalPreferences,
+              [key]: {
+                favorite: change.favorite ?? globalPreferences[key]?.favorite ?? false,
+                disabled: change.disabled ?? globalPreferences[key]?.disabled ?? false,
               },
-              globalModelPreferencesUpdatedAt: Math.max(
-                Date.now(),
-                globalModelPreferencesUpdatedAt + 1,
-                (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) + 1,
-              ),
+            }
+            const nextUpdatedAt = Math.max(
+              Date.now(),
+              globalModelPreferencesUpdatedAt + 1,
+              (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) + 1,
+            )
+            updateAppPreferences({
+              globalModelPreferences: nextPreferences,
+              globalModelPreferencesUpdatedAt: nextUpdatedAt,
             })
+            if (connected) {
+              await request(
+                '/api/agents/presets/apply',
+                {
+                  presets: [],
+                  modelPreferences: nextPreferences,
+                  modelPreferencesUpdatedAt: nextUpdatedAt,
+                },
+                responses.ok,
+              )
+              if (snapshot?.defaults?.modelPreferenceOverrides?.[key])
+                await request(
+                  '/api/agents/models/preference',
+                  { key, inherit: true },
+                  runtimeDefaultsSchema,
+                )
+              await refreshRuntimes()
+            }
             return
           }
           await request('/api/agents/models/preference', { key, ...change }, runtimeDefaultsSchema)
@@ -77,7 +102,7 @@ export function ModelSettings({
         preferenceScopeControls={
           <div className="grid gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-sm leading-relaxed">
+              <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
                 Favorites and hidden models apply to every profile. Save them for this computer
                 only, or share them across all your computers.
               </p>
@@ -101,8 +126,8 @@ export function ModelSettings({
               </Select>
             </div>
             {scope === 'server' && snapshot?.defaults?.globalModelPreferences && (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-                <p className="max-w-sm leading-relaxed">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3">
+                <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
                   Replace this computer’s favorites and hidden models with the shared list.
                 </p>
                 <Button
@@ -129,7 +154,7 @@ export function ModelSettings({
         }
       />
       {!!error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="px-5 py-2 text-xs text-destructive">
           {error}
         </p>
       )}

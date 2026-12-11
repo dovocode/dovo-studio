@@ -17,11 +17,13 @@ import {
 export function SkillEditor({
   initial,
   scope,
+  shared = false,
   onSave,
   onClose,
 }: {
   initial?: ManagedSkill
   scope: string
+  shared?: boolean
   onSave: (skill: ManagedSkill) => Promise<void>
   onClose: () => void
 }) {
@@ -29,12 +31,16 @@ export function SkillEditor({
 
   const { request } = useWorkspace()
   const [draft, setDraft] = useApplicationState<ManagedSkill>(
-    initial ?? {
-      name: '',
-      description: '',
-      content: '',
-      enabled: true,
-    },
+    initial
+      ? shared && initial.sourcePath && !(initial.sourceUrl && initial.sourceRevision)
+        ? { ...initial, sourcePath: undefined }
+        : initial
+      : {
+          name: '',
+          description: '',
+          content: '',
+          enabled: true,
+        },
   )
   const [path, setPath] = useApplicationState('')
   const [busy, setBusy] = useApplicationState<'import' | 'save' | null>(null)
@@ -43,17 +49,22 @@ export function SkillEditor({
     setBusy(importing ? 'import' : 'save')
     setError('')
     try {
-      if (importing)
-        setDraft(
-          await request(
-            '/api/agents/skills/import',
-            {
-              path,
-            },
-            managedSkillSchema,
-          ),
+      if (importing) {
+        const imported = await request(
+          '/api/agents/skills/import',
+          {
+            path,
+          },
+          managedSkillSchema,
         )
-      else await onSave(decode(managedSkillSchema, draft))
+        setDraft(shared ? { ...imported, sourcePath: undefined } : imported)
+      } else {
+        const next =
+          shared && draft.sourcePath && !(draft.sourceUrl && draft.sourceRevision)
+            ? { ...draft, sourcePath: undefined }
+            : draft
+        await onSave(decode(managedSkillSchema, next))
+      }
     } catch (error) {
       setError(resourceError(error))
     } finally {

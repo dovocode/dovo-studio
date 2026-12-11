@@ -20,6 +20,8 @@ import {
   scopedAgentEntries,
   settingsScopes,
   settingsScopeLabels,
+  sharedHarnessIssue,
+  stripMachineOwnedAgentFields,
   type SettingsScope,
   type SavedPrompt,
 } from '@dovo/protocol'
@@ -167,12 +169,15 @@ function TaskDefaultSettingsForm({
   const inheritedHarness = inherited?.harness ?? defaultTaskHarness('codex')
   const effectiveHarness = harness ?? inheritedHarness
   const defaultPolicy = resolveDefaultPermissionPolicy(effectiveHarness, inherited, draft)
+  const sharedScope = scope === 'global' || scope === 'project'
+  const sharedIssue = sharedScope && harness ? sharedHarnessIssue(harness) : undefined
   const policyIssue =
     (!policySupported && (draft.approvalPolicy === null || draft.sandboxMode === null)
       ? 'Update this runtime to reset inherited approval and sandbox controls.'
       : undefined) ||
     permissionPolicyUIIssue(defaultPolicy, policySupported) ||
-    (harness && permissionPolicyUIIssue(harness, policySupported))
+    (harness && permissionPolicyUIIssue(harness, policySupported)) ||
+    sharedIssue
   const disabled =
     !connected || busy || !settings || loadedScope !== `${scope}:${repository?.id ?? ''}`
   const origins = taskDefaultOrigins(snapshot?.defaults, repository, scope, draft)
@@ -361,14 +366,18 @@ function TaskDefaultSettingsForm({
               const agent = configurations.find(
                 (entry) => `agent:${entry.agent.id}` === value,
               )?.agent
+              const chosenHarness =
+                value === 'inherit'
+                  ? undefined
+                  : agent
+                    ? decode(taskHarnessSchema.mapFields(Struct.omit(['resources'])), agent)
+                    : (inherited?.harness ?? defaultTaskHarness('codex'))
               change({
                 ...draft,
                 harness:
-                  value === 'inherit'
-                    ? undefined
-                    : agent
-                      ? decode(taskHarnessSchema.mapFields(Struct.omit(['resources'])), agent)
-                      : (inherited?.harness ?? defaultTaskHarness('codex')),
+                  chosenHarness && sharedScope
+                    ? stripMachineOwnedAgentFields(chosenHarness)
+                    : chosenHarness,
                 ...(agent
                   ? {
                       permission: agent.permission,
@@ -467,7 +476,12 @@ function TaskDefaultSettingsForm({
                         ? harnessDisplayName(harness, snapshot?.acpInstallations ?? [])
                         : providerDisplayName(id),
                   })),
-                  ...(snapshot?.acpInstallations ?? []).map((installation) => ({
+                  ...(sharedScope
+                    ? (snapshot?.acpInstallations ?? []).filter(
+                        (installation) => installation.id === harness.acpInstallationId,
+                      )
+                    : (snapshot?.acpInstallations ?? [])
+                  ).map((installation) => ({
                     id: acpHarnessChoiceId(installation.id),
                     name: acpInstallationLabel(installation),
                   })),
@@ -514,6 +528,7 @@ function TaskDefaultSettingsForm({
               />
               <ModelSettings
                 disabled={disabled}
+                defaultScope={sharedScope ? 'global' : 'server'}
                 agent={{ ...harness, id: 'defaults', name: uiText('Task defaults') }}
                 onChange={(agent) =>
                   change({

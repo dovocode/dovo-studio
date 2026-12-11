@@ -50,7 +50,8 @@ export function SettingSource({
   label: string
   disabled?: boolean
 }) {
-  const { runtimes, activeRuntimeId, snapshot, connected, request, readRuntime } = useWorkspace()
+  const { runtimes, activeRuntimeId, snapshot, connected, request, readRuntime, refreshRuntime } =
+    useWorkspace()
   const settingsTarget = useOptionalSettingsTarget()
   const [resetState, setResetState] = useApplicationState<{ busy: boolean; message: string }>({
     busy: false,
@@ -152,6 +153,7 @@ export function SettingSource({
           before: current.value,
           after: { ...current.value, [setting.field.group]: kept },
         })
+        await refreshRuntime(source.profile).catch(() => undefined)
         done++
       } catch (error) {
         failures.push(`${where}: ${error instanceof Error ? error.message : String(error)}`)

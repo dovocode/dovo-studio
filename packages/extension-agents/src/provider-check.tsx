@@ -61,10 +61,12 @@ export function ProviderCheck({
   agent,
   repositoryId,
   settingsScope,
+  inline = false,
 }: {
   agent: Agent
   repositoryId?: string
   settingsScope?: SettingsScope
+  inline?: boolean
 }) {
   const { connected, request } = useSelectedWorkspace(selectProviderCheckWorkspace)
   const [result, setResult] = useApplicationState<ProviderStatus | null>(null)
@@ -96,15 +98,8 @@ export function ProviderCheck({
       setTimeout(() => setCopied(false), 1800)
     })
   }
-  return (
-    <div className="mt-3 space-y-3">
-      <p className="leading-relaxed">
-        Checks the saved profile on the connected computer to confirm its provider is installed and
-        signed in. Unsaved changes are not included.
-      </p>
-      <Button size="sm" variant="outline" disabled={!connected || busy} onClick={check}>
-        {busy ? 'Checking…' : 'Check provider'}
-      </Button>
+  const statusDetails = (
+    <>
       {result && (
         <div role="status" className="space-y-2 text-xs">
           <p className="flex items-start gap-2">
@@ -121,7 +116,7 @@ export function ProviderCheck({
             </span>
           </p>
           {!result.available && setup && (
-            <div className="rounded-lg border bg-muted/40 p-2.5">
+            <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5">
               <p className="mb-1.5 font-medium text-foreground">{setup.label}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <code className="break-all rounded bg-background px-2 py-1 font-mono text-[11px] text-foreground">
@@ -163,6 +158,42 @@ export function ProviderCheck({
           {error}
         </p>
       )}
+    </>
+  )
+  if (inline) {
+    return (
+      <div className="space-y-2.5 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[0.8125rem] font-medium text-foreground">Installation & sign-in</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              Verify the saved profile’s provider CLI and login on the connected computer.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!connected || busy}
+            onClick={check}
+          >
+            {busy ? 'Checking…' : 'Check provider'}
+          </Button>
+        </div>
+        {statusDetails}
+      </div>
+    )
+  }
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="leading-relaxed">
+        Checks the saved profile on the connected computer to confirm its provider is installed and
+        signed in. Unsaved changes are not included.
+      </p>
+      <Button size="sm" variant="outline" disabled={!connected || busy} onClick={check}>
+        {busy ? 'Checking…' : 'Check provider'}
+      </Button>
+      {statusDetails}
     </div>
   )
 }

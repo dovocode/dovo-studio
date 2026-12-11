@@ -72,6 +72,7 @@ const selectModelPickerWorkspace = (store: WorkspaceContextValue) => ({
   installations: store.snapshot?.acpInstallations,
   modelPreferences: store.snapshot?.defaults?.modelPreferences,
   request: store.request,
+  refreshRuntimes: store.refreshRuntimes,
 })
 
 export function ComposerModelPicker({
@@ -125,6 +126,7 @@ export function ComposerModelPicker({
     installations: snapshotInstallations,
     modelPreferences,
     request,
+    refreshRuntimes,
   } = useSelectedWorkspace(selectModelPickerWorkspace)
   const installations = snapshotInstallations ?? []
   const [open, setOpen] = useApplicationState(false)
@@ -196,6 +198,7 @@ export function ComposerModelPicker({
         runtimeDefaultsSchema,
       )
       setSavedPreferences(result.modelPreferences)
+      void refreshRuntimes?.().catch(() => undefined)
       if (change.favorite !== undefined) {
         const next = legacyFavorites.filter((entry) => entry !== key)
         setLegacyFavorites(next)

@@ -9,6 +9,8 @@ import {
   projectOrganizationAssignment,
   organizationChangeResultSchema,
   sharedProjectKey,
+  stripMachineOwnedMcpServerFields,
+  stripMachineOwnedSkillFields,
   resourceScopeChoices,
   scopeEditorValue,
   scopeEditorDefaults,
@@ -24,7 +26,7 @@ import { decode } from '@dovo/protocol'
 import { resourceError } from './error'
 import { Schema } from 'effect'
 import { useId, type ReactNode } from 'react'
-import { Plus, Pencil, Search, Trash2, Undo2 } from 'lucide-react'
+import { Bot, Building2, Layers, Plus, Pencil, Search, Trash2, Undo2 } from 'lucide-react'
 import {
   resourceSettingsSchema,
   useWorkspace,
@@ -55,6 +57,7 @@ import { SkillEditor } from './skill-editor'
 export default function ResourcesView() {
   return (
     <SettingsScopePage
+      wide
       title="MCP, skills & hooks"
       description="Tools, reusable instructions and checks available to your agents. Changes apply from the next turn."
     >
@@ -74,6 +77,8 @@ function ComputerResources({
   const { workspace, snapshot, connected, activeRuntimeId } = useWorkspace()
   const uiText = useInterfaceText()
   const [creating, setCreating] = useApplicationState<string | null>(null)
+  const [selectedId, setSelectedId] = useApplicationState('')
+  const [query, setQuery] = useApplicationState('')
   const repository = workspace.repositories.find((repo) => repo.id === repositoryId)
   const organization = projectOrganizationId(repository)
   const choices = resourceScopeChoices(
@@ -81,28 +86,77 @@ function ComputerResources({
     workspace,
     snapshot?.organizationSettingsSupported,
   )
-  const scopes = choices.filter(
-    (entry) =>
-      (entry.scope === selectedScope && entry.repository?.id === repositoryId) ||
-      (entry.scope === 'organization' &&
-        (!repositoryId || entry.organizationId === organization)) ||
-      (!entry.scope &&
-        (selectedScope === 'environment' || selectedScope === 'environment-project')),
+  const scopes = choices
+    .filter(
+      (entry) =>
+        (entry.scope === selectedScope && entry.repository?.id === repositoryId) ||
+        (entry.scope === 'organization' &&
+          (!repositoryId || entry.organizationId === organization)) ||
+        (!entry.scope &&
+          (selectedScope === 'environment' || selectedScope === 'environment-project')),
+    )
+    .map((entry) => {
+      const resources = decode(resourceSettingsSchema, entry.item.resources ?? {})
+      const total =
+        resources.mcpServers.length +
+        resources.skills.length +
+        (entry.scope === 'organization' ? 0 : (resources.hooks?.length ?? 0)) +
+        (resources.additionalInstructions ? 1 : 0)
+      const title =
+        entry.scope === 'organization'
+          ? entry.item.name
+          : entry.namedAgentId
+            ? `${entry.item.name} profile only`
+            : entry.collection === 'settings'
+              ? 'All agents'
+              : `${entry.label} · ${entry.item.name}`
+      const where =
+        entry.scope === 'organization'
+          ? snapshot?.defaults?.sharedOrganizations?.names.some(
+              (row) => row.id === entry.organizationId,
+            )
+            ? 'Organization · Paired computers'
+            : 'Organization · This computer'
+          : entry.collection === 'settings' && entry.scope
+            ? `${settingsScopeLabels[entry.scope]}${entry.repository ? ` · ${entry.repository.name}` : ''}`
+            : 'This computer'
+      const summary = [
+        count(resources.mcpServers.length, 'MCP'),
+        count(resources.skills.length, 'skill'),
+        entry.scope !== 'organization' && count(resources.hooks?.length ?? 0, 'hook'),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { ...entry, resources, total, title, where, summary }
+    })
+  const selected = scopes.find((entry) => entry.id === selectedId) ?? scopes[0]
+  const filtered = scopes.filter((entry) =>
+    `${entry.title} ${entry.where}`.toLowerCase().includes(query.trim().toLowerCase()),
   )
+  const scopeIcon = (entry: (typeof scopes)[number]) =>
+    entry.scope === 'organization' ? Building2 : entry.namedAgentId || !entry.scope ? Bot : Layers
   return (
-    <div className="space-y-3">
-      {activeRuntimeId && snapshot?.organizationSettingsSupported && (
-        <Button
-          size="sm"
-          variant="outline"
-          data-setting-label="New organization"
-          disabled={!connected}
-          onClick={() => setCreating(activeRuntimeId)}
-        >
-          <Plus className="size-3.5" />
-          {uiText('New organization')}
-        </Button>
-      )}
+    <section className="studio-agents-profiles space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold">Tools &amp; instructions</h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Choose a scope or organization to manage its MCP servers, skills, plugins, and hooks.
+          </p>
+        </div>
+        {activeRuntimeId && snapshot?.organizationSettingsSupported && (
+          <Button
+            size="sm"
+            variant="outline"
+            data-setting-label="New organization"
+            disabled={!connected}
+            onClick={() => setCreating(activeRuntimeId)}
+          >
+            <Plus className="size-3.5" />
+            {uiText('New organization')}
+          </Button>
+        )}
+      </div>
       {creating && creating === activeRuntimeId && (
         <CreateOrganizationDialog
           repositoryId={
@@ -112,98 +166,173 @@ function ComputerResources({
         />
       )}
       {repository && repository.kind !== 'scratch' && snapshot?.organizationSettingsSupported && (
-        <OrganizationNameEditor
-          key={repository.id}
-          name={repository.organization ?? ''}
-          assignment={{
-            repository,
-            sharedGit:
-              !!snapshot.sharedOrganizationsSupported &&
-              !!repository.gitIdentity &&
-              !repository.kind,
-            organizations: choices.flatMap((entry) =>
-              entry.organizationId ? [{ id: entry.organizationId, name: entry.item.name }] : [],
-            ),
-          }}
-        />
+        <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-raised px-5 py-3.5">
+          <OrganizationNameEditor
+            key={repository.id}
+            name={repository.organization ?? ''}
+            assignment={{
+              repository,
+              sharedGit:
+                !!snapshot.sharedOrganizationsSupported &&
+                !!repository.gitIdentity &&
+                !repository.kind,
+              organizations: choices.flatMap((entry) =>
+                entry.organizationId ? [{ id: entry.organizationId, name: entry.item.name }] : [],
+              ),
+            }}
+          />
+        </div>
       )}
       {repository && snapshot && !snapshot.organizationSettingsSupported && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Update this computer to configure Organization settings.
         </p>
       )}
-      <Disclosure title="How resource overrides work">
-        <p className="mt-2">
-          Entries set at {settingsScopeLabels[selectedScope]} replace inherited entries with the
-          same name. Reset an override to use the inherited one again. MCP credentials shared across
-          computers must reference environment variables on each computer.
-        </p>
-      </Disclosure>
-      {!scopes.length && (
-        <p className="rounded-md border p-4 text-xs text-muted-foreground">
+      {scopes.length > 1 && (
+        <div className="studio-agents-picker">
+          <Select value={selected?.id ?? ''} onValueChange={setSelectedId}>
+            <SelectTrigger aria-label="Resource scope">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {scopes.map((entry) => (
+                <SelectItem key={entry.id} value={entry.id}>
+                  {entry.title} · {entry.summary}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      {!scopes.length ? (
+        <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-raised p-6 text-xs text-muted-foreground">
           Add a project or custom agent to manage its resources.
-        </p>
-      )}
-      {scopes.map(
-        ({ id, item, collection, label, scope, repository, namedAgentId, organizationId }) => {
-          const resources = decode(resourceSettingsSchema, item.resources ?? {})
-          const total =
-            resources.mcpServers.length + resources.skills.length + (resources.hooks?.length ?? 0)
-          const title =
-            scope === 'organization'
-              ? item.name
-              : namedAgentId
-                ? `${item.name} profile only`
-                : collection === 'settings'
-                  ? 'All agents'
-                  : `${label} · ${item.name}`
-          const where =
-            scope === 'organization'
-              ? snapshot?.defaults?.sharedOrganizations?.names.some(
-                  (row) => row.id === organizationId,
+        </div>
+      ) : (
+        <div className="studio-agents-layout">
+          <nav aria-label="Resource targets" className="studio-agents-navigation min-w-0">
+            {scopes.length > 5 && (
+              <div className="shrink-0 border-b border-border/50 px-3 py-2.5">
+                <div className="relative">
+                  <Search
+                    aria-hidden="true"
+                    className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    aria-label="Search resource targets"
+                    className="h-8 pl-8 text-xs"
+                    placeholder="Find a target…"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+            <div className="studio-agents-navigation-list divide-y divide-border/50">
+              {filtered.map((entry) => {
+                const Icon = scopeIcon(entry)
+                const isSelected = selected?.id === entry.id
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedId(entry.id)}
+                    className={`flex min-h-14 w-full items-center gap-2.5 rounded-none px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                      isSelected ? 'studio-nav-selected rounded-none!' : 'hover:bg-muted/35'
+                    }`}
+                  >
+                    <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-[0.8125rem] font-medium text-foreground">
+                          {entry.title}
+                        </span>
+                        {entry.total > 0 && (
+                          <span
+                            aria-hidden="true"
+                            title={`${entry.total} configured here`}
+                            className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
+                          />
+                        )}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                        {entry.summary}
+                      </span>
+                    </span>
+                  </button>
                 )
-                ? 'Organization · Paired computers'
-                : 'Organization · This computer'
-              : collection === 'settings' && scope
-                ? `${settingsScopeLabels[scope]}${repository ? ` · ${repository.name}` : ''}`
-                : undefined
-          return (
-            <Disclosure
-              key={id}
-              open={(!!scope && !namedAgentId) || total > 0 || undefined}
-              title={
-                <>
-                  {title}
-                  <span className="ml-2 text-xs font-normal text-muted-foreground">
-                    {[
-                      where,
-                      count(resources.mcpServers.length, 'MCP server'),
-                      count(resources.skills.length, 'skill'),
-                      scope !== 'organization' && count(resources.hooks?.length ?? 0, 'hook'),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </>
-              }
-            >
-              {organizationId && (
-                <OrganizationNameEditor name={item.name} organizationId={organizationId} />
+              })}
+              {!filtered.length && (
+                <p role="status" className="p-4 text-xs text-muted-foreground">
+                  No targets match “{query}”.
+                </p>
               )}
-              <ResourceScopeView
-                collection={collection}
-                id={item.id}
-                settingsScope={scope}
-                namedAgentId={namedAgentId}
-                repositoryId={repository?.id}
-                organization={scope === 'organization' ? item.name : undefined}
-                organizationId={organizationId}
-              />
-            </Disclosure>
-          )
-        },
+            </div>
+          </nav>
+          <div className="studio-agents-detail min-w-0">
+            {selected && (
+              <>
+                <div className="studio-agent-profile-header flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    {(() => {
+                      const Icon = scopeIcon(selected)
+                      return (
+                        <Icon
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      )
+                    })()}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-sm font-semibold" title={selected.title}>
+                        {selected.title}
+                      </h3>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {[selected.where, selected.summary].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="studio-agents-detail-body divide-y divide-border/50">
+                  {selected.organizationId && (
+                    <div className="px-5 py-3.5">
+                      <OrganizationNameEditor
+                        key={selected.organizationId}
+                        name={selected.item.name}
+                        organizationId={selected.organizationId}
+                      />
+                    </div>
+                  )}
+                  <div className="px-5 py-2.5">
+                    <Disclosure title="How resource overrides work">
+                      <p className="pb-1 pt-2 text-xs leading-relaxed text-muted-foreground">
+                        Entries set at {settingsScopeLabels[selectedScope]} replace inherited
+                        entries with the same name. Reset an override to use the inherited one
+                        again. MCP credentials shared across computers must reference environment
+                        variables on each computer.
+                      </p>
+                    </Disclosure>
+                  </div>
+                  <ResourceScopeView
+                    key={selected.id}
+                    collection={selected.collection}
+                    id={selected.item.id}
+                    settingsScope={selected.scope}
+                    namedAgentId={selected.namedAgentId}
+                    repositoryId={selected.repository?.id}
+                    organization={
+                      selected.scope === 'organization' ? selected.item.name : undefined
+                    }
+                    organizationId={selected.organizationId}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
-    </div>
+    </section>
   )
 }
 function OrganizationNameEditor(
@@ -450,6 +579,11 @@ function ResourceScopeView({
       /* The error is displayed above the resource lists. */
     })
   }
+  const isSharedScope =
+    settingsScope === 'global' ||
+    settingsScope === 'project' ||
+    (settingsScope === 'organization' &&
+      !!snapshot?.defaults?.sharedOrganizations?.names.some((row) => row.id === organizationId))
   const inheritedServers = (inherited?.mcpServers ?? []).filter(
     (server) => !settings.mcpServers.some((item) => item.name === server.name),
   )
@@ -461,27 +595,31 @@ function ResourceScopeView({
   const origin = (kind: 'mcpServers' | 'skills' | 'hooks', name: string): SettingOrigin['source'] =>
     resourceOrigin(snapshot?.defaults, repository, settingsScope ?? 'environment', kind, name)
   return (
-    <div className="space-y-4">
+    <div className="divide-y divide-border/50">
       {!scope ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="p-5 text-sm text-muted-foreground">
           Add a project or custom agent to manage its resources.
         </p>
       ) : (
         <>
-          {(error || syncError) && (
-            <p role="alert" className="text-xs text-destructive">
-              {error || syncError}
-            </p>
-          )}
-          {!connected && (
-            <p role="status" className="text-xs text-muted-foreground">
-              Connect to this computer to manage resources.
-            </p>
-          )}
-          {busy && (
-            <p role="status" className="text-xs text-muted-foreground">
-              Saving…
-            </p>
+          {(error || syncError || !connected || busy) && (
+            <div className="space-y-1 px-5 py-3">
+              {(error || syncError) && (
+                <p role="alert" className="text-xs text-destructive">
+                  {error || syncError}
+                </p>
+              )}
+              {!connected && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Connect to this computer to manage resources.
+                </p>
+              )}
+              {busy && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Saving…
+                </p>
+              )}
+            </div>
           )}
           <ResourceSection
             title={uiText('MCP servers')}
@@ -561,7 +699,12 @@ function ResourceScopeView({
                 enabled={server.enabled}
                 source={origin('mcpServers', server.name)}
                 disabled={disabled}
-                onOverride={() => setEditing({ kind: 'mcp', value: server })}
+                onOverride={() =>
+                  setEditing({
+                    kind: 'mcp',
+                    value: isSharedScope ? stripMachineOwnedMcpServerFields(server) : server,
+                  })
+                }
               />
             ))}
           </ResourceSection>
@@ -633,7 +776,15 @@ function ResourceScopeView({
                 enabled={skill.enabled}
                 source={origin('skills', skill.name)}
                 disabled={disabled}
-                onOverride={() => act((value) => ({ ...value, skills: [...value.skills, skill] }))}
+                onOverride={() =>
+                  act((value) => ({
+                    ...value,
+                    skills: [
+                      ...value.skills,
+                      isSharedScope ? stripMachineOwnedSkillFields(skill) : skill,
+                    ],
+                  }))
+                }
               />
             ))}
           </ResourceSection>
@@ -647,31 +798,43 @@ function ResourceScopeView({
           {(settingsScope === 'organization' ||
             (snapshot?.sharedOrganizationsSupported &&
               (settingsScope === 'project' || settingsScope === 'environment-project'))) && (
-            <div className="space-y-2">
-              <FormField label={uiText('Additional AGENTS.md instructions')}>
-                <Textarea
-                  aria-label={uiText('Additional AGENTS.md instructions')}
-                  value={instructions ?? savedInstructions}
-                  onChange={(event) => setInstructions(event.target.value)}
-                  maxLength={32000}
-                  rows={6}
-                />
-              </FormField>
-              <Button
-                disabled={disabled || instructions === null || instructions === savedInstructions}
-                onClick={() => {
-                  void change((value) => ({
-                    ...value,
-                    additionalInstructions: instructions?.trim() || undefined,
-                  })).then(
-                    () => setInstructions(null),
-                    () => {},
-                  )
-                }}
-              >
-                {uiText('Save instructions')}
-              </Button>
-            </div>
+            <section className="divide-y divide-border/50">
+              <div className="bg-muted/20 px-5 py-2">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {uiText('Additional AGENTS.md instructions')}
+                </h3>
+              </div>
+              <div className="space-y-2.5 px-5 py-3.5">
+                <FormField label={uiText('Additional AGENTS.md instructions')}>
+                  <Textarea
+                    aria-label={uiText('Additional AGENTS.md instructions')}
+                    value={instructions ?? savedInstructions}
+                    onChange={(event) => setInstructions(event.target.value)}
+                    maxLength={32000}
+                    rows={6}
+                  />
+                </FormField>
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    disabled={
+                      disabled || instructions === null || instructions === savedInstructions
+                    }
+                    onClick={() => {
+                      void change((value) => ({
+                        ...value,
+                        additionalInstructions: instructions?.trim() || undefined,
+                      })).then(
+                        () => setInstructions(null),
+                        () => {},
+                      )
+                    }}
+                  >
+                    {uiText('Save instructions')}
+                  </Button>
+                </div>
+              </div>
+            </section>
           )}
           {settingsScope !== 'organization' && (
             <HookSettings
@@ -735,6 +898,7 @@ function ResourceScopeView({
           notes={editing.notes}
           initial={editing.value}
           scope={scope?.label ?? ''}
+          shared={isSharedScope}
           onClose={() => setEditing(null)}
           onSave={async (server) => {
             await change((value) => ({
@@ -754,6 +918,7 @@ function ResourceScopeView({
         <SkillEditor
           initial={editing.value}
           scope={scope?.label ?? ''}
+          shared={isSharedScope}
           onClose={() => setEditing(null)}
           onSave={async (skill) => {
             await change((value) => ({
@@ -906,7 +1071,7 @@ export function HookSettings({
       {draft && (
         <form
           aria-label={previousName ? `Edit hook ${previousName}` : 'New hook'}
-          className="space-y-4 border-t border-border/50 py-4"
+          className="space-y-4 border-t border-border/50 px-5 py-4"
           onSubmit={(event) => {
             event.preventDefault()
             void save()
@@ -1020,17 +1185,22 @@ function ResourceSection({
 }) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className="min-w-0 border-b border-border/50 pb-1">
-      <div className="flex flex-wrap items-start justify-between gap-3 py-3">
-        <div className="min-w-0 flex-1 basis-60">
-          <h3 id={id} className="text-sm font-medium">
-            {title}
-          </h3>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+    <section aria-labelledby={id} className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/20 px-5 py-2">
+        <h3
+          id={id}
+          className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+        >
+          {title}
+        </h3>
+        <div className="flex flex-wrap items-center gap-1.5">{actions}</div>
       </div>
-      {empty && <p className="py-3 text-xs text-muted-foreground">{empty}</p>}
+      <p className="border-t border-border/50 px-5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+        {description}
+      </p>
+      {empty && (
+        <p className="border-t border-border/50 px-5 py-3 text-xs text-muted-foreground">{empty}</p>
+      )}
       {children}
     </section>
   )
@@ -1066,7 +1236,7 @@ function ResourceRow({
   const uiText = useInterfaceText()
 
   return (
-    <div className="flex items-center gap-3 border-t border-border/50 py-3">
+    <div className="flex items-center gap-3 border-t border-border/50 px-5 py-3">
       <Switch
         aria-label={`Enable ${kind} ${name}`}
         checked={enabled}
@@ -1135,7 +1305,7 @@ function InheritedRow({
   onOverride: () => void
 }) {
   return (
-    <div className="flex items-center gap-3 border-t border-border/50 py-3">
+    <div className="flex items-center gap-3 border-t border-border/50 px-5 py-3">
       <div className="min-w-0 flex-1">
         <p className="break-words text-sm text-muted-foreground">
           {name}

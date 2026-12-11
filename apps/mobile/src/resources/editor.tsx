@@ -35,6 +35,7 @@ export type ResourceSelection =
 export function ResourceEditor({
   editing,
   scope,
+  shared = false,
   onClose,
   onSave,
 }: {
@@ -49,6 +50,7 @@ export function ResourceEditor({
         value?: ManagedSkill
       }
   scope: string
+  shared?: boolean
   onClose: () => void
   onSave: (selection: ResourceSelection) => Promise<void>
 }) {
@@ -76,7 +78,11 @@ export function ResourceEditor({
   )
   const [skill, setSkill] = useApplicationState<ManagedSkill>(
     editing.kind === 'skill' && editing.value
-      ? editing.value
+      ? shared &&
+        editing.value.sourcePath &&
+        !(editing.value.sourceUrl && editing.value.sourceRevision)
+        ? { ...editing.value, sourcePath: undefined }
+        : editing.value
       : {
           name: '',
           description: '',
@@ -87,9 +93,11 @@ export function ResourceEditor({
   const [args, setArgs] = useApplicationState(server.args.join('\n')),
     [env, setEnv] = useApplicationState(JSON.stringify(server.env, null, 2)),
     [headers, setHeaders] = useApplicationState(JSON.stringify(server.headerEnv, null, 2)),
-    [envValues, setEnvValues] = useApplicationState(credentialFields(server.envValues ?? {})),
+    [envValues, setEnvValues] = useApplicationState(
+      credentialFields(shared ? {} : (server.envValues ?? {})),
+    ),
     [headerValues, setHeaderValues] = useApplicationState(
-      credentialFields(server.headerValues ?? {}),
+      credentialFields(shared ? {} : (server.headerValues ?? {})),
     ),
     [path, setPath] = useApplicationState(''),
     [result, setResult] = useApplicationState('')
@@ -99,8 +107,8 @@ export function ResourceEditor({
       args: args.split('\n').filter(Boolean),
       env: JSON.parse(env),
       headerEnv: JSON.parse(headers),
-      envValues: credentialValues(envValues),
-      headerValues: credentialValues(headerValues),
+      envValues: shared ? undefined : credentialValues(envValues),
+      headerValues: shared ? undefined : credentialValues(headerValues),
     })
     if ([value.url, ...value.args].some((item) => item.includes('__CONFIGURE_')))
       throw new Error('Replace the __CONFIGURE_…__ placeholders before saving or testing.')
@@ -193,7 +201,17 @@ export function ResourceEditor({
                 editable={!busy}
                 onChangeText={setEnv}
               />
-              <CredentialEditor fields={envValues} onChange={setEnvValues} disabled={busy} />
+              {shared ? (
+                <Text style={styles.muted}>
+                  <InterfaceText>
+                    {
+                      'Shared MCP servers reference environment variables on each computer. Save literal secret values at Computer or Project on computer.'
+                    }
+                  </InterfaceText>
+                </Text>
+              ) : (
+                <CredentialEditor fields={envValues} onChange={setEnvValues} disabled={busy} />
+              )}
             </>
           ) : (
             <>
@@ -239,7 +257,21 @@ export function ResourceEditor({
                 editable={!busy}
                 onChangeText={setHeaders}
               />
-              <CredentialEditor fields={headerValues} onChange={setHeaderValues} disabled={busy} />
+              {shared ? (
+                <Text style={styles.muted}>
+                  <InterfaceText>
+                    {
+                      'Shared MCP servers reference environment variables on each computer. Save literal secret values at Computer or Project on computer.'
+                    }
+                  </InterfaceText>
+                </Text>
+              ) : (
+                <CredentialEditor
+                  fields={headerValues}
+                  onChange={setHeaderValues}
+                  disabled={busy}
+                />
+              )}
             </>
           )}
           <Text style={styles.muted}>
@@ -297,15 +329,14 @@ export function ResourceEditor({
             onPress={() =>
               act(() =>
                 mobileWorkflow(function* () {
-                  return setSkill(
-                    yield* callEffect(
-                      '/api/agents/skills/import',
-                      {
-                        path,
-                      },
-                      managedSkillSchema,
-                    ),
+                  const imported = yield* callEffect(
+                    '/api/agents/skills/import',
+                    {
+                      path,
+                    },
+                    managedSkillSchema,
                   )
+                  return setSkill(shared ? { ...imported, sourcePath: undefined } : imported)
                 }),
               )
             }

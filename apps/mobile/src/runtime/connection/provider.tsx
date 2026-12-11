@@ -1358,9 +1358,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         Effect.tap(() =>
           Effect.sync(() => {
             if (profile) mutationRecoveryWorker.current?.refresh(profile.connection)
-            // Live snapshots carry committed changes. Legacy/disconnected streams use one
-            // shared fallback read; neither the read nor cache persistence delays the action.
-            if (profile && !options?.defer && !runtimeSyncOnline(profile.connection))
+            // Live snapshots carry committed workspace changes; older runtimes do not broadcast
+            // defaults/organization saves over live sync, so always refresh after those writes.
+            const needsDefaultsRefresh =
+              path === '/api/agents/settings/save' ||
+              path === '/api/agents/settings/organization' ||
+              path === '/api/agents/models/preference' ||
+              path === '/api/agents/models/reset' ||
+              path === '/api/agents/presets/apply'
+            if (
+              profile &&
+              !options?.defer &&
+              (needsDefaultsRefresh || !runtimeSyncOnline(profile.connection))
+            )
               void runClientEffect(refreshProfileEffect(profile)).catch(() => undefined)
           }),
         ),
@@ -2179,7 +2189,17 @@ export function RuntimeScope({ runtimeId, children }: { runtimeId: string; child
       readEffect(path, input, schema, method, options).pipe(
         Effect.tap(() =>
           Effect.sync(() => {
-            if (profile && !options?.defer && !runtimeSyncOnline(profile.connection))
+            const needsDefaultsRefresh =
+              path === '/api/agents/settings/save' ||
+              path === '/api/agents/settings/organization' ||
+              path === '/api/agents/models/preference' ||
+              path === '/api/agents/models/reset' ||
+              path === '/api/agents/presets/apply'
+            if (
+              profile &&
+              !options?.defer &&
+              (needsDefaultsRefresh || !runtimeSyncOnline(profile.connection))
+            )
               void runClientEffect(refreshRuntimeEffect(profile)).catch(() => undefined)
           }),
         ),

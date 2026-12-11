@@ -1,12 +1,13 @@
-import { useConfirmation } from '@dovo/studio-core'
+import { useAppPreferences, updateAppPreferences, useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from '@dovo/studio-ui'
 import { useEffect } from 'react'
-import { Copy, Star, Plus, Search } from 'lucide-react'
+import { Copy, Star, Plus, Search, RotateCcw, Trash2 } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
   acpHarnessName,
   randomUUID,
   defaultTaskHarness,
+  responses,
   scopedSettingsResultSchema,
   settingsScopeLabels,
   scopedAgentEntries,
@@ -34,6 +35,7 @@ export function ScopedAgents({
 }) {
   const { snapshot, workspace, request, connected, refreshRuntimes, runtimes, activeRuntimeId } =
     useWorkspace()
+  const { globalModelPreferences, globalModelPreferencesUpdatedAt } = useAppPreferences()
   const [settings, setSettings] = useApplicationState<
     typeof scopedSettingsResultSchema.Type | null
   >(null)
@@ -87,6 +89,7 @@ export function ScopedAgents({
         scopedSettingsResultSchema,
       )
       setSettings(value)
+      void refreshRuntimes().catch(() => undefined)
     } finally {
       setBusy(false)
     }
@@ -122,6 +125,90 @@ export function ScopedAgents({
       .includes(query.trim().toLowerCase()),
   )
   const origin = origins.find((entry) => entry.agent.id === selected?.id)?.scope ?? 'built-in'
+  const sharedScope = scope === 'global' || scope === 'project'
+  const globalPreferences =
+    (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) > globalModelPreferencesUpdatedAt
+      ? (snapshot?.defaults?.globalModelPreferences ?? {})
+      : (globalModelPreferences ?? snapshot?.defaults?.globalModelPreferences ?? {})
+  const isAgentFavorite = (id: string) =>
+    scope === 'global'
+      ? !!(
+          globalPreferences[`agent:${id}`]?.favorite ??
+          snapshot?.defaults?.modelPreferences?.[`agent:${id}`]?.favorite
+        )
+      : !!snapshot?.defaults?.modelPreferences?.[`agent:${id}`]?.favorite
+  const openAddProfile = () =>
+    setEditing({
+      ...defaultTaskHarness('codex'),
+      permission: 'ask',
+      id: randomUUID(),
+      name: '',
+    })
+  const selectProfile = async (id: string) => {
+    if (id === selected?.id) return
+    if (
+      dirty &&
+      !(await confirm({
+        title: 'Discard profile changes?',
+        description: 'Your unsaved agent configuration changes will be lost.',
+        confirmLabel: 'Discard changes',
+        destructive: true,
+      }))
+    )
+      return
+    setNotice('')
+    setSelectedId(id)
+  }
+  const toggleFavorite = (agent: Agent) => {
+    const key = `agent:${agent.id}`
+    const nextFavorite = !isAgentFavorite(agent.id)
+    setBusy(true)
+    const run = async () => {
+      if (scope === 'global') {
+        const nextPreferences = {
+          ...globalPreferences,
+          [key]: {
+            favorite: nextFavorite,
+            disabled: globalPreferences[key]?.disabled ?? false,
+          },
+        }
+        const nextUpdatedAt = Math.max(
+          Date.now(),
+          globalModelPreferencesUpdatedAt + 1,
+          (snapshot?.defaults?.globalModelPreferencesUpdatedAt ?? 0) + 1,
+        )
+        updateAppPreferences({
+          globalModelPreferences: nextPreferences,
+          globalModelPreferencesUpdatedAt: nextUpdatedAt,
+        })
+        await request(
+          '/api/agents/presets/apply',
+          {
+            presets: [],
+            modelPreferences: nextPreferences,
+            modelPreferencesUpdatedAt: nextUpdatedAt,
+          },
+          responses.ok,
+        )
+        if (snapshot?.defaults?.modelPreferenceOverrides?.[key])
+          await request(
+            '/api/agents/models/preference',
+            { key, inherit: true },
+            runtimeDefaultsSchema,
+          )
+      } else {
+        await request(
+          '/api/agents/models/preference',
+          { key, favorite: nextFavorite },
+          runtimeDefaultsSchema,
+        )
+      }
+      await refreshRuntimes()
+    }
+    void run()
+      .catch((error: unknown) => setError(message(error)))
+      .finally(() => setBusy(false))
+  }
   return (
     <section className="studio-agents-profiles space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -135,14 +222,7 @@ export function ScopedAgents({
           size="sm"
           variant="outline"
           disabled={!connected || !settings || busy}
-          onClick={() =>
-            setEditing({
-              ...defaultTaskHarness('codex'),
-              permission: 'ask',
-              id: randomUUID(),
-              name: '',
-            })
-          }
+          onClick={openAddProfile}
         >
           <Plus size={14} /> Add profile
         </Button>
@@ -152,21 +232,7 @@ export function ScopedAgents({
           aria-label="Agent profile"
           value={selected?.id ?? ''}
           disabled={busy || !agents.length}
-          onValueChange={async (id) => {
-            if (id === selected?.id) return
-            if (
-              dirty &&
-              !(await confirm({
-                title: 'Discard profile changes?',
-                description: 'Your unsaved agent configuration changes will be lost.',
-                confirmLabel: 'Discard changes',
-                destructive: true,
-              }))
-            )
-              return
-            setNotice('')
-            setSelectedId(id)
-          }}
+          onValueChange={(id) => void selectProfile(id)}
         >
           {agents.map((agent) => {
             const label = acpHarnessName(agent) ?? providerDisplayName(agent.provider)
@@ -187,7 +253,7 @@ export function ScopedAgents({
       </div>
       <div className="studio-agents-layout">
         <nav aria-label="Provider configurations" className="studio-agents-navigation min-w-0">
-          <div className="pb-3">
+          <div className="shrink-0 border-b border-border/50 px-3 py-2.5">
             <div className="relative">
               <Search
                 aria-hidden="true"
@@ -195,17 +261,17 @@ export function ScopedAgents({
               />
               <Input
                 aria-label="Search agent profiles"
-                className="pl-8"
+                className="h-8 pl-8 text-xs"
                 placeholder="Find an agent…"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
           </div>
-          <div className="space-y-0.5">
+          <div className="studio-agents-navigation-list divide-y divide-border/50">
             {filtered.map((agent) => {
-              const local = own.some((entry) => entry.id === agent.id)
-              const origin = origins.find((entry) => entry.agent.id === agent.id)?.scope
+              const isCustomizedHere = own.some((entry) => entry.id === agent.id)
+              const entryOrigin = origins.find((entry) => entry.agent.id === agent.id)?.scope
               const harnessLabel = acpHarnessName(agent) ?? providerDisplayName(agent.provider)
               const provider =
                 acpHarnessName(agent) ??
@@ -215,46 +281,52 @@ export function ScopedAgents({
               const context = [
                 agent.name === harnessLabel ? '' : provider,
                 model,
-                local
+                isCustomizedHere
                   ? 'Customized here'
-                  : origin === 'built-in'
+                  : entryOrigin === 'built-in'
                     ? 'Built-in'
-                    : `From ${origin ? settingsScopeLabels[origin] : 'an earlier level'}`,
+                    : `From ${entryOrigin ? settingsScopeLabels[entryOrigin] : 'an earlier level'}`,
               ]
                 .filter(Boolean)
                 .join(' · ')
+              const isSelected = selected?.id === agent.id
+              const favorite = isAgentFavorite(agent.id)
               return (
                 <button
                   key={agent.id}
                   type="button"
-                  aria-pressed={selected?.id === agent.id}
+                  aria-pressed={isSelected}
                   disabled={busy}
-                  onClick={async () => {
-                    if (agent.id === selected?.id) return
-                    if (
-                      dirty &&
-                      !(await confirm({
-                        title: 'Discard profile changes?',
-                        description: 'Your unsaved agent configuration changes will be lost.',
-                        confirmLabel: 'Discard changes',
-                        destructive: true,
-                      }))
-                    )
-                      return
-                    setNotice('')
-                    setSelectedId(agent.id)
-                  }}
-                  className={`flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${selected?.id === agent.id ? 'studio-nav-selected' : ''}`}
+                  onClick={() => void selectProfile(agent.id)}
+                  className={`flex min-h-14 w-full items-center gap-2.5 rounded-none px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                    isSelected ? 'studio-nav-selected rounded-none!' : 'hover:bg-muted/35'
+                  }`}
                 >
                   <AgentAvatar
                     provider={agent.provider}
                     harness={agent}
                     customIcon={agent.icon}
-                    className="mt-0.5 size-5 shrink-0"
+                    className="size-5 shrink-0"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[0.8125rem] font-medium">
-                      {agent.name}
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-[0.8125rem] font-medium text-foreground">
+                        {agent.name}
+                      </span>
+                      {favorite && (
+                        <Star
+                          aria-hidden="true"
+                          className="size-3 shrink-0 text-amber-500"
+                          fill="currentColor"
+                        />
+                      )}
+                      {isCustomizedHere && (
+                        <span
+                          aria-hidden="true"
+                          title={`Customized at ${settingsScopeLabels[scope]}`}
+                          className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
+                        />
+                      )}
                     </span>
                     <span
                       className="mt-0.5 block truncate text-xs text-muted-foreground"
@@ -266,35 +338,55 @@ export function ScopedAgents({
                 </button>
               )
             })}
+            {!agents.length && (
+              <p role="status" className="p-4 text-xs text-muted-foreground">
+                {!connected
+                  ? 'Profiles unavailable offline.'
+                  : settings
+                    ? 'No agent profiles yet.'
+                    : error
+                      ? 'Profiles unavailable.'
+                      : 'Loading profiles…'}
+              </p>
+            )}
+            {agents.length > 0 && !filtered.length && (
+              <p role="status" className="p-4 text-xs text-muted-foreground">
+                No profiles match “{query}”.
+              </p>
+            )}
           </div>
-          {!agents.length && (
-            <p role="status" className="p-4 text-xs text-muted-foreground">
-              {!connected
-                ? 'Profiles unavailable offline.'
-                : settings
-                  ? 'No agent profiles yet.'
-                  : error
-                    ? 'Profiles unavailable.'
-                    : 'Loading profiles…'}
-            </p>
-          )}
-          {agents.length > 0 && !filtered.length && (
-            <p role="status" className="p-4 text-xs text-muted-foreground">
-              No profiles match “{query}”.
-            </p>
-          )}
         </nav>
         <div className="studio-agents-detail studio-agent-editor min-w-0">
           {selected ? (
             <>
-              <div className="studio-agent-profile-header mb-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <AgentAvatar provider={selected.provider} harness={selected} className="size-5" />
-                  <h3 className="truncate text-sm font-medium" title={selected.name}>
-                    {selected.name}
-                  </h3>
+              <div className="studio-agent-profile-header flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <AgentAvatar
+                    provider={selected.provider}
+                    harness={selected}
+                    customIcon={selected.icon}
+                    className="size-5 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate text-sm font-semibold" title={selected.name}>
+                      {selected.name}
+                    </h3>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <SettingSource
+                        label={selected.name}
+                        origin={{ source: local ? scope : origin, overridden: !!local }}
+                      />
+                      <span>
+                        {local
+                          ? `Set at ${settingsScopeLabels[scope]}`
+                          : origin === 'built-in'
+                            ? 'Built-in profile'
+                            : `Inherited from ${settingsScopeLabels[origin]}`}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   <Button
                     size="sm"
                     variant="ghost"
@@ -311,36 +403,21 @@ export function ScopedAgents({
                     size="sm"
                     variant="ghost"
                     aria-label={`Favorite ${selected.name}`}
-                    title="Favorite: show first in the composer"
-                    aria-pressed={
-                      !!snapshot?.defaults?.modelPreferences?.[`agent:${selected.id}`]?.favorite
+                    title={
+                      scope === 'global'
+                        ? 'Favorite across all computers: show first in the composer'
+                        : 'Favorite: show first in the composer'
+                    }
+                    aria-pressed={isAgentFavorite(selected.id)}
+                    className={
+                      isAgentFavorite(selected.id)
+                        ? 'text-amber-500 hover:text-amber-400'
+                        : undefined
                     }
                     disabled={!connected || busy}
-                    onClick={() => {
-                      setBusy(true)
-                      void request(
-                        '/api/agents/models/preference',
-                        {
-                          key: `agent:${selected.id}`,
-                          favorite:
-                            !snapshot?.defaults?.modelPreferences?.[`agent:${selected.id}`]
-                              ?.favorite,
-                        },
-                        runtimeDefaultsSchema,
-                      )
-                        .then(() => refreshRuntimes())
-                        .catch((error: unknown) => setError(message(error)))
-                        .finally(() => setBusy(false))
-                    }}
+                    onClick={() => toggleFavorite(selected)}
                   >
-                    <Star
-                      size={14}
-                      fill={
-                        snapshot?.defaults?.modelPreferences?.[`agent:${selected.id}`]?.favorite
-                          ? 'currentColor'
-                          : 'none'
-                      }
-                    />
+                    <Star size={14} fill={isAgentFavorite(selected.id) ? 'currentColor' : 'none'} />
                   </Button>
                   {local && (
                     <Button
@@ -374,42 +451,18 @@ export function ScopedAgents({
                           .catch((error: unknown) => setError(message(error)))
                       }}
                     >
+                      {inheritedSelected ? (
+                        <RotateCcw className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      )}
                       {inheritedSelected ? 'Reset' : 'Delete'}
                     </Button>
                   )}
                 </div>
               </div>
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                <div className="flex items-center gap-2 text-xs font-medium">
-                  <SettingSource
-                    label={selected.name}
-                    origin={{ source: local ? scope : origin, overridden: !!local }}
-                  />
-                  <span>
-                    {local
-                      ? `Set at ${settingsScopeLabels[scope]}`
-                      : origin === 'built-in'
-                        ? 'Built-in profile'
-                        : `Inherited from ${settingsScopeLabels[origin]}`}
-                  </span>
-                </div>
-                <Disclosure title="Profile inheritance">
-                  <div className="space-y-2 pb-2 pt-1">
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      {local
-                        ? `Customized at ${settingsScopeLabels[scope]}. ${inheritedSelected ? 'Reset removes this override and restores the inherited configuration.' : 'This profile was created here; more specific levels can still override it.'}`
-                        : `Using the ${origin === 'built-in' ? 'built-in' : settingsScopeLabels[origin]} configuration. Saving creates an override at ${settingsScopeLabels[scope]}; Reset then restores the inherited one.`}
-                    </p>
-                    {builtInAgentDefinition(selected.id) && (
-                      <p className="text-xs text-muted-foreground">
-                        {builtInAgentDefinition(selected.id)?.description}
-                      </p>
-                    )}
-                  </div>
-                </Disclosure>
-              </div>
               <AgentEditor
-                shared={scope === 'global' || scope === 'project'}
+                shared={sharedScope}
                 key={JSON.stringify(selected)}
                 initial={selected}
                 creating={false}
@@ -417,30 +470,45 @@ export function ScopedAgents({
                 fixedProvider={!!builtInAgentDefinition(selected.id)}
                 onDirtyChange={setDirty}
                 computerName={settingsScopeLabels[scope]}
+                notice={notice}
+                topContent={
+                  <div className="divide-y divide-border/50 border-b border-border/50">
+                    <ProviderCheck
+                      key={JSON.stringify(selected)}
+                      agent={selected}
+                      repositoryId={repository?.id}
+                      settingsScope={scope}
+                      inline
+                    />
+                    <div className="px-5 py-2.5">
+                      <Disclosure title="Profile inheritance">
+                        <div className="space-y-2 pb-1 pt-2">
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            {local
+                              ? `Customized at ${settingsScopeLabels[scope]}. ${inheritedSelected ? 'Reset removes this override and restores the inherited configuration.' : 'This profile was created here; more specific levels can still override it.'}`
+                              : `Using the ${origin === 'built-in' ? 'built-in' : settingsScopeLabels[origin]} configuration. Saving creates an override at ${settingsScopeLabels[scope]}; Reset then restores the inherited one.`}
+                          </p>
+                          {builtInAgentDefinition(selected.id) && (
+                            <p className="text-xs text-muted-foreground">
+                              {builtInAgentDefinition(selected.id)?.description}
+                            </p>
+                          )}
+                        </div>
+                      </Disclosure>
+                    </div>
+                  </div>
+                }
                 onClose={() => {}}
                 onSave={async (agent) => {
                   await save([...own.filter((entry) => entry.id !== agent.id), agent])
                   setNotice(`${agent.name} saved at ${settingsScopeLabels[scope]}.`)
                 }}
               />
-              {notice && (
-                <p role="status" className="mt-3 text-xs text-muted-foreground">
-                  {notice}
-                </p>
-              )}
-              <Disclosure title={<> Check installation & sign-in </>}>
-                <ProviderCheck
-                  key={JSON.stringify(selected)}
-                  agent={selected}
-                  repositoryId={repository?.id}
-                  settingsScope={scope}
-                />
-              </Disclosure>
             </>
           ) : !settings ? (
             <div
               role="status"
-              className="flex min-h-64 flex-col items-center justify-center gap-2 text-center"
+              className="flex min-h-64 flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
             >
               <h3 className="text-sm font-medium">
                 {!connected
@@ -463,7 +531,7 @@ export function ScopedAgents({
               )}
             </div>
           ) : (
-            <div className="flex min-h-64 flex-col items-center justify-center gap-2 text-center">
+            <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
               <h3 className="text-sm font-medium">Set up your first provider</h3>
               <p className="max-w-sm text-xs text-muted-foreground">
                 Add a reusable configuration for an installed provider or an agent from the ACP
@@ -498,7 +566,7 @@ export function ScopedAgents({
       )}
       {editing && (
         <AgentEditor
-          shared={scope === 'global' || scope === 'project'}
+          shared={sharedScope}
           key={editing.id}
           initial={editing}
           creating

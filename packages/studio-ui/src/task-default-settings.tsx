@@ -12,7 +12,7 @@ import {
   permissionPolicyLabel,
 } from '@dovo/protocol'
 import { Struct } from 'effect'
-import { WandSparkles } from 'lucide-react'
+import { Plus, Trash2, WandSparkles } from 'lucide-react'
 import { useCallback, useEffect, useRef } from 'react'
 import {
   accessLabel,
@@ -35,6 +35,8 @@ import {
   scopedSettingsResultSchema,
   settingsScopes,
   settingsScopeLabels,
+  sharedHarnessIssue,
+  stripMachineOwnedAgentFields,
   taskDefaultOrigins,
   taskHarnessSchema,
   type AgentDiscovery,
@@ -168,6 +170,8 @@ function TaskDefaultSettingsForm({
   const inherited = settings?.inherited.taskDefaults ?? {}
   const inheritedHarness = inherited.harness ?? defaultTaskHarness('codex')
   const harness = draft.harness
+  const sharedScope = scope === 'global' || scope === 'project'
+  const sharedIssue = sharedScope && harness ? sharedHarnessIssue(harness) : undefined
   const policySupported = snapshot?.permissionPolicySupported === true
   const effectiveHarness = harness ?? inheritedHarness
   const defaultPolicy = resolveDefaultPermissionPolicy(effectiveHarness, inherited, draft)
@@ -176,7 +180,8 @@ function TaskDefaultSettingsForm({
       ? 'Update this runtime to reset inherited approval and sandbox controls.'
       : undefined) ||
     permissionPolicyUIIssue(defaultPolicy, policySupported) ||
-    (harness && permissionPolicyUIIssue(harness, policySupported))
+    (harness && permissionPolicyUIIssue(harness, policySupported)) ||
+    sharedIssue
   const disabled =
     !connected || busy || !settings || loadedScope !== `${scope}:${repository?.id ?? ''}`
   const origins = taskDefaultOrigins(snapshot?.defaults, repository, scope, draft)
@@ -376,6 +381,12 @@ function TaskDefaultSettingsForm({
                 const agent = configurations.find(
                   (entry) => `agent:${entry.agent.id}` === value,
                 )?.agent
+                const chosenHarness =
+                  value === 'inherit'
+                    ? undefined
+                    : agent
+                      ? decode(taskHarnessSchema.mapFields(Struct.omit(['resources'])), agent)
+                      : inheritedHarness
                 change({
                   ...draft,
                   ...(agent
@@ -387,11 +398,9 @@ function TaskDefaultSettingsForm({
                       }
                     : {}),
                   harness:
-                    value === 'inherit'
-                      ? undefined
-                      : agent
-                        ? decode(taskHarnessSchema.mapFields(Struct.omit(['resources'])), agent)
-                        : inheritedHarness,
+                    chosenHarness && sharedScope
+                      ? stripMachineOwnedAgentFields(chosenHarness)
+                      : chosenHarness,
                 })
               }}
             >
@@ -549,7 +558,12 @@ function TaskDefaultSettingsForm({
                         : providerDisplayName(provider)}
                     </SelectItem>
                   ))}
-                  {(snapshot?.acpInstallations ?? []).map((installation) => (
+                  {(sharedScope
+                    ? (snapshot?.acpInstallations ?? []).filter(
+                        (installation) => installation.id === harness.acpInstallationId,
+                      )
+                    : (snapshot?.acpInstallations ?? [])
+                  ).map((installation) => (
                     <SelectItem key={installation.id} value={acpHarnessChoiceId(installation.id)}>
                       {acpInstallationLabel(installation)}
                     </SelectItem>
@@ -557,7 +571,7 @@ function TaskDefaultSettingsForm({
                 </SelectContent>
               </Select>
             </SettingRow>
-            <div className="p-4">
+            <div className="studio-agent-editor">
               <ModelSettings
                 layout="settings"
                 agent={{ ...harness, id: 'defaults', name: 'Thread defaults' }}
@@ -571,13 +585,14 @@ function TaskDefaultSettingsForm({
                 }
               />
             </div>
-            <div className="space-y-2 p-4">
+            <div className="space-y-2 px-5 py-3.5">
               <label htmlFor="default-agent-instructions" className="text-xs font-medium">
                 Instructions
               </label>
               <Textarea
                 id="default-agent-instructions"
                 aria-label="Instructions"
+                rows={4}
                 value={harness.instructions}
                 placeholder="Additional instructions for new threads…"
                 onChange={(event) =>
@@ -586,30 +601,43 @@ function TaskDefaultSettingsForm({
               />
             </div>
             {harness.provider !== 'cursor' && (
-              <Disclosure title={<> Connection override </>}>
-                <div className="mt-3 space-y-2">
-                  <label className="text-xs" htmlFor="default-agent-connection">
-                    {harness.provider === 'opencode' ? 'Server URL' : 'Executable (optional)'}
-                  </label>
-                  <Input
-                    id="default-agent-connection"
-                    aria-label={
-                      harness.provider === 'opencode' ? 'Server URL' : 'Executable (optional)'
-                    }
-                    value={agentConnectionValue({ ...harness, id: 'defaults', name: 'Defaults' })}
-                    placeholder="Use the provider’s normal installation"
-                    onChange={(event) =>
-                      change({
-                        ...draft,
-                        harness: changeAgentConnection(
-                          { ...harness, id: 'defaults', name: 'Defaults' },
-                          event.target.value,
-                        ),
-                      })
-                    }
-                  />
-                </div>
-              </Disclosure>
+              <div className="px-5 py-3">
+                <Disclosure title={<> Connection override </>}>
+                  <div className="mt-3 space-y-2">
+                    {sharedScope && (
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        Shared defaults accept bare commands or URLs without credentials. Save local
+                        paths at Computer or Project on computer.
+                      </p>
+                    )}
+                    <label className="text-xs font-medium" htmlFor="default-agent-connection">
+                      {harness.provider === 'opencode' ? 'Server URL' : 'Executable (optional)'}
+                    </label>
+                    <Input
+                      id="default-agent-connection"
+                      aria-label={
+                        harness.provider === 'opencode' ? 'Server URL' : 'Executable (optional)'
+                      }
+                      value={agentConnectionValue({ ...harness, id: 'defaults', name: 'Defaults' })}
+                      placeholder="Use the provider’s normal installation"
+                      onChange={(event) =>
+                        change({
+                          ...draft,
+                          harness: changeAgentConnection(
+                            { ...harness, id: 'defaults', name: 'Defaults' },
+                            event.target.value,
+                          ),
+                        })
+                      }
+                    />
+                    {sharedIssue && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {sharedIssue}
+                      </p>
+                    )}
+                  </div>
+                </Disclosure>
+              </div>
             )}
           </SettingsGroup>
         )}
@@ -779,7 +807,7 @@ function TaskDefaultSettingsForm({
           title="Saved prompts"
           description="Type #name in the composer to reuse a prompt. A matching name overrides an earlier level."
         >
-          <div className="space-y-3 p-4">
+          <div className="divide-y divide-border/50">
             {(settings?.inherited.prompts ?? [])
               .filter(
                 (prompt) =>
@@ -788,51 +816,65 @@ function TaskDefaultSettingsForm({
               .map((prompt) => (
                 <div
                   key={prompt.name}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 p-3"
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
                 >
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium">#{prompt.name}</p>
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{prompt.text}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">Inherited prompt</p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-medium text-foreground">
+                        #{prompt.name}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">Inherited</span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {prompt.text}
+                    </p>
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label={`Override inherited #${prompt.name}`}
                     disabled={prompts.length >= 40}
                     onClick={() => changePrompts([...prompts, prompt])}
                   >
-                    Override inherited #{prompt.name}
+                    Override
                   </Button>
                 </div>
               ))}
             {prompts.map((prompt, index) => (
-              <div key={prompt.id} className="space-y-2 rounded-lg border p-3">
+              <div key={prompt.id} className="space-y-2.5 px-5 py-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-primary">
-                    Set here · {settingsScopeLabels[scope]}
-                  </span>
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <Input
+                      aria-label="Prompt name"
+                      className="max-w-56 font-mono text-xs"
+                      placeholder="review"
+                      value={prompt.name}
+                      onChange={(event) =>
+                        changePrompts(
+                          prompts.map((entry, i) =>
+                            i === index ? { ...entry, name: event.target.value } : entry,
+                          ),
+                        )
+                      }
+                    />
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      Set at {settingsScopeLabels[scope]}
+                    </span>
+                  </div>
                   <Button
                     size="sm"
                     variant="ghost"
+                    aria-label="Remove prompt override"
+                    title="Remove prompt override"
                     onClick={() => changePrompts(prompts.filter((_, i) => i !== index))}
                   >
-                    Remove prompt override
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    Remove
                   </Button>
                 </div>
-                <Input
-                  aria-label="Prompt name"
-                  placeholder="Prompt name, e.g. review"
-                  value={prompt.name}
-                  onChange={(event) =>
-                    changePrompts(
-                      prompts.map((entry, i) =>
-                        i === index ? { ...entry, name: event.target.value } : entry,
-                      ),
-                    )
-                  }
-                />
                 <Textarea
                   aria-label="Prompt text"
+                  rows={3}
                   placeholder="What should the agent do?"
                   value={prompt.text}
                   onChange={(event) =>
@@ -846,18 +888,26 @@ function TaskDefaultSettingsForm({
               </div>
             ))}
             {!prompts.length && !settings?.inherited.prompts?.length && (
-              <p className="text-xs text-muted-foreground">
+              <p className="px-5 py-3.5 text-xs text-muted-foreground">
                 Save a review checklist, test instructions or another prompt you use often.
               </p>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={prompts.length >= 40}
-              onClick={() => changePrompts([...prompts, { id: randomUUID(), name: '', text: '' }])}
-            >
-              Add prompt
-            </Button>
+            <div className="flex items-center justify-between bg-muted/15 px-5 py-2.5">
+              <span className="text-[11px] text-muted-foreground">
+                {prompts.length}/40 prompts at this level
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={prompts.length >= 40}
+                onClick={() =>
+                  changePrompts([...prompts, { id: randomUUID(), name: '', text: '' }])
+                }
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+                Add prompt
+              </Button>
+            </div>
           </div>
         </SettingsGroup>
       </fieldset>

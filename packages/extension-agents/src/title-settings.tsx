@@ -111,8 +111,8 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
   )
     return null
   return (
-    <section className="rounded-xl border">
-      <header className="border-b p-4">
+    <section className="studio-agent-editor overflow-clip rounded-[var(--radius-card)] border border-border-hairline bg-surface-raised">
+      <header className="border-b border-border/50 px-5 py-3.5">
         <h2 className="text-sm font-semibold">
           {selection
             ? 'Model for Scope, Tune & Maestro selection (experimental)'
@@ -124,26 +124,28 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
             : 'Choose a coding harness or direct API model for titles, commit and PR text, and dictation cleanup.'}
         </p>
       </header>
-      <div className="p-4">
+      <div>
         {!connected ? (
-          <p role="status" className="text-xs text-muted-foreground">
+          <p role="status" className="px-5 py-4 text-xs text-muted-foreground">
             Connect to this computer to change titles and dictation.
           </p>
         ) : loadError ? (
-          <div role="alert" className="flex flex-wrap items-center gap-3 text-xs text-destructive">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 px-5 py-4 text-xs text-destructive"
+          >
             <span>Title settings could not be loaded. {loadError}</span>
             <Button size="sm" variant="outline" onClick={reloadSettings}>
               Try again
             </Button>
           </div>
         ) : !settings ? (
-          <p role="status" className="text-xs text-muted-foreground">
+          <p role="status" className="px-5 py-4 text-xs text-muted-foreground">
             Loading title settings…
           </p>
         ) : (
           <form
             ref={form}
-            className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault()
               if (!baseline) return
@@ -164,319 +166,349 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                 .finally(() => setBusy(false))
             }}
           >
-            <p className="text-[0.8125rem] leading-normal text-foreground/80">
-              Use {selection ? 'Save selection model' : 'Save title settings'} to apply edits on
-              this computer.
-            </p>
-            <fieldset disabled={busy || !connected} className="min-w-0 space-y-4">
+            <fieldset disabled={busy || !connected} className="min-w-0 divide-y divide-border/50">
               {snapshot?.textGeneratorsSupported && !(selection && settings.inheritTitleModel) && (
-                <section
-                  aria-label="Utility text target"
-                  className="space-y-3 rounded-md border p-3"
-                >
-                  <FormField label="Generate text with">
-                    <ChoicePicker
-                      aria-label="Generate text with"
-                      value={settings.generator?.kind ?? 'harness'}
-                      onValueChange={(kind) => {
-                        if (kind === 'harness') edit({ ...settings, generator: undefined })
-                        else if (kind === 'openai' || kind === 'anthropic')
-                          edit({
-                            ...settings,
-                            generator: {
-                              kind,
-                              model: '',
-                              baseUrl:
-                                kind === 'openai'
-                                  ? 'https://api.openai.com/v1'
-                                  : 'https://api.anthropic.com/v1',
-                              apiKey: {
-                                provider: 'environment',
-                                reference:
-                                  kind === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY',
-                              },
-                            },
-                          })
-                      }}
-                    >
-                      <option value="harness">Coding harness</option>
-                      <option value="openai">OpenAI-compatible API</option>
-                      <option value="anthropic">Anthropic API</option>
-                    </ChoicePicker>
-                  </FormField>
-                  {settings.generator && (
-                    <>
-                      <FormField label="API base URL">
-                        <Input
-                          type="url"
-                          required
-                          value={settings.generator.baseUrl}
-                          onChange={(event) =>
-                            edit({
-                              ...settings,
-                              generator: { ...settings.generator!, baseUrl: event.target.value },
-                            })
-                          }
-                        />
-                      </FormField>
-                      <FormField label="API model ID">
-                        <Input
-                          required
-                          value={settings.generator.model}
-                          onChange={(event) =>
-                            edit({
-                              ...settings,
-                              generator: { ...settings.generator!, model: event.target.value },
-                            })
-                          }
-                        />
-                      </FormField>
-                      <label className="flex items-center gap-2 text-xs">
-                        <Checkbox
-                          checked={!!settings.generator.apiKey}
-                          onCheckedChange={(checked) =>
+                <section aria-label="Utility text target" className="divide-y divide-border/50">
+                  <div className="bg-muted/20 px-5 py-2">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Utility text target
+                    </h3>
+                  </div>
+                  <div className="px-5 py-3">
+                    <FormField layout="settings" label="Generate text with">
+                      <ChoicePicker
+                        aria-label="Generate text with"
+                        value={settings.generator?.kind ?? 'harness'}
+                        onValueChange={(kind) => {
+                          if (kind === 'harness') edit({ ...settings, generator: undefined })
+                          else if (kind === 'openai' || kind === 'anthropic')
                             edit({
                               ...settings,
                               generator: {
-                                ...settings.generator!,
-                                apiKey:
-                                  checked === true
-                                    ? { provider: 'environment', reference: 'OPENAI_API_KEY' }
-                                    : undefined,
+                                kind,
+                                model: '',
+                                baseUrl:
+                                  kind === 'openai'
+                                    ? 'https://api.openai.com/v1'
+                                    : 'https://api.anthropic.com/v1',
+                                apiKey: {
+                                  provider: 'environment',
+                                  reference:
+                                    kind === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY',
+                                },
                               },
                             })
-                          }
-                        />
-                        API key required
-                      </label>
-                      {settings.generator.apiKey && (
-                        <SecretReferenceFields
-                          value={settings.generator.apiKey}
-                          onChange={(apiKey) =>
-                            edit({ ...settings, generator: { ...settings.generator!, apiKey } })
-                          }
-                        />
-                      )}
-                      <p className="text-xs text-muted-foreground">
-                        Sends utility text to this API. No tools or checkout access. The harness
-                        below remains the fallback for work that needs files.
-                      </p>
+                        }}
+                      >
+                        <option value="harness">Coding harness</option>
+                        <option value="openai">OpenAI-compatible API</option>
+                        <option value="anthropic">Anthropic API</option>
+                      </ChoicePicker>
+                    </FormField>
+                  </div>
+                  {settings.generator && (
+                    <>
+                      <div className="px-5 py-3">
+                        <FormField layout="settings" label="API base URL">
+                          <Input
+                            type="url"
+                            required
+                            value={settings.generator.baseUrl}
+                            onChange={(event) =>
+                              edit({
+                                ...settings,
+                                generator: { ...settings.generator!, baseUrl: event.target.value },
+                              })
+                            }
+                          />
+                        </FormField>
+                      </div>
+                      <div className="px-5 py-3">
+                        <FormField layout="settings" label="API model ID">
+                          <Input
+                            required
+                            value={settings.generator.model}
+                            onChange={(event) =>
+                              edit({
+                                ...settings,
+                                generator: { ...settings.generator!, model: event.target.value },
+                              })
+                            }
+                          />
+                        </FormField>
+                      </div>
+                      <div className="space-y-3 px-5 py-3">
+                        <label className="flex items-center gap-2 text-xs">
+                          <Checkbox
+                            checked={!!settings.generator.apiKey}
+                            onCheckedChange={(checked) =>
+                              edit({
+                                ...settings,
+                                generator: {
+                                  ...settings.generator!,
+                                  apiKey:
+                                    checked === true
+                                      ? { provider: 'environment', reference: 'OPENAI_API_KEY' }
+                                      : undefined,
+                                },
+                              })
+                            }
+                          />
+                          API key required
+                        </label>
+                        {settings.generator.apiKey && (
+                          <SecretReferenceFields
+                            value={settings.generator.apiKey}
+                            onChange={(apiKey) =>
+                              edit({ ...settings, generator: { ...settings.generator!, apiKey } })
+                            }
+                          />
+                        )}
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          Sends utility text to this API. No tools or checkout access. The harness
+                          below remains the fallback for work that needs files.
+                        </p>
+                      </div>
                     </>
                   )}
                 </section>
               )}
 
-              <FormField layout="settings" label="Provider">
-                <ChoicePicker
-                  aria-label={
-                    selection
-                      ? 'Scope, Tune & Maestro selector harness'
-                      : 'Titles & dictation provider'
-                  }
-                  value={
-                    selection && settings.inheritTitleModel
-                      ? 'title'
-                      : settings.harness
-                        ? settings.harness.provider === 'acp' && settings.harness.acpInstallationId
-                          ? acpHarnessChoiceId(settings.harness.acpInstallationId)
-                          : `harness:${settings.harness.provider}`
-                        : settings.agentId
-                  }
-                  onValueChange={(agentId) => {
-                    if (agentId === 'title') {
-                      edit({ ...settings, inheritTitleModel: true })
-                      return
-                    }
-                    const installation = installations.find(
-                      (item) => acpHarnessChoiceId(item.id) === agentId,
-                    )
-                    edit({
-                      ...settings,
-                      inheritTitleModel: selection ? false : undefined,
-                      agentId: installation || agentId.startsWith('harness:') ? '' : agentId,
-                      harness: installation
-                        ? acpInstallationHarness(installation)
-                        : agentId.startsWith('harness:')
-                          ? {
-                              provider: decode(providerSchema, agentId.slice(8)),
-                              endpoint: '',
-                            }
-                          : undefined,
-                      model: '',
-                      reasoning: '',
-                    })
-                  }}
-                >
-                  <option value="" disabled>
-                    Choose a harness
-                  </option>
-                  {selection && <option value="title">Inherit title model</option>}
-                  {providerSchema.literals.filter(supportsUtilities).map((provider) => (
-                    <option key={provider} value={`harness:${provider}`}>
-                      {providers[provider].short}
-                    </option>
-                  ))}
-                  {installations.map((installation) => (
-                    <option key={installation.id} value={acpHarnessChoiceId(installation.id)}>
-                      {isAntigravityAcp(installation.id, '', [])
-                        ? 'Antigravity'
-                        : `${installation.name} · ACP agent`}
-                    </option>
-                  ))}
-                  {workspace.agents
-                    .filter((a) => supportsUtilities(a.provider))
-                    .map((a) => {
-                      const label = acpHarnessName(a, installations) ?? providers[a.provider].short
-                      return (
-                        <option key={a.id} value={a.id}>
-                          {a.name === label ? a.name : `${a.name} · ${label} profile`}
+              <section className="divide-y divide-border/50">
+                <div className="bg-muted/20 px-5 py-2">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Harness &amp; model
+                  </h3>
+                </div>
+                <div className="px-5 py-3">
+                  <FormField layout="settings" label="Provider">
+                    <ChoicePicker
+                      aria-label={
+                        selection
+                          ? 'Scope, Tune & Maestro selector harness'
+                          : 'Titles & dictation provider'
+                      }
+                      value={
+                        selection && settings.inheritTitleModel
+                          ? 'title'
+                          : settings.harness
+                            ? settings.harness.provider === 'acp' &&
+                              settings.harness.acpInstallationId
+                              ? acpHarnessChoiceId(settings.harness.acpInstallationId)
+                              : `harness:${settings.harness.provider}`
+                            : settings.agentId
+                      }
+                      onValueChange={(agentId) => {
+                        if (agentId === 'title') {
+                          edit({ ...settings, inheritTitleModel: true })
+                          return
+                        }
+                        const installation = installations.find(
+                          (item) => acpHarnessChoiceId(item.id) === agentId,
+                        )
+                        edit({
+                          ...settings,
+                          inheritTitleModel: selection ? false : undefined,
+                          agentId: installation || agentId.startsWith('harness:') ? '' : agentId,
+                          harness: installation
+                            ? acpInstallationHarness(installation)
+                            : agentId.startsWith('harness:')
+                              ? {
+                                  provider: decode(providerSchema, agentId.slice(8)),
+                                  endpoint: '',
+                                }
+                              : undefined,
+                          model: '',
+                          reasoning: '',
+                        })
+                      }}
+                    >
+                      <option value="" disabled>
+                        Choose a harness
+                      </option>
+                      {selection && <option value="title">Inherit title model</option>}
+                      {providerSchema.literals.filter(supportsUtilities).map((provider) => (
+                        <option key={provider} value={`harness:${provider}`}>
+                          {providers[provider].short}
                         </option>
-                      )
-                    })}
-                </ChoicePicker>
-                <p className="font-normal leading-relaxed">
-                  Choose a provider, an installed ACP agent or one of your agent profiles.{' '}
-                  {unsupported.length > 0 && `${unsupported.join(', ')} cannot generate titles.`}
-                </p>
-              </FormField>
-              {settings.harness && !(selection && settings.inheritTitleModel) && (
-                <Disclosure title={<> Connection (optional) </>}>
-                  <div className="mt-3 grid gap-3">
-                    <FormField layout="settings" label="Executable or server URL">
-                      <Input
-                        value={settings.harness.endpoint}
-                        onChange={(e) => {
-                          if (settings.harness)
-                            edit({
-                              ...settings,
-                              harness: {
-                                ...settings.harness,
-                                endpoint: e.target.value,
-                              },
-                            })
-                        }}
-                        placeholder="Use this computer’s default"
-                      />
-                    </FormField>
-                    {settings.harness.provider === 'acp' && (
-                      <FormField layout="settings" label="Arguments (one per line)">
-                        <Textarea
-                          value={(settings.harness.args ?? []).join('\n')}
-                          onChange={(e) => {
-                            if (settings.harness)
-                              edit({
-                                ...settings,
-                                harness: {
-                                  ...settings.harness,
-                                  args: e.target.value.split('\n').filter(Boolean),
-                                },
-                              })
-                          }}
-                        />
-                      </FormField>
-                    )}
-                  </div>
-                </Disclosure>
-              )}
-              {harness?.provider === 'acp' && (
-                <AcpRegistry
-                  agent={{ ...harness, model: settings.model, reasoning: settings.reasoning }}
-                  onChange={(agent) => edit({ ...settings, ...titleSettingsForHarness(agent) })}
-                />
-              )}
-              {selection && settings.inheritTitleModel ? (
-                <p className="text-xs text-muted-foreground">
-                  Uses the title harness and model. Choose a harness above to override it.
-                </p>
-              ) : harness ? (
-                <ModelSettings
-                  layout="settings"
-                  preferences={snapshot?.defaults?.modelPreferences}
-                  modes={false}
-                  agent={{
-                    ...harness,
-                    model: settings.model,
-                    reasoning: settings.reasoning,
-                  }}
-                  onChange={(agent) =>
-                    edit({
-                      ...settings,
-                      model: agent.model,
-                      reasoning: agent.reasoning ?? '',
-                    })
-                  }
-                  loadModels={loadModels}
-                  connected={connected}
-                />
-              ) : (
-                <p role="alert" className="text-xs text-destructive">
-                  The selected profile is no longer available. Choose another provider.
-                </p>
-              )}
-              {selection && (
-                <Disclosure title={<> Additional prompts (optional) </>}>
-                  <div className="mt-3 grid gap-3">
-                    <p className="text-xs text-muted-foreground">
-                      Add preferences to the built-in selection instructions. Leave blank to use
-                      defaults.
+                      ))}
+                      {installations.map((installation) => (
+                        <option key={installation.id} value={acpHarnessChoiceId(installation.id)}>
+                          {isAntigravityAcp(installation.id, '', [])
+                            ? 'Antigravity'
+                            : `${installation.name} · ACP agent`}
+                        </option>
+                      ))}
+                      {workspace.agents
+                        .filter((a) => supportsUtilities(a.provider))
+                        .map((a) => {
+                          const label =
+                            acpHarnessName(a, installations) ?? providers[a.provider].short
+                          return (
+                            <option key={a.id} value={a.id}>
+                              {a.name === label ? a.name : `${a.name} · ${label} profile`}
+                            </option>
+                          )
+                        })}
+                    </ChoicePicker>
+                    <p className="font-normal leading-relaxed">
+                      Choose a provider, an installed ACP agent or one of your agent profiles.{' '}
+                      {unsupported.length > 0 &&
+                        `${unsupported.join(', ')} cannot generate titles.`}
                     </p>
-                    {(
-                      [
-                        ['scopePrompt', 'Scope'],
-                        ['tunePrompt', 'Tune'],
-                        ['maestroPrompt', 'Maestro'],
-                      ] as const
-                    ).map(([key, label]) => (
-                      <FormField key={key} layout="settings" label={`${label} additional prompt`}>
-                        <Textarea
-                          aria-label={`${label} additional prompt`}
-                          maxLength={12000}
-                          value={settings[key] ?? ''}
-                          onChange={(event) =>
-                            edit({ ...settings, [key]: event.target.value || undefined })
-                          }
-                        />
-                      </FormField>
-                    ))}
+                  </FormField>
+                </div>
+                {settings.harness && !(selection && settings.inheritTitleModel) && (
+                  <div className="px-5 py-3">
+                    <Disclosure title={<> Connection (optional) </>}>
+                      <div className="mt-3 grid gap-3">
+                        <FormField layout="settings" label="Executable or server URL">
+                          <Input
+                            value={settings.harness.endpoint}
+                            onChange={(e) => {
+                              if (settings.harness)
+                                edit({
+                                  ...settings,
+                                  harness: {
+                                    ...settings.harness,
+                                    endpoint: e.target.value,
+                                  },
+                                })
+                            }}
+                            placeholder="Use this computer’s default"
+                          />
+                        </FormField>
+                        {settings.harness.provider === 'acp' && (
+                          <FormField layout="settings" label="Arguments (one per line)">
+                            <Textarea
+                              value={(settings.harness.args ?? []).join('\n')}
+                              onChange={(e) => {
+                                if (settings.harness)
+                                  edit({
+                                    ...settings,
+                                    harness: {
+                                      ...settings.harness,
+                                      args: e.target.value.split('\n').filter(Boolean),
+                                    },
+                                  })
+                              }}
+                            />
+                          </FormField>
+                        )}
+                      </div>
+                    </Disclosure>
                   </div>
-                </Disclosure>
-              )}
-              <SettingsSaveBar
-                surface="embedded"
-                saveLabel={selection ? 'Save selection model' : 'Save title settings'}
-                dirty={dirty}
-                saving={busy}
-                saved={saved}
-                changes={settingsChanges(baseline ?? {}, settings)}
-                saveError={error}
-                readLatestChanges={async () =>
-                  settingsChanges(
-                    baseline ?? {},
-                    await request(`${settingsPath}/read`, {}, titleGenerationSettingsSchema),
-                  )
-                }
-                description="Changes apply to new threads."
-                disabled={
-                  !connected ||
-                  (!settings.generator &&
-                    !(selection && settings.inheritTitleModel) &&
-                    (!harness ||
-                      !settings.model.trim() ||
-                      (!settings.harness && !settings.agentId)))
-                }
-                onDiscard={() => {
-                  setSettings(baseline)
-                  setError('')
-                }}
-                onSave={() => form.current?.requestSubmit()}
-              />
+                )}
+                {harness?.provider === 'acp' && (
+                  <div className="px-5 py-3">
+                    <AcpRegistry
+                      agent={{ ...harness, model: settings.model, reasoning: settings.reasoning }}
+                      onChange={(agent) => edit({ ...settings, ...titleSettingsForHarness(agent) })}
+                    />
+                  </div>
+                )}
+                {selection && settings.inheritTitleModel ? (
+                  <p className="px-5 py-3 text-xs text-muted-foreground">
+                    Uses the title harness and model. Choose a harness above to override it.
+                  </p>
+                ) : harness ? (
+                  <ModelSettings
+                    layout="settings"
+                    preferences={snapshot?.defaults?.modelPreferences}
+                    modes={false}
+                    agent={{
+                      ...harness,
+                      model: settings.model,
+                      reasoning: settings.reasoning,
+                    }}
+                    onChange={(agent) =>
+                      edit({
+                        ...settings,
+                        model: agent.model,
+                        reasoning: agent.reasoning ?? '',
+                      })
+                    }
+                    loadModels={loadModels}
+                    connected={connected}
+                  />
+                ) : (
+                  <p role="alert" className="px-5 py-3 text-xs text-destructive">
+                    The selected profile is no longer available. Choose another provider.
+                  </p>
+                )}
+                {selection && (
+                  <div className="px-5 py-3">
+                    <Disclosure title={<> Additional prompts (optional) </>}>
+                      <div className="mt-3 grid gap-3">
+                        <p className="text-xs text-muted-foreground">
+                          Add preferences to the built-in selection instructions. Leave blank to use
+                          defaults.
+                        </p>
+                        {(
+                          [
+                            ['scopePrompt', 'Scope'],
+                            ['tunePrompt', 'Tune'],
+                            ['maestroPrompt', 'Maestro'],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <FormField
+                            key={key}
+                            layout="settings"
+                            label={`${label} additional prompt`}
+                          >
+                            <Textarea
+                              aria-label={`${label} additional prompt`}
+                              maxLength={12000}
+                              value={settings[key] ?? ''}
+                              onChange={(event) =>
+                                edit({ ...settings, [key]: event.target.value || undefined })
+                              }
+                            />
+                          </FormField>
+                        ))}
+                      </div>
+                    </Disclosure>
+                  </div>
+                )}
+              </section>
+              <div className="px-5 py-3">
+                <SettingsSaveBar
+                  surface="embedded"
+                  saveLabel={selection ? 'Save selection model' : 'Save title settings'}
+                  dirty={dirty}
+                  saving={busy}
+                  saved={saved}
+                  changes={settingsChanges(baseline ?? {}, settings)}
+                  saveError={error}
+                  readLatestChanges={async () =>
+                    settingsChanges(
+                      baseline ?? {},
+                      await request(`${settingsPath}/read`, {}, titleGenerationSettingsSchema),
+                    )
+                  }
+                  description={`Changes apply to new threads on this computer.`}
+                  disabled={
+                    !connected ||
+                    (!settings.generator &&
+                      !(selection && settings.inheritTitleModel) &&
+                      (!harness ||
+                        !settings.model.trim() ||
+                        (!settings.harness && !settings.agentId)))
+                  }
+                  onDiscard={() => {
+                    setSettings(baseline)
+                    setError('')
+                  }}
+                  onSave={() => form.current?.requestSubmit()}
+                />
+              </div>
             </fieldset>
           </form>
         )}
         {error && (
           <div
             role="alert"
-            className="mt-3 flex flex-wrap items-center gap-3 text-xs text-destructive"
+            className="flex flex-wrap items-center gap-3 border-t border-border/50 px-5 py-3 text-xs text-destructive"
           >
             <span>{error}</span>
             <Button

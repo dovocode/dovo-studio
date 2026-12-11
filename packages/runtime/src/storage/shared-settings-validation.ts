@@ -28,11 +28,25 @@ export function validatePrompts(value: ScopedSettingsValue) {
     )
 }
 export function prepareShared(value: ScopedSettingsValue): ScopedSettingsValue {
+  if (value.taskDefaults?.harness)
+    value = {
+      ...value,
+      taskDefaults: {
+        ...value.taskDefaults,
+        harness: {
+          ...value.taskDefaults.harness,
+          env: Object.keys(value.taskDefaults.harness.env ?? {}).length
+            ? value.taskDefaults.harness.env
+            : undefined,
+        },
+      },
+    }
   if (value.agents)
     value = {
       ...value,
       agents: value.agents.map((agent) => ({
         ...agent,
+        env: Object.keys(agent.env ?? {}).length ? agent.env : undefined,
         resources: prepareShared({ resources: agent.resources }).resources,
       })),
     }
@@ -41,6 +55,13 @@ export function prepareShared(value: ScopedSettingsValue): ScopedSettingsValue {
     ...value,
     resources: {
       ...value.resources,
+      mcpServers: value.resources.mcpServers.map((server) => ({
+        ...server,
+        envValues: Object.keys(server.envValues ?? {}).length ? server.envValues : undefined,
+        headerValues: Object.keys(server.headerValues ?? {}).length
+          ? server.headerValues
+          : undefined,
+      })),
       skills: value.resources.skills.map((skill) => {
         if (!skill.sourcePath) return skill
         if (!catalogSkillSource(skill))

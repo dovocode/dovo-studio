@@ -1116,6 +1116,7 @@ export function WorkspaceProvider({
     },
     [assertProfile, cacheFor],
   )
+  const refreshRuntimeRef = useRef<((profile: RuntimeProfile) => Promise<void>) | null>(null)
   const requestEffect = useCallback<WorkspaceRequestEffect>(
     (path, input, schema, method) =>
       Effect.gen(function* () {
@@ -1139,6 +1140,17 @@ export function WorkspaceProvider({
         yield* check
         const value = yield* mutations.requestEffect(target, path, input, schema, method)
         yield* check
+        if (path === '/api/agents/settings/save' || path === '/api/agents/settings/organization') {
+          const owner = registryRef.current.profiles.find(
+            (entry) =>
+              entry.id === registryRef.current.activeId &&
+              sameRuntimeConnection(entry.connection, target),
+          )
+          if (owner && refreshRuntimeRef.current)
+            yield* Effect.tryPromise(() => refreshRuntimeRef.current!(owner)).pipe(
+              Effect.catch(() => Effect.void),
+            )
+        }
         return value
       }),
     [connection, synchronization, mutations],
@@ -2144,6 +2156,7 @@ export function WorkspaceProvider({
   ])
   const refreshSharedRuntime = useRef(refreshRuntime)
   refreshSharedRuntime.current = refreshRuntime
+  refreshRuntimeRef.current = refreshRuntime
   const sharedStateInput = useRef({ targets: visibleRuntimes, ready, inputPreview })
   sharedStateInput.current = { targets: visibleRuntimes, ready, inputPreview }
   useEffect(() => {
