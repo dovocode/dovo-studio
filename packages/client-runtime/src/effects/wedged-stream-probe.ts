@@ -43,11 +43,23 @@ export function startWedgedStreamProbe(options: WedgedStreamProbeOptions) {
     inflight?.abort()
     const controller = new AbortController()
     inflight = controller
-    const timeout = setTimeout(() => controller.abort(), probeTimeoutMs)
+    let timedOut = false
+    const timeout = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, probeTimeoutMs)
     try {
       const outcome = await options.probe(controller.signal)
       clearTimeout(timeout)
-      if (disposed || controller.signal.aborted) return
+      if (disposed || (!timedOut && controller.signal.aborted)) return
+      if (timedOut) {
+        disposed = true
+        options.onWedged({
+          state: 'unreachable',
+          reason: 'Run stream probe timed out.',
+        })
+        return
+      }
       if (outcome.state === 'healthy') {
         // Server confirmed the turn is still genuinely working — re-arm silently.
         arm()
@@ -57,11 +69,15 @@ export function startWedgedStreamProbe(options: WedgedStreamProbeOptions) {
       options.onWedged(outcome)
     } catch (error) {
       clearTimeout(timeout)
-      if (disposed || controller.signal.aborted) return
+      if (disposed || (!timedOut && controller.signal.aborted)) return
       disposed = true
       options.onWedged({
         state: 'unreachable',
-        reason: error instanceof Error ? error.message : 'Run stream probe timed out.',
+        reason: timedOut
+          ? 'Run stream probe timed out.'
+          : error instanceof Error
+            ? error.message
+            : 'Run stream probe timed out.',
       })
     } finally {
       if (inflight === controller) inflight = undefined

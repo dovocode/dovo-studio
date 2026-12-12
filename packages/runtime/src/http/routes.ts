@@ -2620,6 +2620,11 @@ export function route(
       const owner = () => {
         if (!device.owner) throw new HttpError(403, 'Only the runtime host can manage device trust')
       }
+      if (method === 'POST' && path === '/api/peers/wake') {
+        owner()
+        s.peers.wake()
+        return { ok: true }
+      }
       const settledLimit = () => {
         const raw = url.searchParams.get('settled')
         if (raw === null) return undefined
@@ -2644,6 +2649,7 @@ export function route(
             ? syncTasks(url)
             : undefined
         const autoResume = url.searchParams.get('autoResume') === '1'
+        const progress = url.searchParams.get('progress') === '1'
         const initialSync = autoResume
           ? decode(syncTicketRequestSchema, yield* serviceResult(body(request, 4096)))
           : undefined
@@ -2672,10 +2678,12 @@ export function route(
             settledLimit(),
             !!tasks && url.searchParams.get('checkpoints') === 'metadata',
             initialSync,
+            progress,
           ),
           // The initial resume always ends with an ordered heartbeat for its final cursor.
           resumeHeartbeat: true,
           ...(autoResume ? { autoResume: true as const } : {}),
+          ...(progress ? { progress: true as const } : {}),
           identityProbe: true as const,
           ...(format === '4' || format === '5' || format === '6' || format === '7' || format === '8'
             ? { format: Number(format) }

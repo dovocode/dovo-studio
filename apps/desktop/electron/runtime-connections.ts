@@ -27,6 +27,7 @@ type Subscriber = {
   snapshot?: RuntimeSnapshot
   sourceVersion?: number
   sourceWorkspace?: RuntimeSnapshot['workspace']
+  laggingCursor?: { epoch: string; sequence: number }
 }
 type Pool = {
   connection: RuntimeConnection
@@ -43,6 +44,9 @@ type Pool = {
   activities: Map<string, Extract<DesktopSyncEvent, { type: 'activity' }>>
   timer?: ReturnType<typeof setTimeout>
   request?: AbortController
+  pollFailures: number
+  nextPollAt: number
+  unauthorized: boolean
   reachable: boolean
   stopped: boolean
 }
@@ -87,6 +91,9 @@ export class RuntimeConnections {
         scopes: new Map(),
         status: 'connecting',
         activities: new Map(),
+        pollFailures: 0,
+        nextPollAt: 0,
+        unauthorized: false,
         stopped: false,
         reachable: false,
         epoch: crypto.randomUUID(),
@@ -113,6 +120,9 @@ export class RuntimeConnections {
         alternateAddresses: input.connection.alternateAddresses,
       })
       pool.request?.abort()
+      pool.unauthorized = false
+      pool.pollFailures = 0
+      pool.nextPollAt = 0
       pool.live?.retry()
     }
     const selectionChanged =
@@ -137,19 +147,30 @@ export class RuntimeConnections {
           if (owner.stopped) return
           owner.streamVersion++
           owner.reachable = true
+          owner.unauthorized = false
+          owner.pollFailures = 0
+          owner.nextPollAt = 0
           owner.request?.abort()
           this.publishSnapshot(owner, snapshot)
         },
         onStatus: (status) => {
           owner.status = status
+          if (status === 'unauthorized') owner.unauthorized = true
+          else if (status === 'live') {
+            owner.unauthorized = false
+            owner.pollFailures = 0
+            owner.nextPollAt = 0
+            clearTimeout(owner.timer)
+            owner.timer = undefined
+          }
           if (status !== 'live') owner.reachable = false
           this.broadcast(owner, { type: 'status', status, online: status === 'live' })
-          this.poll(owner)
+          this.poll(owner, false)
         },
         onStreamRoute: (route) => this.broadcast(owner, { type: 'stream-route', route }),
-        onWake: () => this.poll(owner),
+        onWake: () => this.poll(owner, false),
       })
-      this.poll(pool)
+      this.poll(pool, true)
     }
     publish({ type: 'status', status: pool.status, online: pool.live.online() })
     const route = activeRuntimeStreamRoute(pool.connection)
@@ -170,7 +191,7 @@ export class RuntimeConnections {
       (JSON.stringify(old.input.tasks) !== JSON.stringify(input.tasks) ||
         old.input.settledLimit !== input.settledLimit)
     )
-      this.poll(pool)
+      this.poll(pool, true)
   }
   private covers(snapshot: RuntimeSnapshot, tasks: string[]) {
     return !snapshot.detailTaskIds || tasks.every((id) => snapshot.detailTaskIds?.includes(id))
@@ -214,6 +235,7 @@ export class RuntimeConnections {
     subscriber.snapshot = snapshot
     subscriber.sourceVersion = pool.sequence
     subscriber.sourceWorkspace = pool.snapshot.workspace
+    subscriber.laggingCursor = undefined
   }
   private updateSubscriber(pool: Pool, subscriber: Subscriber) {
     if (!pool.snapshot || !this.covers(pool.snapshot, subscriber.input.tasks)) return
@@ -237,6 +259,7 @@ export class RuntimeConnections {
     subscriber.snapshot = projected
     subscriber.sourceVersion = pool.sequence
     subscriber.sourceWorkspace = pool.snapshot.workspace
+    subscriber.laggingCursor = undefined
   }
   private publishSnapshot(pool: Pool, snapshot: RuntimeSnapshot) {
     const previous = pool.snapshot
@@ -315,10 +338,31 @@ export class RuntimeConnections {
         pool.activities.delete(scope)
       }
   }
-  private poll(pool: Pool) {
+  private poll(pool: Pool, force = false) {
     if (pool.stopped) return
+    if (pool.live?.online()) {
+      clearTimeout(pool.timer)
+      pool.timer = undefined
+      return
+    }
+    if (pool.unauthorized && !force) return
+    if (force) {
+      pool.nextPollAt = 0
+      clearTimeout(pool.timer)
+      pool.timer = undefined
+    }
+    if (pool.request) return
+    const now = Date.now()
+    if (!force && pool.nextPollAt > now) {
+      if (!pool.timer)
+        pool.timer = setTimeout(() => {
+          pool.timer = undefined
+          this.poll(pool, false)
+        }, pool.nextPollAt - now)
+      return
+    }
     clearTimeout(pool.timer)
-    if (pool.request || pool.live?.online()) return
+    pool.timer = undefined
     const controller = new AbortController()
     pool.request = controller
     const selection = runtimeSnapshotPath(pool.connection)
@@ -333,17 +377,24 @@ export class RuntimeConnections {
       .then((snapshot) => {
         if (superseded() || selection !== runtimeSnapshotPath(pool.connection)) return
         pool.reachable = true
+        pool.unauthorized = false
+        pool.pollFailures = 0
+        pool.nextPollAt = 0
         this.publishSnapshot(pool, snapshot)
       })
       .catch(async (error: unknown) => {
         if (superseded()) return
         failed = true
         pool.reachable = false
+        const status =
+          error && typeof error === 'object' && 'status' in error ? Number(error.status) : undefined
+        if (status === 401) pool.unauthorized = true
         if (this.recover) {
           try {
             const latest = await this.recover(pool.connection)
             if (superseded()) return
             if (latest) {
+              pool.unauthorized = false
               this.broadcast(pool, { type: 'connection', connection: latest })
               return
             }
@@ -367,42 +418,84 @@ export class RuntimeConnections {
       })
       .finally(() => {
         pool.request = undefined
-        if (!pool.stopped && !pool.live?.online())
-          pool.timer = setTimeout(
-            () => this.poll(pool),
-            selection !== runtimeSnapshotPath(pool.connection) ? 0 : failed ? 10000 : 1000,
-          )
+        if (!pool.stopped && !pool.live?.online() && !pool.unauthorized) {
+          if (failed) {
+            pool.pollFailures++
+            const delay = Math.min(10000, 1000 * 2 ** Math.min(pool.pollFailures - 1, 4))
+            pool.nextPollAt = Date.now() + delay
+            pool.timer = setTimeout(() => {
+              pool.timer = undefined
+              this.poll(pool, false)
+            }, delay)
+          } else {
+            const delay = selection !== runtimeSnapshotPath(pool.connection) ? 0 : 1000
+            pool.nextPollAt = Date.now() + delay
+            pool.timer = setTimeout(() => {
+              pool.timer = undefined
+              this.poll(pool, false)
+            }, delay)
+          }
+        }
       })
   }
   refresh(id: string, retry: boolean, cursor?: DesktopSyncCursor) {
     const pool = this.subscriptions.get(id)
     if (!pool) return
     const subscriber = pool.subscribers.get(id)
-    const current =
-      cursor &&
-      subscriber?.snapshot &&
+    const exactMatch =
+      !!cursor &&
+      !!subscriber?.snapshot &&
       cursor.epoch === pool.epoch &&
       subscriber.sequence !== undefined &&
-      cursor.sequence <= subscriber.sequence
+      cursor.sequence === subscriber.sequence
+    const laggingMatch =
+      !!cursor &&
+      !!subscriber?.snapshot &&
+      cursor.epoch === pool.epoch &&
+      subscriber.sequence !== undefined &&
+      cursor.sequence < subscriber.sequence
+    let current = exactMatch
+    if (subscriber && laggingMatch && cursor) {
+      const sameLag =
+        subscriber.laggingCursor?.epoch === cursor.epoch &&
+        subscriber.laggingCursor?.sequence === cursor.sequence
+      if (sameLag) {
+        // Two refreshes still report the same older sequence on an idle workspace: rebase it.
+        subscriber.laggingCursor = undefined
+        current = false
+      } else {
+        // Allow one crossed in-flight IPC delta to settle before forcing a full baseline.
+        subscriber.laggingCursor = { epoch: cursor.epoch, sequence: cursor.sequence }
+        current = true
+      }
+    } else if (subscriber && exactMatch) {
+      subscriber.laggingCursor = undefined
+    }
     if (subscriber && !current) {
       // A renderer that lost its baseline cannot apply the next delta. Keep that
       // recovery intent through an outage and rebase it when the source returns.
       subscriber.snapshot = undefined
       subscriber.sourceVersion = undefined
       subscriber.sourceWorkspace = undefined
+      subscriber.laggingCursor = undefined
       if (pool.reachable) this.baseline(pool, subscriber)
     }
     if (retry) {
-      resetRuntimeNetworkRoutes()
+      pool.unauthorized = false
+      pool.pollFailures = 0
+      pool.nextPollAt = 0
       pool.live?.retry()
     } else pool.live?.refresh()
-    this.poll(pool)
+    this.poll(pool, retry || !pool.unauthorized)
   }
   retryAll() {
     resetRuntimeNetworkRoutes()
     for (const pool of this.pools.values()) {
       if (pool.stopped) continue
       clearTimeout(pool.timer)
+      pool.timer = undefined
+      pool.pollFailures = 0
+      pool.nextPollAt = 0
       pool.request?.abort()
       pool.live?.retry()
     }

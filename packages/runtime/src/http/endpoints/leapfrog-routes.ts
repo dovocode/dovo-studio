@@ -83,7 +83,60 @@ export function leapfrogRoute(request: IncomingMessage, path: string, agentAcces
         })
       }
       if (path === '/api/leapfrog/triage/deck') {
-        return { items: s.leapfrog.buildMobileTriageDeck(s) }
+        return {
+          items: s.leapfrog.buildMobileTriageDeck(s, {
+            limit: typeof raw.limit === 'number' ? raw.limit : undefined,
+            includeSnoozed: raw.includeSnoozed === true,
+          }),
+        }
+      }
+      if (path === '/api/leapfrog/triage/act') {
+        requireHuman()
+        if (typeof raw.taskId !== 'string' || typeof raw.triageAction !== 'string') {
+          throw new HttpError(400, 'Provide taskId and triageAction.')
+        }
+        return yield* serviceResult(
+          s.leapfrog.executeTriageAction(s, {
+            taskId: raw.taskId,
+            triageAction: raw.triageAction as
+              | 'settle'
+              | 'unsettle'
+              | 'snooze'
+              | 'unsnooze'
+              | 'start_agent',
+            snoozePreset:
+              typeof raw.snoozePreset === 'string'
+                ? (raw.snoozePreset as '15m' | '1h' | '4h' | 'tomorrow')
+                : undefined,
+            snoozeUntil: typeof raw.snoozeUntil === 'string' ? raw.snoozeUntil : undefined,
+            prompt: typeof raw.prompt === 'string' ? raw.prompt : undefined,
+          }),
+        )
+      }
+      if (path === '/api/leapfrog/triage/park') {
+        requireHuman()
+        if (typeof raw.note !== 'string' || !raw.note.trim()) {
+          throw new HttpError(400, 'Provide note.')
+        }
+        return yield* serviceResult(
+          s.leapfrog.parkThoughtAsThread(s, {
+            note: raw.note,
+            title: typeof raw.title === 'string' ? raw.title : undefined,
+            repositoryId: typeof raw.repositoryId === 'string' ? raw.repositoryId : undefined,
+            snoozePreset:
+              typeof raw.snoozePreset === 'string'
+                ? (raw.snoozePreset as '15m' | '1h' | '4h' | 'tomorrow')
+                : undefined,
+            snoozeUntil: typeof raw.snoozeUntil === 'string' ? raw.snoozeUntil : undefined,
+            autoStart: raw.autoStart === true,
+          }),
+        )
+      }
+      if (path === '/api/leapfrog/triage/recap') {
+        return s.leapfrog.buildResumeRecap(
+          s,
+          typeof raw.taskId === 'string' ? raw.taskId : undefined,
+        )
       }
       if (path === '/api/leapfrog/triage/voice') {
         if (typeof raw.transcript !== 'string' || !raw.transcript.trim()) {

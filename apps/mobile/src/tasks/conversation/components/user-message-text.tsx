@@ -1,6 +1,9 @@
 import { memo, useMemo } from 'react'
 import {
+  composerBotAvatarSignature,
+  composerReferenceBots,
   messageReferences,
+  parseBotAvatarSignature,
   resolveScopedAgents,
   taskResources,
   threadPullLink,
@@ -99,8 +102,8 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
   const agentId = useConversationSelector((value) => value.task.agentId)
   const agentOverrides = useConversationSelector((value) => value.task.agentOverrides)
   const harness = useConversationSelector((value) => value.task.harness)
-  const { agents, repositories, defaults, invocation, resourceBot } = useRuntimeSelector(
-    (value) => {
+  const { agents, repositories, defaults, invocation, resourceBot, botAvatarSig } =
+    useRuntimeSelector((value) => {
       const invocation = value.snapshot?.botInvocationResourcesSupported ? botMention : undefined
       return {
         ...selectResources(value),
@@ -108,10 +111,25 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
         resourceBot: invocation?.sourceRuntimeId
           ? value.snapshot?.workspace.tasks.find((task) => task.id === invocation.botId)
           : undefined,
+        botAvatarSig: composerBotAvatarSignature(
+          composerReferenceBots([
+            ...(value.snapshot
+              ? [
+                  {
+                    runtimeId: value.snapshot.runtimeId ?? value.activeId ?? 'local',
+                    tasks: value.snapshot.workspace.tasks,
+                  },
+                ]
+              : []),
+            ...(value.overviews ?? []).map((owner) => ({
+              runtimeId:
+                owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+              tasks: owner.snapshot?.workspace.tasks,
+            })),
+          ]),
+        ),
       }
-    },
-    sameRuntimeFields,
-  )
+    }, sameRuntimeFields)
   const resources = useMemo(
     () => ({
       ...taskResources(
@@ -128,6 +146,7 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
         repositories?.find((repository) => repository.id === repositoryId),
         agents ?? [],
       ),
+      bots: parseBotAvatarSignature(botAvatarSig),
     }),
     [
       id,
@@ -141,6 +160,7 @@ const ReferencedUserMessageText = memo(function ReferencedUserMessageText({
       repositories,
       defaults,
       resourceBot,
+      botAvatarSig,
     ],
   )
   const references = useMemo(() => messageReferences(text, resources), [text, resources])

@@ -1,6 +1,6 @@
 import { explicitFileMentions, maskFileMentions } from './file-mentions.js'
 import { parseModelMention } from './model-mentions.js'
-import { parseStudioReference } from '../../runtime/studio-reference.js'
+import { parseStudioReference, studioReference } from '../../runtime/studio-reference.js'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { providerSchema, type Agent } from '../../workspace.js'
 import {
@@ -11,10 +11,16 @@ import {
 import type { HarnessIconProvider } from '../../tasks/harness-icon-data.js'
 import { fileIconKind } from '../../scm/repositories/file-tree.js'
 
+export type ComposerReferenceBot = {
+  reference: string
+  avatar?: string
+}
+
 export type ComposerReferenceResources = {
   skills: readonly { name: string }[]
   mcpServers: readonly { name: string; enabled: boolean }[]
   agents?: readonly (Pick<Agent, 'id'> & HarnessBrandTarget)[]
+  bots?: readonly ComposerReferenceBot[]
 }
 
 export type ComposerReference = {
@@ -23,6 +29,7 @@ export type ComposerReference = {
   kind: 'file' | 'model' | 'skill' | 'mcp' | 'bot' | 'agent'
   label: string
   provider?: HarnessIconProvider
+  avatar?: string
 }
 
 export type ComposerReferenceIcon =
@@ -40,6 +47,67 @@ export const composerReferenceIcon = (
       : reference.kind
 
 const scopedAgentReference = /^agent:[^/]+\/[^/]*\/([^/]+)$/
+const safeAvatarDataUrl = /^data:image\/(?:png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/
+
+export function composerAvatarBase64(avatar: string | undefined): string | undefined {
+  if (!avatar) return
+  return safeAvatarDataUrl.exec(avatar.trim())?.[1]
+}
+
+export function composerReferenceBots(
+  sources: readonly {
+    runtimeId: string
+    tasks?: readonly { id: string; bot?: { avatar?: string } }[]
+  }[],
+): ComposerReferenceBot[] {
+  const bots: ComposerReferenceBot[] = []
+  const seen = new Set<string>()
+  for (const source of sources) {
+    if (!source.runtimeId || !source.tasks?.length) continue
+    for (const task of source.tasks) {
+      const avatar = task.bot?.avatar
+      if (!avatar || !composerAvatarBase64(avatar)) continue
+      const reference = studioReference(source.runtimeId, 'thread', task.id)
+      if (seen.has(reference)) continue
+      seen.add(reference)
+      bots.push({ reference, avatar })
+    }
+  }
+  return bots
+}
+
+export function composerBotAvatarSignature(bots: readonly ComposerReferenceBot[]): string {
+  return bots.map((bot) => `${bot.reference}=${bot.avatar ?? ''}`).join('\n')
+}
+
+export function parseBotAvatarSignature(signature: string): ComposerReferenceBot[] {
+  if (!signature) return []
+  return signature
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const split = line.indexOf('=')
+      return split > 0
+        ? { reference: line.slice(0, split), avatar: line.slice(split + 1) }
+        : { reference: line }
+    })
+}
+
+export function composerBotReferenceAvatar(
+  reference: string,
+  bots: ComposerReferenceResources['bots'],
+): string | undefined {
+  if (!bots?.length) return
+  const exact = bots.find((entry) => entry.reference === reference)
+  if (exact?.avatar && composerAvatarBase64(exact.avatar)) return exact.avatar
+  const parsed = parseStudioReference(reference)
+  if (!parsed || parsed.kind !== 'thread') return
+  const byId = bots.find((entry) => {
+    const candidate = parseStudioReference(entry.reference)
+    return candidate?.kind === 'thread' && candidate.id === parsed.id
+  })
+  return byId?.avatar && composerAvatarBase64(byId.avatar) ? byId.avatar : undefined
+}
 
 export function composerAgentReferenceProvider(
   reference: string,
@@ -60,6 +128,7 @@ export function composerAgentReferenceProvider(
 function savedMentionReferences(
   text: string,
   agents: ComposerReferenceResources['agents'],
+  bots: ComposerReferenceResources['bots'],
 ): ComposerReference[] {
   const found: ComposerReference[] = []
   for (const match of maskFileMentions(text).matchAll(
@@ -70,12 +139,14 @@ function savedMentionReferences(
       continue
     const start = match.index! + match[1].length
     const provider = kind === 'agent' ? composerAgentReferenceProvider(match[3], agents) : undefined
+    const avatar = kind === 'bot' ? composerBotReferenceAvatar(match[3], bots) : undefined
     found.push({
       start,
       end: match.index! + match[0].length,
       kind,
       label: `@${match[2]}`,
       ...(provider ? { provider } : {}),
+      ...(avatar ? { avatar } : {}),
     })
   }
   return found
@@ -177,7 +248,7 @@ export function composerReferences(
     if ('children' in node) for (const child of node.children) visit(child)
   }
   for (const node of fromMarkdown(text).children) visit(node)
-  for (const reference of savedMentionReferences(text, resources.agents))
+  for (const reference of savedMentionReferences(text, resources.agents, resources.bots))
     if (
       !excluded.some(
         (range) =>

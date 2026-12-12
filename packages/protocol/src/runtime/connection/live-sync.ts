@@ -397,6 +397,9 @@ export function startRuntimeSync(
   let socketInstance: string | undefined
   let socketIdentityProbe = false
   let socketEstablished = false
+  let socketTicketStartedAt: number | undefined
+  let retriedExpiredTicketRoute: string | undefined
+  let lastProgressAt: number | undefined
   let handshakeProbe: AbortController | undefined
   let stopped = false
   let online = false
@@ -591,6 +594,7 @@ export function startRuntimeSync(
     invalidateRuntimeRoute(connection, 'stream')
     unsupported = false
     failures = 0
+    retriedExpiredTicketRoute = undefined
     replacingSince = undefined
     request?.abort()
     closeSocket()
@@ -642,6 +646,8 @@ export function startRuntimeSync(
     socketInstance = undefined
     socketIdentityProbe = false
     socketEstablished = false
+    socketTicketStartedAt = undefined
+    lastProgressAt = undefined
     if (value.live === live) setStreamRoute(undefined)
     online = false
     if (healthySince !== undefined && Date.now() - healthySince >= 30000) failures = 0
@@ -662,6 +668,16 @@ export function startRuntimeSync(
   const failHandshake = () => {
     const address = socketRoute
     if (!address || socketEstablished) return
+    // A delayed socket ticket can hit its 30s server TTL before WebSocket upgrade completes.
+    // Retry once with a fresh ticket on the same verified route instead of imposing a 30s cooldown.
+    if (
+      socketTicketStartedAt !== undefined &&
+      Date.now() - socketTicketStartedAt >= 20_000 &&
+      retriedExpiredTicketRoute !== address
+    ) {
+      retriedExpiredTicketRoute = address
+      return
+    }
     const instance = socketInstance ?? snapshot?.runtimeInstanceId
     const runtimeId = connection.runtimeId ?? snapshot?.runtimeId
     if (!instance || !runtimeId) {
@@ -787,6 +803,7 @@ export function startRuntimeSync(
         files: '1',
         collections: '1',
         autoResume: '1',
+        progress: '1',
         checkpoints: 'metadata',
       })
       for (const id of initialTasks) query.append('task', id)
@@ -796,6 +813,7 @@ export function startRuntimeSync(
         ...(initialScopes.length ? { scopes: initialScopes } : {}),
         ...(initialDetailScopes.length ? { detailScopes: initialDetailScopes } : {}),
       }
+      const ticketStartedAt = Date.now()
       const ticket = await createRuntimeClient(connection).request(
         `/api/sync/ticket?${query}`,
         ticketBody,
@@ -809,6 +827,11 @@ export function startRuntimeSync(
         options.active?.() === false
       )
         return
+      // Discard tickets already near/past their 30s server TTL instead of failing the upgrade.
+      if (Date.now() - ticketStartedAt >= 25_000) {
+        reconnect()
+        return
+      }
       taskUpdates =
         ticket.format === 5 || ticket.format === 6 || ticket.format === 7 || ticket.format === 8
       incremental = ticket.format === 6 || ticket.format === 7 || ticket.format === 8
@@ -831,6 +854,8 @@ export function startRuntimeSync(
       socketInstance = ticket.runtimeInstanceId
       socketIdentityProbe = ticket.identityProbe === true
       socketEstablished = false
+      socketTicketStartedAt = ticketStartedAt
+      lastProgressAt = undefined
       resumeStarted = undefined
       socketStarted = lastSeen = Date.now()
       if (autoResume) {
@@ -865,6 +890,10 @@ export function startRuntimeSync(
           if (typeof event.data !== 'string') throw new Error('Invalid sync frame')
           const frame = decode(syncFrameSchema, JSON.parse(event.data))
           lastSeen = Date.now()
+          if (frame.type === 'progress') {
+            lastProgressAt = lastSeen
+            return
+          }
           if (frame.type === 'watch-ack') {
             for (const [key, through] of pendingSelections)
               if (through <= frame.watchId) pendingSelections.delete(key)
@@ -973,6 +1002,7 @@ export function startRuntimeSync(
           online = true
           replacingSince = undefined
           socketEstablished = true
+          retriedExpiredTicketRoute = undefined
           if (value.live === live) setStreamRoute(streamRoute)
           healthySince ??= Date.now()
           if (Date.now() - healthySince >= 30000) failures = 0
@@ -1045,16 +1075,27 @@ export function startRuntimeSync(
               replacingSince = undefined
               return
             }
-            const resumeWaited = resumeStarted === undefined ? 0 : Date.now() - resumeStarted
+            const now = Date.now()
+            const resumeWaited = resumeStarted === undefined ? 0 : now - resumeStarted
+            const progressActive =
+              lastProgressAt !== undefined &&
+              now - lastProgressAt < 10_000 &&
+              now - socketStarted < 60_000
             if (
               socket &&
-              ((!online && Date.now() - socketStarted >= 10000) ||
-                (resumeStarted !== undefined && resumeWaited >= resumeDeadline()) ||
-                Date.now() - lastSeen >= 30000)
+              ((!online && now - socketStarted >= 10000 && !progressActive) ||
+                (resumeStarted !== undefined &&
+                  resumeWaited >= resumeDeadline() &&
+                  !progressActive) ||
+                now - lastSeen >= 30000)
             ) {
               failHandshake()
               closeSocket()
               reconnect()
+              return
+            }
+            if (!socket && connecting && now - connectStarted >= 40_000) {
+              request?.abort()
               return
             }
             // One lost frame must not cost a reconnect: ask once more at half the deadline.

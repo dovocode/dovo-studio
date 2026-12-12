@@ -1,6 +1,11 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { requireNativeView, requireOptionalNativeModule } from 'expo'
-import { composerReferences, composerReferenceIcon, type ComposerReference } from '@dovo/protocol'
+import {
+  composerAvatarBase64,
+  composerReferences,
+  composerReferenceIcon,
+  type ComposerReference,
+} from '@dovo/protocol'
 import {
   Keyboard,
   Text,
@@ -60,6 +65,14 @@ export const nativeReferenceMessagesAvailable =
   !!Input && nativeModule?.supportsReferenceMessages === true
 
 function withIcon(reference: ComposerReference) {
+  const avatar = reference.kind === 'bot' ? composerAvatarBase64(reference.avatar) : undefined
+  if (avatar) {
+    return {
+      ...reference,
+      icon: avatar,
+      iconTemplate: false,
+    }
+  }
   const image = reference.provider && harnessIconImages[reference.provider]
   return {
     ...reference,

@@ -343,6 +343,7 @@ const syncFrameRawSchema = Schema.Union([
     delta: activityDeltaSchema,
   }),
   mutableStruct({ type: Schema.Literal('heartbeat'), ...cursor }),
+  mutableStruct({ type: Schema.Literal('progress'), phase: Schema.Literal('building') }),
 ])
 export type SyncFrame = Schema.Schema.Type<typeof syncFrameRawSchema>
 export const syncFrameSchema: Schema.Codec<SyncFrame, unknown> = syncFrameRawSchema
@@ -403,6 +404,7 @@ export const syncTicketSchema = mutableStruct({
   resumeHeartbeat: Schema.optional(Schema.Literal(true)),
   autoResume: Schema.optional(Schema.Literal(true)),
   identityProbe: Schema.optional(Schema.Literal(true)),
+  progress: Schema.optional(Schema.Literal(true)),
 })
 function taskMetadata(
   { messages: _messages, updatedAt, turns, ...metadata }: Task,

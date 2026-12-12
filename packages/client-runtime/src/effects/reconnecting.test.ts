@@ -77,3 +77,30 @@ it('keeps reconnecting when the error reporter itself throws', async () => {
   expect(connect).toHaveBeenCalledTimes(3)
   await session.stop()
 })
+
+it('accumulates backoff across short-lived flapping sessions and resets only after sustained health', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  const starts: number[] = []
+  let attempt = 0
+  const start = Date.now()
+  const session = startReconnecting(
+    async (_signal, connected) => {
+      starts.push(Date.now() - start)
+      attempt++
+      connected()
+      // First 3 attempts drop after 2s (< 20s stability window); 4th stays healthy for 25s.
+      const lifespan = attempt === 4 ? 25_000 : 2_000
+      await new Promise((resolve) => setTimeout(resolve, lifespan))
+    },
+    () => {},
+    { healthyAfterMs: 20_000 },
+  )
+  // Attempt 1 @ 0ms -> drops @ 2s -> wait 1s -> Attempt 2 @ 3s
+  // Attempt 2 @ 3s -> drops @ 5s -> wait 2s -> Attempt 3 @ 7s
+  // Attempt 3 @ 7s -> drops @ 9s -> wait 4s -> Attempt 4 @ 13s
+  // Attempt 4 @ 13s -> healthy 25s -> drops @ 38s -> reset to 1s -> Attempt 5 @ 39s
+  await vi.advanceTimersByTimeAsync(39_500)
+  expect(starts).toEqual([0, 3_000, 7_000, 13_000, 39_000])
+  await session.stop()
+})

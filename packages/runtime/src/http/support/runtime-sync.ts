@@ -27,6 +27,8 @@ type Client = {
   scopes: Map<string, ActivityEvent[]>
   activityVersions: Map<string, number>
   heartbeat: number
+  progress: boolean
+  progressSentAt: number
   resuming: boolean
   bufferLimit: number
   sequence: number
@@ -74,6 +76,7 @@ export function attachRuntimeSync(
   checkpointMetadata = false,
   collectionUpdates = false,
   initialSync?: SyncTicketRequest,
+  progress = false,
 ) {
   let hub = hubs.get(services)
   if (!hub) {
@@ -94,6 +97,7 @@ export function attachRuntimeSync(
     checkpointMetadata,
     collectionUpdates,
     initialSync,
+    progress,
   )
 }
 export async function disposeRuntimeSync(services: Services) {
@@ -285,6 +289,7 @@ class RuntimeSync {
     checkpointMetadata = false,
     collectionUpdates = false,
     initialSync?: SyncTicketRequest,
+    progress = false,
   ) {
     let current = this.view(
       token,
@@ -299,13 +304,16 @@ class RuntimeSync {
       collectionUpdates,
     )
     clearTimeout(current.expiry)
+    const connectedAt = Date.now()
     const client: Client = {
       socket,
       ready: false,
       scopes: new Map(),
       detailScopes: new Set(),
       activityVersions: new Map(),
-      heartbeat: Date.now(),
+      heartbeat: connectedAt,
+      progress,
+      progressSentAt: connectedAt,
       resuming: false,
       bufferLimit: 16 * 1024 * 1024,
       sequence: 0,
@@ -313,9 +321,32 @@ class RuntimeSync {
     current.clients.add(client)
     // Retain a bounded replay cache for reconnects, without holding inactive device histories forever.
     this.trimViews()
-    const timeout = setTimeout(() => {
-      if (!client.ready) socket.close(1008, 'Sync handshake timed out')
-    }, 10000)
+    // Allow slow initial snapshot projections to finish (up to 60s) when the client negotiated
+    // progress frames and a resume build is actively in flight; otherwise enforce the 10s limit.
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const scheduleHandshakeTimeout = () => {
+      clearTimeout(timeout)
+      const wait = client.progress && client.resuming ? 4000 : 10000
+      timeout = setTimeout(() => {
+        if (client.ready || socket.readyState !== WebSocket.OPEN) return
+        if (
+          client.progress &&
+          client.resuming &&
+          current.pending &&
+          Date.now() - connectedAt < 60_000
+        ) {
+          client.progressSentAt = Date.now()
+          this.send(
+            client,
+            JSON.stringify({ type: 'progress', phase: 'building' } satisfies SyncFrame),
+          )
+          scheduleHandshakeTimeout()
+          return
+        }
+        socket.close(1008, 'Sync handshake timed out')
+      }, wait)
+    }
+    scheduleHandshakeTimeout()
     let handling = Promise.resolve()
     let queued = 0
     let pendingWatch: { input: Schema.Schema.Type<typeof syncInputSchema> } | undefined
@@ -477,6 +508,7 @@ class RuntimeSync {
           }
           if (client.resuming) return
           client.resuming = true
+          if (client.progress && !client.ready) scheduleHandshakeTimeout()
           // Frames already sent on this socket precede this acknowledgement. A stale
           // resume crossing a live update must not replay those same deltas again.
           const continuing =
@@ -819,6 +851,23 @@ class RuntimeSync {
       if (!view.clients.size) continue
       if (view.publishing) {
         view.publishAgain = true
+        // Keep opted-in clients informed while a slow snapshot projection is still building
+        // so they do not treat runtime work as a dead WebSocket and re-request full baselines.
+        const now = Date.now()
+        for (const client of view.clients) {
+          if (
+            client.progress &&
+            client.socket.readyState === WebSocket.OPEN &&
+            now - client.progressSentAt >= 4000 &&
+            now - client.heartbeat >= 4000
+          ) {
+            client.progressSentAt = now
+            this.send(
+              client,
+              JSON.stringify({ type: 'progress', phase: 'building' } satisfies SyncFrame),
+            )
+          }
+        }
         continue
       }
       view.publishing = this.publish(view, signature).finally(() => {

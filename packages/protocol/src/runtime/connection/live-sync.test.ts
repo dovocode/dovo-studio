@@ -1759,3 +1759,175 @@ it('uses 0-RTT autoResume without sending redundant resume/watch frames, seeds H
   )
   expect(seenRequests.some((entry) => entry.url.startsWith('/api/snapshot'))).toBe(false)
 })
+
+it('keeps a slow initial snapshot handshake alive when the server sends progress frames', async () => {
+  vi.useFakeTimers()
+  const { decode } = await import('../../shared/schema.js')
+  const { snapshotSchema } = await import('./runtime.js')
+  const address = 'http://progress-sync.local'
+  const token = 'progress-token'
+  const connection = { address, token, runtimeId: 'progress-rt' }
+  const baseline = decode(snapshotSchema, {
+    revision: 1,
+    owner: false,
+    runtimeId: 'progress-rt',
+    runtimeInstanceId: 'inst-p',
+    workspace: {
+      version: 1,
+      runtimeAddress: '',
+      agents: [],
+      repositories: [],
+      tasks: [],
+      automations: [],
+    },
+    approvals: [],
+    questions: [],
+    terminals: [],
+    runs: [],
+    devices: [],
+    pendingDevices: [],
+  })
+  const received: RuntimeSnapshot[] = []
+  let requestedProgress: string | null = null
+  class Socket {
+    static instances: Socket[] = []
+    readyState = 1
+    closed = false
+    onopen?: () => void
+    onmessage?: (event: { data: string }) => void
+    onerror?: () => void
+    onclose?: () => void
+    constructor() {
+      Socket.instances.push(this)
+    }
+    send() {}
+    close() {
+      this.closed = true
+      this.readyState = 3
+      this.onclose?.()
+    }
+  }
+  vi.stubGlobal('WebSocket', Socket)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = requestUrl(input)
+      if (url.pathname === '/health')
+        return Response.json({ service: 'dovo-runtime', runtimeId: 'progress-rt' })
+      if (url.pathname === '/api/sync/ticket') {
+        requestedProgress = url.searchParams.get('progress')
+        return Response.json({
+          ticket: 'prog-ticket',
+          format: 8,
+          runtimeInstanceId: 'inst-p',
+          autoResume: true,
+          progress: true,
+          resumeHeartbeat: true,
+          identityProbe: true,
+        })
+      }
+      throw new Error(`Unexpected request ${url.href}`)
+    }),
+  )
+  const live = startRuntimeSync(connection, { onSnapshot: (value) => received.push(value) })
+  try {
+    await vi.waitFor(() => expect(Socket.instances).toHaveLength(1))
+    expect(requestedProgress).toBe('1')
+    const socket = Socket.instances[0]!
+    socket.onopen?.()
+    // Advance 14s while the server pulses progress frames every 4s — socket must NOT be killed at 10s,
+    // and must NOT falsely report online before a valid snapshot arrives.
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(4000)
+      socket.onmessage?.({ data: JSON.stringify({ type: 'progress', phase: 'building' }) })
+      expect(live.online()).toBe(false)
+      expect(socket.closed).toBe(false)
+    }
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(Socket.instances).toHaveLength(1)
+    expect(socket.closed).toBe(false)
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'snapshot',
+        epoch: 'p-1',
+        sequence: 1,
+        tag: 'W/"p1"',
+        snapshot: baseline,
+      }),
+    })
+    expect(live.online()).toBe(true)
+    expect(received).toHaveLength(1)
+  } finally {
+    live.stop()
+    vi.useRealTimers()
+  }
+})
+
+it('retries once with a fresh ticket when a delayed ticket fails upgrade instead of banning the healthy route', async () => {
+  vi.useFakeTimers()
+  const address = 'http://delayed-ticket.local'
+  const alternate = 'http://alternate-ticket.local'
+  const token = 'delayed-token'
+  const connection = {
+    address,
+    token,
+    runtimeId: 'delayed-rt',
+    alternateAddresses: [alternate],
+  }
+  const ticketOrigins: string[] = []
+  class Socket {
+    static instances: Socket[] = []
+    readyState = 1
+    onopen?: () => void
+    onmessage?: (event: { data: string }) => void
+    onerror?: () => void
+    onclose?: () => void
+    constructor() {
+      Socket.instances.push(this)
+    }
+    send() {}
+    close() {
+      this.readyState = 3
+    }
+  }
+  vi.stubGlobal('WebSocket', Socket)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = requestUrl(input)
+      if (url.pathname === '/health')
+        return Response.json({ service: 'dovo-runtime', runtimeId: 'delayed-rt' })
+      if (url.pathname === '/api/sync/ticket') {
+        ticketOrigins.push(url.origin)
+        return Response.json({
+          ticket: `t-${ticketOrigins.length}`,
+          format: 8,
+          runtimeInstanceId: 'inst-d',
+          autoResume: true,
+          progress: true,
+          resumeHeartbeat: true,
+          identityProbe: true,
+        })
+      }
+      throw new Error(`Unexpected request ${url.href}`)
+    }),
+  )
+  const live = startRuntimeSync(connection, { onSnapshot: () => {} })
+  try {
+    await vi.waitFor(() => expect(Socket.instances).toHaveLength(1))
+    // Simulate 21s elapsed (e.g. phone suspended/delayed) before upgrade rejects due to ticket expiry.
+    await vi.advanceTimersByTimeAsync(5000)
+    Socket.instances[0]!.onmessage?.({
+      data: JSON.stringify({ type: 'progress', phase: 'building' }),
+    })
+    await vi.advanceTimersByTimeAsync(16000)
+    Socket.instances[0]!.onerror?.()
+    await vi.advanceTimersByTimeAsync(2000)
+    await vi.waitFor(() => expect(Socket.instances).toHaveLength(2))
+    // Must stay on the same healthy primary route without tripping a 30s stream cooldown to alternate.
+    expect(ticketOrigins).toEqual([address, address])
+  } finally {
+    live.stop()
+    vi.useRealTimers()
+  }
+})

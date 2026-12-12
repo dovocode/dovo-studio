@@ -740,3 +740,77 @@ it('retries every active pool immediately on system resume via retryAll', () => 
   f.manager.retryAll()
   expect(retry).toHaveBeenCalledOnce()
 })
+
+it('scopes single-runtime retry so unrelated runtimes keep their network signal intact', async () => {
+  const { runtimeRouteVersion } = await import('@dovo/protocol')
+  const f = fixture()
+  f.manager.subscribe('first', f.input('first'), () => {})
+  f.manager.subscribe(
+    'second',
+    {
+      ...f.input('second'),
+      connection: { address: 'http://other-host.lan:8787', token: 'other-token' },
+    },
+    () => {},
+  )
+  const versionBefore = runtimeRouteVersion()
+  f.manager.refresh('first', true)
+  // Retrying one runtime must not globally reset routes for other computers.
+  expect(runtimeRouteVersion()).toBe(versionBefore)
+  // System-wide resume via retryAll still resets global network routes.
+  f.manager.retryAll()
+  expect(runtimeRouteVersion()).toBeGreaterThan(versionBefore)
+})
+
+it('preserves fallback polling backoff on repeated onWake calls and pauses polling on confirmed 401', async () => {
+  vi.useFakeTimers()
+  try {
+    const f = fixture()
+    f.read.mockRejectedValue(Object.assign(new Error('offline'), { status: 503 }))
+    f.manager.subscribe('main', f.input('main'), () => {})
+    await vi.waitFor(() => expect(f.read).toHaveBeenCalledTimes(1))
+    await vi.advanceTimersByTimeAsync(200)
+    f.options.get('http://paired.lan:8787')!.onWake?.()
+    f.options.get('http://paired.lan:8787')!.onStatus?.('reconnecting')
+    await vi.advanceTimersByTimeAsync(200)
+    // Repeated wake/status events during the failure backoff window must not hammer the host.
+    expect(f.read).toHaveBeenCalledTimes(1)
+
+    // Confirmed 401 stops automatic fallback polling until explicit Retry.
+    f.read.mockRejectedValue(Object.assign(new Error('Unauthorized'), { status: 401 }))
+    await vi.advanceTimersByTimeAsync(1500)
+    await vi.waitFor(() => expect(f.read).toHaveBeenCalledTimes(2))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(f.read).toHaveBeenCalledTimes(2)
+
+    // Explicit Retry re-enables polling.
+    f.manager.refresh('main', true)
+    await vi.waitFor(() => expect(f.read).toHaveBeenCalledTimes(3))
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('repairs a persistently lagging renderer cursor on a second refresh while allowing one crossed delta', () => {
+  const f = fixture()
+  const events: DesktopSyncEvent[] = []
+  f.manager.subscribe('main', f.input('main'), (event) => events.push(event))
+  f.online.add('http://paired.lan:8787')
+  f.options.get('http://paired.lan:8787')!.onSnapshot(conversation(f))
+  const baseline = events.at(-1)!
+  if (
+    baseline.type !== 'snapshot' ||
+    baseline.epoch === undefined ||
+    baseline.sequence === undefined
+  )
+    throw Error('Missing cursor')
+  f.options.get('http://paired.lan:8787')!.onSnapshot({ ...conversation(f), revision: 2 })
+  const afterDelta = events.length
+  // First refresh with older sequence tolerates a crossed in-flight IPC delta.
+  f.manager.refresh('main', false, { epoch: baseline.epoch, sequence: baseline.sequence })
+  expect(events).toHaveLength(afterDelta)
+  // Second refresh still reporting the exact same older sequence triggers a repair baseline.
+  f.manager.refresh('main', false, { epoch: baseline.epoch, sequence: baseline.sequence })
+  expect(events).toHaveLength(afterDelta + 1)
+  expect(events.at(-1)?.type).toBe('snapshot')
+})

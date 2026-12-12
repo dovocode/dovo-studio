@@ -34,6 +34,7 @@ export async function openPeerTunnel(
   onClosed: () => void = () => {},
   abort?: AbortSignal,
   onRouteChanged: () => void = () => {},
+  onRelayExpiring?: () => void,
 ) {
   const session = Array.from(await Crypto.getRandomBytesAsync(32), (byte) =>
     byte.toString(16).padStart(2, '0'),
@@ -65,12 +66,20 @@ export async function openPeerTunnel(
     route = value
     onRouteChanged()
   }
+  let relayExpiringNotified = false
   const routeMonitor = monitorPeerRoute({
     getStats: () => pc.getStats(),
     onRoute: (value) => {
       setRoute(value)
-      if (value !== 'direct' && relay && relay.expiresAt <= Date.now() + 60000)
-        close(new Error('Relay credentials expired. Reconnecting with fresh credentials.'))
+      if (value !== 'direct' && relay) {
+        const now = Date.now()
+        if (onRelayExpiring && !relayExpiringNotified && relay.expiresAt <= now + 90000) {
+          relayExpiringNotified = true
+          onRelayExpiring()
+        }
+        if (relay.expiresAt <= now + (onRelayExpiring ? 30000 : 60000))
+          close(new Error('Relay credentials expired. Reconnecting with fresh credentials.'))
+      }
     },
   })
   let trickle = false
@@ -461,7 +470,7 @@ export async function openPeerTunnel(
           // pair rather than interrupting working traffic merely because relay was offered.
           void routeMonitor.refresh()
         },
-        Math.max(0, relay.expiresAt - Date.now() - 60000),
+        Math.max(0, relay.expiresAt - Date.now() - (onRelayExpiring ? 90000 : 60000)),
       )
     return {
       address: `http://127.0.0.1:${address.port}`,

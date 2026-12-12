@@ -323,3 +323,103 @@ it('triggers handover recovery when internet reachability drops and returns on t
     setPeerConnectionNetwork({ type: 'WIFI', isConnected: true, isInternetReachable: true }),
   ).toBe(false)
 })
+
+it('cancels speculative peer negotiation when its last caller aborts, but preserves shared callers', async () => {
+  const aborted: boolean[] = []
+  let resolveShared:
+    | ((tunnel: {
+        address: string
+        close: () => void
+        alive: () => boolean
+        route: () => 'direct'
+      }) => void)
+    | undefined
+  native.open.mockImplementationOnce(
+    (_cfg, _onClosed, abortSignal) =>
+      new Promise((_resolve, reject) => {
+        abortSignal?.addEventListener(
+          'abort',
+          () => {
+            aborted.push(true)
+            reject(new Error('Aborted'))
+          },
+          { once: true },
+        )
+      }),
+  )
+  const spec = new AbortController()
+  const first = resolvePeerTransport(address, config, spec.signal)
+  await vi.waitFor(() => expect(native.open).toHaveBeenCalledTimes(1))
+  spec.abort(new Error('Direct route succeeded'))
+  await expect(first).rejects.toThrow('Direct route succeeded')
+  expect(aborted).toEqual([true])
+
+  // With two callers sharing a negotiation, aborting one keeps the attempt alive for the other.
+  native.open.mockImplementationOnce(
+    (_cfg, _onClosed, abortSignal) =>
+      new Promise((resolve, reject) => {
+        resolveShared = resolve
+        abortSignal?.addEventListener(
+          'abort',
+          () => {
+            aborted.push(true)
+            reject(new Error('Aborted'))
+          },
+          { once: true },
+        )
+      }),
+  )
+  const c1 = new AbortController()
+  const c2 = new AbortController()
+  const p1 = resolvePeerTransport(address, config, c1.signal)
+  const p2 = resolvePeerTransport(address, config, c2.signal)
+  await vi.waitFor(() => expect(native.open).toHaveBeenCalledTimes(2))
+  c1.abort(new Error('Caller 1 left'))
+  await expect(p1).rejects.toThrow('Caller 1 left')
+  expect(aborted).toEqual([true])
+  const live = {
+    address: 'http://127.0.0.1:41234',
+    close: vi.fn<() => void>(),
+    alive: () => true,
+    route: () => 'direct' as const,
+  }
+  resolveShared?.(live)
+  expect(await p2).toBe(live.address)
+})
+
+it('performs make-before-break tunnel replacement when relay credentials approach expiry', async () => {
+  vi.useFakeTimers()
+  try {
+    let triggerExpiring: (() => void) | undefined
+    const oldTunnel = {
+      address: 'http://127.0.0.1:51001',
+      close: vi.fn<() => void>(),
+      alive: () => true,
+      route: () => 'relay' as const,
+    }
+    const newTunnel = {
+      address: 'http://127.0.0.1:51002',
+      close: vi.fn<() => void>(),
+      alive: () => true,
+      route: () => 'relay' as const,
+    }
+    native.open
+      .mockImplementationOnce(async (_cfg, _onClosed, _abort, _onRoute, onRelayExpiring) => {
+        triggerExpiring = onRelayExpiring
+        return oldTunnel
+      })
+      .mockResolvedValueOnce(newTunnel)
+
+    expect(await resolvePeerTransport(address, config, signal())).toBe(oldTunnel.address)
+    expect(triggerExpiring).toBeDefined()
+    triggerExpiring?.()
+    await vi.waitFor(() => expect(peerTransportAddress(address)).toBe(newTunnel.address))
+    // Old tunnel stays alive during the 15s grace window so in-flight requests can finish.
+    expect(oldTunnel.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(oldTunnel.close).toHaveBeenCalledOnce()
+    expect(newTunnel.close).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})

@@ -11,6 +11,7 @@ import {
 } from '@dovo/protocol'
 import {
   Check,
+  FolderTree,
   GitBranchPlus,
   GitCompareArrows,
   Images,
@@ -493,6 +494,7 @@ export function ThreadErgonomicsToolbar({
   onOpenMediaFilmstrip,
   onOpenWorktreeCompare,
   onSpawnSharedWorktree,
+  onGroupUnderThread,
   onCancelWatch,
 }: {
   taskId: string
@@ -504,6 +506,7 @@ export function ThreadErgonomicsToolbar({
   onOpenMediaFilmstrip: () => void
   onOpenWorktreeCompare?: () => void
   onSpawnSharedWorktree?: () => void
+  onGroupUnderThread?: () => void
   onCancelWatch?: (watchId: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -601,6 +604,24 @@ export function ThreadErgonomicsToolbar({
                   aria-hidden="true"
                 />
                 New thread in worktree
+              </Button>
+            )}
+            {onGroupUnderThread && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+                onClick={() => {
+                  onGroupUnderThread()
+                  setOpen(false)
+                }}
+              >
+                <FolderTree
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                Group under another thread…
               </Button>
             )}
             <Button

@@ -8,7 +8,7 @@ describe('client-runtime Tiers 2-3 helpers', () => {
     vi.useFakeTimers()
     try {
       let calls = 0
-      const onWedged = vi.fn()
+      const onWedged = vi.fn<(outcome: unknown) => void>()
       const probe = startWedgedStreamProbe({
         silenceMs: 2_000,
         probe: async () => {
@@ -37,6 +37,32 @@ describe('client-runtime Tiers 2-3 helpers', () => {
         state: 'settled',
         status: 'failed',
         reason: 'Provider exited unexpectedly',
+      })
+      probe.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reports unreachable when the wedged-stream probe itself times out', async () => {
+    vi.useFakeTimers()
+    try {
+      const onWedged = vi.fn<(outcome: unknown) => void>()
+      const probe = startWedgedStreamProbe({
+        silenceMs: 1_000,
+        probeTimeoutMs: 500,
+        probe: (signal) =>
+          new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(new Error('Aborted')), { once: true })
+          }),
+        onWedged,
+      })
+
+      await vi.advanceTimersByTimeAsync(1_600)
+      expect(onWedged).toHaveBeenCalledTimes(1)
+      expect(onWedged).toHaveBeenCalledWith({
+        state: 'unreachable',
+        reason: 'Run stream probe timed out.',
       })
       probe.stop()
     } finally {

@@ -688,6 +688,8 @@ export const snapshotSchema = mutableStruct({
   botAccessRequests: Schema.optional(mutableArray(botAccessRequestSchema)),
   /** Agent- and human-updated live milestone checkpoints on threads (`task_checkpoint`). */
   taskCheckpointsSupported: Schema.optional(Schema.Literal(true)),
+  /** WebSocket sync progress frames while slow snapshot projections are building. */
+  syncProgressSupported: Schema.optional(Schema.Literal(true)),
   /** Active Bot Work Items owned by Bots on this computer. */
   botItems: Schema.optional(mutableArray(botItemSchema)),
   /** `/api/tasks/race` and `/api/tasks/race/pick` parallel Best-of-N worktree races. */

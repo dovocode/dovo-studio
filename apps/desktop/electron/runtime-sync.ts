@@ -11,6 +11,7 @@ import { RuntimeConnections } from './runtime-connections.js'
 export function registerRuntimeSync(
   rendererPath: string,
   recover?: (connection: RuntimeConnection) => Promise<RuntimeConnection | null>,
+  onResumeWake?: () => void,
 ) {
   const connections = new RuntimeConnections(undefined, undefined, recover)
   const listening = new WeakSet<WebContents>()
@@ -58,6 +59,7 @@ export function registerRuntimeSync(
   })
   const onResume = () => {
     connections.retryAll()
+    onResumeWake?.()
   }
   powerMonitor.on('resume', onResume)
   return {

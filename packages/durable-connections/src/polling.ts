@@ -15,8 +15,21 @@ export function startPolling<E>(work: Effect.Effect<void, E>, options: PollingOp
   const wakeups = Effect.runSync(Queue.dropping<void>(1))
   let stopped = false
   let failures = 0
+  let nextAllowedAt = 0
+  let forced = false
+  let parked = false
+  const hasBackoff = () => !!options.backoff && options.backoff > interval()
   const refresh = () => {
-    if (!stopped) Effect.runSync(Queue.offer(wakeups, undefined))
+    if (stopped) return
+    nextAllowedAt = 0
+    forced = true
+    Effect.runSync(Queue.offer(wakeups, undefined))
+  }
+  /** Re-evaluate polling availability without cutting short an active failure backoff. */
+  const wake = () => {
+    if (stopped) return
+    if (parked || !hasBackoff() || failures === 0 || Date.now() >= nextAllowedAt)
+      Effect.runSync(Queue.offer(wakeups, undefined))
   }
   // The interval runs from completion, so a slow read is never followed by an immediate one.
   const interval = () =>
@@ -29,10 +42,47 @@ export function startPolling<E>(work: Effect.Effect<void, E>, options: PollingOp
     return Math.round(grown * (0.8 + Math.random() * 0.2))
   }
   const enabled = () => options.enabled?.() !== false
-  const cycle = Effect.suspend(() => (enabled() ? work : Effect.void)).pipe(
+  const waitNext = Effect.gen(function* () {
+    let waited = false
+    while (!stopped) {
+      if (!enabled()) {
+        parked = true
+        yield* Queue.take(wakeups).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              parked = false
+            }),
+          ),
+        )
+        if (!enabled()) continue
+        if (forced || !hasBackoff() || failures === 0 || Date.now() >= nextAllowedAt) return
+        continue
+      }
+      if (forced) return
+      const remaining =
+        hasBackoff() && failures > 0 && nextAllowedAt > 0
+          ? Math.max(0, nextAllowedAt - Date.now())
+          : waited
+            ? 0
+            : delay()
+      if (remaining <= 0) return
+      waited = true
+      yield* Effect.raceFirst(Queue.take(wakeups), Effect.sleep(remaining)).pipe(Effect.asVoid)
+      if (forced) return
+      if (!enabled()) continue
+      if (!hasBackoff() || failures === 0 || Date.now() >= nextAllowedAt) return
+    }
+  })
+  const cycle = Effect.suspend(() => {
+    forced = false
+    return enabled() ? work : Effect.void
+  }).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
-        failures = 0
+        if (enabled()) {
+          failures = 0
+          nextAllowedAt = 0
+        }
       }),
     ),
     // A defect (a rejected Effect.promise, a synchronous throw) in one cycle must not end the
@@ -42,6 +92,7 @@ export function startPolling<E>(work: Effect.Effect<void, E>, options: PollingOp
         ? Effect.failCause(cause)
         : Effect.sync(() => {
             failures++
+            nextAllowedAt = hasBackoff() ? Date.now() + delay() : 0
           }).pipe(
             Effect.andThen(
               Result.match(Cause.findError(cause), {
@@ -53,21 +104,11 @@ export function startPolling<E>(work: Effect.Effect<void, E>, options: PollingOp
             Effect.catchCause(Effect.logError),
           ),
     ),
-    Effect.andThen(
-      Effect.suspend(() =>
-        (enabled()
-          ? Effect.raceFirst(Queue.take(wakeups), Effect.sleep(delay()))
-          : Queue.take(wakeups)
-        ).pipe(Effect.asVoid),
-      ),
-    ),
+    Effect.andThen(waitNext),
   )
   const fiber = Effect.runFork(
     Effect.gen(function* () {
-      if (options.immediate === false)
-        yield* enabled()
-          ? Effect.raceFirst(Queue.take(wakeups), Effect.sleep(interval()))
-          : Queue.take(wakeups)
+      if (options.immediate === false) yield* waitNext
       yield* Effect.forever(cycle)
     }).pipe(
       Effect.tapCause((cause) =>
@@ -81,7 +122,9 @@ export function startPolling<E>(work: Effect.Effect<void, E>, options: PollingOp
     ),
   )
   return {
+    wake,
     refresh,
+    retryNow: refresh,
     stop: () => {
       stopped = true
       return Effect.runPromise(Fiber.interrupt(fiber)).then(() => undefined)

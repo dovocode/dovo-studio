@@ -18,9 +18,11 @@ import {TaskMessageResponse} from './packages/extension-tasks/src/chat/thread/ta
 import {UserMessageText} from './apps/mobile/src/tasks/conversation/components/user-message-text';
 const resources={skills:[{name:'review',enabled:true,description:'Review',content:'Review'}],mcpServers:[{name:'docs',enabled:true,transport:'stdio',command:'docs',args:[],env:{},headerEnv:{},url:'',bearerTokenEnv:''}]};
 window.task=decode(taskSchema,{id:'thread',repositoryId:'project',agentId:'',status:'draft',title:'Thread',createdAt:'2026-11-12T00:00:00Z',messages:[],files:[],draft:'',example:false});
-const workspace={tasks:[window.task],repositories:[{id:'project',name:'Project',path:'/repo',branch:'main'}],agents:[]};
+const doryAvatar='data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+const doryTask=decode(taskSchema,{id:'dory',repositoryId:'',agentId:'',status:'draft',title:'Dory',createdAt:'2026-11-12T00:00:00Z',messages:[],files:[],draft:'',example:false,bot:{role:'Deploy helper',responsibilities:'Help with deploys',state:'active',revision:'00000000-0000-4000-8000-000000000001',createdAt:'2026-11-12T00:00:00Z',updatedAt:'2026-11-12T00:00:00Z',avatar:doryAvatar}});
+const workspace={tasks:[window.task,doryTask],repositories:[{id:'project',name:'Project',path:'/repo',branch:'main'}],agents:[]};
 const defaults=decode(runtimeDefaultsSchema,{scopedSettings:{environment:{resources,agents:[{...defaultTaskHarness('claude'),id:'custom',name:'Custom'}]},shared:[]}});
-window.runtime={workspace,snapshot:{workspace,defaults},connected:false,connection:null};
+window.runtime={workspace,snapshot:{runtimeId:'host-a',workspace,defaults},connected:false,connection:null};
 window.opened=[];window.source='';
 function App(){const [text,setText]=useState('');window.show=value=>{window.source=value;setText(value)};return <><section id="desktop"><TaskMessageResponse taskId="thread" userMessage preserveLineBreaks>{text}</TaskMessageResponse></section><section id="assistant"><TaskMessageResponse taskId="thread">{text}</TaskMessageResponse></section><section id="mobile"><UserMessageText text={text} onLink={url=>window.opened.push(url)}/></section></>};
 createRoot(document.getElementById('app')).render(<App/>);`,
@@ -197,18 +199,40 @@ try {
     await desktop.locator('[data-reference-kind="bot"]').first().getAttribute('title'),
     '@Dory van 🌷 (`studio:host-a:thread:dory`)',
   )
+  assert.equal(
+    await desktop.locator('[data-reference-kind="bot"] img[data-reference-avatar="bot"]').count(),
+    2,
+  )
+  assert.equal(
+    await desktop
+      .locator('[data-reference-kind="bot"] img[data-reference-avatar="bot"]')
+      .first()
+      .getAttribute('src'),
+    'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+  )
   await page.waitForFunction(() => window.messageNativeProps.text.startsWith('Ask @Dory'))
   assert.deepEqual(
     await page.evaluate(() =>
-      window.messageNativeProps.references.map(({ kind, label, start, end }) => [
+      window.messageNativeProps.references.map(({ kind, label, avatar, start, end }) => [
         kind,
         label,
+        avatar,
         window.messageNativeProps.text.slice(start, end),
       ]),
     ),
     [
-      ['bot', '@Dory van 🌷', '@Dory van 🌷 (`studio:host-a:thread:dory`)'],
-      ['bot', '@Dory', '@Dory (`studio:host-b:thread:dory`)'],
+      [
+        'bot',
+        '@Dory van 🌷',
+        'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+        '@Dory van 🌷 (`studio:host-a:thread:dory`)',
+      ],
+      [
+        'bot',
+        '@Dory',
+        'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+        '@Dory (`studio:host-b:thread:dory`)',
+      ],
     ],
   )
   await desktop.screenshot({ path: '/tmp/dovo-bot-message-chips.png' })

@@ -36,7 +36,6 @@ import {
 } from '../chat/daily-ergonomics-ui'
 import { ActiveThreadBarriersBanner } from '../chat/wait-for-threads-dialog'
 import { LinkSubthreadsDialog } from '../list/link-subthreads-dialog'
-import { LeapfrogControls } from './leapfrog-controls'
 import {
   detectReasoningBudgetExhaustion,
   threadWaitBarrierListResponseSchema,
@@ -221,9 +220,7 @@ export function TaskConversation({
       sharedWorktreeThreadSupported: store.snapshot?.sharedWorktreeThreadSupported === true,
       threadBarriersSupported: store.snapshot?.threadBarriersSupported === true,
       threadParentLinkingSupported: store.snapshot?.threadParentLinkingSupported === true,
-      leapfrogFeaturesSupported: store.snapshot?.leapfrogFeaturesSupported === true,
       smartBotsSupported: store.snapshot?.smartBotsSupported === true,
-      workspaceAgents: store.snapshot?.workspace?.agents,
       workspaceTasks: store.workspace?.tasks,
       snapshotActiveSessionGrants: store.snapshot?.activeSessionGrants,
     }),
@@ -247,13 +244,10 @@ export function TaskConversation({
     sharedWorktreeThreadSupported,
     threadBarriersSupported,
     threadParentLinkingSupported,
-    leapfrogFeaturesSupported,
     smartBotsSupported,
-    workspaceAgents: rawWorkspaceAgents,
     workspaceTasks: rawWorkspaceTasks,
     snapshotActiveSessionGrants,
   } = useSelectedWorkspace(selectConversationWorkspace)
-  const workspaceAgents = rawWorkspaceAgents ?? []
   const workspaceTasks = rawWorkspaceTasks ?? []
   const activeSessionGrants = useMemo(
     () => (snapshotActiveSessionGrants ?? []).filter((g) => g.taskId === task.id),
@@ -809,6 +803,14 @@ export function TaskConversation({
                       Schema.Unknown,
                     ).catch(() => undefined)
                   }}
+                  onGroupUnderThread={
+                    threadParentLinkingSupported && !task.groupedParent && connected
+                      ? () => {
+                          setLinkParentError('')
+                          setLinkParentDialogOpen(true)
+                        }
+                      : undefined
+                  }
                   onCancelWatch={(watchId) => {
                     void request('/api/tasks/completion-watch/cancel', { watchId }, Schema.Unknown)
                       .then(() =>
@@ -880,50 +882,32 @@ export function TaskConversation({
                         .catch(() => undefined)
                     }}
                   />
-                  {threadParentLinkingSupported && (
+                  {threadParentLinkingSupported && task.groupedParent && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                      {task.groupedParent ? (
-                        <>
-                          <span>
-                            Subthread of{' '}
-                            <strong className="font-medium text-foreground">
-                              {workspaceTasks.find((t) => t.id === task.groupedParent?.threadId)
-                                ?.title ?? task.groupedParent.threadId.slice(0, 8)}
-                            </strong>
-                            {task.groupedParent.label ? ` · ${task.groupedParent.label}` : ''}
-                          </span>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-5 px-1.5 text-[10px]"
-                            onClick={() => {
-                              if (!connected) return
-                              void request(
-                                '/api/tasks/group-parent/unlink',
-                                { taskIds: [task.id] },
-                                Schema.Unknown,
-                              ).catch(() => undefined)
-                            }}
-                          >
-                            Unlink
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-5 px-1.5 text-[10px]"
-                          disabled={!connected}
-                          onClick={() => {
-                            setLinkParentError('')
-                            setLinkParentDialogOpen(true)
-                          }}
-                        >
-                          Group under another thread…
-                        </Button>
-                      )}
+                      <span>
+                        Subthread of{' '}
+                        <strong className="font-medium text-foreground">
+                          {workspaceTasks.find((t) => t.id === task.groupedParent?.threadId)
+                            ?.title ?? task.groupedParent.threadId.slice(0, 8)}
+                        </strong>
+                        {task.groupedParent.label ? ` · ${task.groupedParent.label}` : ''}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-5 px-1.5 text-[10px]"
+                        onClick={() => {
+                          if (!connected) return
+                          void request(
+                            '/api/tasks/group-parent/unlink',
+                            { taskIds: [task.id] },
+                            Schema.Unknown,
+                          ).catch(() => undefined)
+                        }}
+                      >
+                        Unlink
+                      </Button>
                     </div>
                   )}
                   {smartBotsSupported && task.botJob && (
@@ -968,39 +952,6 @@ export function TaskConversation({
                         Escalate to Closer
                       </Button>
                     </div>
-                  )}
-                  {leapfrogFeaturesSupported && (
-                    <LeapfrogControls
-                      taskId={task.id}
-                      currentAgentId={task.agentId}
-                      agents={workspaceAgents.map((agent) => ({
-                        id: agent.id,
-                        name: agent.name,
-                        provider: agent.provider,
-                      }))}
-                      subthreadCount={
-                        workspaceTasks.filter(
-                          (t) =>
-                            !t.archived &&
-                            (t.groupedParent?.threadId === task.id ||
-                              t.spawnParent?.threadId === task.id),
-                        ).length
-                      }
-                      collisionCount={
-                        workspaceTasks.filter(
-                          (other) =>
-                            other.id !== task.id &&
-                            !other.archived &&
-                            other.repositoryId === task.repositoryId &&
-                            other.status === 'running' &&
-                            other.files.some((f) =>
-                              task.files.some((mine) => mine.path === f.path),
-                            ),
-                        ).length
-                      }
-                      connected={connected}
-                      request={request}
-                    />
                   )}
                   {linkParentDialogOpen && (
                     <LinkSubthreadsDialog

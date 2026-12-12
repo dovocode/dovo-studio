@@ -1457,3 +1457,81 @@ it('does not evict a recovered route when an earlier request fails late', async 
   })
   expect(health).toHaveLength(probes)
 })
+
+it('honors short HTTP operation timeouts even when Dovo Connect internet fallback is configured', async () => {
+  vi.useFakeTimers()
+  const { peerAddress, registerPeerTransport } = await import('../runtime/connection/peer.js')
+  const peer = {
+    origin: 'https://connect.example.test',
+    secret: 'a'.repeat(64),
+  }
+  const internetAddress = peerAddress(peer)
+  const fallbackConnection = {
+    address: 'http://lan-with-fallback.local',
+    token: 'lan-token',
+    runtimeId: 'rt-fallback-timeout',
+    internet: {
+      address: internetAddress,
+      token: 'internet-token',
+      runtimeId: 'rt-fallback-timeout',
+      session: 'test-session',
+      peer,
+    },
+  }
+  let resolvePeer: ((addr: string) => void) | undefined
+  registerPeerTransport({
+    address: () => undefined,
+    resolve: (_addr, _cfg, signal) =>
+      new Promise<string>((resolve, reject) => {
+        resolvePeer = resolve
+        signal.addEventListener('abort', () => reject(new Error('Aborted')), { once: true })
+      }),
+  })
+
+  // Case 1: LAN route resolves fast, then /api/sync/ticket hangs — must time out at 5s, not 35s.
+  let lanHealthReachable = true
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.pathname === '/health') {
+        if (!lanHealthReachable) throw new Error('LAN unreachable')
+        return Response.json({ service: 'dovo-runtime', runtimeId: 'rt-fallback-timeout' })
+      }
+      if (url.origin === 'http://127.0.0.1:45555') return Response.json({ revision: 1 })
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true })
+      })
+    }),
+  )
+  const ticketCall = runtimeRequest(
+    fallbackConnection,
+    fallbackConnection.address,
+    '/api/sync/ticket',
+    {},
+    dataSchema,
+    'POST',
+    5000,
+    undefined,
+    { route: 'stream' },
+  ).catch((error: unknown) => error)
+  await vi.advanceTimersByTimeAsync(5100)
+  expect(await ticketCall).toMatchObject({ kind: 'timeout' })
+
+  // Case 2: Cold WebRTC negotiation takes 15s — succeeds without hitting the 5s HTTP deadline.
+  lanHealthReachable = false
+  const coldPeerCall = runtimeRequest(
+    { address: internetAddress, token: 'internet-token', runtimeId: 'rt-fallback-timeout', peer },
+    internetAddress,
+    '/api/sync/ticket',
+    {},
+    dataSchema,
+    'POST',
+    5000,
+    undefined,
+    { route: 'stream' },
+  )
+  await vi.advanceTimersByTimeAsync(15000)
+  resolvePeer?.('http://127.0.0.1:45555')
+  await expect(coldPeerCall).resolves.toEqual({ revision: 1 })
+})

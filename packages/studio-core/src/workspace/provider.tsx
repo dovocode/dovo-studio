@@ -1767,6 +1767,7 @@ export function WorkspaceProvider({
       )?.id ?? runtimeProfile(connection).id
     let wakeFallback = () => {}
     let fallbackRequest: AbortController | undefined
+    let unauthorized = false
     const live = startRuntimeSync(connection, {
       onConnection: (latest) => {
         if (stopped || latest.token !== localOwnerToken.current || changingConnection.current)
@@ -1787,10 +1788,15 @@ export function WorkspaceProvider({
       },
       active: () => inputPreview || document.visibilityState === 'visible',
       onWake: () => wakeFallback(),
-      onStatus: () => wakeFallback(),
+      onStatus: (status) => {
+        if (status === 'unauthorized') unauthorized = true
+        else if (status === 'live') unauthorized = false
+        wakeFallback()
+      },
       onSnapshot: (value) => {
         if (stopped || !synchronization.acceptsRevision(value.revision, value.runtimeInstanceId))
           return
+        unauthorized = false
         const checkpoint = synchronization.checkpoint()
         snapshotOrder.current.set(id, (snapshotOrder.current.get(id) ?? 0) + 1)
         fallbackRequest?.abort()
@@ -1813,6 +1819,7 @@ export function WorkspaceProvider({
     })
     const poll = Effect.suspend(() => {
       if (
+        unauthorized ||
         live.shared ||
         live.online() ||
         (!inputPreview && document.visibilityState !== 'visible') ||
@@ -1875,6 +1882,7 @@ export function WorkspaceProvider({
         } else {
           if (controller.signal.aborted) return
           const error = response.failure
+          if (error instanceof RuntimeRequestError && error.status === 401) unauthorized = true
           if (connection.token === localOwnerToken.current) {
             const recovered = yield* Effect.result(
               Effect.tryPromise({
@@ -1936,20 +1944,24 @@ export function WorkspaceProvider({
     })
     const polling = startPolling(poll, {
       enabled: () =>
-        !live.shared && !live.online() && (inputPreview || document.visibilityState === 'visible'),
+        !unauthorized &&
+        !live.shared &&
+        !live.online() &&
+        (inputPreview || document.visibilityState === 'visible'),
       interval: 1000,
       // An unreachable host is not hammered every second; returning or reconnecting retries at once.
       backoff: connection.token === localOwnerToken.current ? 2000 : 10000,
       onError: () => {},
     })
-    wakeFallback = polling.refresh
+    wakeFallback = polling.wake
     const wake = () => {
       if (document.visibilityState === 'visible') live.refresh()
       // Hidden windows park the fallback timer; becoming visible resumes it immediately.
-      polling.refresh()
+      if (!unauthorized) polling.refresh()
     }
     const handleOnline = () => {
       // Network regain invalidates stale routes and zombie sockets immediately.
+      unauthorized = false
       resetRuntimeNetworkRoutes()
       live.retry()
       polling.refresh()

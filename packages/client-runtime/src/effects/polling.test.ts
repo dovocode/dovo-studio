@@ -203,3 +203,37 @@ it('uses the current interval after each response and keeps foreground refresh i
     await poller.stop()
   }
 })
+
+it('preserves failure backoff on repeated wake() calls while still allowing refresh() to retry immediately', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(1)
+  const starts: number[] = []
+  const start = Date.now()
+  const poller = startPolling(
+    Effect.suspend(() => {
+      starts.push(Date.now() - start)
+      return Effect.fail('offline')
+    }),
+    { interval: 5_000, backoff: 60_000, onError: () => {} },
+  )
+  try {
+    await vi.advanceTimersByTimeAsync(500)
+    poller.wake()
+    await vi.advanceTimersByTimeAsync(1_000)
+    poller.wake()
+    await vi.advanceTimersByTimeAsync(3_500)
+    // First failure at 0ms sets backoff to 10_000ms; repeated wake() calls must not bypass it.
+    expect(starts).toEqual([0])
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(starts).toEqual([0, 10_000])
+    // Explicit refresh() (network recovery / user retry) overrides the 20_000ms backoff immediately.
+    await vi.advanceTimersByTimeAsync(500)
+    poller.refresh()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([0, 10_000, 10_500])
+  } finally {
+    await poller.stop()
+    vi.restoreAllMocks()
+  }
+})

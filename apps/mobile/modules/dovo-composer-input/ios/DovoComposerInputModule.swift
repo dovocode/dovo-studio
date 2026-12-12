@@ -72,8 +72,16 @@ final class ReferenceAttachment: NSTextAttachment {
       background.setFill()
       UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: kind == "bot" ? height / 2 : 5).fill()
       if let glyph {
-        let image = iconTemplate ? glyph.withTintColor(foreground, renderingMode: .alwaysOriginal) : glyph
-        image.draw(in: CGRect(x: 7, y: (height - 16) / 2, width: 16, height: 16))
+        let iconRect = CGRect(x: 7, y: (height - 16) / 2, width: 16, height: 16)
+        if kind == "bot" && !iconTemplate {
+          UIGraphicsGetCurrentContext()?.saveGState()
+          UIBezierPath(ovalIn: iconRect).addClip()
+          glyph.draw(in: iconRect)
+          UIGraphicsGetCurrentContext()?.restoreGState()
+        } else {
+          let image = iconTemplate ? glyph.withTintColor(foreground, renderingMode: .alwaysOriginal) : glyph
+          image.draw(in: iconRect)
+        }
       }
       let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
       var drawing = attributes; drawing[.paragraphStyle] = paragraph

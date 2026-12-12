@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -116,7 +117,15 @@ class ReferenceSpan(private val title: String, private val background: Int, priv
       val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
       if (iconTemplate) iconPaint.colorFilter = PorterDuffColorFilter(foreground, PorterDuff.Mode.SRC_IN)
       val iconTop = y + (paint.ascent() + paint.descent() - 16 * density) / 2
-      canvas.drawBitmap(image, null, RectF(x + 7 * density, iconTop, x + 23 * density, iconTop + 16 * density), iconPaint)
+      val iconRect = RectF(x + 7 * density, iconTop, x + 23 * density, iconTop + 16 * density)
+      if (kind == "bot" && !iconTemplate) {
+        canvas.save()
+        canvas.clipPath(Path().apply { addOval(iconRect, Path.Direction.CW) })
+        canvas.drawBitmap(image, null, iconRect, iconPaint)
+        canvas.restore()
+      } else {
+        canvas.drawBitmap(image, null, iconRect, iconPaint)
+      }
     }
     val label = TextUtils.ellipsize(title, android.text.TextPaint(paint), max(1f, width - 14 * density - iconWidth), TextUtils.TruncateAt.END).toString()
     canvas.drawText(label, x + 7 * density + iconWidth, y.toFloat(), paint)

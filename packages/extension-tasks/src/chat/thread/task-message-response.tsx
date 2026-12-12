@@ -20,6 +20,9 @@ import {
   artifactTemplatePrompt,
   randomUUID,
   parsePdfViewerMessage,
+  composerBotAvatarSignature,
+  composerReferenceBots,
+  parseBotAvatarSignature,
   taskResources,
   resolveScopedAgents,
   type PdfViewState,
@@ -185,6 +188,36 @@ export function TaskMessageResponse({
     ),
     sameWorkspaceFields,
   )
+  const botAvatarSig = useWorkspaceSelector(
+    useCallback(
+      (value: ReturnType<typeof useWorkspace>) => {
+        if (!userMessage) return ''
+        return composerBotAvatarSignature(
+          composerReferenceBots([
+            {
+              runtimeId: value.snapshot?.runtimeId ?? value.connection?.runtimeId ?? 'local',
+              tasks: value.workspace.tasks,
+            },
+            ...(value.runtimes ?? []).flatMap((owner) =>
+              owner.profile.id !== value.activeRuntimeId && owner.snapshot
+                ? [
+                    {
+                      runtimeId:
+                        owner.snapshot.runtimeId ??
+                        owner.profile.connection.runtimeId ??
+                        owner.profile.id,
+                      tasks: owner.snapshot.workspace.tasks,
+                    },
+                  ]
+                : [],
+            ),
+          ]),
+        )
+      },
+      [userMessage],
+    ),
+    Object.is,
+  )
   const referenceResources = useMemo(() => {
     if (!userMessage) return undefined
     const { agents = [], repositories = [], defaults, resourceBot } = referenceState
@@ -205,8 +238,9 @@ export function TaskMessageResponse({
         repositories.find((repository) => repository.id === task.repositoryId),
         agents,
       ),
+      bots: parseBotAvatarSignature(botAvatarSig),
     }
-  }, [referenceState, taskId, userMessage])
+  }, [referenceState, taskId, userMessage, botAvatarSig])
   const [error, setError] = useState('')
   const [previewPath, setPreviewPath] = useState<string>()
   const openFile = useCallback(

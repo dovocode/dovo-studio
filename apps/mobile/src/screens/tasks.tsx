@@ -3,7 +3,6 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { CreateBot } from '../bots/bot-create'
 import { BotStrip } from '../bots/bot-strip'
-import { MobileTriageDeckBanner } from '../tasks/mobile-triage-deck'
 import { requestMessageReveal } from '../tasks/conversation/message-reveal'
 import {
   taskIsWorking,
@@ -1138,13 +1137,6 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       .includes(query.trim().toLowerCase()),
                 )}
                 onOpen={(id, runtimeId) => navigate('tasks', id, runtimeId)}
-              />
-            )}
-            {!archived && !car && (
-              <MobileTriageDeckBanner
-                overviews={overviews}
-                readRuntime={readRuntime}
-                onOpenTask={(id, runtimeId) => navigate('tasks', id, runtimeId)}
               />
             )}
             {!!refreshError && (

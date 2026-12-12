@@ -77,7 +77,6 @@ import { QuotaResumeNotice } from './quota-resume-notice'
 import { LinkedProjects } from './linked-projects'
 import { RenameThread } from './rename-thread'
 import { MobileSubthreadLinkBanner } from '../daily-ergonomics-mobile'
-import { MobilePowerBar } from '../mobile-power-bar'
 import { useTaskLifecycle } from './use-task-lifecycle'
 import {
   AccessibilityInfo,
@@ -1744,12 +1743,6 @@ function TaskDetailContent({
                       />
                     </View>
                   )}
-                  <MobilePowerBar
-                    task={task}
-                    snapshot={snapshot}
-                    connected={connected}
-                    callEffect={callEffect}
-                  />
                   <TaskQuestions taskId={task.id} questionId={questionId} />
                   {focused && pane === 'chat' && <TaskSecureInputs taskId={task.id} />}
                   {(budget.tokenExceeded || budget.timeExceeded) && (

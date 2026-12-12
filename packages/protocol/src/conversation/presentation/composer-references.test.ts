@@ -1,10 +1,14 @@
 import { expect, it } from 'vite-plus/test'
 import {
+  composerAvatarBase64,
+  composerBotAvatarSignature,
   composerModelReference,
+  composerReferenceBots,
   composerReferenceIcon,
   composerReferences,
   composerTextReferences,
   messageReferences,
+  parseBotAvatarSignature,
 } from './composer-references'
 import type { ResourceSettings } from '../../shared/resources'
 import { resolveScopedAgents } from '../../runtime/connection/scoped-settings'
@@ -225,4 +229,51 @@ it('keeps Bot examples, links, browser targets and incomplete mentions as source
     '@Dory (`studio:host:thread:dory`',
   ])
     expect(composerReferences(source, resources).filter((r) => r.kind === 'bot')).toEqual([])
+})
+
+it('attaches validated Bot avatars to Bot mention chips and round-trips avatar signatures', () => {
+  const webpAvatar = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA='
+  const pngAvatar = 'data:image/png;base64,iVBORw0KGgo='
+  expect(composerAvatarBase64(webpAvatar)).toBe(
+    'UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+  )
+  expect(composerAvatarBase64('data:image/svg+xml;base64,PHN2Zz4=')).toBeUndefined()
+  expect(composerAvatarBase64('https://example.com/bot.png')).toBeUndefined()
+  expect(composerAvatarBase64('javascript:alert(1)')).toBeUndefined()
+
+  const bots = composerReferenceBots([
+    {
+      runtimeId: 'host-a',
+      tasks: [
+        { id: 'dory', bot: { avatar: webpAvatar } },
+        { id: 'no-avatar', bot: {} },
+        { id: 'unsafe', bot: { avatar: 'data:image/svg+xml;base64,PHN2Zz4=' } },
+      ],
+    },
+    {
+      runtimeId: 'host-b',
+      tasks: [{ id: 'other', bot: { avatar: pngAvatar } }],
+    },
+  ])
+  expect(bots).toEqual([
+    { reference: 'studio:host-a:thread:dory', avatar: webpAvatar },
+    { reference: 'studio:host-b:thread:other', avatar: pngAvatar },
+  ])
+  expect(parseBotAvatarSignature(composerBotAvatarSignature(bots))).toEqual(bots)
+
+  const [exactChip] = composerReferences(`Let ${dory} help`, { ...resources, bots })
+  expect(exactChip).toMatchObject({ kind: 'bot', label: '@Dory', avatar: webpAvatar })
+
+  const [fallbackChip] = messageReferences('Ask @Dory (`studio:other-host:thread:dory`)', {
+    ...resources,
+    bots,
+  })
+  expect(fallbackChip).toMatchObject({ kind: 'bot', label: '@Dory', avatar: webpAvatar })
+
+  const [missingAvatarChip] = messageReferences('Ask @Plain (`studio:host-a:thread:no-avatar`)', {
+    ...resources,
+    bots,
+  })
+  expect(missingAvatarChip?.kind).toBe('bot')
+  expect(missingAvatarChip?.avatar).toBeUndefined()
 })

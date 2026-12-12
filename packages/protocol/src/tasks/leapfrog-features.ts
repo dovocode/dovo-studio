@@ -284,13 +284,48 @@ export function selectComputeOffloadTarget(
 
 export interface TriageDeckItem {
   id: string
-  kind: 'approval' | 'pr-comment' | 'model-race' | 'bot-suggestion' | 'review-finding'
+  kind:
+    | 'approval'
+    | 'pr-comment'
+    | 'model-race'
+    | 'bot-suggestion'
+    | 'review-finding'
+    | 'stale-draft'
   taskId: string
   title: string
   summary: string
   severity: 'high' | 'medium' | 'low'
   actions: Array<'approve' | 'reject' | 'defer' | 'open'>
   meta?: Record<string, unknown>
+}
+
+export type TriageSnoozePreset = '15m' | '1h' | '4h' | 'tomorrow'
+
+/** Resolves a human-friendly snooze preset into an ISO timestamp in UTC. */
+export function resolveSnoozePreset(preset: TriageSnoozePreset, nowMs = Date.now()): string {
+  if (preset === '15m') return new Date(nowMs + 15 * 60_000).toISOString()
+  if (preset === '1h') return new Date(nowMs + 60 * 60_000).toISOString()
+  if (preset === '4h') return new Date(nowMs + 4 * 60 * 60_000).toISOString()
+  const next = new Date(nowMs)
+  next.setDate(next.getDate() + 1)
+  next.setHours(9, 0, 0, 0)
+  return next.toISOString()
+}
+
+export interface ThreadResumeRecap {
+  taskId: string
+  title: string
+  status: string
+  projectName?: string
+  branch?: string
+  lastUserPrompt?: string
+  changedFilesCount: number
+  checkpointSummary?: string
+  hasUnsentDraft: boolean
+  draftPreview?: string
+  pendingApprovalCount: number
+  snoozedUntil?: string
+  nextStep: string
 }
 
 export interface ParsedVoiceTriageIntent {
@@ -430,6 +465,9 @@ export const studioLeapfrogToolInputSchema = strictStruct({
     'list_evals',
     'offload_rules',
     'triage_deck',
+    'triage_act',
+    'park_thought',
+    'resume_recap',
     'voice_triage',
     'traffic_control',
     'merge_train',
@@ -454,5 +492,15 @@ export const studioLeapfrogToolInputSchema = strictStruct({
   transcript: Schema.optional(maxValue(Schema.String, 2000)),
   subthreadIds: Schema.optional(mutableArray(id).pipe(Schema.check(Schema.isMaxLength(20)))),
   trainId: Schema.optional(id),
+  triageAction: Schema.optional(
+    Schema.Literals(['settle', 'unsettle', 'snooze', 'unsnooze', 'start_agent']),
+  ),
+  snoozePreset: Schema.optional(Schema.Literals(['15m', '1h', '4h', 'tomorrow'])),
+  snoozeUntil: Schema.optional(shortText),
+  prompt: Schema.optional(maxValue(Schema.String, 8000)),
+  repositoryId: Schema.optional(id),
+  autoStart: Schema.optional(Schema.Boolean),
+  limit: Schema.optional(Schema.Number),
+  includeSnoozed: Schema.optional(Schema.Boolean),
 })
 export type StudioLeapfrogToolInput = Schema.Schema.Type<typeof studioLeapfrogToolInputSchema>

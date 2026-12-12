@@ -116,8 +116,14 @@ function createLeapfrogHarness() {
       },
     ],
   }
-  const s = { store, leapfrog, checkouts, retrievalPeers } as unknown as Services
-  return { s, leapfrog, parentDir, childDir }
+  const sent: Array<{ taskId: string; messageId: string; text: string }> = []
+  const tasks = {
+    send: async (taskId: string, messageId: string, text: string) => {
+      sent.push({ taskId, messageId, text })
+    },
+  }
+  const s = { store, leapfrog, checkouts, retrievalPeers, tasks } as unknown as Services
+  return { s, leapfrog, parentDir, childDir, sent }
 }
 
 describe('LeapfrogStore — all 6 competitive differentiators', () => {
@@ -221,5 +227,89 @@ describe('LeapfrogStore — all 6 competitive differentiators', () => {
     const rolled = await leapfrog.rollbackMergeTrain(s, train.id)
     expect(rolled.ok).toBe(true)
     expect(readFileSync(join(parentDir, 'CheckoutButton.tsx'), 'utf8')).toContain('"Old"')
+  })
+
+  it('7. supports thread-native triage micro-batches, stale draft rescue, park_thought auto-start, reversible settle/snooze, and resume_recap', async () => {
+    const { s, leapfrog, sent } = createLeapfrogHarness()
+
+    // Seed an untouched draft and simulate 1 hour passing
+    s.store.updateTask('parent-1', (current) => ({
+      ...current,
+      draft: 'Also add dark mode contrast test',
+    }))
+    const oneHourLater = Date.now() + 60 * 60_000
+
+    const micro = leapfrog.buildMobileTriageDeck(s, {
+      limit: 1,
+      nowMs: oneHourLater,
+    })
+    expect(micro).toHaveLength(1)
+
+    const full = leapfrog.buildMobileTriageDeck(s, {
+      nowMs: oneHourLater,
+    })
+    expect(full.some((item) => item.kind === 'stale-draft' && item.taskId === 'parent-1')).toBe(
+      true,
+    )
+
+    // Resume recap ("Where was I?")
+    const { recaps } = leapfrog.buildResumeRecap(s, 'parent-1')
+    expect(recaps).toHaveLength(1)
+    expect(recaps[0]).toMatchObject({
+      taskId: 'parent-1',
+      hasUnsentDraft: true,
+      changedFilesCount: 1,
+    })
+
+    // Auto-start agent by sending the saved draft
+    const startedDraft = await leapfrog.executeTriageAction(s, {
+      taskId: 'parent-1',
+      triageAction: 'start_agent',
+    })
+    expect(startedDraft).toMatchObject({ ok: true, usedDraft: true })
+    expect(s.store.task('parent-1').draft).toBe('')
+    expect(sent.at(-1)?.text).toBe('Also add dark mode contrast test')
+
+    // Reversible snooze & unsnooze
+    const snoozed = await leapfrog.executeTriageAction(s, {
+      taskId: 'parent-1',
+      triageAction: 'snooze',
+      snoozePreset: '1h',
+    })
+    expect(snoozed.snoozedUntil).toBeTruthy()
+    expect(leapfrog.buildMobileTriageDeck(s).some((item) => item.taskId === 'parent-1')).toBe(false)
+    expect(
+      leapfrog
+        .buildMobileTriageDeck(s, { includeSnoozed: true })
+        .some((item) => item.taskId === 'parent-1'),
+    ).toBe(true)
+
+    await leapfrog.executeTriageAction(s, { taskId: 'parent-1', triageAction: 'unsnooze' })
+    expect(s.store.task('parent-1').snoozedUntil).toBeUndefined()
+
+    // Reversible settle & unsettle
+    await leapfrog.executeTriageAction(s, { taskId: 'parent-1', triageAction: 'settle' })
+    expect(s.store.task('parent-1').archived).toBe(true)
+    await leapfrog.executeTriageAction(s, { taskId: 'parent-1', triageAction: 'unsettle' })
+    expect(s.store.task('parent-1').archived).toBe(false)
+
+    // Parking Lot: park a snoozed thought AND park with autoStart: true
+    const parked = await leapfrog.parkThoughtAsThread(s, {
+      note: 'Check email template dark mode tomorrow',
+      snoozePreset: 'tomorrow',
+    })
+    expect(parked.started).toBe(false)
+    expect(parked.snoozedUntil).toBeTruthy()
+
+    const autoStarted = await leapfrog.parkThoughtAsThread(s, {
+      note: 'Add keyboard shortcut for parking lot',
+      repositoryId: 'repo-1',
+      autoStart: true,
+    })
+    expect(autoStarted.started).toBe(true)
+    expect(sent.at(-1)).toMatchObject({
+      taskId: autoStarted.taskId,
+      text: 'Add keyboard shortcut for parking lot',
+    })
   })
 })

@@ -22,6 +22,7 @@ import {
   localMarkdownURL,
   markdownURLLocalPath,
   messageReferences,
+  composerAvatarBase64,
   composerReferenceIcon,
   composerIconMasks,
   harnessIconData,
@@ -243,7 +244,11 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
 })
 
 function MessageReference({ reference }: { reference: ComposerReference & { source: string } }) {
-  const icon = reference.provider && harnessIconData[reference.provider]
+  const botAvatar =
+    reference.kind === 'bot' && composerAvatarBase64(reference.avatar)
+      ? reference.avatar
+      : undefined
+  const icon = !botAvatar && reference.provider ? harnessIconData[reference.provider] : undefined
   return (
     <span
       className="dovo-composer-reference"
@@ -251,7 +256,15 @@ function MessageReference({ reference }: { reference: ComposerReference & { sour
       title={reference.source}
       aria-label={`${reference.kind}: ${reference.source}`}
     >
-      {icon ? (
+      {botAvatar ? (
+        <img
+          src={botAvatar}
+          alt=""
+          aria-hidden="true"
+          className="dovo-composer-reference-icon dovo-composer-reference-avatar rounded-full object-cover"
+          data-reference-avatar="bot"
+        />
+      ) : icon ? (
         <svg
           className="dovo-composer-reference-icon"
           data-harness={reference.provider}

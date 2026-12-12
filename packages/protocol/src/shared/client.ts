@@ -236,6 +236,21 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
       method.toUpperCase() === 'GET' ||
       (method.toUpperCase() === 'POST' && postReadPaths.has(target.pathname))
     const needsCurrentResponse = read || target.pathname === '/api/sync/ticket'
+    const operationTimeoutMs = timeoutMs ?? runtimeRequestTimeout(path, input)
+    const mayNegotiatePeer = isPeerAddress(address) || !!connection?.internet
+    const resolutionTimeoutMs = mayNegotiatePeer
+      ? Math.max(operationTimeoutMs, 35000)
+      : operationTimeoutMs
+    const timeoutFailure = () => {
+      if (connection && network && outstandingOrigin)
+        refreshTimedOutRuntimeRoute(connection, options?.route, outstandingOrigin, network)
+      return Effect.fail(
+        new RuntimeRequestError({
+          kind: 'timeout',
+          message: `The runtime at ${target.host} took too long to respond. Check its connection before retrying.`,
+        }),
+      )
+    }
     return yield* Effect.scoped(
       Effect.gen(function* () {
         if (!currentNetwork()) return yield* Effect.fail(new RuntimeNetworkChangedError())
@@ -250,34 +265,49 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           network && needsCurrentResponse
             ? AbortSignal.any([controller.signal, network])
             : controller.signal
-        const endpoint =
-          mutationEndpoint ??
-          (connection && target.origin === new URL(connection.address).origin
-            ? yield* Effect.tryPromise({
-                try: () => resolveRuntimeEndpoint(connection, signal, options?.route),
-                catch: (cause) =>
-                  !currentNetwork()
-                    ? new RuntimeNetworkChangedError()
-                    : new RuntimeRequestError({
+        const resolveEndpoint: Effect.Effect<
+          string | { address: string; token: string | undefined },
+          RuntimeRequestError
+        > =
+          mutationEndpoint !== undefined
+            ? Effect.succeed(mutationEndpoint)
+            : connection && target.origin === new URL(connection.address).origin
+              ? Effect.tryPromise({
+                  try: () => resolveRuntimeEndpoint(connection, signal, options?.route),
+                  catch: (cause) =>
+                    !currentNetwork()
+                      ? new RuntimeNetworkChangedError()
+                      : new RuntimeRequestError({
+                          kind: 'connection',
+                          message:
+                            cause instanceof Error
+                              ? cause.message
+                              : 'Cannot resolve runtime address.',
+                          cause,
+                        }),
+                })
+              : isPeerAddress(target.origin)
+                ? Effect.tryPromise({
+                    try: () => resolvePeerTransport(target.origin, undefined, signal),
+                    catch: (cause) =>
+                      new RuntimeRequestError({
                         kind: 'connection',
-                        message:
-                          cause instanceof Error
-                            ? cause.message
-                            : 'Cannot resolve runtime address.',
+                        message: cause instanceof Error ? cause.message : PEER_CONNECTION_ERROR,
                         cause,
                       }),
-              })
-            : isPeerAddress(target.origin)
-              ? yield* Effect.tryPromise({
-                  try: () => resolvePeerTransport(target.origin, undefined, signal),
-                  catch: (cause) =>
-                    new RuntimeRequestError({
-                      kind: 'connection',
-                      message: cause instanceof Error ? cause.message : PEER_CONNECTION_ERROR,
-                      cause,
-                    }),
-                })
-              : target.origin)
+                  })
+                : Effect.succeed(target.origin)
+        const endpoint = yield* mayNegotiatePeer
+          ? resolveEndpoint.pipe(
+              Effect.timeoutOrElse({
+                duration: resolutionTimeoutMs,
+                orElse: () => {
+                  controller.abort()
+                  return timeoutFailure()
+                },
+              }),
+            )
+          : resolveEndpoint
         const resolved = typeof endpoint === 'string' ? endpoint : endpoint.address
         const token = typeof endpoint === 'string' ? connection?.token : endpoint.token
         if (options?.receiptToken !== undefined && options.receiptToken !== token)
@@ -340,105 +370,118 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
                   : `Cannot reach ${target.host}. Check that its runtime is running and both devices are on the same Wi-Fi or VPN.`,
               ),
           })
-        let response = yield* send(conditional?.tag)
-        if (needsCurrentResponse && !currentNetwork())
-          return yield* Effect.fail(new RuntimeNetworkChangedError())
-        if (response.status === 304) {
-          outstandingOrigin = undefined
-          if (!conditional)
-            return yield* Effect.fail(
-              new RuntimeRequestError({
-                kind: 'response',
-                message: 'Runtime returned an unexpected unchanged response.',
-              }),
-            )
-          const cached = conditional.value() ?? conditional.body()
-          if (cached !== undefined) {
-            const parsed = yield* decodeResponse(
-              typeof cached === 'string' ? yield* parseJson(cached) : cached,
-            )
-            if (parsed !== null && typeof parsed === 'object') conditional.refresh(parsed)
-            rememberSnapshotTag(parsed, conditional.tag)
-            return parsed
-          }
-          // Recover an evicted cache with one unconditional read; mutations are never retried.
-          response = yield* send()
+        const executeHttp = Effect.gen(function* () {
+          let response = yield* send(conditional?.tag)
+          if (needsCurrentResponse && !currentNetwork())
+            return yield* Effect.fail(new RuntimeNetworkChangedError())
           if (response.status === 304) {
             outstandingOrigin = undefined
+            if (!conditional)
+              return yield* Effect.fail(
+                new RuntimeRequestError({
+                  kind: 'response',
+                  message: 'Runtime returned an unexpected unchanged response.',
+                }),
+              )
+            const cached = conditional.value() ?? conditional.body()
+            if (cached !== undefined) {
+              const parsed = yield* decodeResponse(
+                typeof cached === 'string' ? yield* parseJson(cached) : cached,
+              )
+              if (parsed !== null && typeof parsed === 'object') conditional.refresh(parsed)
+              rememberSnapshotTag(parsed, conditional.tag)
+              return parsed
+            }
+            // Recover an evicted cache with one unconditional read; mutations are never retried.
+            response = yield* send()
+            if (response.status === 304) {
+              outstandingOrigin = undefined
+              return yield* Effect.fail(
+                new RuntimeRequestError({
+                  kind: 'response',
+                  message:
+                    'Runtime returned an unchanged snapshot without a cached response. Reconnect and retry.',
+                }),
+              )
+            }
+          }
+          if (
+            response.status === 502 &&
+            method === 'POST' &&
+            options?.route === 'stream' &&
+            target.pathname === '/api/sync/ticket' &&
+            connection &&
+            typeof endpoint !== 'string' &&
+            !controller.signal.aborted &&
+            runtimeTransportAddress(connection, 'stream') === transportTarget.origin
+          )
+            failRuntimeStreamingRoute(connection, transportTarget.origin)
+          if (response.status === 401 || response.status === 403) conditional?.remove()
+          const text = yield* Effect.tryPromise({
+            try: () => response.text(),
+            catch: (cause) =>
+              connectionError(cause, 'Connection lost while reading runtime response.'),
+          })
+          outstandingOrigin = undefined
+          if (needsCurrentResponse && !currentNetwork())
+            return yield* Effect.fail(new RuntimeNetworkChangedError())
+          if (!response.ok) {
+            // Gateways and a stopping runtime answer with plain text, not a JSON error body.
+            const value = yield* Effect.orElseSucceed(parseJson(text), () => undefined)
+            const error = decodeResult(
+              Schema.Struct({
+                error: Schema.String,
+                mutationRejected: Schema.optional(Schema.Literal(true)),
+                mutationRetired: Schema.optional(Schema.Literal(true)),
+                issues: Schema.optional(
+                  Schema.Array(
+                    Schema.Struct({
+                      path: Schema.String,
+                      code: Schema.String,
+                      message: Schema.String,
+                    }),
+                  ),
+                ),
+              }),
+              value,
+            )
             return yield* Effect.fail(
               new RuntimeRequestError({
                 kind: 'response',
-                message:
-                  'Runtime returned an unchanged snapshot without a cached response. Reconnect and retry.',
+                issues: error.success ? error.data.issues : undefined,
+                mutationRejected: error.success ? error.data.mutationRejected : undefined,
+                mutationRetired: error.success ? error.data.mutationRetired : undefined,
+                status: response.status,
+                message: error.success
+                  ? error.data.error
+                  : `Runtime request failed (${response.status})`,
               }),
             )
           }
-        }
-        if (
-          response.status === 502 &&
-          method === 'POST' &&
-          options?.route === 'stream' &&
-          target.pathname === '/api/sync/ticket' &&
-          connection &&
-          typeof endpoint !== 'string' &&
-          !controller.signal.aborted &&
-          runtimeTransportAddress(connection, 'stream') === transportTarget.origin
-        )
-          failRuntimeStreamingRoute(connection, transportTarget.origin)
-        if (response.status === 401 || response.status === 403) conditional?.remove()
-        const text = yield* Effect.tryPromise({
-          try: () => response.text(),
-          catch: (cause) =>
-            connectionError(cause, 'Connection lost while reading runtime response.'),
+          const parsed = yield* decodeResponse(yield* parseJson(text))
+          if (parsed !== null && typeof parsed === 'object')
+            responseAddresses.set(parsed, transportTarget.origin)
+          if (conditional) {
+            conditional.save(
+              response.headers.get('etag'),
+              text,
+              parsed !== null && typeof parsed === 'object' ? parsed : undefined,
+            )
+            rememberSnapshotTag(parsed, response.headers.get('etag'))
+          }
+          return parsed
         })
-        outstandingOrigin = undefined
-        if (needsCurrentResponse && !currentNetwork())
-          return yield* Effect.fail(new RuntimeNetworkChangedError())
-        if (!response.ok) {
-          // Gateways and a stopping runtime answer with plain text, not a JSON error body.
-          const value = yield* Effect.orElseSucceed(parseJson(text), () => undefined)
-          const error = decodeResult(
-            Schema.Struct({
-              error: Schema.String,
-              mutationRejected: Schema.optional(Schema.Literal(true)),
-              mutationRetired: Schema.optional(Schema.Literal(true)),
-              issues: Schema.optional(
-                Schema.Array(
-                  Schema.Struct({
-                    path: Schema.String,
-                    code: Schema.String,
-                    message: Schema.String,
-                  }),
-                ),
-              ),
-            }),
-            value,
-          )
-          return yield* Effect.fail(
-            new RuntimeRequestError({
-              kind: 'response',
-              issues: error.success ? error.data.issues : undefined,
-              mutationRejected: error.success ? error.data.mutationRejected : undefined,
-              mutationRetired: error.success ? error.data.mutationRetired : undefined,
-              status: response.status,
-              message: error.success
-                ? error.data.error
-                : `Runtime request failed (${response.status})`,
-            }),
-          )
-        }
-        const parsed = yield* decodeResponse(yield* parseJson(text))
-        if (parsed !== null && typeof parsed === 'object')
-          responseAddresses.set(parsed, transportTarget.origin)
-        if (conditional) {
-          conditional.save(
-            response.headers.get('etag'),
-            text,
-            parsed !== null && typeof parsed === 'object' ? parsed : undefined,
-          )
-          rememberSnapshotTag(parsed, response.headers.get('etag'))
-        }
-        return parsed
+        return yield* mayNegotiatePeer
+          ? executeHttp.pipe(
+              Effect.timeoutOrElse({
+                duration: operationTimeoutMs,
+                orElse: () => {
+                  controller.abort()
+                  return timeoutFailure()
+                },
+              }),
+            )
+          : executeHttp
       }),
     ).pipe(
       (request) =>
@@ -446,20 +489,8 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           ? Effect.retry(request, readRetry)
           : request,
       Effect.timeoutOrElse({
-        duration:
-          isPeerAddress(address) || !!connection?.internet
-            ? Math.max(timeoutMs ?? runtimeRequestTimeout(path, input), 35000)
-            : (timeoutMs ?? runtimeRequestTimeout(path, input)),
-        orElse: () => {
-          if (connection && network && outstandingOrigin)
-            refreshTimedOutRuntimeRoute(connection, options?.route, outstandingOrigin, network)
-          return Effect.fail(
-            new RuntimeRequestError({
-              kind: 'timeout',
-              message: `The runtime at ${target.host} took too long to respond. Check its connection before retrying.`,
-            }),
-          )
-        },
+        duration: mayNegotiatePeer ? resolutionTimeoutMs + operationTimeoutMs : operationTimeoutMs,
+        orElse: timeoutFailure,
       }),
     )
   })

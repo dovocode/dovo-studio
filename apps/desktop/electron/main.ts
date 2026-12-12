@@ -236,10 +236,25 @@ const terminalPorts = registerTerminalPorts(rendererPath)
 app.once('will-quit', () => terminalPorts.dispose())
 const portForwards = registerPortForwards(rendererPath)
 app.once('will-quit', () => portForwards.dispose())
-const runtimeSync = registerRuntimeSync(rendererPath, async (connection) => {
-  const local = await startLocalRuntime(__dirname)
-  return local.token === connection.token && local.address !== connection.address ? local : null
-})
+const runtimeSync = registerRuntimeSync(
+  rendererPath,
+  async (connection) => {
+    const local = await startLocalRuntime(__dirname)
+    return local.token === connection.token && local.address !== connection.address ? local : null
+  },
+  () => {
+    void startLocalRuntime(__dirname)
+      .then((local) =>
+        fetch(new URL('/api/peers/wake', local.address), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${local.token}`, 'Content-Type': 'application/json' },
+          body: '{}',
+          signal: AbortSignal.timeout(4000),
+        }),
+      )
+      .catch(() => {})
+  },
+)
 app.once('will-quit', () => runtimeSync.dispose())
 const threadWindows = registerThreadWindows(rendererPath, join(__dirname, 'preload.mjs'))
 app.once('will-quit', () => threadWindows.dispose())

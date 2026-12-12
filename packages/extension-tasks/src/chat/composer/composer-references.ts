@@ -1,5 +1,7 @@
 import {
   composerAgentReferenceProvider,
+  composerAvatarBase64,
+  composerBotReferenceAvatar,
   composerModelReference,
   composerReferences,
   composerTextReferences,
@@ -18,7 +20,12 @@ export const contextReferencesKey = new PluginKey('context-references')
 
 function referenceTransaction(state: EditorState, resources: ComposerReferenceResources) {
   const matches: ComposerReference[] = []
-  const updates: { position: number; node: Node; provider: ComposerReference['provider'] }[] = []
+  const updates: {
+    position: number
+    node: Node
+    provider: ComposerReference['provider']
+    avatar?: string
+  }[] = []
   state.doc.descendants((block, position) => {
     if (!block.isTextblock) return true
     // Headings and code blocks deliberately accept text only.
@@ -91,6 +98,15 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
                   )
             if (node.attrs.provider !== (provider ?? null))
               updates.push({ position: start, node, provider })
+          } else if (kind === 'bot') {
+            const avatar = composerBotReferenceAvatar(
+              node.children.find((part) =>
+                part.marks.some((mark) => mark.type === richSchema.marks.code),
+              )?.text ?? '',
+              resources.bots,
+            )
+            if (node.attrs.avatar !== (avatar ?? null))
+              updates.push({ position: start, node, provider: undefined, avatar })
           }
           return
         }
@@ -109,8 +125,11 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
   })
   if (!matches.length && !updates.length) return null
   const tr = state.tr
-  for (const { position, node, provider } of updates)
-    tr.setNodeMarkup(position, undefined, { ...node.attrs, provider: provider ?? null })
+  for (const { position, node, provider, avatar } of updates)
+    tr.setNodeMarkup(position, undefined, {
+      ...node.attrs,
+      ...(node.attrs.kind === 'bot' ? { avatar: avatar ?? null } : { provider: provider ?? null }),
+    })
   const identities = matches.filter((match) => match.kind === 'bot' || match.kind === 'agent')
   const distinct = matches.filter(
     (match) =>
@@ -123,7 +142,12 @@ function referenceTransaction(state: EditorState, resources: ComposerReferenceRe
       match.start,
       match.end,
       richSchema.nodes.context_reference.create(
-        { kind: match.kind, label: match.label, provider: match.provider ?? null },
+        {
+          kind: match.kind,
+          label: match.label,
+          provider: match.provider ?? null,
+          avatar: match.avatar ?? null,
+        },
         state.doc.slice(match.start, match.end).content,
       ),
     )
@@ -172,10 +196,24 @@ export function referenceNodeView(node: Node) {
   dom.contentEditable = 'false'
   dom.title = node.textContent
   dom.setAttribute('aria-label', `${node.attrs.kind}: ${node.textContent}`)
+  const botAvatar =
+    node.attrs.kind === 'bot' &&
+    typeof node.attrs.avatar === 'string' &&
+    composerAvatarBase64(node.attrs.avatar)
+      ? node.attrs.avatar
+      : undefined
   const provider = (Object.keys(harnessIconData) as HarnessIconProvider[]).find(
     (entry) => entry === node.attrs.provider,
   )
-  if (provider) {
+  if (botAvatar) {
+    const img = document.createElement('img')
+    img.className =
+      'dovo-composer-reference-icon dovo-composer-reference-avatar rounded-full object-cover'
+    img.src = botAvatar
+    img.alt = ''
+    img.setAttribute('aria-hidden', 'true')
+    dom.append(img)
+  } else if (provider) {
     const data = harnessIconData[provider]
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     icon.classList.add('dovo-composer-reference-icon')

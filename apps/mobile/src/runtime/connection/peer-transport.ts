@@ -10,6 +10,10 @@ const configs = new Map<string, PeerConfig>()
 const tunnels = new Map<string, Tunnel>()
 const pending = new Map<string, Promise<Tunnel>>()
 const attempts = new Map<string, AbortController>()
+const consumers = new Map<string, { readers: number; preconnect: boolean }>()
+const replacing = new Map<string, AbortController>()
+const retiringTimers = new Set<ReturnType<typeof setTimeout>>()
+const retiringTunnels = new Set<Tunnel>()
 let active = true
 let online = true
 let internetReachable: boolean | undefined
@@ -46,22 +50,33 @@ export function replacePeerConnection(config: PeerConfig) {
 }
 function closePeerConnection(address: string) {
   const attempt = attempts.get(address)
+  const replacement = replacing.get(address)
   const tunnel = tunnels.get(address)
   attempts.delete(address)
+  replacing.delete(address)
   pending.delete(address)
+  consumers.delete(address)
   tunnels.delete(address)
   attempt?.abort()
+  replacement?.abort()
   tunnel?.close()
   publish()
 }
 export function closePeerConnections() {
   generation++
   const previousAttempts = [...attempts.values()]
-  const previousTunnels = [...tunnels.values()]
+  const previousReplacements = [...replacing.values()]
+  const previousTunnels = [...tunnels.values(), ...retiringTunnels]
   attempts.clear()
+  replacing.clear()
   tunnels.clear()
   pending.clear()
+  consumers.clear()
+  for (const timer of retiringTimers) clearTimeout(timer)
+  retiringTimers.clear()
+  retiringTunnels.clear()
   for (const attempt of previousAttempts) attempt.abort()
+  for (const replacement of previousReplacements) replacement.abort()
   for (const tunnel of previousTunnels) tunnel.close()
   publish()
 }
@@ -106,7 +121,48 @@ export function forgetPeerConnection(address: string) {
   configs.delete(address)
   closePeerConnection(address)
 }
-async function ensure(address: string) {
+/** Make-before-break replacement when TURN relay credentials approach expiry so active
+ * streams and requests finish cleanly instead of hard-dropping. */
+function refreshExpiringTunnel(address: string, expiring: Tunnel) {
+  if (!active || !online || replacing.has(address) || tunnels.get(address) !== expiring) return
+  const selected = configs.get(address)
+  if (!selected) return
+  const revision = generation
+  const controller = new AbortController()
+  replacing.set(address, controller)
+  void import('./peer-native')
+    .then(({ openPeerTunnel }) =>
+      openPeerTunnel(selected, publish, controller.signal, publish, () => {
+        const current = tunnels.get(address)
+        if (current) refreshExpiringTunnel(address, current)
+      }),
+    )
+    .then((replacement) => {
+      if (
+        !active ||
+        generation !== revision ||
+        !configs.has(address) ||
+        tunnels.get(address) !== expiring
+      ) {
+        replacement.close()
+        return
+      }
+      tunnels.set(address, replacement)
+      publish()
+      retiringTunnels.add(expiring)
+      const timer = setTimeout(() => {
+        retiringTimers.delete(timer)
+        retiringTunnels.delete(expiring)
+        expiring.close()
+      }, 15_000)
+      retiringTimers.add(timer)
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (replacing.get(address) === controller) replacing.delete(address)
+    })
+}
+async function ensure(address: string, options?: { preconnect?: boolean }) {
   if (!active) throw new Error('Open Dovo to reconnect directly to your computer.')
   if (!online)
     throw new Error('No network connection. Reconnect to Wi-Fi or cellular to reach your computer.')
@@ -116,14 +172,29 @@ async function ensure(address: string) {
   saved?.close()
   tunnels.delete(address)
   const current = pending.get(address)
-  if (current) return current
+  if (current) {
+    if (options?.preconnect) {
+      const owner = consumers.get(address) ?? { readers: 0, preconnect: false }
+      owner.preconnect = true
+      consumers.set(address, owner)
+    }
+    return current
+  }
   const selected = configs.get(address)
   if (!selected) throw new Error('Scan a new internet pairing QR code from your computer.')
   const revision = generation
   const attempt = new AbortController()
   attempts.set(address, attempt)
+  const owner = consumers.get(address) ?? { readers: 0, preconnect: false }
+  if (options?.preconnect) owner.preconnect = true
+  consumers.set(address, owner)
   const connecting = import('./peer-native')
-    .then(({ openPeerTunnel }) => openPeerTunnel(selected, publish, attempt.signal, publish))
+    .then(({ openPeerTunnel }) =>
+      openPeerTunnel(selected, publish, attempt.signal, publish, () => {
+        const live = tunnels.get(address)
+        if (live) refreshExpiringTunnel(address, live)
+      }),
+    )
     .then((tunnel) => {
       if (
         !active ||
@@ -139,7 +210,10 @@ async function ensure(address: string) {
       return tunnel
     })
     .finally(() => {
-      if (pending.get(address) === connecting) pending.delete(address)
+      if (pending.get(address) === connecting) {
+        pending.delete(address)
+        consumers.delete(address)
+      }
       if (attempts.get(address) === attempt) attempts.delete(address)
     })
   pending.set(address, connecting)
@@ -149,7 +223,7 @@ async function ensure(address: string) {
  * explicit LAN/VPN profiles retain their direct-route preference. */
 export async function preconnectPeerConnection(address: string) {
   if (!active || !online) return
-  await ensure(address)
+  await ensure(address, { preconnect: true })
 }
 registerPeerTransport({
   address: (address) => {
@@ -158,8 +232,28 @@ registerPeerTransport({
   },
   resolve: async (address, config, signal) => {
     if (signal.aborted) throw signal.reason
+    const owner = consumers.get(address) ?? { readers: 0, preconnect: false }
+    owner.readers++
+    consumers.set(address, owner)
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      if (consumers.get(address) !== owner) return
+      owner.readers = Math.max(0, owner.readers - 1)
+      if (owner.readers === 0 && !owner.preconnect && pending.has(address)) {
+        const attempt = attempts.get(address)
+        attempts.delete(address)
+        pending.delete(address)
+        consumers.delete(address)
+        attempt?.abort()
+      }
+    }
     return new Promise<string>((resolve, reject) => {
-      const abort = () => reject(signal.reason ?? new Error(PEER_CONNECTION_ERROR))
+      const abort = () => {
+        release()
+        reject(signal.reason ?? new Error(PEER_CONNECTION_ERROR))
+      }
       signal.addEventListener('abort', abort, { once: true })
       void ensure(address)
         .then((tunnel) => {
@@ -167,7 +261,10 @@ registerPeerTransport({
             reject(new Error('Internet connection was closed'))
           else resolve(tunnel.address)
         }, reject)
-        .finally(() => signal.removeEventListener('abort', abort))
+        .finally(() => {
+          release()
+          signal.removeEventListener('abort', abort)
+        })
     })
   },
 })

@@ -131,6 +131,10 @@
     flex-shrink: 0;
     align-self: center;
   }
+  .dovo-composer-reference-avatar {
+    border-radius: 9999px;
+    object-fit: cover;
+  }
   .dovo-composer-reference.ProseMirror-selectednode {
     outline: var(--focus-ring-width) solid var(--border-focus);
   }

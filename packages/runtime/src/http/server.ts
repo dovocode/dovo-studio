@@ -434,6 +434,7 @@ export function createRuntimeServer(
             ticket.checkpointMetadata,
             ticket.resourceId === 'runtime-sync-8',
             ticket.initialSync,
+            ticket.progress === true,
           )
         })
         return
@@ -562,41 +563,6 @@ export function createRuntimeServer(
           socket.destroy()
           return
         }
-        sockets.handleUpgrade(request, socket, head, (client) => {
-          track(client, ticket.token)
-          client.once('close', release)
-          attachLocalPreviewSocket(client, origin)
-        })
-        return
-      }
-      if (url.pathname === '/ws/preview-tunnel') {
-        const ticket = services.tickets.consume(url.searchParams.get('ticket') ?? '')
-        if (isRunToken(ticket.token)) throw new HttpError(403, 'A paired device is required.')
-        const value: unknown = JSON.parse(ticket.resourceId)
-        if (
-          !Array.isArray(value) ||
-          value.length !== 3 ||
-          value[0] !== 'preview-tunnel' ||
-          (value[1] !== '127.0.0.1' && value[1] !== '::1') ||
-          typeof value[2] !== 'number' ||
-          !Number.isInteger(value[2]) ||
-          value[2] < 1 ||
-          value[2] > 65535
-        )
-          throw new HttpError(403, 'Invalid preview tunnel ticket.')
-        const host = value[1]
-        const port = value[2]
-        const device = services.devices.authenticate(ticket.token)
-        bind(ticket.token)
-        const active = localPreviews.get(device.id) ?? 0
-        if (active >= 64) throw new HttpError(429, 'Too many preview tunnel connections.')
-        localPreviews.set(device.id, active + 1)
-        const release = () => {
-          const remaining = (localPreviews.get(device.id) ?? 1) - 1
-          if (remaining) localPreviews.set(device.id, remaining)
-          else localPreviews.delete(device.id)
-        }
-        const origin = host === '::1' ? `http://[::1]:${port}` : `http://127.0.0.1:${port}`
         sockets.handleUpgrade(request, socket, head, (client) => {
           track(client, ticket.token)
           client.once('close', release)

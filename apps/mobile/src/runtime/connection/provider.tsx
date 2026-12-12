@@ -210,6 +210,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const networkAvailable = useRef(true)
   const wakeSelectedLive = useRef<(() => void) | undefined>(undefined)
   const wakeSelectedFallback = useRef<(() => void) | undefined>(undefined)
+  const wakeFleetOverview = useRef<(() => void) | undefined>(undefined)
   const [networkConnected, setNetworkConnected] = useApplicationState(true)
   const mutationRecoveryWorker = useRef<{
     refresh: (connection?: RuntimeConnection) => void
@@ -230,8 +231,21 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setPeerConnectionsAppState(AppState.currentState)
     let backgrounded = AppState.currentState === 'background'
+    let backgroundedAt = backgrounded ? Date.now() : 0
     let disposed = false
     let networkObserved = false
+    let fleetWakeTimer: ReturnType<typeof setTimeout> | undefined
+    const scheduleFleetWake = () => {
+      if (fleetWakeTimer) clearTimeout(fleetWakeTimer)
+      // Let the selected computer claim the first burst before refreshing background fleet summaries.
+      fleetWakeTimer = setTimeout(
+        () => {
+          fleetWakeTimer = undefined
+          if (!disposed) wakeFleetOverview.current?.()
+        },
+        150 + Math.round(Math.random() * 250),
+      )
+    }
     const updateNetwork = (state: Network.NetworkState) => {
       const wasOnline = networkAvailable.current
       networkAvailable.current = state.isConnected ?? networkAvailable.current
@@ -252,6 +266,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         wakeSelectedFallback.current?.()
         sharedStateSync.current?.retry()
       }
+      scheduleFleetWake()
       mutationRecoveryWorker.current?.refresh(selected?.connection)
     }
     const network = Network.addNetworkStateListener((state) => {
@@ -270,12 +285,23 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
         backgrounded = true
+        backgroundedAt = Date.now()
         cancelMobileResumeTiming()
         setPeerConnectionsAppState(state)
       } else if (state === 'active' && backgrounded) {
+        const suspendedMs = Date.now() - backgroundedAt
         backgrounded = false
         beginMobileResumeTiming()
         setPeerConnectionsAppState(state)
+        // Re-check native network state immediately: iOS can change Wi-Fi/cellular/VPN
+        // while the app is suspended without delivering a background listener event.
+        if (suspendedMs >= 10_000) resetRuntimeNetworkRoutes()
+        void Network.getNetworkStateAsync().then(
+          (currentState) => {
+            if (!disposed) updateNetwork(currentState)
+          },
+          () => {},
+        )
         // Reconnect dropped sockets and refresh pending mutations immediately on foreground
         // return instead of waiting for background poll backoff or socket timeout.
         const selected = current.current.profiles.find(
@@ -297,6 +323,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     })
     return () => {
       disposed = true
+      if (fleetWakeTimer) clearTimeout(fleetWakeTimer)
       subscription.remove()
       network.remove()
       setPeerConnectionsActive(false)
@@ -1569,13 +1596,13 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         onError: () => {},
       },
     )
-    wakeFallback = polling.refresh
+    wakeFallback = polling.wake
     wakeSelectedLive.current = live.refresh
-    wakeSelectedFallback.current = wakeFallback
+    wakeSelectedFallback.current = polling.refresh
     return () => {
       stopped = true
       if (wakeSelectedLive.current === live.refresh) wakeSelectedLive.current = undefined
-      if (wakeSelectedFallback.current === wakeFallback) wakeSelectedFallback.current = undefined
+      if (wakeSelectedFallback.current === polling.refresh) wakeSelectedFallback.current = undefined
       live.stop()
       void polling.stop()
     }
@@ -1630,8 +1657,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       },
     )
     // Returning from an iOS `inactive` prompt keeps the current schedule.
+    wakeFleetOverview.current = polling.refresh
     const unsubscribe = subscribeAppResume(polling.refresh)
     return () => {
+      if (wakeFleetOverview.current === polling.refresh) wakeFleetOverview.current = undefined
       void polling.stop()
       unsubscribe()
     }

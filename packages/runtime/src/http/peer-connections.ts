@@ -46,11 +46,12 @@ type Room = {
   deviceId?: string
   expiresAt?: number
   socket?: WebSocket
+  probe?: () => void
   retry?: ReturnType<typeof setTimeout>
   reconnects: number
   ready?: Promise<void>
   /** Each negotiated peer's teardown: pipes, loopback sockets, timers, then the ICE session. */
-  peers: Map<RTCPeerConnection, () => void>
+  peers: Map<RTCPeerConnection, (reason?: string) => void>
   ice: Map<string, ReturnType<typeof createPeerIce>>
   sessions: Set<string>
   customRelays: Map<string, PeerRelay>
@@ -315,6 +316,21 @@ export class PeerConnections {
   enabled(deviceId: string) {
     return [...this.rooms.values()].some((room) => room.deviceId === deviceId && !room.stopped)
   }
+  /** Wake signaling rooms immediately after host sleep/wake or network handover so phones do
+   * not wait through a stale signaling socket or exponential reconnect backoff. */
+  wake() {
+    if (!this.port || this.relay.connectionMode() === 'lan') return
+    for (const room of this.rooms.values()) {
+      if (!room.origin.active || room.stopped) continue
+      room.reconnects = 0
+      if (room.retry) {
+        clearTimeout(room.retry)
+        room.retry = undefined
+      }
+      if (room.socket) room.probe?.()
+      else this.open(room)
+    }
+  }
   private add(config: PeerConfig, deviceId?: string, expiresAt?: number, accountGrant?: string) {
     const claims = new Set<string>()
     const internet = this.internet
@@ -372,23 +388,33 @@ export class PeerConnections {
     let pingTimer: ReturnType<typeof setTimeout> | undefined
     let pongTimer: ReturnType<typeof setTimeout> | undefined
     let pingNonce: Buffer | undefined
+    const sendPing = (pongDeadlineMs: number) => {
+      if (room.socket !== socket || socket.readyState !== WebSocket.OPEN) return
+      if (pongTimer) return
+      pingNonce = randomBytes(8)
+      pongTimer = setTimeout(() => {
+        if (room.socket !== socket || room.stopped) return
+        room.lastError = 'Dovo Connect stopped responding; reconnecting.'
+        socket.terminate()
+      }, pongDeadlineMs)
+      pongTimer.unref()
+      // RFC 6455 ping/pong works with existing brokers too. Monitor our own
+      // connection rather than waiting up to two broker heartbeat intervals.
+      socket.ping(pingNonce, undefined, (error) => {
+        if (error && room.socket === socket) socket.terminate()
+      })
+    }
     const ping = () => {
-      pingTimer = setTimeout(() => {
-        if (room.socket !== socket || socket.readyState !== WebSocket.OPEN) return
-        pingNonce = randomBytes(8)
-        pongTimer = setTimeout(() => {
-          if (room.socket !== socket || room.stopped) return
-          room.lastError = 'Dovo Connect stopped responding; reconnecting.'
-          socket.terminate()
-        }, 10000)
-        pongTimer.unref()
-        // RFC 6455 ping/pong works with existing brokers too. Monitor our own
-        // connection rather than waiting up to two broker heartbeat intervals.
-        socket.ping(pingNonce, undefined, (error) => {
-          if (error && room.socket === socket) socket.terminate()
-        })
-      }, 5000)
+      if (pingTimer) clearTimeout(pingTimer)
+      pingTimer = setTimeout(() => sendPing(10000), 5000)
       pingTimer.unref()
+    }
+    room.probe = () => {
+      if (pingTimer) {
+        clearTimeout(pingTimer)
+        pingTimer = undefined
+      }
+      sendPing(4000)
     }
     socket.on('pong', (value) => {
       if (!pingNonce?.equals(value) || room.socket !== socket) return
@@ -516,7 +542,21 @@ export class PeerConnections {
           const custom = room.customRelays.get(signal.session)
           room.customRelays.delete(signal.session)
           if (!acceptableOffer(room.config, offer, Date.now(), custom)) return
-          if (room.sessions.has(signal.session) || room.peers.size >= 4) return
+          if (room.sessions.has(signal.session)) return
+          if (room.peers.size >= 4) {
+            // Rapid Wi-Fi/cellular flapping can leave dying peers occupying all slots during
+            // the 10-25s grace window. Evict the oldest disconnected (or oldest) peer in this
+            // device's own room so the fresh verified offer is never silently dropped.
+            const stale =
+              [...room.peers.entries()].find(
+                ([candidate]) =>
+                  candidate.connectionState === 'disconnected' ||
+                  candidate.connectionState === 'failed' ||
+                  candidate.connectionState === 'closed',
+              ) ?? room.peers.entries().next().value
+            stale?.[1]('Replaced by a newer connection from this device.')
+            if (room.peers.size >= 4) return
+          }
           if (room.sessions.size >= 128) room.sessions.delete(room.sessions.values().next().value!)
           room.sessions.add(signal.session)
           void this.accept(
@@ -558,6 +598,7 @@ export class PeerConnections {
       for (const ice of room.ice.values()) ice.stop()
       room.ice.clear()
       room.socket = undefined
+      room.probe = undefined
       room.ready = undefined
       if (
         room.origin.active &&

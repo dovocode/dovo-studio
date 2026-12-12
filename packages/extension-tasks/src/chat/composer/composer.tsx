@@ -90,7 +90,15 @@ import type { ComposerCommandId } from './file-mentions'
 import { ComposerEditor } from './composer-editor'
 import { ComposerModeToggle } from './composer-mode'
 import { SavedPromptsDialog } from '../../dialogs/saved-prompts-dialog'
-import { REVIEW_PROMPT, contextMeter, taskResources, resolveScopedAgents } from '@dovo/protocol'
+import {
+  REVIEW_PROMPT,
+  composerBotAvatarSignature,
+  composerReferenceBots,
+  contextMeter,
+  parseBotAvatarSignature,
+  taskResources,
+  resolveScopedAgents,
+} from '@dovo/protocol'
 import { ContextMeter } from '../thread/context-meter'
 import {
   ArrowUp,
@@ -110,6 +118,7 @@ import {
   updateTask,
   responses,
   type Task,
+  type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { selectComposerWorkspace, sameComposerWorkspace } from './composer-selection'
 import {
@@ -125,6 +134,34 @@ import {
 import { ComposerHarnessControls } from './composer-harness-controls'
 import { ComposerWorkspace, type WorkspaceControls } from './composer-workspace'
 import type { SelectRemoteProject } from './composer-project'
+const selectComposerBotAvatarSig = (
+  state: Pick<
+    WorkspaceContextValue,
+    'workspace' | 'snapshot' | 'connection' | 'runtimes' | 'activeRuntimeId'
+  >,
+) =>
+  composerBotAvatarSignature(
+    composerReferenceBots([
+      {
+        runtimeId: state.snapshot?.runtimeId ?? state.connection?.runtimeId ?? 'local',
+        tasks: state.workspace.tasks,
+      },
+      ...(state.runtimes ?? []).flatMap((owner) =>
+        owner.profile.id !== state.activeRuntimeId && owner.snapshot
+          ? [
+              {
+                runtimeId:
+                  owner.snapshot.runtimeId ??
+                  owner.profile.connection.runtimeId ??
+                  owner.profile.id,
+                tasks: owner.snapshot.workspace.tasks,
+              },
+            ]
+          : [],
+      ),
+    ]),
+  )
+
 // Generated context last inserted per runtime, thread and key, so a remount still replaces it.
 const generatedInserts = new Map<string, string>()
 
@@ -626,6 +663,7 @@ export function Composer({
         setCommandBusy(false)
       })
   }
+  const botAvatarSig = useWorkspaceSelector(selectComposerBotAvatarSig, Object.is)
   const resources = useMemo(
     () => ({
       ...taskResources(
@@ -648,6 +686,7 @@ export function Composer({
           : workspace.repositories.find((repository) => repository.id === task.repositoryId),
         workspace.agents,
       ),
+      bots: parseBotAvatarSignature(botAvatarSig),
     }),
     [
       task.id,
@@ -662,6 +701,7 @@ export function Composer({
       workspace.agents,
       workspace.repositories,
       snapshot?.defaults,
+      botAvatarSig,
     ],
   )
   const [managingPrompts, setManagingPrompts] = useState(false)

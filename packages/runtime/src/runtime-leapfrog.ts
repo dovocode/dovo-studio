@@ -15,6 +15,7 @@ import {
   distillThreadToSkillMarkdown,
   harnessSwitchRequestSchema,
   parseVoiceTriageCommand,
+  resolveSnoozePreset,
   selectComputeOffloadTarget,
   shouldBubbleBotThreadToInbox,
   studioLeapfrogToolInputSchema,
@@ -24,7 +25,9 @@ import {
   type LocalEvalCase,
   type MergeTrainRecord,
   type MergeTrainStep,
+  type ThreadResumeRecap,
   type TriageDeckItem,
+  type TriageSnoozePreset,
 } from '@dovo/protocol'
 import type { Services } from './services.js'
 import { HttpError } from './errors.js'
@@ -442,16 +445,67 @@ export class LeapfrogStore {
   }
 
   // -------------------------------------------------------------------------
-  // 5. Walk-and-Ship Mobile Triage Deck
+  // 5. Thread-Native Triage, Stale Draft Rescue, Parking Lot & Resume Recap
   // -------------------------------------------------------------------------
 
-  buildMobileTriageDeck(s: Services): TriageDeckItem[] {
-    const items: TriageDeckItem[] = []
+  buildMobileTriageDeck(
+    s: Services,
+    options: { limit?: number; includeSnoozed?: boolean; nowMs?: number } = {},
+  ): TriageDeckItem[] {
+    const items: Array<TriageDeckItem & { _sortAt: number }> = []
     const workspace = s.store.get()
+    const now = options.nowMs ?? Date.now()
+    const staleDraftThresholdMs = 30 * 60_000
+    const repoNames = new Map(workspace.repositories.map((repo) => [repo.id, repo.name]))
+    const taskById = new Map(workspace.tasks.map((task) => [task.id, task]))
+
+    try {
+      const pendingApprovals = s.approvals?.list?.() ?? []
+      for (const approval of pendingApprovals) {
+        const task = taskById.get(approval.taskId)
+        const projectName = task ? repoNames.get(task.repositoryId) : undefined
+        const branch = task?.checkoutBranch || undefined
+        items.push({
+          id: `approval:${approval.id}`,
+          kind: 'approval',
+          taskId: approval.taskId,
+          title: approval.title || task?.title || 'Approval needed',
+          summary: approval.detail.trim().slice(0, 280) || 'Action requires your approval.',
+          severity: 'high',
+          actions: ['approve', 'reject', 'defer', 'open'],
+          meta: {
+            approvalId: approval.id,
+            detail: approval.detail.slice(0, 600),
+            taskTitle: task?.title,
+            ...(projectName ? { projectName } : {}),
+            ...(branch ? { branch } : {}),
+            updatedAt: approval.createdAt,
+          },
+          _sortAt: Date.parse(approval.createdAt) || now,
+        })
+      }
+    } catch {
+      /* approvals optional in minimal test harnesses */
+    }
 
     for (const task of workspace.tasks) {
-      if (task.archived) continue
+      if (task.archived || task.archivedAt) continue
+      const isSnoozed = Boolean(task.snoozedUntil && Date.parse(task.snoozedUntil) > now)
+      if (isSnoozed && !options.includeSnoozed) continue
       if (task.botJob && !shouldBubbleBotThreadToInbox(task)) continue
+      const projectName = repoNames.get(task.repositoryId)
+      const branch = task.checkoutBranch || undefined
+      let additions = 0
+      let deletions = 0
+      for (const file of task.files) {
+        const beforeLines = file.before ? file.before.split('\n').length : 0
+        const afterLines = file.after ? file.after.split('\n').length : 0
+        if (afterLines >= beforeLines) additions += afterLines - beforeLines
+        else deletions += beforeLines - afterLines
+      }
+      const topFiles = task.files.slice(0, 4).map((file) => file.path)
+      const sortAt = Date.parse(task.updatedAt || task.createdAt || '') || 0
+
       if (task.status === 'review') {
         items.push({
           id: `review:${task.id}`,
@@ -460,10 +514,24 @@ export class LeapfrogStore {
           title: task.botJob ? `Bot · ${task.title || task.id}` : task.title || task.id,
           summary:
             task.statusCheckpoint?.summary ||
-            `${task.files.length} changed file(s) ready for review`,
+            (task.files.length > 0
+              ? `${task.files.length} changed file${task.files.length === 1 ? '' : 's'} ready for review`
+              : 'Ready for your review'),
           severity: 'medium',
           actions: ['approve', 'defer', 'open'],
-          meta: { fileCount: task.files.length, fromBot: Boolean(task.botJob) },
+          meta: {
+            fileCount: task.files.length,
+            additions,
+            deletions,
+            files: topFiles,
+            fromBot: Boolean(task.botJob),
+            ...(task.botJob?.botId ? { botId: task.botJob.botId } : {}),
+            ...(projectName ? { projectName } : {}),
+            ...(branch ? { branch } : {}),
+            ...(isSnoozed ? { snoozedUntil: task.snoozedUntil } : {}),
+            updatedAt: task.updatedAt,
+          },
+          _sortAt: sortAt,
         })
       }
       if (task.status === 'failed') {
@@ -472,9 +540,43 @@ export class LeapfrogStore {
           kind: 'approval',
           taskId: task.id,
           title: `Failed: ${task.title || task.id}`,
-          summary: task.error?.slice(0, 200) || 'Thread failed and needs steering or retry.',
+          summary: task.error?.slice(0, 240) || 'Thread failed and needs steering or retry.',
           severity: 'high',
           actions: ['open', 'defer', 'reject'],
+          meta: {
+            failed: true,
+            fileCount: task.files.length,
+            ...(projectName ? { projectName } : {}),
+            ...(branch ? { branch } : {}),
+            ...(isSnoozed ? { snoozedUntil: task.snoozedUntil } : {}),
+            updatedAt: task.updatedAt,
+          },
+          _sortAt: sortAt,
+        })
+      }
+      const draftText = task.draft?.trim() ?? ''
+      if (
+        draftText.length > 0 &&
+        task.status !== 'running' &&
+        sortAt > 0 &&
+        now - sortAt >= staleDraftThresholdMs
+      ) {
+        items.push({
+          id: `draft:${task.id}`,
+          kind: 'stale-draft',
+          taskId: task.id,
+          title: `Unsent draft: ${task.title || task.id}`,
+          summary: draftText.slice(0, 220),
+          severity: 'medium',
+          actions: ['approve', 'defer', 'open'],
+          meta: {
+            draftPreview: draftText.slice(0, 400),
+            ...(projectName ? { projectName } : {}),
+            ...(branch ? { branch } : {}),
+            ...(isSnoozed ? { snoozedUntil: task.snoozedUntil } : {}),
+            updatedAt: task.updatedAt,
+          },
+          _sortAt: sortAt,
         })
       }
     }
@@ -483,6 +585,7 @@ export class LeapfrogStore {
       const suggestions = s.botSuggestions?.list?.() ?? []
       for (const sug of suggestions.slice(0, 15)) {
         if (sug.status !== 'open') continue
+        const bot = taskById.get(sug.botId)
         items.push({
           id: `suggestion:${sug.id}`,
           kind: 'bot-suggestion',
@@ -491,13 +594,231 @@ export class LeapfrogStore {
           summary: sug.why,
           severity: 'low',
           actions: ['approve', 'reject', 'defer'],
+          meta: {
+            suggestionId: sug.id,
+            botId: sug.botId,
+            ...(bot?.title ? { botName: bot.title } : {}),
+            updatedAt: sug.createdAt,
+          },
+          _sortAt: Date.parse(sug.createdAt || '') || 0,
         })
       }
     } catch {
       /* bot suggestions optional in minimal test harnesses */
     }
 
-    return items.slice(0, 40)
+    const rank: Record<TriageDeckItem['severity'], number> = { high: 0, medium: 1, low: 2 }
+    items.sort((a, b) => rank[a.severity] - rank[b.severity] || b._sortAt - a._sortAt)
+    const maxItems =
+      typeof options.limit === 'number' && Number.isFinite(options.limit)
+        ? Math.max(1, Math.min(40, Math.floor(options.limit)))
+        : 40
+    return items.slice(0, maxItems).map(({ _sortAt: _ignored, ...item }) => item)
+  }
+
+  async executeTriageAction(
+    s: Services,
+    input: {
+      taskId: string
+      triageAction: 'settle' | 'unsettle' | 'snooze' | 'unsnooze' | 'start_agent'
+      snoozePreset?: TriageSnoozePreset
+      snoozeUntil?: string
+      prompt?: string
+    },
+    readOnly = false,
+  ) {
+    if (readOnly) throw new HttpError(403, 'Executing triage actions requires write access.')
+    const task = s.store.task(input.taskId)
+    const now = new Date().toISOString()
+
+    if (input.triageAction === 'settle' || input.triageAction === 'unsettle') {
+      const archived = input.triageAction === 'settle'
+      s.store.updateTask(task.id, (current) => ({
+        ...current,
+        archived,
+        updatedAt: now,
+      }))
+      return { ok: true, taskId: task.id, action: input.triageAction, archived }
+    }
+
+    if (input.triageAction === 'snooze' || input.triageAction === 'unsnooze') {
+      const snoozedUntil =
+        input.triageAction === 'unsnooze'
+          ? undefined
+          : input.snoozeUntil?.trim() || resolveSnoozePreset(input.snoozePreset ?? '1h')
+      s.store.updateTask(task.id, (current) => ({
+        ...current,
+        snoozedUntil,
+        updatedAt: now,
+      }))
+      return { ok: true, taskId: task.id, action: input.triageAction, snoozedUntil }
+    }
+
+    // start_agent: send explicit follow-up prompt or rescue the thread's unsent draft.
+    const text = input.prompt?.trim() || task.draft?.trim() || ''
+    if (!text) {
+      throw new HttpError(400, 'Provide prompt or ensure the thread has an unsent draft to send.')
+    }
+    const usedDraft = !input.prompt?.trim() && Boolean(task.draft?.trim())
+    const messageId = `triage-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    if (usedDraft) {
+      s.store.updateTask(task.id, (current) => ({ ...current, draft: '', updatedAt: now }))
+    }
+    await s.tasks.send(task.id, messageId, text)
+    return {
+      ok: true,
+      taskId: task.id,
+      action: 'start_agent',
+      messageId,
+      usedDraft,
+    }
+  }
+
+  async parkThoughtAsThread(
+    s: Services,
+    input: {
+      note: string
+      title?: string
+      repositoryId?: string
+      snoozePreset?: TriageSnoozePreset
+      snoozeUntil?: string
+      autoStart?: boolean
+    },
+    readOnly = false,
+  ) {
+    if (readOnly) throw new HttpError(403, 'Parking a thought requires write access.')
+    const note = input.note.trim()
+    if (!note) throw new HttpError(400, 'Provide a note to park.')
+
+    const workspace = s.store.get()
+    const repo =
+      (input.repositoryId
+        ? workspace.repositories.find((r) => r.id === input.repositoryId)
+        : undefined) ??
+      workspace.repositories.find((r) => r.kind === 'scratch') ??
+      workspace.repositories[0]
+    if (!repo) throw new HttpError(400, 'No repository or scratch workspace available.')
+
+    const agent = workspace.agents[0]
+    const now = new Date().toISOString()
+    const id = `park-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const title = input.title?.trim() || note.replace(/\s+/g, ' ').slice(0, 72).trim()
+    const snoozedUntil = input.autoStart
+      ? undefined
+      : input.snoozeUntil?.trim() ||
+        (input.snoozePreset ? resolveSnoozePreset(input.snoozePreset) : undefined)
+
+    s.store.update((current) => ({
+      ...current,
+      tasks: [
+        {
+          id,
+          title,
+          repositoryId: repo.id,
+          agentId: agent?.id ?? '',
+          execution: repo.kind === 'scratch' ? 'main' : 'worktree',
+          status: 'draft',
+          example: false,
+          draft: input.autoStart ? '' : note,
+          messages: [],
+          turns: [],
+          files: [],
+          queue: [],
+          createdAt: now,
+          updatedAt: now,
+          archived: false,
+          ...(snoozedUntil ? { snoozedUntil } : {}),
+        },
+        ...current.tasks,
+      ],
+    }))
+
+    let started = false
+    if (input.autoStart) {
+      const messageId = `park-start-${Date.now().toString(36)}`
+      await s.tasks.send(id, messageId, note)
+      started = true
+    }
+
+    return {
+      ok: true,
+      taskId: id,
+      title,
+      repositoryId: repo.id,
+      started,
+      ...(snoozedUntil ? { snoozedUntil } : {}),
+    }
+  }
+
+  buildResumeRecap(s: Services, targetTaskId?: string): { recaps: ThreadResumeRecap[] } {
+    const workspace = s.store.get()
+    const repoNames = new Map(workspace.repositories.map((repo) => [repo.id, repo.name]))
+    const pendingApprovals = (() => {
+      try {
+        return s.approvals?.list?.() ?? []
+      } catch {
+        return []
+      }
+    })()
+
+    const candidates = targetTaskId
+      ? workspace.tasks.filter((task) => task.id === targetTaskId)
+      : workspace.tasks
+          .filter((task) => !task.archived && !task.archivedAt && !task.bot)
+          .sort(
+            (a, b) =>
+              (Date.parse(b.updatedAt || b.createdAt || '') || 0) -
+              (Date.parse(a.updatedAt || a.createdAt || '') || 0),
+          )
+          .slice(0, 5)
+
+    const recaps: ThreadResumeRecap[] = candidates.map((summaryTask) => {
+      const task = s.store.task(summaryTask.id)
+      const lastUserMessage = [...(task.messages ?? [])].reverse().find((m) => m.role === 'user')
+      const approvalCount = pendingApprovals.filter((a) => a.taskId === task.id).length
+      const draft = task.draft?.trim() ?? ''
+      let nextStep = 'Open thread to continue'
+      if (approvalCount > 0) {
+        nextStep = `Approve or deny ${approvalCount} pending request${approvalCount === 1 ? '' : 's'}`
+      } else if (task.status === 'failed') {
+        nextStep = task.error
+          ? `Fix failure: ${task.error.slice(0, 120)}`
+          : 'Retry or steer failed run'
+      } else if (draft.length > 0) {
+        nextStep = 'Send or edit your saved draft'
+      } else if (task.status === 'review') {
+        nextStep =
+          task.files.length > 0
+            ? `Review ${task.files.length} changed file${task.files.length === 1 ? '' : 's'} or settle`
+            : 'Review final reply and settle'
+      } else if (task.status === 'running') {
+        nextStep = 'Agent is currently working'
+      }
+
+      return {
+        taskId: task.id,
+        title: task.title || task.id,
+        status: task.status,
+        ...(repoNames.get(task.repositoryId)
+          ? { projectName: repoNames.get(task.repositoryId) }
+          : {}),
+        ...(task.checkoutBranch ? { branch: task.checkoutBranch } : {}),
+        ...(lastUserMessage?.text
+          ? { lastUserPrompt: lastUserMessage.text.replace(/\s+/g, ' ').trim().slice(0, 180) }
+          : {}),
+        changedFilesCount: task.files.length,
+        ...(task.statusCheckpoint?.summary
+          ? { checkpointSummary: task.statusCheckpoint.summary.slice(0, 220) }
+          : {}),
+        hasUnsentDraft: draft.length > 0,
+        ...(draft.length > 0 ? { draftPreview: draft.slice(0, 180) } : {}),
+        pendingApprovalCount: approvalCount,
+        ...(task.snoozedUntil ? { snoozedUntil: task.snoozedUntil } : {}),
+        nextStep,
+      }
+    })
+
+    return { recaps }
   }
 
   // -------------------------------------------------------------------------
@@ -708,7 +1029,43 @@ export class LeapfrogStore {
       case 'offload_rules':
         return { rules: this.listComputeOffloadRules() }
       case 'triage_deck':
-        return { items: this.buildMobileTriageDeck(s) }
+        return {
+          items: this.buildMobileTriageDeck(s, {
+            ...(command.limit !== undefined ? { limit: command.limit } : {}),
+            ...(command.includeSnoozed !== undefined
+              ? { includeSnoozed: command.includeSnoozed }
+              : {}),
+          }),
+        }
+      case 'triage_act':
+        if (!command.triageAction) throw new HttpError(400, 'Provide triageAction.')
+        return this.executeTriageAction(
+          s,
+          {
+            taskId,
+            triageAction: command.triageAction,
+            ...(command.snoozePreset ? { snoozePreset: command.snoozePreset } : {}),
+            ...(command.snoozeUntil ? { snoozeUntil: command.snoozeUntil } : {}),
+            ...(command.prompt ? { prompt: command.prompt } : {}),
+          },
+          readOnly,
+        )
+      case 'park_thought':
+        if (!command.note) throw new HttpError(400, 'Provide note for park_thought.')
+        return this.parkThoughtAsThread(
+          s,
+          {
+            note: command.note,
+            ...(command.name ? { title: command.name } : {}),
+            ...(command.repositoryId ? { repositoryId: command.repositoryId } : {}),
+            ...(command.snoozePreset ? { snoozePreset: command.snoozePreset } : {}),
+            ...(command.snoozeUntil ? { snoozeUntil: command.snoozeUntil } : {}),
+            ...(command.autoStart !== undefined ? { autoStart: command.autoStart } : {}),
+          },
+          readOnly,
+        )
+      case 'resume_recap':
+        return this.buildResumeRecap(s, command.taskId)
       case 'voice_triage':
         if (!command.transcript) throw new HttpError(400, 'Provide transcript.')
         return parseVoiceTriageCommand(command.transcript)

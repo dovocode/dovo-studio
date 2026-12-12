@@ -597,6 +597,7 @@ export function runtimeSnapshot(
       mcpEfficiencyToolsSupported: true,
       mcpGatewaySchemaPruningSupported: true,
       leapfrogFeaturesSupported: true,
+      syncProgressSupported: true,
       smartBotsSupported: true,
       trustLedgerSupported: true,
       projectCreationSupported: true,

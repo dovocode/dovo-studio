@@ -79,6 +79,9 @@ import {
   stoppedChildVersion,
   taskResources,
   resolveScopedAgents,
+  composerBotAvatarSignature,
+  composerReferenceBots,
+  parseBotAvatarSignature,
   worktreeChoicesSchema,
   type WorktreeChoices,
   type Task,
@@ -116,6 +119,23 @@ const selectComposerRuntime = (runtime: ReturnType<typeof useRuntime>) => ({
   commandCall: runtime.callEffect,
   activeId: runtime.activeId,
   legacyDraftRuntimeId: runtime.legacyDraftRuntimeId,
+  botAvatarSig: composerBotAvatarSignature(
+    composerReferenceBots([
+      ...(runtime.snapshot
+        ? [
+            {
+              runtimeId: runtime.snapshot.runtimeId ?? runtime.activeId ?? 'local',
+              tasks: runtime.snapshot.workspace.tasks,
+            },
+          ]
+        : []),
+      ...(runtime.overviews ?? []).map((owner) => ({
+        runtimeId:
+          owner.snapshot?.runtimeId ?? owner.profile.connection.runtimeId ?? owner.profile.id,
+        tasks: owner.snapshot?.workspace.tasks,
+      })),
+    ]),
+  ),
 })
 
 export function Composer({
@@ -228,7 +248,7 @@ export function Composer({
       })()
     : 'Default'
   const fastMode = isFastServiceTier(serviceTierValue(composerAgent?.serviceTier))
-  const { call, commandCall, activeId, legacyDraftRuntimeId } = useRuntimeSelector(
+  const { call, commandCall, activeId, legacyDraftRuntimeId, botAvatarSig } = useRuntimeSelector(
     selectComposerRuntime,
     sameRuntimeFields,
   )
@@ -361,8 +381,16 @@ export function Composer({
         agentRepository,
         snapshot?.workspace.agents ?? [],
       ),
+      bots: parseBotAvatarSignature(botAvatarSig),
     }),
-    [skillNames, serverNames, snapshot?.defaults, agentRepository, snapshot?.workspace.agents],
+    [
+      skillNames,
+      serverNames,
+      snapshot?.defaults,
+      agentRepository,
+      snapshot?.workspace.agents,
+      botAvatarSig,
+    ],
   )
   const [draftFocus, setDraftFocus] = useState<string>()
   const selection = useRef<DraftSelection | undefined>(undefined)
