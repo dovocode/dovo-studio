@@ -118,7 +118,7 @@ window.connectThird=()=>window.runtime.connect({address:'http://third.lan:8787',
     },
     {
       path: 'expo-network',
-      contents: `const listeners=new Set();export const addNetworkStateListener=listener=>{listeners.add(listener);return {remove:()=>listeners.delete(listener)}};window.networkChanged=state=>{for(const listener of listeners)listener(state)};export const getNetworkStateAsync=async()=>({isConnected:true});export const NetworkStateType={CELLULAR:'cellular'};`,
+      contents: `let currentNetworkState={isConnected:true};const listeners=new Set();export const addNetworkStateListener=listener=>{listeners.add(listener);return {remove:()=>listeners.delete(listener)}};window.networkChanged=state=>{currentNetworkState=state;for(const listener of listeners)listener(state)};export const getNetworkStateAsync=async()=>currentNetworkState;export const NetworkStateType={CELLULAR:'cellular'};`,
     },
     {
       path: 'expo-secure-store',

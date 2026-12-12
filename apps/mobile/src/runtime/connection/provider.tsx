@@ -233,7 +233,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     let backgrounded = AppState.currentState === 'background'
     let backgroundedAt = backgrounded ? Date.now() : 0
     let disposed = false
-    let networkObserved = false
+    let networkEventSeq = 0
     let fleetWakeTimer: ReturnType<typeof setTimeout> | undefined
     const scheduleFleetWake = () => {
       if (fleetWakeTimer) clearTimeout(fleetWakeTimer)
@@ -271,14 +271,15 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     }
     const network = Network.addNetworkStateListener((state) => {
       if (disposed) return
-      networkObserved = true
+      networkEventSeq += 1
       updateNetwork(state)
     })
     // Android may emit its initial native state before this listener is attached.
     // A late initial read must not overwrite a newer handover event.
+    const initialNetworkSeq = networkEventSeq
     void Network.getNetworkStateAsync().then(
       (state) => {
-        if (!disposed && !networkObserved) updateNetwork(state)
+        if (!disposed && networkEventSeq === initialNetworkSeq) updateNetwork(state)
       },
       (error: unknown) => console.warn('Could not read the initial network state:', error),
     )
@@ -296,9 +297,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         // Re-check native network state immediately: iOS can change Wi-Fi/cellular/VPN
         // while the app is suspended without delivering a background listener event.
         if (suspendedMs >= 10_000) resetRuntimeNetworkRoutes()
+        const resumeNetworkSeq = networkEventSeq
         void Network.getNetworkStateAsync().then(
           (currentState) => {
-            if (!disposed) updateNetwork(currentState)
+            if (!disposed && networkEventSeq === resumeNetworkSeq) updateNetwork(currentState)
           },
           () => {},
         )
