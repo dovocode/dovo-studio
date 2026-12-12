@@ -121,6 +121,7 @@ export function TaskHeader({
   onCreate,
   addControl,
   toolsControl,
+  extraActionsSlot,
   botWorkControl,
   onDeselect,
   onProjectDeleted,
@@ -131,6 +132,7 @@ export function TaskHeader({
   onCreate: () => void
   addControl?: ReactNode
   toolsControl?: ReactNode
+  extraActionsSlot?: (node: HTMLDivElement | null) => void
   botWorkControl?: ReactNode
   onDeselect: () => void
   onProjectDeleted?: () => void
@@ -511,6 +513,10 @@ export function TaskHeader({
             )}
             {actions}
             {toolsControl}
+            <div
+              ref={extraActionsSlot}
+              className="inline-flex shrink-0 items-center gap-1 empty:hidden"
+            />
           </header>
         </HeaderContent>
       )}
@@ -653,6 +659,12 @@ export function TaskHeader({
             </div>
           )}
           {compact && actions}
+          {compact && (
+            <div
+              ref={extraActionsSlot}
+              className="inline-flex shrink-0 items-center gap-1 empty:hidden"
+            />
+          )}
         </div>
         {compact && botWorkControl && (
           <div className="flex w-full justify-end">{botWorkControl}</div>

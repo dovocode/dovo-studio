@@ -5,6 +5,7 @@ import { InlineThreadSuggestions } from '../chat/thread-sharing'
 import { CodeReviewCard } from '../review/code-review-card'
 import type { CodeFinding } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Bot, LoaderCircle, GitFork, Folder } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
@@ -104,12 +105,14 @@ export function TaskConversation({
   workspaceControls,
   onSelectRemote,
   onStartBackground,
+  headerActionsTarget,
 }: {
   task: Task
   temporary?: boolean
   workspaceControls?: WorkspaceControls
   onSelectRemote?: SelectRemoteProject
   onStartBackground?: (task: Task) => void
+  headerActionsTarget?: HTMLElement | null
   historyLoaded?: boolean
   historyError?: string
   onRetryHistory?: () => void
@@ -624,7 +627,7 @@ export function TaskConversation({
           data-task-conversation={task.id}
           data-startup-draft={welcome ? '' : undefined}
           data-conversation-pane
-          className={`flex h-full min-h-0 flex-col ${welcome ? 'startup-draft overflow-y-auto' : '[container-type:size]'}`}
+          className={`relative flex h-full min-h-0 flex-col ${welcome ? 'startup-draft overflow-y-auto' : '[container-type:size]'}`}
         >
           {temporary ? (
             <TaskEmptyState
@@ -768,6 +771,61 @@ export function TaskConversation({
           {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
             <QuotaResumeNotice task={task} command={visible && quotaCommand} />
           )}
+          {!temporary &&
+            !welcome &&
+            (() => {
+              const ergonomicsMenu = (
+                <ThreadErgonomicsToolbar
+                  taskId={task.id}
+                  runtimeId={connection?.runtimeId}
+                  activeWatches={completionWatches}
+                  splitGridMode={splitGridMode}
+                  canSpawnSharedWorktree={
+                    Boolean(task.existingWorktreePath || task.execution === 'worktree') &&
+                    sharedWorktreeThreadSupported
+                  }
+                  onToggleSplitGrid={() => {
+                    const next = !splitGridMode
+                    setSplitGridMode(next)
+                    window.dispatchEvent(
+                      new CustomEvent('dovo:open-split-thread', {
+                        detail: { taskId: task.id, mode: next ? 'grid' : 'focus' },
+                      }),
+                    )
+                  }}
+                  onOpenMediaFilmstrip={() => {
+                    const next = !mediaOpen
+                    setMediaOpen(next)
+                    if (next) loadMediaPage()
+                  }}
+                  onOpenWorktreeCompare={
+                    siblingCompareTask && worktreeCherryPickSupported ? openCompare : undefined
+                  }
+                  onSpawnSharedWorktree={() => {
+                    if (!connected) return
+                    void request(
+                      '/api/tasks/spawn-shared-worktree',
+                      { sourceTaskId: task.id },
+                      Schema.Unknown,
+                    ).catch(() => undefined)
+                  }}
+                  onCancelWatch={(watchId) => {
+                    void request('/api/tasks/completion-watch/cancel', { watchId }, Schema.Unknown)
+                      .then(() =>
+                        setCompletionWatches((prev) => prev.filter((w) => w.id !== watchId)),
+                      )
+                      .catch(() => undefined)
+                  }}
+                />
+              )
+              return headerActionsTarget ? (
+                createPortal(ergonomicsMenu, headerActionsTarget)
+              ) : (
+                <div className="pointer-events-none absolute right-2 top-2 z-10">
+                  <div className="pointer-events-auto">{ergonomicsMenu}</div>
+                </div>
+              )
+            })()}
           {!hasBlockingInput && (
             <>
               {(budget.tokenExceeded || budget.timeExceeded) && (
@@ -800,53 +858,7 @@ export function TaskConversation({
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
               <ActiveSubagentsStrip task={task} onOpenAgents={onOpenAgents} />
               {!temporary && !welcome && (
-                <div className="space-y-2 px-5 pb-2">
-                  <ThreadErgonomicsToolbar
-                    taskId={task.id}
-                    runtimeId={connection?.runtimeId}
-                    activeWatches={completionWatches}
-                    splitGridMode={splitGridMode}
-                    canSpawnSharedWorktree={
-                      Boolean(task.existingWorktreePath || task.execution === 'worktree') &&
-                      sharedWorktreeThreadSupported
-                    }
-                    onToggleSplitGrid={() => {
-                      const next = !splitGridMode
-                      setSplitGridMode(next)
-                      window.dispatchEvent(
-                        new CustomEvent('dovo:open-split-thread', {
-                          detail: { taskId: task.id, mode: next ? 'grid' : 'focus' },
-                        }),
-                      )
-                    }}
-                    onOpenMediaFilmstrip={() => {
-                      const next = !mediaOpen
-                      setMediaOpen(next)
-                      if (next) loadMediaPage()
-                    }}
-                    onOpenWorktreeCompare={
-                      siblingCompareTask && worktreeCherryPickSupported ? openCompare : undefined
-                    }
-                    onSpawnSharedWorktree={() => {
-                      if (!connected) return
-                      void request(
-                        '/api/tasks/spawn-shared-worktree',
-                        { sourceTaskId: task.id },
-                        Schema.Unknown,
-                      ).catch(() => undefined)
-                    }}
-                    onCancelWatch={(watchId) => {
-                      void request(
-                        '/api/tasks/completion-watch/cancel',
-                        { watchId },
-                        Schema.Unknown,
-                      )
-                        .then(() =>
-                          setCompletionWatches((prev) => prev.filter((w) => w.id !== watchId)),
-                        )
-                        .catch(() => undefined)
-                    }}
-                  />
+                <div className="space-y-2 px-5 pb-2 empty:hidden">
                   <ActiveThreadBarriersBanner
                     barriers={threadBarriers}
                     onTriggerNow={(barrierId) => {

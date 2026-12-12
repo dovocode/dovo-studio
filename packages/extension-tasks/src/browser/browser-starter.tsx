@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ComponentProps, ReactNode } from 'react'
-import { FolderOpen, Globe2 } from 'lucide-react'
+import { Globe2 } from 'lucide-react'
 import { Button, ComposerSurface, ComposerSubmit, ComposerWorkspaceBar } from '@dovo/studio-ui'
 import { StartupHeading } from '../task-creation/startup-heading'
 import { BrowserAddressInput } from './browser-address-input'
@@ -9,12 +9,12 @@ export function BrowserStarter({
   address,
   controls,
   busy,
-  onOpenLocalFile,
+  canDropLocalFiles = false,
 }: {
   address: ComponentProps<typeof BrowserAddressInput>
   controls: ReactNode
   busy: boolean
-  onOpenLocalFile?: () => void
+  canDropLocalFiles?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -50,24 +50,7 @@ export function BrowserStarter({
           >
             <div data-composer-input className="relative flex min-h-14 items-center px-3 py-3">
               <BrowserAddressInput {...address} suggestOnFocus={false} />
-              {onOpenLocalFile && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 gap-1.5 rounded-full px-2.5 text-xs font-normal text-muted-foreground/80 hover:text-foreground"
-                  onClick={onOpenLocalFile}
-                  disabled={busy || address.disabled}
-                >
-                  <FolderOpen className="size-3" />
-                  Open local file…
-                </Button>
-              )}
             </div>
-            {onOpenLocalFile && (
-              <p className="mt-2 text-center text-[11px] text-muted-foreground/70">
-                Drop an HTML, PDF, or image file anywhere in Browser to open it.
-              </p>
-            )}
           </ComposerSurface>
           <ComposerWorkspaceBar>{controls}</ComposerWorkspaceBar>
           <div
@@ -77,6 +60,7 @@ export function BrowserStarter({
             {['localhost:3000', 'localhost:5173'].map((value) => (
               <Button
                 key={value}
+                type="button"
                 variant="ghost"
                 size="sm"
                 className="h-7 gap-1.5 rounded-full px-2.5 text-xs font-normal text-muted-foreground/80 hover:text-foreground"
@@ -87,20 +71,8 @@ export function BrowserStarter({
                 {value}
               </Button>
             ))}
-            {onOpenLocalFile && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1.5 rounded-full px-2.5 text-xs font-normal text-muted-foreground/80 hover:text-foreground"
-                onClick={onOpenLocalFile}
-                disabled={busy || address.disabled}
-              >
-                <FolderOpen className="size-3" />
-                Open local file…
-              </Button>
-            )}
           </div>
-          {onOpenLocalFile && (
+          {canDropLocalFiles && (
             <p className="mt-2 text-center text-[11px] text-muted-foreground/70">
               Drop an HTML, PDF, or image file anywhere in Browser to open it.
             </p>

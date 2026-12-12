@@ -4784,7 +4784,7 @@ function BrowserContent({
       {!url && mode !== 'devices' && (
         <BrowserStarter
           busy={busy}
-          onOpenLocalFile={browser && mode === 'web' ? pickLocalFiles : undefined}
+          canDropLocalFiles={Boolean(browser && mode === 'web')}
           address={{
             value: input,
             onChange: setInput,

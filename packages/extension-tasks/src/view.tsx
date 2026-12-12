@@ -1551,6 +1551,8 @@ export default function TasksView({
       }
     })
   }, [mruHistory, mruOpen])
+  const [threadHeaderActions, setThreadHeaderActions] = useState<HTMLDivElement | null>(null)
+  const [splitHeaderActions, setSplitHeaderActions] = useState<HTMLDivElement | null>(null)
   const renderThread = (
     currentTask: Task,
     workspaceControls?: WorkspaceControls,
@@ -1638,6 +1640,7 @@ export default function TasksView({
         onPullLink={(url) => openPullPreview(task, url)}
         task={task}
         toolsControl={toolsControl}
+        extraActionsSlot={setThreadHeaderActions}
         botWorkControl={
           task.bot && (
             <Suspense fallback={null}>
@@ -1869,6 +1872,7 @@ export default function TasksView({
                       historyUnauthorized={historyUnauthorized}
                       key={taskCollectionKey(activeRuntimeId, task.id)}
                       task={task}
+                      headerActionsTarget={threadHeaderActions}
                       quotaCommand
                       temporary={temporary}
                       workspaceControls={workspaceControls}
@@ -2621,6 +2625,10 @@ export default function TasksView({
                         )}
                       </>
                     )}
+                    <div
+                      ref={setSplitHeaderActions}
+                      className="inline-flex shrink-0 items-center gap-1 empty:hidden"
+                    />
                     <Button
                       size="sm"
                       variant="ghost"
@@ -2672,6 +2680,7 @@ export default function TasksView({
                       onArtifact={openArtifact}
                       key={`split:${splitTask.id}`}
                       task={splitTask}
+                      headerActionsTarget={splitHeaderActions}
                       onAside={
                         sideThreadOf(splitTask)
                           ? undefined

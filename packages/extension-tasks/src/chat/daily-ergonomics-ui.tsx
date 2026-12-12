@@ -9,7 +9,17 @@ import {
   type ThreadMediaItem,
   type WorktreeCompareFile,
 } from '@dovo/protocol'
-import { Button, Input } from '@dovo/studio-ui'
+import {
+  Check,
+  GitBranchPlus,
+  GitCompareArrows,
+  Images,
+  LayoutGrid,
+  Link2,
+  MoreHorizontal,
+  X,
+} from 'lucide-react'
+import { Button, IconButton, Input, Popover, cn } from '@dovo/studio-ui'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 /** Interactive Ctrl+Tab MRU Thread Switcher overlay (Zed #66951). */
@@ -472,7 +482,7 @@ export function WorktreeCompareAndCherryPickPanel({
   )
 }
 
-/** Compact toolbar for Command Center split mode, same-worktree clean thread, completion watch, and copy panel ref. */
+/** Compact top-right menu for Command Center split mode, Media, worktree compare/spawn, completion watches, and copy panel link. */
 export function ThreadErgonomicsToolbar({
   taskId,
   runtimeId,
@@ -496,83 +506,152 @@ export function ThreadErgonomicsToolbar({
   onSpawnSharedWorktree?: () => void
   onCancelWatch?: (watchId: string) => void
 }) {
+  const [open, setOpen] = useState(false)
   const [copiedRef, setCopiedRef] = useState(false)
+  const hasActiveState = splitGridMode || activeWatches.length > 0
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 bg-muted/15 px-3 py-1 text-[11px]">
-      <Button
-        type="button"
-        size="sm"
-        variant={splitGridMode ? 'secondary' : 'ghost'}
-        className="h-6 px-2 text-[11px]"
-        onClick={onToggleSplitGrid}
-      >
-        {splitGridMode ? 'Exit Command Center' : 'Command Center'}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="h-6 px-2 text-[11px]"
-        onClick={onOpenMediaFilmstrip}
-      >
-        Media
-      </Button>
-      {onOpenWorktreeCompare && (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-6 px-2 text-[11px]"
-          onClick={onOpenWorktreeCompare}
-        >
-          Compare worktrees
-        </Button>
-      )}
-      {canSpawnSharedWorktree && onSpawnSharedWorktree && (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-6 px-2 text-[11px]"
-          onClick={onSpawnSharedWorktree}
-        >
-          New thread in worktree
-        </Button>
-      )}
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="h-6 px-2 text-[11px]"
-        onClick={() => {
-          const ref = formatRightPanelReference({ kind: 'diff', taskId, runtimeId })
-          void copyTextToClipboard(ref).then(() => {
-            setCopiedRef(true)
-            setTimeout(() => setCopiedRef(false), 1500)
-          })
-        }}
-      >
-        {copiedRef ? 'Link copied' : 'Copy panel link'}
-      </Button>
-      {activeWatches.map((watch) => (
-        <span
-          key={watch.id}
-          className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[10px]"
-        >
-          <span>Will notify {watch.callerTaskId.slice(0, 8)}</span>
-          {onCancelWatch && (
-            <button
-              type="button"
-              className="text-muted-foreground hover:text-foreground"
-              onClick={() => onCancelWatch(watch.id)}
-            >
-              ×
-            </button>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <IconButton
+          label="More thread actions"
+          title="Command Center, Media, Copy panel link"
+          className={cn(
+            'relative size-7 shrink-0',
+            splitGridMode && 'bg-accent text-accent-foreground',
           )}
-        </span>
-      ))}
-    </div>
+        >
+          <MoreHorizontal size={15} aria-hidden="true" />
+          {hasActiveState && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-primary"
+            />
+          )}
+        </IconButton>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          className="studio-menu-surface z-50 w-56 max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-xl border bg-popover p-1"
+        >
+          <div className="flex flex-col gap-0.5" role="group" aria-label="Thread workspace actions">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-pressed={splitGridMode}
+              className={cn(
+                'h-8 w-full justify-start gap-2 px-2 text-xs font-normal',
+                splitGridMode && 'bg-accent text-accent-foreground',
+              )}
+              onClick={() => {
+                onToggleSplitGrid()
+                setOpen(false)
+              }}
+            >
+              <LayoutGrid className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              {splitGridMode ? 'Exit Command Center' : 'Command Center'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+              onClick={() => {
+                onOpenMediaFilmstrip()
+                setOpen(false)
+              }}
+            >
+              <Images className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              Media
+            </Button>
+            {onOpenWorktreeCompare && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+                onClick={() => {
+                  onOpenWorktreeCompare()
+                  setOpen(false)
+                }}
+              >
+                <GitCompareArrows
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                Compare worktrees
+              </Button>
+            )}
+            {canSpawnSharedWorktree && onSpawnSharedWorktree && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+                onClick={() => {
+                  onSpawnSharedWorktree()
+                  setOpen(false)
+                }}
+              >
+                <GitBranchPlus
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                New thread in worktree
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+              onClick={() => {
+                const ref = formatRightPanelReference({ kind: 'diff', taskId, runtimeId })
+                void copyTextToClipboard(ref).then(() => {
+                  setCopiedRef(true)
+                  setTimeout(() => setCopiedRef(false), 1500)
+                })
+              }}
+            >
+              {copiedRef ? (
+                <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              ) : (
+                <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+              {copiedRef ? 'Link copied' : 'Copy panel link'}
+            </Button>
+          </div>
+          {activeWatches.length > 0 && (
+            <div className="mt-1 space-y-1 border-t border-border/70 pt-1.5">
+              <div className="px-2 text-[10px] font-medium text-muted-foreground">
+                Completion watches
+              </div>
+              {activeWatches.map((watch) => (
+                <div
+                  key={watch.id}
+                  className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px]"
+                >
+                  <span className="truncate">Will notify {watch.callerTaskId.slice(0, 8)}</span>
+                  {onCancelWatch && (
+                    <button
+                      type="button"
+                      aria-label={`Cancel notification for ${watch.callerTaskId.slice(0, 8)}`}
+                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      onClick={() => onCancelWatch(watch.id)}
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 

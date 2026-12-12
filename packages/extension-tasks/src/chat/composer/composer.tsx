@@ -1017,8 +1017,14 @@ export function Composer({
           {
             mode: waitCondition.mode,
             targets: waitCondition.targets,
-            action: { kind: 'send', taskId: task.id, prompt: text },
-            createdByTaskId: task.id,
+            action: temporary
+              ? {
+                  kind: 'new-thread' as const,
+                  ...(task.repositoryId ? { repositoryId: task.repositoryId } : {}),
+                  prompt: text,
+                }
+              : { kind: 'send' as const, taskId: task.id, prompt: text },
+            ...(temporary ? {} : { createdByTaskId: task.id }),
           },
           threadWaitBarrierSingleResponseSchema,
         )
@@ -1612,7 +1618,7 @@ export function Composer({
                   }}
                 >
                   {(action) =>
-                    (!task.bot || action) && (
+                    (!task.bot || action || snapshot?.threadBarriersSupported) && (
                       <Popover.Root open={addOpen} onOpenChange={setAddOpen}>
                         <Popover.Trigger asChild>
                           <IconButton
@@ -1643,19 +1649,31 @@ export function Composer({
                             className="z-50 w-72 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl"
                           >
                             {!task.bot && extraActions}
-                            {snapshot?.threadBarriersSupported && (
+                            {!task.archivedAt && (
                               <Button
                                 type="button"
                                 variant="ghost"
-                                className="h-10 w-full justify-start gap-2 rounded-md px-3 text-sm font-normal"
-                                disabled={sending || !!task.archivedAt}
+                                className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
+                                disabled={sending || !snapshot?.threadBarriersSupported}
+                                title={
+                                  snapshot?.threadBarriersSupported
+                                    ? undefined
+                                    : 'Update this computer’s runtime to wait for threads'
+                                }
                                 onClick={() => {
                                   setAddOpen(false)
                                   setWaitDialogOpen(true)
                                 }}
                               >
-                                <Clock className="size-3.5" />
-                                {waitCondition ? 'Edit wait for threads…' : 'Wait for threads…'}
+                                <span className="inline-flex items-center gap-2">
+                                  <Clock className="size-3.5 shrink-0" />
+                                  {waitCondition ? 'Edit wait for threads…' : 'Wait for threads…'}
+                                </span>
+                                {!snapshot?.threadBarriersSupported && (
+                                  <span className="pl-5 text-[11px] text-muted-foreground">
+                                    Update this computer’s runtime to enable
+                                  </span>
+                                )}
                               </Button>
                             )}
                             {action && (
