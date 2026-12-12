@@ -30,7 +30,7 @@ const SAMPLE_PATHS: Record<string, [string, number]> = {
   oversized: ['huge.md', BOT_IMPORT_MAX_FILE_BYTES + 1],
 }
 
-describe('BotImport formal verification & 27 curated templates', () => {
+describe('BotImport formal verification & 29 curated templates', () => {
   it('matches every Lean golden case in verification/bot-import-cases.jsonl', () => {
     const file = resolve(import.meta.dirname, '../../../../verification/bot-import-cases.jsonl')
     const cases = readFileSync(file, 'utf8')
@@ -65,10 +65,10 @@ describe('BotImport formal verification & 27 curated templates', () => {
     }
   })
 
-  it('ships 27 valid report-first templates with paused routines and preserves v1 compatibility', () => {
-    expect(CURATED_BOT_TEMPLATES).toHaveLength(27)
+  it('ships 29 valid report-first templates with paused routines and preserves v1 compatibility', () => {
+    expect(CURATED_BOT_TEMPLATES).toHaveLength(29)
     const ids = new Set(CURATED_BOT_TEMPLATES.map((t) => t.id))
-    expect(ids.size).toBe(27)
+    expect(ids.size).toBe(29)
     for (const template of CURATED_BOT_TEMPLATES) {
       expect(template.posture).toBe('report-first')
       for (const routine of template.starterRoutines) {
