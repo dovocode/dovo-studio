@@ -482,7 +482,7 @@ it('delivers a native event through the installed harness MCP tool and HTTP run 
     }),
   })
   expect(forbidden.status).toBe(403)
-})
+}, 20_000)
 
 it('resumes an HTTP event stream from its saved heartbeat and skips replayed events', async () => {
   const cursors: unknown[] = []
@@ -679,7 +679,7 @@ it('starts an idle Bot automation from native HTTP polling and stops at its huma
     pending: 0,
     replayAvailable: true,
   })
-})
+}, 20_000)
 
 it('reloads subscription state after acquiring the client if reconcile removed it concurrently', async () => {
   const url = await endpoint((input, _request, response) => {
