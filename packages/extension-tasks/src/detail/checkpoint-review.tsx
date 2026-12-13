@@ -1,4 +1,5 @@
 import { artifactPreviewHtml } from '@dovo/protocol'
+import { useImperativeHandle, type Ref } from 'react'
 import {
   useCheckpointReview,
   type CheckpointReviewProps,
@@ -14,8 +15,17 @@ import {
   Textarea,
 } from '@dovo/studio-ui'
 
-export function CheckpointReview(props: CheckpointReviewProps) {
+export type CheckpointReviewAction = { label: string; open: () => void }
+
+export function CheckpointReview(
+  props: CheckpointReviewProps & { ref?: Ref<CheckpointReviewAction> },
+) {
   const r = useCheckpointReview(props)
+  const { title, setOpen } = r
+  useImperativeHandle(props.ref, () => ({ label: title, open: () => setOpen(true) }), [
+    title,
+    setOpen,
+  ])
   const app = r.app
   const view = app?.view
   const text = useInterfaceText()

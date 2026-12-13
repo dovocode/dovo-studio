@@ -1,4 +1,4 @@
-import { isFinishedTurnSteerError, StagedUploadCoordinator } from '@dovo/client-runtime'
+import { isFinishedTurnSteerError } from '@dovo/client-runtime'
 import { browserSnapshotPaste } from '../../browser/browser-snapshot-clipboard'
 import { pasteAttachmentFiles } from './attachment-paste'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -344,28 +344,29 @@ export function Composer({
     undefined,
     composerDraft.flush,
   )
-  const stagedUploadCoordinator = useRef<StagedUploadCoordinator | null>(null)
-  if (!stagedUploadCoordinator.current) {
-    stagedUploadCoordinator.current = new StagedUploadCoordinator()
-  }
+  const stagedFiles = useRef(new Map<string, 'uploading' | 'ready'>())
   useEffect(() => {
+    // Staging publishes a workspace update, which rebuilds the attachment list.
+    const previous = stagedFiles.current
+    const current = new Map<string, 'uploading' | 'ready'>()
+    stagedFiles.current = current
     if (!connected || !snapshot?.stagedAttachmentUploadsSupported) return
-    if (attachments.files.length === 0) return
-    const now = new Date().toISOString()
     for (const file of attachments.files) {
+      const key = JSON.stringify([activeRuntimeId, connection?.address, task.id, file.id])
+      // Opening the editor for a second file must not mark a ready file as uploading.
+      const last = previous.get(key)
+      const state = attachments.busy && last !== 'ready' ? 'uploading' : 'ready'
+      current.set(key, state)
+      if (last === state) continue
       const record = {
-        id: file.id,
         clientAttachmentId: file.id,
         draftId: task.id,
         taskId: task.id,
         name: file.name,
         mimeType: file.mime ?? 'application/octet-stream',
         sizeBytes: file.size ?? 0,
-        state: attachments.busy ? ('uploading' as const) : ('ready' as const),
-        createdAt: now,
-        updatedAt: now,
+        state,
       }
-      stagedUploadCoordinator.current?.upsert(record)
       void Effect.runPromise(
         requestEffect('/api/tasks/attachments/stage', record, Schema.Unknown),
       ).catch(() => {})
@@ -373,6 +374,8 @@ export function Composer({
   }, [
     connected,
     snapshot?.stagedAttachmentUploadsSupported,
+    activeRuntimeId,
+    connection?.address,
     attachments.files,
     attachments.busy,
     task.id,

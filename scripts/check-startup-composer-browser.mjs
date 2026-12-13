@@ -64,11 +64,11 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const Toggle=({label,checked,onChange})=><button role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}/>;
     export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
     export const StudioToastProvider=({children})=>children;
-    export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
+    export const IconButton=({children,label,...props})=><button aria-label={label} {...props}>{children}</button>;
     export const Input=props=><input {...props}/>;
     export const Textarea=props=><textarea {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
-    export const ComposerSurface=({children,controls,leadingActions,actions,onSubmit,error})=><form onSubmit={onSubmit}>{children}{leadingActions}{controls}{actions}{error&&<p role="alert">{error}</p>}</form>;
+    export const ComposerSurface=({children,controls,leadingActions,actions,onSubmit,error,onPasteCapture,onDrop})=><form onSubmit={onSubmit} onPasteCapture={onPasteCapture} onDrop={onDrop}>{children}{leadingActions}{controls}{actions}{error&&<p role="alert">{error}</p>}</form>;
     export const ComposerSubmit=props=><button {...props}/>;
     export const ComposerTextarea=props=><textarea {...props}/>;
     export const ContextMenu={Root:Box,Trigger:Box,Content:Box,Label:Box,Sub:Box,SubTrigger:Box,Portal:Box,SubContent:Box,Item:Box};
@@ -81,7 +81,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
   './detail/resizable-sidebar':
     'export const ResizableSidebar=({children,className})=><div className={className}>{children}</div>;',
   './detail/task-project-panel': 'export const TaskProjectPanel=()=>null;',
-  './detail/task-header': `export const TaskHeader=({task,onSurface})=><header data-thread-header={task.id}>{task.title}<button onClick={()=>onSurface('agents')}>Agents</button><button onClick={()=>onSurface('changes')}>Show diff fixture</button><button onClick={()=>onSurface('files')}>Show file fixture</button></header>;`,
+  './detail/task-header': `export const TaskHeader=({task,onSurface,extraActionsSlot})=><header data-thread-header={task.id}>{task.title}<div ref={extraActionsSlot}/><button onClick={()=>onSurface('agents')}>Agents</button><button onClick={()=>onSurface('changes')}>Show diff fixture</button><button onClick={()=>onSurface('files')}>Show file fixture</button></header>;`,
   './detail/task-agents': `export const TaskAgents=({task,onOpenThread})=><button onClick={()=>onOpenThread({taskId:task.id,agent:task.subagents[0]})}>Open native Claude thread</button>;`,
   '../chat/thread/chat-thread': `export const ChatThread=({task,emptyState})=>task.status==='draft'&&!task.messages.length&&emptyState?emptyState:<div data-chat-id={task.id}>{task.messages.map(message=><p key={message.id}>{message.text}</p>)}</div>;`,
   '../chat/artifact-open-context': 'export const ArtifactOpenContext=({children})=>children;',
@@ -148,6 +148,7 @@ const built = await build({
   stdin: {
     contents: `
       import {useState} from 'react';import {createRoot} from 'react-dom/client';
+      import {Effect} from 'effect';
       import {useApplicationState} from '@dovo/studio-core/state';
       import {WorkspaceValueProvider,createTask} from '@dovo/studio-core';
       import TasksView from '../extension-tasks/src/view';
@@ -163,9 +164,16 @@ const built = await build({
         const repositories=id=>[{id:'scratch',kind:'scratch',name:'No project',path:'/scratch',branch:''},{id:id==='mac'?'local-project':'remote-project',name:'Shared project',path:'/project',branch:'main'}];
         const [workspace,setWorkspace]=useState({tasks:[other],agents:[],skills:[],mcpServers:[],repositories:[{id:'scratch',kind:'scratch',name:'No project',path:'/scratch',branch:''}]});
         window.setEntity=setEntity;window.saved=workspace.tasks;window.setWorkspace=setWorkspace;
-        const snapshot={workspace,revision,autoProjectSelectionEnabled:true,autoProjectModelSelection:"smart",questions:[],approvals:[],defaults:{},detailTaskIds:revision?workspace.tasks.map(task=>task.id):[]};
+        const snapshot={workspace,revision,stagedAttachmentUploadsSupported:window.stageUploads,checkpointReviewSupported:window.reviewSupported,autoProjectSelectionEnabled:true,autoProjectModelSelection:"smart",questions:[],approvals:[],defaults:{},detailTaskIds:revision?workspace.tasks.map(task=>task.id):[]};
         window.hydrate=()=>setRevision(value=>value+1);
         window.replaceCommandRegistry=()=>{const previous=window.host.registerCommand;window.host={...window.host,registerCommand:command=>previous(command)};setRevision(value=>value+1)};
+        const requestEffect=(path,input)=>Effect.sync(()=>{
+          if(path!=='/api/tasks/attachments/stage')throw Error('Unexpected request: '+path);
+          window.stages.push(input);
+          // Simulate the workspace update caused by the request, bounded even on a render loop.
+          if(window.stages.length<=4)setRevision(value=>value+1);
+          return {ok:true};
+        });
         const request=async(path,input)=>{
           if(path==='/api/tasks/waiting')return {dependencies:window.watchedItems??[]};
           window.requests.push({path,input});
@@ -191,7 +199,7 @@ const built = await build({
           if(path==='/api/tasks/message')return new Promise(resolve=>{window.finishSend=()=>{setWorkspace(current=>({...current,tasks:current.tasks.map(task=>task.id===input.id?{...task,status:'running',messages:[{id:'message',role:'user',text:input.text}]}:task)}));resolve({ok:true})}});
           return {ok:true};
         };
-        return <WorkspaceValueProvider value={{workspace,setWorkspace,snapshot,activeRuntimeId:active,switchRuntime:async id=>{setWorkspace(current=>({...current,tasks:id==='mac'?[other]:[],repositories:repositories(id)}));setActive(id)},runtimes:[],runtimeRegistry:{profiles:[]},connected:true,connection:{address:'http://runtime',token:'token'},request,flush:()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())),readCache:{read:async()=>null},refreshRuntimes:async()=>{}}}><TasksView entityId={entity}/></WorkspaceValueProvider>
+        return <WorkspaceValueProvider value={{workspace,setWorkspace,snapshot,activeRuntimeId:active,switchRuntime:async id=>{setWorkspace(current=>({...current,tasks:id==='mac'?[other]:[],repositories:repositories(id)}));setActive(id)},runtimes:[],runtimeRegistry:{profiles:[]},connected:true,connection:{address:'http://runtime',token:'token'},request,requestEffect,flush:()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())),readCache:{read:async()=>null},refreshRuntimes:async()=>{}}}><TasksView entityId={entity}/></WorkspaceValueProvider>
       }
       const root=createRoot(document.getElementById('app'));window.unmount=()=>root.unmount();root.render(<App/>);
     `,
@@ -519,7 +527,27 @@ try {
   // The guard must include text typed before opening the editor, even if the draft debounce
   // would otherwise send that text while the editor is open.
   await page.locator('textarea').fill('Add this to the first image')
-  await attachments.setInputFiles(image)
+  await page.evaluate(() => {
+    window.stages = []
+    window.stageUploads = true
+    window.hydrate()
+  })
+  const addImage = (source) =>
+    page.locator('textarea').evaluate(
+      (input, { source, png }) => {
+        const data = new DataTransfer()
+        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0))
+        data.items.add(new File([bytes], source + '.png', { type: 'image/png' }))
+        const options = { bubbles: true, cancelable: true }
+        input.dispatchEvent(
+          source === 'paste'
+            ? new ClipboardEvent('paste', { ...options, clipboardData: data })
+            : new DragEvent('drop', { ...options, dataTransfer: data }),
+        )
+      },
+      { source, png: image.buffer.toString('base64') },
+    )
+  await addImage('paste')
   await imageEditor.getByRole('button', { name: 'Use original', exact: true }).waitFor()
   await page.waitForFunction(
     () =>
@@ -530,8 +558,22 @@ try {
   await page.waitForFunction(
     () => window.saved.find((task) => task.title === 'Existing')?.draftAttachments?.length === 1,
   )
+  await page.waitForFunction(() => window.stages.some((record) => record.state === 'ready'))
+  await page.evaluate(() => window.hydrate())
+  await page.locator('textarea').press('End')
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.stages.filter((record) => record.state === 'ready').map((record) => record.name),
+    ),
+    ['paste.png'],
+    'An unchanged attachment must not stage again when staging updates the workspace',
+  )
+  await addImage('drop')
+  await imageEditor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.locator('iframe[title="Image editor"]').waitFor({ state: 'detached' })
+  assert.equal(await editor.inputValue(), 'Add this to the first image')
   // A change from another device while the editor is open still invalidates the guard.
-  await attachments.setInputFiles(image)
+  await addImage('drop')
   await imageEditor.getByRole('button', { name: 'Use original', exact: true }).waitFor()
   await page.evaluate(() =>
     window.setWorkspace((current) => ({
@@ -552,6 +594,13 @@ try {
       () => window.saved.find((task) => task.title === 'Existing').draftAttachments.length,
     ),
     1,
+  )
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.stages.filter((record) => record.state === 'ready').map((record) => record.name),
+    ),
+    ['paste.png'],
+    'Cancel and a rejected drop leave the first upload ready',
   )
   await page.locator('textarea').fill('')
   // Exercise both reference producers through the actual TasksView → conversation → composer.
@@ -610,6 +659,46 @@ try {
     await page.evaluate(() => [window.commandRegistrations, window.commandDisposals]),
     [9, 0],
     'Navigation, hydration and continued typing do not churn command subscriptions',
+  )
+  await page.evaluate(() =>
+    window.setWorkspace((current) => ({
+      ...current,
+      tasks: current.tasks.map((task) =>
+        task.title === 'Existing'
+          ? { ...task, turns: [{ id: 'one', checkpoint: { after: 'tree' } }] }
+          : task,
+      ),
+    })),
+  )
+  const more = page.getByRole('button', { name: 'More thread actions' })
+  const review = page.getByRole('button', { name: 'Review checkpoints' })
+  await more.click()
+  await page.getByRole('group', { name: 'Thread workspace actions' }).waitFor()
+  assert.equal(await review.count(), 0, 'An older runtime has no checkpoint action')
+  await page.keyboard.press('Escape')
+  await page.route('http://runtime/api/tasks/checkpoint-review', (route) =>
+    route.fulfill({
+      json: { entries: [] },
+      headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' },
+    }),
+  )
+  await page.evaluate(() => {
+    window.reviewSupported = true
+    window.hydrate()
+  })
+  await review.waitFor()
+  await more.click()
+  await page
+    .getByRole('group', { name: 'Thread workspace actions' })
+    .getByRole('button', { name: 'Review checkpoints' })
+    .click()
+  await page
+    .getByText('Compare saved files and prepare an independent draft.', { exact: false })
+    .waitFor()
+  assert.equal(
+    await review.count(),
+    1,
+    'Opening the review closes More and leaves the inline trigger',
   )
   await page.evaluate(() => window.replaceCommandRegistry())
   await page.waitForFunction(() => window.commandRegistrations === 18)

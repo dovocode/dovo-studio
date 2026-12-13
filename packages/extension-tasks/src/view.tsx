@@ -37,6 +37,7 @@ import { threadPullPreview } from './detail/thread-pull-preview'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import { TaskTools } from './detail/task-tools'
+import type { CheckpointReviewAction } from './detail/checkpoint-review'
 import {
   RightPaneTabs,
   PaneAddMenu,
@@ -1556,6 +1557,7 @@ export default function TasksView({
     })
   }, [mruHistory, mruOpen])
   const [threadHeaderActions, setThreadHeaderActions] = useState<HTMLDivElement | null>(null)
+  const [checkpointReview, setCheckpointReview] = useState<CheckpointReviewAction | null>(null)
   const [splitHeaderActions, setSplitHeaderActions] = useState<HTMLDivElement | null>(null)
   const renderThread = (
     currentTask: Task,
@@ -1836,6 +1838,7 @@ export default function TasksView({
                 task.turns?.some((t) => t.checkpoint?.after) && (
                   <Suspense fallback={null}>
                     <CheckpointReview
+                      ref={setCheckpointReview}
                       appSupported={snapshot.checkpointAppSupported}
                       teamSupported={snapshot.engineeringTeamSupported}
                       diagnosisSupported={snapshot.checkpointDiagnosisSupported}
@@ -1899,6 +1902,7 @@ export default function TasksView({
                       key={taskCollectionKey(activeRuntimeId, task.id)}
                       task={task}
                       headerActionsTarget={threadHeaderActions}
+                      checkpointReview={checkpointReview}
                       quotaCommand
                       temporary={temporary}
                       workspaceControls={workspaceControls}

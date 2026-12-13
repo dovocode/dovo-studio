@@ -54,6 +54,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
+import type { CheckpointReviewAction } from './checkpoint-review'
 import { ChatThread } from '../chat/thread/chat-thread'
 import { Composer } from '../chat/composer/composer'
 import { MachineHandoffNotice } from './machine-handoff-notice'
@@ -105,6 +106,7 @@ export function TaskConversation({
   onSelectRemote,
   onStartBackground,
   headerActionsTarget,
+  checkpointReview,
 }: {
   task: Task
   temporary?: boolean
@@ -112,6 +114,7 @@ export function TaskConversation({
   onSelectRemote?: SelectRemoteProject
   onStartBackground?: (task: Task) => void
   headerActionsTarget?: HTMLElement | null
+  checkpointReview?: CheckpointReviewAction | null
   historyLoaded?: boolean
   historyError?: string
   onRetryHistory?: () => void
@@ -770,6 +773,7 @@ export function TaskConversation({
             (() => {
               const ergonomicsMenu = (
                 <ThreadErgonomicsToolbar
+                  checkpointReview={checkpointReview}
                   taskId={task.id}
                   runtimeId={connection?.runtimeId}
                   activeWatches={completionWatches}
