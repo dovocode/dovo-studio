@@ -20,7 +20,8 @@ appId: com.dovo.studio
     direction: DOWN
 - tapOn:
     id: This phone’s name
-- eraseText
+    point: 95%, 50%
+- eraseText: 8
 - inputText: Dovo Android test
 - hideKeyboard
 - assertVisible:
@@ -79,3 +80,7 @@ appId: com.dovo.studio
 - tapOn:
     id: Send
 - runFlow: fixture-response.yaml
+- runFlow:
+    when:
+      true: ${DRAFT_SYNC == 'enabled'}
+    file: android-draft-sync.yaml

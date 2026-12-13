@@ -19,9 +19,11 @@ appId: com.dovo.studio
     id: Stop draft sync
 - assertNotVisible:
     id: Stop draft sync
+# Maestro backspaces from the tap position. Tap past the end of Computer preview.
 - tapOn:
     id: Message
-- eraseText
+    point: 95%, 50%
+- eraseText: 16
 - inputText: Local only
 - hideKeyboard
 - assertVisible: Local only

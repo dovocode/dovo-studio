@@ -343,6 +343,8 @@ try {
                   '-e',
                   'CHECKPOINT_APPS=' +
                     (process.env.DOVO_CHECKPOINT_APPS === '1' ? 'enabled' : 'disabled'),
+                  '-e',
+                  'DRAFT_SYNC=' + (previousCheckout ? 'disabled' : 'enabled'),
                 ]
               : []),
             ...(releaseSmoke
@@ -407,7 +409,6 @@ try {
     await runFlow(resolve('apps/mobile/maestro/composer-layout-typed.yaml'))
     await verifyComposerBounds(device, 'typed')
   }
-  if (!composerLayoutOnly) await runFlow(flowPath)
   if (androidRecovery && !previousCheckout) {
     const { store } = runtime.services
     const unsubscribe = store.onCommitted((_before, after) => {
@@ -422,7 +423,7 @@ try {
       )
     })
     try {
-      await runFlow(resolve('apps/mobile/maestro/android-draft-sync.yaml'))
+      await runFlow(flowPath)
       if (store.taskSummary('mobile-task').draft !== 'Computer preview')
         throw new Error('The local edit after stopping sync changed the shared draft')
       console.log('Android draft sync passed phone to computer, computer to phone and Stop.')
@@ -450,7 +451,7 @@ try {
         'Android compared two saved checkpoints in offline Docker and reopened the result.',
       )
     }
-  }
+  } else if (!composerLayoutOnly) await runFlow(flowPath)
   if (
     !releaseSmoke &&
     !composerOnly &&
