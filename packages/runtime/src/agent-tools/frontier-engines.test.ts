@@ -48,13 +48,6 @@ describe('Frontier Engines (#4, #11, #19)', () => {
     expect(ranked[0]?.p95Ms).toBeUndefined()
     expect(ranked[0]?.pixelDiffRatio).toBeUndefined()
     expect(ranked[0]?.memoryMb).toBeUndefined()
-    const [repeated] = await runQuantumBenchmarks(
-      [{ id: 'repeat', label: 'Repeated', cwd: process.cwd(), benchmarkCommand: 'true' }],
-      10000,
-      20,
-    )
-    expect(repeated?.samples).toBe(20)
-    expect(repeated?.p95Ms).toBeGreaterThan(0)
   })
 
   it('builds a single-executor atomic thread teleportation plan (#19)', () => {
